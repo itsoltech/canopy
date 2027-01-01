@@ -82,6 +82,7 @@ export class GitHubClient {
   #flights = new Map<string, Promise<CacheRow>>();
   #controllers = new Map<string, AbortController>();
   #stopped = false;
+  #nextExpirySweep = 0;
   readonly #shutdown = new AbortController();
   constructor(
     readonly access: GitHubAccess,
@@ -292,16 +293,20 @@ export class GitHubClient {
 
     if (hit) return cache;
 
-    return this.#load(row, read, force, signal);
+    return this.#load(row, read, force, signal, read.seen ?? BigInt(cache?.generation ?? 0));
   }
-  async #load(row: AccountRow, read: GitHubRead, force: boolean, signal: AbortSignal): Promise<CacheRow> {
+  async #load(
+    row: AccountRow,
+    read: GitHubRead,
+    force: boolean,
+    signal: AbortSignal,
+    generation: bigint,
+  ): Promise<CacheRow> {
     const { run, http } = this.access;
     const lease = Bun.randomUUIDv7();
     const deadline = Date.now() + this.readTimeoutMs;
     const fillKey = `${row.owner_user_id}:${row.id}:${row.revision}:${read.key}`;
-    let previous = await this.cached(row, read.key);
-    signal.throwIfAborted();
-    const generation = read.seen ?? BigInt(previous?.generation ?? 0);
+    let committed = false;
 
     while (
       !(
@@ -323,7 +328,7 @@ export class GitHubClient {
     }
 
     try {
-      previous = await this.cached(row, read.key);
+      const previous = await this.cached(row, read.key);
       signal.throwIfAborted();
 
       // Another service may have filled the cache before this caller sampled its generation.
@@ -343,33 +348,36 @@ export class GitHubClient {
       if (!payload) throw new Error("GitHub returned no content");
 
       if (signal.aborted || response.row.revision !== row.revision) throw reconnect();
-      await run((s) => s.cachePrune(row.owner_user_id, Buffer.byteLength(JSON.stringify(payload))));
+      const unchanged = response.status === 304 && previous?.payload && !read.prefetched;
+
+      if (!unchanged || performance.now() >= this.#nextExpirySweep) {
+        const reserve = unchanged ? 0 : Buffer.byteLength(JSON.stringify(payload));
+        await run((s) => s.cachePrune(row.owner_user_id, reserve));
+        this.#nextExpirySweep = performance.now() + 60_000;
+      }
 
       const saved = await run((s) => {
         read.checkFence?.();
         signal.throwIfAborted();
+        const etag = response.headers.get("etag") ?? previous?.etag ?? "";
+        const ttl = Math.max(read.ttl ?? 60_000, (Number(response.headers.get("x-poll-interval")) || 0) * 1000);
 
-        return s.cacheFinish(
-          row,
-          read.key,
-          lease,
-          payload,
-          response.headers.get("etag") ?? previous?.etag ?? "",
-          http.now(),
-          Math.max(read.ttl ?? 60_000, (Number(response.headers.get("x-poll-interval")) || 0) * 1000),
-          read.prefetched?.source,
-        );
+        // A 304 cannot grow the payload. Only renew the exact version that supplied its validator.
+        return unchanged && previous
+          ? s.cacheRevalidate(row, read.key, lease, previous.generation, { etag, now: http.now(), ttl })
+          : s.cacheFinish(row, read.key, lease, payload, etag, http.now(), ttl, read.prefetched?.source);
       });
 
       if (!saved.length) throw reconnect();
-      const committed = await this.cached(row, read.key);
+      committed = true;
+      const current = await this.cached(row, read.key);
 
-      if (!committed?.payload) throw reconnect();
+      if (!current?.payload) throw reconnect();
 
-      return committed;
+      return current;
     } finally {
       try {
-        await run((s) => s.cacheRelease(row, read.key, lease));
+        if (!committed) await run((s) => s.cacheRelease(row, read.key, lease));
       } finally {
         this.memory.wakeFill(fillKey);
       }

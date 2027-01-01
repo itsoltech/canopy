@@ -1,18 +1,8 @@
 import { isMessage, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { Code, ConnectError, type Interceptor } from "@connectrpc/connect";
 import { computerLink as link, ui, update, WorkerLinkService } from "@canopy/contracts";
-import { PgClient } from "@effect/sql-pg";
-import { Effect, Exit, Redacted, Scope } from "effect";
-import { Reactivity } from "effect/reactivity";
+import { requiredSqlitePath } from "../database-path.ts";
 import { SqliteRelocationGuard } from "./sqlite-relocation.ts";
-import { databaseUrl } from "@canopy/db/database-credentials";
-import {
-  relocationIdle,
-  relocationOperatorLock,
-  relocationRuntimeLock,
-  relocationShutdownLock,
-  relocationTable,
-} from "./relocation-fence.ts";
 
 const finishWork = new Set([
   "AnswerBotApproval",
@@ -35,29 +25,20 @@ const finishAgentWork = new Set(["answer", "interrupt_thread"]);
 
 export class StartupFenced extends Error {}
 
-/** This connection holds a session lock until the services and their database pool have shut down. */
+/** The guard holds the database lifecycle lease until the services and their connections have shut down. */
 export class RelocationRuntime {
   #closing = false;
   #ready = false;
   #operationId: string | undefined;
   #requests = 0;
-  #session: { scope: Scope.Closeable; client: Promise<PgClient.PgClient> } | undefined;
 
-  private constructor(
-    private readonly url: string,
-    private readonly sqlite?: SqliteRelocationGuard,
-  ) {}
+  private constructor(private readonly guard: SqliteRelocationGuard) {}
 
   static async open(env: NodeJS.ProcessEnv) {
-    const path = env["CANOPY_SQLITE_PATH"];
-
-    const relocation = path
-      ? new RelocationRuntime(path, SqliteRelocationGuard.open(path))
-      : new RelocationRuntime(databaseUrl(env));
+    const relocation = new RelocationRuntime(SqliteRelocationGuard.open(requiredSqlitePath(env)));
 
     try {
-      if (relocation.sqlite) relocation.assertSqliteUnfenced(relocation.sqlite);
-      else await relocation.client(true);
+      relocation.assertUnfenced();
       relocation.#ready = true;
 
       return relocation;
@@ -65,45 +46,6 @@ export class RelocationRuntime {
       await relocation.close();
       throw error;
     }
-  }
-
-  private async connect(scope: Scope.Closeable, startup: boolean) {
-    const sql = await Effect.runPromise(
-      PgClient.makeClient({
-        url: Redacted.make(this.url),
-        applicationName: "canopy-gateway-relocation-guard",
-        connectTimeout: "5 seconds",
-        startupParameters: { statement_timeout: "5s" },
-      }).pipe(Effect.provide(Reactivity.layer), Scope.provide(scope)),
-    );
-
-    const check = startup ? this.startupCheck(sql, false) : Effect.void;
-
-    await Effect.runPromise(
-      sql
-        .withTransaction(
-          Effect.gen(function* () {
-            // Restore and a first start against an empty DB must never pass their checks concurrently.
-            yield* sql`SELECT pg_advisory_xact_lock_shared(hashtextextended('canopy.gateway_migration.restore', 0))`;
-            yield* sql`SELECT pg_advisory_lock_shared(hashtextextended(${relocationRuntimeLock}, 0))`;
-            yield* check;
-          }),
-        )
-        .pipe(Effect.timeout("12 seconds")),
-    );
-
-    return sql;
-  }
-
-  private client(startup = false) {
-    if (this.#closing) throw new Error("The gateway relocation guard is closing");
-
-    if (!this.#session) {
-      const scope = Scope.makeUnsafe();
-      this.#session = { scope, client: this.connect(scope, startup) };
-    }
-
-    return this.#session.client;
   }
 
   get draining() {
@@ -121,7 +63,8 @@ export class RelocationRuntime {
   readonly interceptor: Interceptor = (next) => async (request) => {
     if (
       [WorkerLinkService.typeName, update.UpdateService.typeName].includes(request.service.typeName) ||
-      request.method === link.ComputerLinkService.method.connect
+      request.method === link.ComputerLinkService.method.connect ||
+      request.method === link.ComputerLinkService.method.connectPreview
     )
       return next(request);
     const release = this.admit(request.method);
@@ -175,54 +118,31 @@ export class RelocationRuntime {
     }
   }
 
-  private startupCheck(sql: PgClient.PgClient, requireSchema: boolean) {
-    return Effect.gen(function* () {
-      const [table] = yield* sql<{ exists: boolean }>`SELECT to_regclass(${relocationTable}) IS NOT NULL AS exists`;
-
-      if (!table?.exists) {
-        if (requireSchema) return yield* Effect.fail(new Error("Apply gateway database migration 0188 before startup"));
-
-        return;
-      }
-
-      const [fence] = yield* sql<{ state: string }>`SELECT state FROM public.gateway_relocation_fence`;
-
-      if (fence) return yield* Effect.fail(new StartupFenced("Gateway startup blocked by a relocation fence"));
-    });
-  }
-
-  private assertSqliteUnfenced(guard: SqliteRelocationGuard) {
-    if (guard.readFence().length) throw new StartupFenced("Gateway startup blocked by a relocation fence");
+  private assertUnfenced() {
+    if (this.guard.readFence().length) throw new StartupFenced("Gateway startup blocked by a relocation fence");
   }
 
   async assertReady(): Promise<void> {
-    if (!this.#ready) throw new Error("The gateway relocation guard is reconnecting");
-
-    if (this.sqlite) return this.assertSqliteUnfenced(this.sqlite);
-    const sql = await this.client();
-
-    await Effect.runPromise(this.startupCheck(sql, true));
+    if (!this.#ready) throw new Error("The gateway relocation guard is not ready");
+    this.assertUnfenced();
   }
 
-  private async readFence() {
-    if (this.sqlite) return this.sqlite.readFence();
-    const sql = await this.client();
+  private readFence() {
+    try {
+      return this.guard.readFence();
+    } catch {
+      // Admission stays closed until a later refresh reads the fence again.
+      this.#ready = false;
 
-    return Effect.runPromise(
-      sql<{ operation_id: string; state: string; idle: boolean }>`SELECT operation_id, state,
-        ${sql.literal(relocationIdle)} AS idle FROM public.gateway_relocation_fence`.pipe(Effect.timeout("6 seconds")),
-    );
+      return undefined;
+    }
   }
 
   async refresh(): Promise<boolean | undefined> {
-    const rows = await this.readFence().catch(async () => {
-      this.#ready = false;
-      await this.release();
+    if (this.#closing) return undefined;
+    const rows = this.readFence();
 
-      return undefined;
-    });
-
-    if (!rows || this.#closing) return undefined;
+    if (!rows) return undefined;
     const [row] = rows;
     this.#operationId = row?.operation_id;
     this.#ready = true;
@@ -233,42 +153,12 @@ export class RelocationRuntime {
   }
 
   async claimShutdown(): Promise<boolean> {
-    const id = this.#operationId;
-
-    if (!id) return false;
-
-    if (this.sqlite) return this.sqlite.claimShutdown(id);
-    const sql = await this.client();
-
-    return Effect.runPromise(
-      sql.withTransaction(
-        Effect.gen(function* () {
-          // An abort either removes the fence first or observes our claim while clearing it.
-          yield* sql`SELECT pg_advisory_xact_lock(hashtextextended(${relocationOperatorLock}, 0))`;
-
-          const [row] = yield* sql<{ idle: boolean }>`SELECT ${sql.literal(relocationIdle)} AS idle
-            FROM public.gateway_relocation_fence WHERE operation_id = ${id}::uuid AND state = 'draining'`;
-
-          if (!row?.idle) return false;
-          yield* sql`SELECT pg_advisory_lock_shared(hashtextextended(${relocationShutdownLock}, 0))`;
-
-          return true;
-        }),
-      ),
-    );
+    return this.#operationId !== undefined && this.guard.claimShutdown(this.#operationId);
   }
 
   async close() {
     if (this.#closing) return;
     this.#closing = true;
-    this.sqlite?.close();
-    await this.release();
-  }
-
-  private async release() {
-    const session = this.#session;
-    this.#session = undefined;
-
-    if (session) await Effect.runPromise(Scope.close(session.scope, Exit.void));
+    this.guard.close();
   }
 }

@@ -20,11 +20,18 @@ export function messengerHeader(direction: NonNullable<ChatMessageView["messenge
   const parts = label?.split(" · ") ?? [];
   const providerIndex = findProvider(parts, sent);
   const provider = parts[providerIndex];
-  const context = parts.filter((_, index) => index !== providerIndex).join(" · ");
   const title = sent ? `Sent to ${provider ?? "a channel"}` : `From ${provider ?? "a channel"}`;
 
-  const author =
-    !sent && providerIndex > 0 ? parts.slice(0, providerIndex).join(" · ").replace(authorId, "") : undefined;
+  const actor = !sent && providerIndex > 0 ? parts.slice(0, providerIndex).join(" · ") : undefined;
+  const author = actor?.replace(authorId, "");
+  const destination = parts.slice(providerIndex + 1);
+
+  if (provider && /^thread (?:thread:)?\d+(?:\.\d+)?$/.test(destination.at(-1) ?? "")) destination.pop();
+
+  if (actor && authorId.test(actor) && /^DM [\w.:-]+$/.test(destination.at(-1) ?? ""))
+    destination.splice(-1, 1, "Direct message");
+
+  const context = [author, ...destination].filter(Boolean).join(" · ");
 
   return { provider, context, title, author };
 }
@@ -38,4 +45,25 @@ export function messengerPreview(message: ChatMessageView) {
   if (files) return files === 1 ? "1 attachment" : `${files} attachments`;
 
   return links === 1 ? "1 link" : links ? `${links} links` : "";
+}
+
+/** One calendar label per group, even across a daylight saving change. */
+export function publicationDateLabel(at: Date, now: number): string {
+  const today = new Date(now);
+
+  if (at.toDateString() === today.toDateString()) return "Today";
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+
+  if (at.toDateString() === yesterday.toDateString()) return "Yesterday";
+
+  return at.toLocaleDateString("en", {
+    month: "short",
+    day: "numeric",
+    ...(at.getFullYear() === today.getFullYear() ? { weekday: "long" } : { year: "numeric" }),
+  });
+}
+
+/** Keep the version together when a release title wraps in a narrow conversation. */
+export function publicationVersion(preview: string): string | undefined {
+  return /(?:^| )(v?\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)$/.exec(preview)?.[1];
 }

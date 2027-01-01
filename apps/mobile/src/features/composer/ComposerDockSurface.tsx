@@ -1,3 +1,4 @@
+import type { PickerAnchor } from "../../ui/PickerPopover";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon } from "../../ui/Icon";
@@ -24,12 +25,12 @@ export function ComposerDockSurface({ children }: { children: ReactNode }) {
   );
 }
 
-export function ComposerEnvironment({ compact = false, children }: { compact?: boolean; children: ReactNode }) {
-  const { focused, holding } = useComposerMotion();
+export function ComposerEnvironment({ compact, children }: { compact: boolean; children: ReactNode }) {
+  const { holding } = useComposerMotion();
 
   return (
-    <ComposerFold open={!compact && !focused && !holding} expandedHeight={composerGeometry.environment}>
-      <View style={[styles.row, { minHeight: composerGeometry.environment, paddingHorizontal: 4, gap: 6 }]}>
+    <ComposerFold open={!compact && !holding} expandedHeight={composerGeometry.environment}>
+      <View style={[styles.row, { minHeight: composerGeometry.environment, paddingStart: 4, paddingEnd: 10, gap: 6 }]}>
         {children}
       </View>
     </ComposerFold>
@@ -37,6 +38,7 @@ export function ComposerEnvironment({ compact = false, children }: { compact?: b
 }
 
 export function ComposerWorkerButton({
+  ref,
   name,
   status,
   branch,
@@ -46,6 +48,7 @@ export function ComposerWorkerButton({
   label,
   onPress,
 }: {
+  ref?: PickerAnchor;
   name: string;
   status?: string | undefined;
   branch?: string | undefined;
@@ -59,6 +62,7 @@ export function ComposerWorkerButton({
 
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ busy: loading, disabled }}

@@ -61,6 +61,7 @@
           offline={away ?? ""}
           active
           location="window"
+          reportWindow={initial.reportWindow}
           bind:tool
           bind:target
           bind:fit

@@ -4,12 +4,12 @@ import { Provider, ui } from "@canopy/contracts";
 import { Code, ConnectError, createClient, type Client } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { AsyncChannel, startGrpcServer } from "@canopy/transport";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { BffOverview } from "../../apps/web/src/lib/server/bff-overview.ts";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 
-let gateway: TestGateway | undefined;
+let gateway: ScriptedTestGateway | undefined;
 
 afterEach(async () => {
   await gateway?.close();
@@ -212,8 +212,137 @@ test("materializes and replays an overview snapshot with many project thumbnails
   }
 });
 
-test.skipIf(!dockerAvailable)("shares one overview stream and serves materialized reads", async () => {
-  gateway = await startTestGateway();
+test("large linked snapshots before and after the baseline preserve real changes and skip legacy copies", async () => {
+  const nodeId = "b".repeat(64);
+  const imageBase64 = "A".repeat(18 * 1024);
+  const worker = create(ui.WorkerSchema, { id: qualifyId("worker", nodeId), nodeId });
+  const thread = create(ui.ThreadSchema, { id: qualifyId("thread", nodeId), nodeId, title: "Initial" });
+
+  const projects = Array.from({ length: 70 }, (_, index) =>
+    create(ui.ProjectSchema, { id: qualifyId("project-" + index, nodeId), nodeId, imageBase64 }),
+  );
+
+  const linked = create(ui.OverviewUpdateSchema, {
+    change: {
+      case: "computerSnapshot",
+      value: { nodeId, overview: { workers: [worker], projects }, threads: [thread] },
+    },
+  });
+
+  const local = create(ui.OverviewUpdateSchema, {
+    change: { case: "mobileSnapshot", value: { overview: { projects: [{ id: "local" }] }, settings: {} } },
+  });
+
+  const changed = create(ui.OverviewUpdateSchema, {
+    change: { case: "thread", value: { ...thread, title: "Changed" } },
+  });
+
+  const stopped = Promise.withResolvers<void>();
+
+  const server = await startGrpcServer({
+    routes: (router) =>
+      router.service(ui.GatewayService, {
+        async *watchOverview(_request, context) {
+          context.signal.addEventListener("abort", () => stopped.resolve(), { once: true });
+          yield linked;
+          yield create(ui.OverviewUpdateSchema, { change: { case: "worker", value: worker } });
+
+          for (const value of projects) yield create(ui.OverviewUpdateSchema, { change: { case: "project", value } });
+
+          yield create(ui.OverviewUpdateSchema, { change: { case: "thread", value: thread } });
+          yield changed;
+          yield local;
+          yield linked;
+          // A real update in place of an expected copy, followed by a return to the original value.
+          yield create(ui.OverviewUpdateSchema, { change: { case: "worker", value: { ...worker, online: true } } });
+          yield create(ui.OverviewUpdateSchema, { change: { case: "worker", value: worker } });
+          await stopped.promise;
+        },
+      }),
+  });
+
+  const bff = new BffOverview(createClient(ui.GatewayService, createGrpcTransport({ baseUrl: server.url })));
+  const abort = new AbortController();
+  const subscription = bff.subscribe([], abort.signal)[Symbol.asyncIterator]();
+
+  try {
+    expect((await subscription.next()).value?.change.case).toBe("mobileSnapshot");
+    expect((await subscription.next()).value?.change.case).toBe("computerSnapshot");
+    expect((await subscription.next()).value?.change).toMatchObject({ case: "thread", value: { title: "Changed" } });
+    expect((await subscription.next()).value?.change.case).toBe("computerSnapshot");
+
+    for (const online of [true, false])
+      expect((await subscription.next()).value?.change).toMatchObject({ case: "worker", value: { online } });
+
+    const overview = await bff.overview();
+    expect(overview.projects.map((project) => project.id)).toEqual(["local", ...projects.map((project) => project.id)]);
+    expect(overview.workers[0]?.online).toBe(false);
+    expect(bff.revision).toBe(0);
+  } finally {
+    abort.abort();
+    stopped.resolve();
+    await subscription.return?.();
+    bff.close();
+    await server.close();
+  }
+});
+
+test("BFF sidebar releases an archived family and replays previous agents after a cold restore", async () => {
+  const gw = await startScriptedSqliteTestGateway();
+  let bff = new BffOverview(gw.api);
+
+  try {
+    const projectId = (await gw.api.createProject({ name: "Archive" })).project!.id;
+
+    const workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo/archive" }))
+      .workspace!.id;
+
+    const start = async (parentThreadId = "") => {
+      const thread = (await gw.api.createThread({ projectId, workspaceId, provider: Provider.CODEX, parentThreadId }))
+        .thread!;
+
+      const ready = await eventually(
+        () => gw.api.getThread({ threadId: thread.id }),
+        (response) => response.thread?.status === "idle",
+      );
+
+      expect(ready.thread?.status).toBe("idle");
+
+      return thread.id;
+    };
+
+    const parent = await start();
+    const previous = await start(parent);
+    const active = await start(parent);
+    const family = [parent, previous, active].sort();
+    const visible = async () => (await bff.threads(projectId)).threads.map((t) => t.id).sort();
+    expect(await visible()).toEqual(family);
+    await gw.api.setThreadArchived({ threadId: previous, archived: true });
+    expect(
+      (
+        await eventually(
+          () => bff.thread(previous),
+          (t) => t?.status === "archived",
+        )
+      )?.archivedBy,
+    ).toBe("user");
+    await gw.api.setThreadArchived({ threadId: parent, archived: true });
+    expect(await eventually(visible, (ids) => ids.length === 0)).toEqual([]);
+    bff.close();
+    bff = new BffOverview(gw.api);
+    expect(await visible()).toEqual([]);
+    await gw.api.setThreadArchived({ threadId: parent, archived: false });
+    expect(await eventually(visible, (ids) => ids.length === 3)).toEqual(family);
+    expect(bff.currentThread(previous)?.status).toBe("archived");
+    expect(bff.currentThread(active)?.status).toBe("idle");
+  } finally {
+    bff.close();
+    await gw.close();
+  }
+}, 30_000);
+
+test("shares one overview stream and serves materialized reads", async () => {
+  gateway = await startScriptedSqliteTestGateway();
   let watchCalls = 0;
 
   const watchOverview = (...args: Parameters<Client<typeof ui.GatewayService>["watchOverview"]>) => {
@@ -289,8 +418,8 @@ test.skipIf(!dockerAvailable)("shares one overview stream and serves materialize
   }
 });
 
-test.skipIf(!dockerAvailable)("reconnect reads fresh gateway state and close fences a delayed old stream", async () => {
-  const gw = await startTestGateway();
+test("reconnect reads fresh gateway state and close fences a delayed old stream", async () => {
+  const gw = await startScriptedSqliteTestGateway();
   gateway = gw;
   const project = (await gw.api.createProject({ name: "Reconnect" })).project!;
 
@@ -392,8 +521,8 @@ test.skipIf(!dockerAvailable)("reconnect reads fresh gateway state and close fen
   }
 });
 
-test.skipIf(!dockerAvailable)("authenticated linked snapshots prune revoked rows and shared workspaces", async () => {
-  const gw = await startTestGateway();
+test("authenticated linked snapshots prune revoked rows and shared workspaces", async () => {
+  const gw = await startScriptedSqliteTestGateway();
   gateway = gw;
   const project = (await gw.api.createProject({ name: "Local project" })).project!;
 
@@ -406,6 +535,7 @@ test.skipIf(!dockerAvailable)("authenticated linked snapshots prune revoked rows
   const remoteWorker = qualifyId(crypto.randomUUID(), nodeId);
   const remoteProject = qualifyId(crypto.randomUUID(), nodeId);
   const remoteThread = qualifyId(crypto.randomUUID(), nodeId);
+  const previous = qualifyId(crypto.randomUUID(), nodeId);
   const remoteWorkspace = qualifyId(crypto.randomUUID(), nodeId);
 
   const snapshot = create(ui.OverviewUpdateSchema, {
@@ -442,6 +572,23 @@ test.skipIf(!dockerAvailable)("authenticated linked snapshots prune revoked rows
     await bff.overview();
     publish();
     expect((await eventually(() => bff.thread(remoteThread), Boolean))?.id).toBe(remoteThread);
+    // A linked child can precede its parent on another computer, but cannot outlive revocation.
+    gw.core.hub.publishOverview(
+      create(ui.OverviewUpdateSchema, {
+        change: {
+          case: "thread",
+          value: {
+            nodeId,
+            id: previous,
+            projectId: remoteProject,
+            kind: ui.ThreadKind.SIDE,
+            parentThreadId: crypto.randomUUID(),
+            status: "archived",
+          },
+        },
+      }),
+    );
+    expect((await eventually(() => bff.thread(previous), Boolean))?.id).toBe(previous);
     expect(
       (await bff.overview()).projects.find((row) => row.id === project.id)?.workspaces.map((row) => row.id),
     ).toEqual([workspace.id, remoteWorkspace]);
@@ -456,6 +603,7 @@ test.skipIf(!dockerAvailable)("authenticated linked snapshots prune revoked rows
         (row) => !row,
       ),
     ).toBeUndefined();
+    expect(bff.currentThread(previous)).toBeUndefined();
     expect((await bff.overview()).workers.some((row) => row.id === remoteWorker)).toBe(false);
     expect((await bff.overview()).projects.some((row) => row.id === remoteProject)).toBe(false);
     expect(
@@ -478,64 +626,60 @@ test.skipIf(!dockerAvailable)("authenticated linked snapshots prune revoked rows
   }
 });
 
-test.skipIf(!dockerAvailable)(
-  "head unions reopen only a bounded head stream, never WatchOverview",
-  async () => {
-    const gw = await startTestGateway();
-    gateway = gw;
-    const overviewRequests: string[][] = [];
-    const headRequests: string[][] = [];
+test("head unions reopen only a bounded head stream, never WatchOverview", async () => {
+  const gw = await startScriptedSqliteTestGateway();
+  gateway = gw;
+  const overviewRequests: string[][] = [];
+  const headRequests: string[][] = [];
 
-    async function* watchOverview(...args: Parameters<Client<typeof ui.GatewayService>["watchOverview"]>) {
-      overviewRequests.push([...(args[0].threadHeadIds ?? [])]);
-      yield* gw.api.watchOverview(...args);
-    }
+  async function* watchOverview(...args: Parameters<Client<typeof ui.GatewayService>["watchOverview"]>) {
+    overviewRequests.push([...(args[0].threadHeadIds ?? [])]);
+    yield* gw.api.watchOverview(...args);
+  }
 
-    function watchThreadHeads(...args: Parameters<Client<typeof ui.GatewayService>["watchThreadHeads"]>) {
-      headRequests.push([...(args[0].threadIds ?? [])]);
+  function watchThreadHeads(...args: Parameters<Client<typeof ui.GatewayService>["watchThreadHeads"]>) {
+    headRequests.push([...(args[0].threadIds ?? [])]);
 
-      return gw.api.watchThreadHeads(...args);
-    }
+    return gw.api.watchThreadHeads(...args);
+  }
 
-    const bff = new BffOverview({ ...gw.api, watchOverview, watchThreadHeads });
-    const abort = new AbortController();
-    const firstHeads = Array.from({ length: 32 }, () => crypto.randomUUID()).sort();
-    const secondHeads = Array.from({ length: 32 }, () => crypto.randomUUID());
+  const bff = new BffOverview({ ...gw.api, watchOverview, watchThreadHeads });
+  const abort = new AbortController();
+  const firstHeads = Array.from({ length: 32 }, () => crypto.randomUUID()).sort();
+  const secondHeads = Array.from({ length: 32 }, () => crypto.randomUUID());
 
-    try {
-      const first = bff.subscribe(firstHeads, abort.signal)[Symbol.asyncIterator]();
-      expect((await first.next()).value?.change.case).toBe("mobileSnapshot");
-      const second = bff.subscribe(secondHeads, abort.signal)[Symbol.asyncIterator]();
-      expect((await second.next()).value?.change.case).toBe("mobileSnapshot");
-      const third = bff.subscribe(firstHeads, abort.signal)[Symbol.asyncIterator]();
-      expect((await third.next()).value?.change.case).toBe("mobileSnapshot");
-      const project = (await gw.api.createProject({ name: "Union settled" })).project!;
-      await eventually(
-        () => bff.overview(),
-        (current) => current.projects.some((row) => row.id === project.id),
-      );
-      expect(overviewRequests).toEqual([[]]);
-      expect(headRequests).toHaveLength(2);
-      expect(headRequests.every((heads) => heads.length === 32)).toBe(true);
-      await third.return?.();
-      await gw.api.renameProject({ projectId: project.id, name: "Same union" });
-      await eventually(
-        () => bff.overview(),
-        (current) => current.projects.some((row) => row.name === "Same union"),
-      );
-      expect(headRequests).toHaveLength(2);
-      await second.return?.();
-      await eventually(
-        async () => headRequests.length,
-        (count) => count === 3,
-      );
-      expect(headRequests.at(-1)).toEqual(firstHeads);
-      expect(overviewRequests).toEqual([[]]);
-      expect(bff.revision).toBe(0);
-    } finally {
-      abort.abort();
-      bff.close();
-    }
-  },
-  20_000,
-);
+  try {
+    const first = bff.subscribe(firstHeads, abort.signal)[Symbol.asyncIterator]();
+    expect((await first.next()).value?.change.case).toBe("mobileSnapshot");
+    const second = bff.subscribe(secondHeads, abort.signal)[Symbol.asyncIterator]();
+    expect((await second.next()).value?.change.case).toBe("mobileSnapshot");
+    const third = bff.subscribe(firstHeads, abort.signal)[Symbol.asyncIterator]();
+    expect((await third.next()).value?.change.case).toBe("mobileSnapshot");
+    const project = (await gw.api.createProject({ name: "Union settled" })).project!;
+    await eventually(
+      () => bff.overview(),
+      (current) => current.projects.some((row) => row.id === project.id),
+    );
+    expect(overviewRequests).toEqual([[]]);
+    expect(headRequests).toHaveLength(2);
+    expect(headRequests.every((heads) => heads.length === 32)).toBe(true);
+    await third.return?.();
+    await gw.api.renameProject({ projectId: project.id, name: "Same union" });
+    await eventually(
+      () => bff.overview(),
+      (current) => current.projects.some((row) => row.name === "Same union"),
+    );
+    expect(headRequests).toHaveLength(2);
+    await second.return?.();
+    await eventually(
+      async () => headRequests.length,
+      (count) => count === 3,
+    );
+    expect(headRequests.at(-1)).toEqual(firstHeads);
+    expect(overviewRequests).toEqual([[]]);
+    expect(bff.revision).toBe(0);
+  } finally {
+    abort.abort();
+    bff.close();
+  }
+}, 20_000);

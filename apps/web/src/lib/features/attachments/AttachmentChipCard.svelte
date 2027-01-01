@@ -16,12 +16,14 @@
     file,
     attachment,
     anchor,
+    onretry,
     onremove,
   }: {
     open?: boolean;
     file: DraftFile | undefined;
     attachment?: ui.Attachment | undefined;
     anchor: HTMLElement | undefined;
+    onretry?: (() => void) | undefined;
     onremove?: (() => void) | undefined;
   } = $props();
 
@@ -56,12 +58,21 @@
           {detail}
         </p>
       </div>
-      <div class="flex justify-end">
+      <div class="flex flex-wrap justify-end gap-2">
         {#if attachment}<a
             class="rounded-md px-2 py-1 text-sm/5 focus-ring hover:bg-zinc-950/5 dark:hover:bg-white/5 desktop:cursor-default"
             href={attachmentUrl(attachment, "download")}
             download={attachment.name}>Download</a
           >{/if}
+        {#if onretry}
+          <Button
+            size="sm"
+            onclick={() => {
+              open = false;
+              onretry?.();
+            }}>Retry upload</Button
+          >
+        {/if}
         {#if onremove}
           <Button
             variant="ghost"

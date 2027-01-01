@@ -6,7 +6,7 @@ import type { ThreadEventInit } from "../../journal/index.ts";
 /** v1 anonymous chunks form contiguous messages. v2 upserts and chunks may interleave by message ID. */
 export class AcpMessages {
   readonly #named = new Map<string, Item>();
-  #anonymous: Item | undefined;
+  #contiguous: { item: Item; messageId: string | undefined } | undefined;
   #lastAgentMessage: Item | undefined;
   #replyItem: Item | undefined;
   #sequence = 0;
@@ -59,19 +59,35 @@ export class AcpMessages {
         ? "reasoning"
         : "agentMessage";
 
-    const key = update.messageId === undefined ? undefined : JSON.stringify([kind, update.messageId]);
-    let item = key === undefined ? this.#anonymous : this.#named.get(key);
     const events: ThreadEventInit[] = [];
+    const { messageId } = update;
+    // agy sends IDs on sequential v1 thoughts. Only adjacent chunks with the same ID belong together.
+    const sequentialThoughts = this.provider === "antigravity";
 
-    if (item?.content.case !== kind) {
-      if (key === undefined) events.push(...this.flush());
+    const key =
+      messageId === undefined || (sequentialThoughts && kind === "reasoning")
+        ? undefined
+        : JSON.stringify([kind, messageId]);
+
+    const current = this.#contiguous;
+
+    if (
+      current &&
+      (key === undefined || (sequentialThoughts && current.item.content.case === "reasoning")) &&
+      (current.item.content.case !== kind || current.messageId !== messageId)
+    )
+      events.push(...this.flush());
+
+    let item = key === undefined ? this.#contiguous?.item : this.#named.get(key);
+
+    if (!item) {
       item = create(ItemSchema, {
         itemId: `${turnId}:${this.provider}:${++this.#sequence}`,
         status: ItemStatus.IN_PROGRESS,
         content: kind === "reasoning" ? { case: "reasoning", value: {} } : { case: "agentMessage", value: {} },
       });
 
-      if (key === undefined) this.#anonymous = item;
+      if (key === undefined) this.#contiguous = { item, messageId };
       else this.#named.set(key, item);
 
       if (!snapshot)
@@ -105,9 +121,9 @@ export class AcpMessages {
   }
 
   flush(status = ItemStatus.COMPLETED): ThreadEventInit[] {
-    if (!this.#anonymous) return [];
-    const item = this.#anonymous;
-    this.#anonymous = undefined;
+    if (!this.#contiguous) return [];
+    const { item } = this.#contiguous;
+    this.#contiguous = undefined;
     item.status = status;
 
     return [{ turnId: this.turnId, body: { case: "itemCompleted", value: { item } } }];

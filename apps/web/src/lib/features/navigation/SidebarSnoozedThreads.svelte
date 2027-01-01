@@ -22,12 +22,7 @@
   } = $props();
 
   const overview = useOverview();
-  let searchOpen = $state(true);
-  const expanded = $derived(searching ? searchOpen : devicePreferences.view.snoozedThreadsExpanded);
-
-  $effect(() => {
-    if (!searching) searchOpen = true;
-  });
+  const expanded = $derived(devicePreferences.view.snoozedThreadsExpanded);
 </script>
 
 {#if threads.length}
@@ -35,10 +30,8 @@
     <SidebarThreadDisclosure
       label="Snoozed ({threads.length})"
       {expanded}
-      ontoggle={() => {
-        if (searching) searchOpen = !searchOpen;
-        else devicePreferences.setView({ snoozedThreadsExpanded: !expanded });
-      }}
+      {searching}
+      ontoggle={() => devicePreferences.setView({ snoozedThreadsExpanded: !expanded })}
     >
       <ul role="list" aria-label="Snoozed threads" class="grid min-w-0 grid-cols-1 gap-0.5">
         {#each threads as thread (thread.id)}

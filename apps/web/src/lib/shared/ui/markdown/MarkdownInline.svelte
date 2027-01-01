@@ -7,7 +7,7 @@
   import { splitSentinels, useInlineElements } from "./inline-elements.ts";
   import { useFileLinks } from "./file-links.ts";
   import { fileLinkHrefOf, filePathOf } from "./file-paths.ts";
-  import InlineLink from "../InlineLink.svelte";
+  import MarkdownLink from "./MarkdownLink.svelte";
   import MarkdownHtml from "./MarkdownHtml.svelte";
   import MarkdownImage from "./MarkdownImage.svelte";
   import { imageFilePathOf } from "@canopy/domain/file-references";
@@ -61,13 +61,7 @@
         ><MarkdownInline tokens={link.tokens} {revealProse} /></MarkdownFileLink
       >
     {:else if href}
-      <InlineLink
-        {href}
-        target="_blank"
-        rel="noopener noreferrer nofollow"
-        class="font-medium text-sky-700 underline decoration-sky-700/30 underline-offset-2 hover:decoration-sky-700 dark:text-sky-400 dark:decoration-sky-400/30 dark:hover:decoration-sky-400"
-        ><MarkdownInline tokens={link.tokens} {revealProse} /></InlineLink
-      >
+      <MarkdownLink {href}><MarkdownInline tokens={link.tokens} {revealProse} /></MarkdownLink>
     {:else}
       <MarkdownInline tokens={link.tokens} {revealProse} />
     {/if}

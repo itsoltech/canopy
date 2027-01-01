@@ -1,0 +1,138 @@
+() => {
+  // Remotion mounts and reports scenes that are not on screen only when something follows React's commits.
+  // The Studio does that in development. A render bundle does not include it, so this does the same here.
+  const roots = new Map();
+  const changed = new Set();
+
+  /** Fibers that kept their children keep their part of the tree, so a commit costs only what it changed. */
+  const read = (fiber, previous) => {
+    const metadata = fiber.memoizedProps?._remotionCommitMetadata ?? null;
+    const own = metadata?.type.endsWith("-manager") ? [metadata] : [];
+
+    if (previous && previous.child === fiber.child)
+      return { ...previous, fiber, metadata, managers: [...own, ...previous.below], used: !!metadata || previous.inner };
+
+    const before = new Map(previous?.children.map((entry) => [entry.fiber, entry]));
+    const children = [];
+
+    for (let child = fiber.child; child; child = child.sibling)
+      children.push(read(child, before.get(child) ?? before.get(child.alternate)));
+
+    const inner = children.some((child) => child.used);
+    const below = children.flatMap((child) => child.managers);
+
+    return {
+      fiber,
+      child: fiber.child,
+      children,
+      metadata,
+      below,
+      inner,
+      managers: [...own, ...below],
+      used: !!metadata || inner,
+    };
+  };
+
+  const collect = (root) => {
+    const managers = new Map(root.tree.managers.map((metadata) => [metadata.id, { metadata, items: [] }]));
+
+    const visit = (entry, sequences, compositions) => {
+      if (!entry.used) return;
+      const { metadata } = entry;
+      const type = metadata?.type;
+      const nextSequences = type === "sequence-manager" ? managers.get(metadata.id) : sequences;
+      const nextCompositions = type === "composition-manager" ? managers.get(metadata.id) : compositions;
+
+      if (type === "sequence") sequences?.items.push(metadata);
+
+      if (type === "composition" || type === "folder") compositions?.items.push(metadata);
+
+      for (const child of entry.children) visit(child, nextSequences, nextCompositions);
+    };
+
+    visit(root.tree);
+
+    return managers;
+  };
+
+  const report = ({ type, onCommit }, items) => {
+    if (type === "sequence-manager")
+      onCommit?.(
+        items.flatMap(({ value }) => (value === null ? [] : [value])),
+        items.map(({ id }) => id),
+      );
+    else
+      onCommit?.({
+        compositions: items.flatMap((item) => (item.type === "composition" ? [item.value] : [])),
+        folders: items.flatMap((item) => (item.type === "folder" ? [item.value] : [])),
+        orderIds: items.map((item) => `${item.type}:${item.id}`),
+      });
+  };
+
+  const same = (a, b) => a?.length === b.length && b.every((item, index) => item === a[index]);
+
+  const publish = (root) => {
+    changed.delete(root);
+    const managers = collect(root);
+
+    for (const [id, { metadata, items }] of managers) {
+      const last = root.reported.get(id);
+
+      if (last?.metadata.onCommit !== metadata.onCommit || !same(last.items, items)) report(metadata, items);
+    }
+
+    for (const [id, { metadata }] of root.reported) if (!managers.has(id)) report(metadata, []);
+    root.reported = managers;
+  };
+
+  const fail = () => {
+    hook[Symbol.for("remotion.commit-registration-observer-failed")] = true;
+    window.dispatchEvent(new CustomEvent("remotion:commit-registration-error"));
+  };
+
+  const hook = {
+    supportsFiber: true,
+    renderers: new Map(),
+    checkDCE() {},
+    inject: () => 1,
+    onCommitFiberUnmount() {},
+    onPostCommitFiberRoot() {},
+    onScheduleFiberRoot() {},
+    onCommitFiberRoot(_renderer, fiberRoot) {
+      try {
+        const root = roots.get(fiberRoot) ?? { reported: new Map() };
+        roots.set(fiberRoot, root);
+        root.tree = read(fiberRoot.current, root.tree);
+        const { managers } = root.tree;
+        changed.add(root);
+
+        // A new registry gives up on commits unless it hears of its first one now. The rest waits for flush().
+        if (
+          managers.length !== root.reported.size ||
+          managers.some(({ id, onCommit }) => root.reported.get(id)?.metadata.onCommit !== onCommit)
+        )
+          publish(root);
+
+        if (!root.tree.children.length) roots.delete(fiberRoot);
+      } catch {
+        fail();
+      }
+    },
+    [Symbol.for("remotion.commit-order-observer-installed")]: true,
+  };
+
+  Object.defineProperty(window, "__REACT_DEVTOOLS_GLOBAL_HOOK__", { configurable: true, writable: true, value: hook });
+
+  return {
+    /** What React shows now. */
+    roots: () => [...roots.keys()],
+    /** Hands over what changed since the last call. Doing it once per read keeps large timelines fast. */
+    flush() {
+      try {
+        for (const root of changed) publish(root);
+      } catch {
+        fail();
+      }
+    },
+  };
+}

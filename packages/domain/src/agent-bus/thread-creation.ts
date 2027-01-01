@@ -112,6 +112,18 @@ export const SpawnThread = Schema.Struct({
 });
 
 export const StartThread = Schema.Struct({
+  pool_id: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(200)).annotate({
+      description:
+        "A worker_pools ID from list_agents. Uses the current project and the pool’s source and provider. Omit other placement, provider, model, effort, speed and permission_mode fields. Use only for authorized work. The worker may incur charges.",
+    }),
+  ),
+  git_branch: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(255)).annotate({
+      description:
+        "Only with an SSH pool_id. Choose an exact name from its branches in list_agents. If omitted, the project’s saved branch must be allowed.",
+    }),
+  ),
   project: Schema.optionalKey(ProjectSelector),
   worker: Schema.optionalKey(WorkerSelector),
   workspace: Schema.optionalKey(

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, fromBinary } from "@bufbuild/protobuf";
-import { AgentToolCallSchema, CommandSchema, Provider } from "@canopy/contracts";
+import { AgentToolCallSchema, type AgentToolResult, CommandSchema, Provider } from "@canopy/contracts";
 import { Schema } from "effect";
 import type { JsonObject } from "@canopy/domain";
 import { discordChannel, discordMessengerFixture, discordToken } from "./support/discord-messenger.ts";
@@ -87,9 +87,44 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
       Boolean,
     );
 
-    if (!card) throw new Error("Expected a pending Telegram post approval");
+    if (!card) throw new Error("Expected a pending messenger approval");
 
     return card;
+  }
+
+  async function approvePending(botId: string) {
+    const card = await pending(botId);
+    await f.gw.api.answerBotApproval({ approvalId: card.id, approve: true });
+  }
+
+  function receipt(reply: AgentToolResult) {
+    expect(reply.isError).toBe(false);
+
+    return Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(reply.content);
+  }
+
+  function toolInvoker(botId: string, turnId: string) {
+    return (toolName: string, args: JsonObject, callId: string = crypto.randomUUID()) => {
+      const argumentsJson = JSON.stringify(args);
+      const call = create(AgentToolCallSchema, { callId, botId, threadId: botId, turnId, toolName, argumentsJson });
+
+      return f.gw.core.bots.harnessTools.handle(call, f.workerId);
+    };
+  }
+
+  async function page(botId: string, cursor = "", beforeSeq = 0n) {
+    const abort = new AbortController();
+
+    try {
+      for await (const chat of f.gw.api.watchBotConversation(
+        { botId, incremental: true, cursor, beforeSeq, pageSize: 5 },
+        { signal: abort.signal, timeoutMs: 5000 },
+      ))
+        return chat;
+      throw new Error("Missing bot conversation");
+    } finally {
+      abort.abort();
+    }
   }
 
   test("a Canopy file becomes a standalone Telegram document and stays available on the following turn", async () => {
@@ -200,13 +235,18 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
     const rule = card.ruleOptions[0]!;
     await api.answerBotApproval({ approvalId: card.id, approve: true, ruleOptionId: rule.id });
     await f.settled(botId);
-    expect((await f.read(botId)).messages.filter((m) => m.recipientId === "channel")).toMatchObject([
+    const initial = await page(botId);
+    const replies = initial.messages.filter((m) => m.recipientId === "channel");
+    expect(replies).toMatchObject([
       {
         senderId: botId,
         text: message,
         messengerLabel: "Telegram · Team Telegram · channel -100200 · thread 41",
+        messengerPost: { accountName: "Team Telegram", approvalId: "" },
       },
     ]);
+    const thread = replies[0]!.messengerPost!.destinationKey;
+    expect(thread).toMatch(/^[a-f0-9]{64}$/);
     expect(telegram.sent).toHaveLength(before + 1);
     const sent = telegram.sent[before]!;
     expect(sent).toMatchObject({ method: "sendMessage", chat_id: channel, text: message });
@@ -223,11 +263,30 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
     ]);
 
     const fullMessage = "x".repeat(4096);
-    await post(fullMessage);
-    expect((await f.settled(botId)).approvals.at(-1)?.allowedByRule?.id).toBe(rule.id);
+    const top = await post(fullMessage);
+    await f.settled(botId);
+    const delta = await page(botId, initial.cursor);
+    expect(delta.delta).toBe(true);
+    const automatic = delta.approvals.find((a) => a.turnId === top.turnId)!;
+    expect(automatic.allowedByRule?.id).toBe(rule.id);
+    const published = delta.messages.find((m) => m.recipientId === "channel")!.messengerPost!;
+    expect(published.approvalId).toBe(automatic.id);
+    expect(published.destinationKey).not.toBe(thread);
     expect(telegram.sent).toHaveLength(before + 2);
     expect(telegram.sent.at(-1)).toMatchObject({ chat_id: channel, text: fullMessage });
     expect(telegram.sent.at(-1)).not.toHaveProperty("reply_parameters");
+
+    const again = await post(message, channel, "41");
+    await f.settled(botId);
+    const latest = await page(botId);
+    const repeated = latest.messages.findLast((m) => m.recipientId === "channel")!.messengerPost!;
+    expect(repeated.destinationKey).toBe(thread);
+    expect(repeated.approvalId).toBe(latest.approvals.find((a) => a.turnId === again.turnId)!.id);
+    const earlier = await page(botId, latest.cursor, replies[0]!.seq + 1n);
+    expect(earlier.messages.at(-1)?.messengerPost).toEqual(replies[0]!.messengerPost);
+    const legacy = await page(botId, latest.cursor.replace(/:routine-activity-v\d+:/, ":routine-activity-v2:"));
+    expect(legacy.delta).toBe(false);
+    expect(legacy.messages.findLast((m) => m.recipientId === "channel")?.messengerPost).toEqual(repeated);
 
     await post("Post the schedule", otherChannel);
     const other = await pending(botId);
@@ -235,12 +294,13 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
     await api.deleteBotMessengerRoute({ routeId: route.id });
     await api.answerBotApproval({ approvalId: other.id, approve: true });
     expect((await f.settled(botId)).messages.at(-1)?.text).toMatch(/subscription/i);
-    expect(telegram.sent).toHaveLength(before + 2);
+    expect(telegram.sent).toHaveLength(before + 3);
   }, 30_000);
 
   test("replaying a tool call preserves Telegram's refusal or uncertain result without posting again", async () => {
     const { botId } = await subscribe();
     const { turnId } = await f.send(botId, "HOLD:telegram-delivery");
+    const invoke = toolInvoker(botId, turnId);
 
     try {
       expect(
@@ -257,25 +317,12 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
       ] as const) {
         const before = telegram.sent.length;
 
-        const call = create(AgentToolCallSchema, {
-          callId: crypto.randomUUID(),
-          botId,
-          threadId: botId,
-          turnId,
-          toolName,
-          argumentsJson: JSON.stringify({
-            account_id: accountId,
-            channel,
-            reply_to: "41",
-            message: "Thanks for reporting.",
-          }),
-        });
-
-        const send = () => f.gw.core.bots.harnessTools.handle(call, f.workerId);
+        const callId = crypto.randomUUID();
+        const args = { account_id: accountId, channel, reply_to: "41", message: "Thanks for reporting." };
+        const send = () => invoke(toolName, args, callId);
         telegram.refuseNextSend(status, description);
         const sending = send();
-        const card = await pending(botId);
-        await f.gw.api.answerBotApproval({ approvalId: card.id, approve: true });
+        await approvePending(botId);
         const result = await sending;
         expect(result).toMatchObject({ isError: true, content: expect.stringMatching(expected) });
         expect(await send()).toMatchObject({ isError: true, content: result.content });
@@ -380,13 +427,7 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
         content: expect.stringMatching(/unknown field attachment_ids/),
       });
       expect((await invoke("skip_slack_reply", {})).isError).toBe(false);
-      await f.release(label);
-      expect(
-        await eventually(
-          () => f.query("SELECT id FROM bot_turns WHERE id=$1 AND status='completed'", [turnId]),
-          (rows) => rows.length === 1,
-        ),
-      ).toHaveLength(1);
+      await finishTurn(label, turnId);
       expect(await f.query("SELECT id FROM messenger_outbound WHERE turn_id=$1", [turnId])).toEqual([]);
       expect(await ownerMessages()).toHaveLength(1);
       expect(telegram.sent).toHaveLength(sentBefore);
@@ -395,6 +436,12 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
       await core.messengers.stop();
     }
   }, 30_000);
+
+  async function finishTurn(label: string, turnId: string) {
+    await f.release(label);
+    const completed = () => f.query("SELECT id FROM bot_turns WHERE id=$1 AND status='completed'", [turnId]);
+    expect(await eventually(completed, (rows) => rows.length === 1)).toHaveLength(1);
+  }
 
   async function externalCalls(botId: string, label: string) {
     const [turn] = await eventually(
@@ -414,18 +461,7 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
 
     expect(turn).toBeDefined();
 
-    const invoke = (toolName: string, args: JsonObject, callId: string = crypto.randomUUID()) =>
-      f.gw.core.bots.harnessTools.handle(
-        create(AgentToolCallSchema, {
-          callId,
-          botId,
-          threadId: botId,
-          turnId: turn!.id,
-          toolName,
-          argumentsJson: JSON.stringify(args),
-        }),
-        f.workerId,
-      );
+    const invoke = toolInvoker(botId, turn!.id);
 
     const files = async () => {
       const reply = await invoke("list_attachments", {});
@@ -511,8 +547,7 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
       const retry = () => invoke(post, retryArgs, replayId);
       slack.respondToNextShare(Response.json({ ok: true, files: [] }));
       const uncertain = retry();
-      const second = await pending(bot.id);
-      await api.answerBotApproval({ approvalId: second.id, approve: true });
+      await approvePending(bot.id);
       const result = await uncertain;
       expect(result).toMatchObject({ isError: true, content: expect.stringMatching(/could not be confirmed/i) });
       expect(await retry()).toMatchObject({ isError: true, content: result.content });
@@ -527,8 +562,7 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
       const withheld = invoke(post, args);
 
       try {
-        const third = await pending(bot.id);
-        await api.answerBotApproval({ approvalId: third.id, approve: true });
+        await approvePending(bot.id);
         expect(
           await eventually(
             async () => slack.uploads.size,
@@ -553,7 +587,60 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
     }
   }, 30_000);
 
-  test("a Telegram participant can request an approved Discord reply and deliberately message the owner", async () => {
+  async function editDiscordPost(botId: string, discordAccount: string, invoke: ReturnType<typeof toolInvoker>) {
+    const target = { account_id: discordAccount, channel: discordChannel };
+    const message = "Build pending\nRelease pending\nOwner <@200000000000000042>";
+    const messageId = "300000000000000003";
+    const before = discord.sent.length;
+    discord.respondToNextSend(Response.json({ id: messageId, channel_id: discordChannel }));
+    const post = await invoke("post_discord_message", { ...target, message });
+    expect(receipt(post)).toMatchObject({ message_id: messageId, version: 1 });
+
+    const address = { ...target, message_id: messageId };
+
+    async function edit(expected_version: number, find: string, replace: string) {
+      const callId = crypto.randomUUID();
+      const args = { ...address, expected_version, find, replace };
+      const request = () => invoke("edit_discord_message", args, callId);
+      const previous = discord.edited.length;
+      const editing = request();
+      const card = await pending(botId);
+      expect(discord.edited).toHaveLength(previous);
+      await f.gw.api.answerBotApproval({ approvalId: card.id, approve: true });
+      const result = await editing;
+      expect(await request()).toMatchObject({ isError: result.isError, content: result.content });
+
+      return result;
+    }
+
+    const first = await edit(1, "Build pending", "Build done");
+    expect(receipt(first)).toMatchObject({ message_id: messageId, version: 2 });
+    // A nearby snowflake rounds to the same JS number, but cannot confirm this edit.
+    discord.respondToNextSend(Response.json({ id: "300000000000000004", channel_id: discordChannel }));
+    expect(await edit(2, "Release pending", "Release done")).toMatchObject({
+      isError: true,
+      content: expect.stringMatching(/delivery could not be confirmed/i),
+    });
+    const retry = { ...address, expected_version: 2, find: "Release pending", replace: "Release done" };
+    expect(await invoke("edit_discord_message", retry)).toMatchObject({
+      isError: true,
+      content: expect.stringMatching(/pending or unconfirmed/i),
+    });
+    expect(discord.sent).toHaveLength(before + 1);
+
+    const patch = (content: string) => ({
+      channel: discordChannel,
+      messageId,
+      body: { content, allowed_mentions: { parse: [] } },
+    });
+
+    expect(discord.edited).toEqual([
+      patch("Build done\nRelease pending\nOwner <@200000000000000042>"),
+      patch("Build done\nRelease done\nOwner <@200000000000000042>"),
+    ]);
+  }
+
+  test("a Telegram participant can request approved Discord posts and edits and message the owner", async () => {
     const { api, core } = f.gw;
     const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");
 
@@ -566,13 +653,7 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
     const discordAccount = account!.id;
 
     const { route } = await api.saveBotMessengerRoute({
-      route: {
-        botId: bot.id,
-        accountId,
-        directMessages: true,
-        userIds: ["42", "43"],
-        delivery: "reply",
-      },
+      route: { botId: bot.id, accountId, directMessages: true, userIds: ["42", "43"], delivery: "reply" },
     });
 
     await api.saveBotMessengerRoute({
@@ -697,7 +778,13 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
       await api.answerBotApproval({ approvalId: firstDM.id, approve: true });
       expect(await enrolled).toMatchObject({ isError: false, content: expect.stringMatching(/Posted to Telegram/) });
       expect(telegram.sent.at(-1)).toMatchObject({ chat_id: "42", text: dmMessage.message });
+      const chat = await f.read(bot.id);
+      expect(chat.messages.filter((m) => m.messengerPost)).toMatchObject([
+        { text: args.message, messengerPost: { accountName: "Team Discord", approvalId: "" } },
+        { text: dmMessage.message, messengerPost: { accountName: "Team Telegram", approvalId: "" } },
+      ]);
 
+      await editDiscordPost(bot.id, discordAccount, invoke);
       const before = telegram.sent.length;
       const toDM = invoke(toolName, { ...dmMessage, message: "Second DM" });
       const dm = await pending(bot.id);
@@ -711,7 +798,7 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
     }
   }, 30_000);
 
-  test("a matching final answer is delivered once, while an explicit reply to a different message leaves the source reply intact", async () => {
+  test("progress posts and replies to another message leave a matching final answer intact", async () => {
     const { core, api } = f.gw;
     const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");
     const channel = "-100888";
@@ -723,7 +810,7 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
     core.messengers.start();
 
     try {
-      for (const mode of ["same", "other-message", "notify"] as const) {
+      for (const mode of ["same", "other-message", "progress", "notify"] as const) {
         if (mode === "notify") await api.saveBotMessengerRoute({ route: { ...route!, delivery: "notify" } });
         const label = `dedup-${mode}`;
 
@@ -737,36 +824,79 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
 
         try {
           const { invoke, files, turnId } = await externalCalls(bot.id, label);
+          const before = telegram.sent.length;
           // The held harness emits FIXTURE_OK on completion.
           const text = "FIXTURE_OK";
 
           if (mode === "notify") {
             const [file] = await files();
-            expect((await invoke("message_user", { text: `  ${text}  `, attachment_ids: [file!.id] })).isError).toBe(
-              false,
-            );
+            const notice = await invoke("message_user", { text: `  ${text}  `, attachment_ids: [file!.id] });
+            expect(notice.isError).toBe(false);
           } else {
+            const target = { account_id: accountId, channel };
+
             const post = invoke(toolName, {
-              account_id: accountId,
-              channel,
-              reply_to: String(mode === "same" ? messageId : messageId - 1),
+              ...target,
+              reply_to: String(mode === "other-message" ? messageId - 1 : messageId),
               message: text,
+              ...(mode === "progress" && { tasks: ["Check", "Fix"] }),
             });
 
-            const card = await pending(bot.id);
-            await api.answerBotApproval({ approvalId: card.id, approve: true });
-            expect((await post).isError).toBe(false);
+            await approvePending(bot.id);
+            const posted = receipt(await post);
+
+            if (mode === "progress") {
+              const message_id = String(telegram.receipts.at(-1)!.message_id);
+              expect(posted).toMatchObject({ message_id, version: 1 });
+
+              const edit = invoke("edit_telegram_message", {
+                ...target,
+                message_id,
+                expected_version: 1,
+                updates: [{ item: 1, status: "completed" }],
+              });
+
+              await approvePending(bot.id);
+              expect(receipt(await edit)).toMatchObject({ message_id, version: 2 });
+              expect(telegram.sent.at(-1)).toMatchObject({ method: "editMessageText", message_id: Number(message_id) });
+            }
           }
 
-          await f.release(label);
-          expect(
-            await eventually(
-              () => f.query("SELECT id FROM bot_turns WHERE id=$1 AND status='completed'", [turnId]),
-              (rows) => rows.length === 1,
-            ),
-          ).toHaveLength(1);
+          await finishTurn(label, turnId);
           const queued = await f.query("SELECT thread_id,text FROM messenger_outbound WHERE turn_id=$1", [turnId]);
-          expect(queued).toEqual(mode === "other-message" ? [{ thread_id: String(messageId), text }] : []);
+          const autoReply = mode === "other-message" || mode === "progress";
+          expect(queued).toEqual(autoReply ? [{ thread_id: String(messageId), text }] : []);
+
+          if (mode === "progress") {
+            const reply = { method: "sendMessage", chat_id: channel, reply_parameters: { message_id: messageId } };
+            const updated = `${text} · 1/2\n✅ Check\n☐ Fix`;
+
+            const delivered = await eventually(
+              () => f.query("SELECT message_id FROM messenger_outbound WHERE turn_id=$1 AND status='sent'", [turnId]),
+              (rows) => rows.length === 1,
+            );
+
+            expect(delivered).toEqual([{ message_id: String(telegram.receipts.at(-1)!.message_id) }]);
+            expect(telegram.sent).toHaveLength(before + 3);
+            expect(telegram.sent.slice(before)).toMatchObject([
+              { ...reply, text: `${text} · 0/2\n☐ Check\n☐ Fix` },
+              { method: "editMessageText", chat_id: channel, text: updated },
+              { ...reply, text },
+            ]);
+            const posts = (await f.read(bot.id)).messages.filter((m) => m.recipientId === "channel");
+            expect(posts.slice(-2)).toMatchObject([{ text: updated }, { text }]);
+          }
+
+          if (mode === "other-message") {
+            const posts = await eventually(
+              async () => (await f.read(bot.id)).messages.filter((m) => m.recipientId === "channel"),
+              (rows) => rows.length === 3,
+            );
+
+            expect(posts).toHaveLength(3);
+            expect(posts[2]?.messengerPost).toMatchObject({ approvalId: "", accountName: "Team Telegram" });
+            expect(posts[2]!.messengerPost!.destinationKey).not.toBe(posts[1]!.messengerPost!.destinationKey);
+          }
 
           if (mode === "notify") {
             expect(

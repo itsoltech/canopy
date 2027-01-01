@@ -19,10 +19,8 @@ export const ProcessStats = Schema.Struct({
 
 export const BenchStats = Schema.Struct({
   ...ProcessStats.fields,
-  walBytes: Schema.Number,
   rollupBytes: Schema.Number,
   rows: Schema.Number,
-  writes: Schema.Number,
   allocatedBytes: Schema.Number,
   dropped: Schema.Number,
   restoreMs: Schema.Number,
@@ -32,10 +30,6 @@ export const BenchStats = Schema.Struct({
   backgroundRestoreCpuMicros: Schema.Number,
   postRestorePeakRss: Schema.Number,
   allocatedSeries: Schema.Number,
-  tableBytes: Schema.Number,
-  indexBytes: Schema.Number,
-  deadTuples: Schema.Number,
-  autovacuumCount: Schema.Number,
 });
 
 export type BenchStats = typeof BenchStats.Type;

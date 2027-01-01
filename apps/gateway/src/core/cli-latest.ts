@@ -1,3 +1,4 @@
+import { stableAgentToolVersion, type AgentToolPackage } from "@canopy/domain/release/agent-tools";
 import { Provider } from "@canopy/contracts";
 
 import { secureUrl } from "@canopy/updater";
@@ -13,7 +14,10 @@ import { Predicate, Schema } from "effect";
  */
 
 /** Official sources of the latest version (plain text version, or npm dist-tags JSON). */
-export const CLI_LATEST_SOURCES: Readonly<Record<CliKey, string>> = {
+export const CLI_LATEST_SOURCES: Readonly<Record<CliKey | AgentToolPackage, string>> = {
+  "agent-browser": "https://registry.npmjs.org/-/package/agent-browser/dist-tags",
+  "agent-desktop": "https://registry.npmjs.org/-/package/agent-desktop/dist-tags",
+  "agent-device": "https://registry.npmjs.org/-/package/agent-device/dist-tags",
   // The native installer's channel pointer (what `claude install latest` installs).
   claude: "https://downloads.claude.ai/claude-code-releases/latest",
   codex: "https://registry.npmjs.org/-/package/@openai/codex/dist-tags",
@@ -58,7 +62,7 @@ export function antigravityPlatform(platform: CliPlatform) {
 
 export interface CliLatestOptions {
   /** Test-only: other source URLs (a local server); never read from the environment. */
-  readonly sources?: Partial<Record<CliKey, string>>;
+  readonly sources?: Partial<Record<CliKey | AgentToolPackage, string>>;
   readonly allowHttpForTests?: boolean;
   readonly cacheMs?: number;
 }
@@ -125,7 +129,15 @@ export class CliLatestSource {
     return this.#refreshing;
   }
 
-  async #check(key: CliKey): Promise<{ version: string; error: string }> {
+  async checkAgentTool(key: AgentToolPackage) {
+    const result = await this.#check(key);
+
+    return result.error || stableAgentToolVersion(result.version)
+      ? result
+      : { version: "", error: "The registry did not return a stable release." };
+  }
+
+  async #check(key: CliKey | AgentToolPackage): Promise<{ version: string; error: string }> {
     try {
       const allowHttp = this.#options.allowHttpForTests === true;
       const override = this.#options.sources?.[key];

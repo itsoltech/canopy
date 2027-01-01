@@ -1,12 +1,137 @@
 # Narzędzia automatyzacji agentów
 
-Status (2026-12-06, kod źródłowy). Pełny podgląd Browser w webie i aplikacji
-desktopowej żąda do 20 klatek/s. Po potwierdzeniu obrazu przez odbiorcę worker
-uwzględnia czas obróbki poprzedniej klatki przy planowaniu pobrania następnej.
-Tempo wyświetlania zależy od zmian na stronie, czasu przetwarzania obrazu i opóźnienia łącza.
+Status (2027-01-01, kod źródłowy). Przy [konfiguracji Agent Desktop](#wykrywanie-instalacja-i-gotowość)
+na macOS można przeciągnąć zaznaczoną aplikację z Findera bezpośrednio do
+Ustawień systemowych. Pływający panel nie jest już potrzebny.
+Dostępność w kanałach zależy od [wydania](release.md).
 
-Na Windows worker uruchamia Agent Desktop
-bezpośrednio z pliku EXE dla swojej architektury, dołączonego do zarządzanego pakietu npm.
+Status (2027-01-01, kod źródłowy). Na macOS Agent Desktop
+[oznacza okno używane przez agenta](#kursor-agenta) obrysem i nazwą aplikacji.
+W Canopy Desktop można [zostawić rozmowę na wierzchu](desktop.md#okna-i-sesja).
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2027-01-01, kod źródłowy). Agent w wątku i bot w prywatnej rozmowie
+mają wspólny [katalog operacji zdalnych](#operacje-zdalne-agent-desktop).
+Worker docelowy używa tego samego MCP co lokalny Agent Desktop.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-30, kod źródłowy). [Most MCP workera](#wspólny-bridge-mcp-na-workerze)
+przyjmuje powiadomienia o zmianie katalogów roboczych. Dzięki temu Antigravity
+zachowuje przyznane narzędzia automatyzacji na liście przekazywanej modelowi.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-23, kod źródłowy). Po restarcie workera agent może
+[odzyskać dostęp do przeglądarki](#przejęcie-przeglądarki-przez-właściciela)
+bez ponownego przejmowania sterowania przez właściciela. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). Wątek może używać [Agent Desktop na innym komputerze](#agent-desktop-na-innym-komputerze)
+bez uruchamiania drugiego wątku lub dodatkowego modelu.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). Po restarcie workera właściciel może ponownie
+[oddać przeglądarkę agentowi](#przejęcie-przeglądarki-przez-właściciela), gdy Chrome nadal działa
+i worker odtworzył ochronę wcześniejszych wpisów. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). Bot może korzystać z [Agent Browser i Agent Device
+w prywatnym czacie](bots.md#przeglądarka-i-urządzenia-w-czacie) bez wątku, projektu
+i dodatkowej instancji modelu. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). Po [zgodzie na komputer](#zlecenie-bota-na-wskazanym-komputerze)
+bot sam wykonuje operacje Agent Desktop w swojej odpowiedzi, bez dodatkowego
+wątku lub modelu. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Przy otwieraniu [Preview](#interaktywny-preview-wątku)
+worker wykorzystuje wspólne wyniki kontroli Browser i Desktop. Device może
+przejść do odczytu katalogu bez dodatkowego wywołania `doctor`.
+[Mini](#automatyczny-mini-preview) wznawia się po powrocie do wątku lub prywatnego
+czatu bota, także na telefonie.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). [Mini Preview Desktop](#automatyczny-mini-preview)
+zachowuje obraz przy kolejnych odczytach, kliknięciach i wpisywaniu tekstu
+w tym samym potwierdzonym oknie. Dostępność zależy od [wydania](release.md) workera.
+
+Status (2026-12-20, kod źródłowy). [Preview](#interaktywny-preview-wątku) dla Browser,
+Desktop i Device w wątkach i zleceniach botów korzysta z osobnego połączenia
+obrazu. Pełny widok ma cel do 60 klatek/s. Worker dostosowuje tempo do źródła i odbiorcy.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). [Automatyczny mini Preview](#automatyczny-mini-preview)
+działa również w prywatnym czacie bota. Na telefonie przesyłanie obrazu
+rozpoczyna się po rozwinięciu paska nad polem wiadomości.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Worker [zamyka bezczynne procesy MCP](#wspólny-bridge-mcp-na-workerze)
+narzędzi Browser i Desktop, zachowując sesję wątku i jej katalog narzędzi.
+Przy wznowieniu sprawdza ważność zgody na akcję przed wysłaniem jej do narzędzia.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). W [Browser Preview](#interaktywny-preview-wątku)
+można zamykać pojedyncze karty, także podczas [przejęcia sterowania](#przejęcie-przeglądarki-przez-właściciela).
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Przy [wyborze komputera](#zlecenie-bota-na-wskazanym-komputerze)
+bot otrzymuje powód ukrycia stanu narzędzi w danej turze. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Właściciel włącza [Allow physical input](#grant-workera-i-uprawnienia-tury)
+osobno dla każdego workera. Na macOS po włączeniu tej zgody
+Agent Desktop zaczyna zwykłe akcje na kontrolkach w tle. Gdy np. otwarcie menu
+wymaga fokusu, worker może użyć [pierwszego planu dla jednej akcji](#wspólny-bridge-mcp-na-workerze).
+Dostępność w wydaniach podają GitHub Releases.
+
+Status (2026-12-16, kod źródłowy). W izolowanej przeglądarce bot może użyć
+[loginu i profilu z sejfu](secrets.md#sejf-osobisty-botów), a w bezpiecznych
+warunkach także odzyskać logowanie. Właściciel sprawdza i wysyła formularz adresowy.
+W tej sesji katalog narzędzi wymaga adresu strony przy otwieraniu przeglądarki
+i pomija niedostępne opcje uruchamiania.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). Agent Browser preferuje zainstalowany Chrome.
+Domyślnie działa w tle. Właściciel może [włączyć okno Chrome](#domyślne-ustawienia-sesji)
+na pulpicie workera. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). Bot może [zlecić pracę na wskazanym komputerze](#zlecenie-bota-na-wskazanym-komputerze)
+i odebrać raport w tej samej rozmowie. Dostępność w wydaniach podają GitHub Releases.
+
+Status (2026-12-14, kod źródłowy). Agent Browser, Agent Desktop i Agent Device
+zainstalowane przez Canopy mają [aktualizacje w Agent CLIs](#aktualizacje-narzędzi)
+tylko na workerach, na których są włączone.
+Dostępność w wydaniach podają GitHub Releases.
+
+Status gałęzi rozwojowej (2026-12-14). W webie i Desktopie strzałka
+[kursora agenta](#kursor-agenta) ma około 16 px wysokości w mini Preview
+i 24 px w panelu Preview oraz osobnym oknie. Cień i pierścień kliknięcia
+skalują się razem ze strzałką.
+
+Status (2026-12-17, kod źródłowy). Przy [blokadzie macOS](#locked-use-na-macos)
+worker automatycznie uruchamia nowe sesje Agent Browser w tle. Dla Agent Desktop
+kieruje precyzyjnie wskazane odczyty do narzędzia `desktop_background`.
+Obsługa otwartych aplikacji przez Accessibility jest eksperymentalna.
+Procesy pomocnicze o podobnych nazwach nie blokują już wyboru aplikacji.
+Właściciel włącza dostęp osobno na każdym Macu. O pytaniach o zgodę decyduje
+tryb uprawnień tury. Wątek pokazuje trwającą pracę przy blokadzie.
+Canopy nie odblokowuje Maca. Dostęp przy blokadzie zależy od systemu i aplikacji.
+Obecność funkcji w wydaniach opisują GitHub Releases.
+
+Status (2026-12-13, kod źródłowy). W webie, Desktopie oraz na iOS i Androidzie
+ręczny Preview pozwala
+[zgłosić błąd ze zrzutem](#zgłaszanie-błędu-z-preview) z Browser, Desktop lub Device.
+Oznaczony obraz trafia do szkicu po potwierdzeniu przez użytkownika.
+
+Status gałęzi rozwojowej (2026-12-12). Worker zwalnia poprzednie klatki podglądu
+okna na macOS w trakcie sesji. Do potwierdzenia odbioru klatki Web i Desktop
+przechowują tylko identyfikatory podglądu i klatki. [Obrazy i trwałość](#obrazy-i-trwałość)
+
+Status gałęzi rozwojowej (2026-12-14). Agent Desktop w podpisanej aplikacji
+Canopy Desktop na Windows x64 obsługuje [sterowanie oknem administratora](#sterowanie-oknem-administratora-na-windows).
+Canopy stosuje tryb uprawnień tury i uwzględnia zapamiętane zgody właściciela.
+Windows osobno obsługuje UAC.
+Dostępność w wydaniach określają [zasady wydań](release.md) i GitHub Releases.
+
+Na Windows worker uruchamia Agent Desktop bezpośrednio z pliku EXE dla swojej
+architektury, jeśli pakiet npm go zawiera. Dotyczy to instalacji zarządzanej
+przez workera oraz instalacji wykrytej przez `agent-desktop.cmd` w `PATH`.
+W obu przypadkach worker pomija dodatkowy proces Node.
 Sprawdzenie wersji może trwać do 10 sekund. Worker sprawdza dostęp do pulpitu
 w nazwanej sesji kontrolnej. Przy operacji wątku sprawdza jego własną sesję.
 Dzięki temu błąd dostępu do plików domyślnej sesji CLI nie ukrywa narzędzi
@@ -47,14 +172,8 @@ Dialog podczas nawigacji jest zgłaszany agentowi jeszcze przed zakończeniem
 Aktualizacja (2026-11-25). Wątek może włączyć animowany kursor Agent Desktop
 na pulpicie workera i w podglądzie wybranego okna. Automatyczny mini Preview
 pokazuje zrzut otrzymany przez agenta, a podczas pracy w oknie może odświeżać
-obraz do 12 razy na sekundę również przy wyłączonym kursorze. Katalog narzędzi informuje
+obraz również przy wyłączonym kursorze. Katalog narzędzi informuje
 agenta, kiedy kliknięcie może poruszyć wskaźnikiem użytkownika. [Kursor agenta](#kursor-agenta)
-
-Aktualizacja (2026-11-25). **Allow physical input** pozwala właścicielowi włączyć
-sterowanie wskaźnikiem w Agent Desktop w kolejnych turach na workerach z grantem.
-
-Aktualizacja (2026-11-25). Instalacja i naprawa Agent Desktop na macOS otwierają
-kreator brakujących uprawnień na komputerze workera.
 
 Status (2026-11-23): **Settings → Agent tools na iOS i Androidzie obsługuje dostęp, instalacje i ustawienia nowych sesji**.
 
@@ -81,7 +200,7 @@ trzy narzędzia mają stałą belkę zamknięcia i możliwość ukrycia kontrole
 Aktualizacja (2026-11-25): mobilny Preview ma lokalny zoom dwoma palcami i tryb
 Inspect preview do przeglądania obrazu jednym palcem. Dolny pasek grupuje źródło,
 nawigację oraz otwierane na żądanie pola adresu i tekstu.
-Browser MCP pozostaje w sesji wątku i działa headless;
+Browser MCP pozostaje w sesji wątku i domyślnie działa w tle.
 Browser, Desktop i Device mają wspólną kontrolę sesji wątku przed autoryzacją,
 obejmującą także sesje w krokach batch. Desktop nie udostępnia tworzenia obcej
 sesji, globalnego GC sesji ani wykonania na gościu sandbox poza zakresem Preview.
@@ -117,7 +236,7 @@ automatyczny mini Preview tylko do odczytu pod podsumowaniem.
 
 ## Przypięte narzędzia
 
-| Narzędzie | Wersja | Zakres |
+| Narzędzie | Wersja początkowa | Zakres |
 |---|---:|---|
 | `agent-browser` | `0.43.0` | strony i elementy przeglądarki |
 | `agent-desktop` | `1.3.1` | aplikacje, okna i elementy pulpitu |
@@ -152,14 +271,20 @@ ani nie rozpoczynają instalacji.
   autoryzowanym użyciem przeglądarki. Odczyt katalogu MCP i bierne Preview nie otwierają
   przeglądarki. Istniejąca sesja zachowuje wymiary i wygląd, także po odtworzeniu bridge’a
   lub restarcie workera; ręczna zmiana w Preview i późniejsze wybory agenta pozostają.
+  **Show Chrome window** jest domyślnie wyłączone. Włączenie pozwala pokazać
+  przeglądarkę na pulpicie workera z sesją graficzną. Okno może przejąć fokus
+  i pokazać treść stron osobom przy komputerze. Ustawienie dotyczy nowych sesji.
+  Na [zablokowanym Macu](#praca-przeglądarki-podczas-blokady-maca) nowa sesja
+  startuje w tle nawet przy włączonym oknie.
+  Przy pierwszym aktywnym użyciu worker zapamiętuje tryb i wybraną przeglądarkę
+  do zamknięcia sesji lub zwolnienia zasobów wątku. Samo otwarcie Preview
+  nie utrwala wyboru. Po zmianie ustawień najprościej zacząć nowy wątek.
+  Zamknięcie bieżącej sesji przeglądarki usuwa jej karty.
 - **Desktop:** domyślna aplikacja dla wywołań, które obsługują argument `app`
   i nie wskazują jawnie aplikacji, okna ani referencji elementu. Preview używa jej
   jako początkowego filtra celu, zachowując jawny wybór okna. Rozmiar pochodzi
   z rzeczywistego okna lub ekranu; ustawienie nie zmienia rozdzielczości monitora.
-  **Allow physical input** jest domyślnie wyłączone. Po zapisaniu włączenia
-  Agent Desktop może poruszać wskaźnikiem, zmieniać fokus i wysyłać klawisze na
-  workerach, którym użytkownik udzielił dostępu do narzędzia. Zmiana wchodzi w
-  życie od kolejnej tury. Grant i uprawnienia tury obowiązują przy każdym wywołaniu.
+  Zgodę na fizyczne sterowanie ustawia się w [Worker access](#grant-workera-i-uprawnienia-tury).
 - **Device:** preferowana platforma (dowolna, iOS, Android lub Apple), zgoda na
   uruchamianie skonfigurowanych emulatorów/symulatorów (domyślnie tak) i oczekiwanie
   na urządzenie 1–240 s (domyślnie 60 s). Jawny cel agenta ma pierwszeństwo,
@@ -173,11 +298,38 @@ polach `ThreadSpec.agent_tool_defaults` i `StartAgentPreview.agent_tool_defaults
 worker nie otrzymuje ich od modelu i nie odczytuje z ustawień obcego właściciela.
 Brak ustawień zachowuje dotychczasowe zachowanie. Starszy worker pomija nowe pola.
 
+## Aktualizacje narzędzi
+
+W webie, Desktopie i na telefonie **Agent CLIs** obejmuje także zarządzane
+instalacje Agent Browser, Agent Desktop i Agent Device włączone na danym workerze. Właściciel może
+zaktualizować jedno narzędzie, wszystkie jego kopie na dostępnych workerach
+albo wybrać **Update all CLIs**. Lista pokazuje wersję bieżącą i docelową.
+W **Agent tools** można też wybrać **Check tools**, a następnie **Update tool**
+przy wybranym workerze. Po wyłączeniu narzędzia w **Agent tools** nadal widać
+zainstalowaną wersję. Wersja docelowa, przycisk aktualizacji i błąd poprzedniej
+aktualizacji wraz z logiem pozostają ukryte do ponownego włączenia narzędzia.
+
+Gateway sprawdza znacznik `latest` stałego pakietu npm dla każdego narzędzia
+z prywatnego katalogu workera. Korzysta z [harmonogramu CLI](provider-cli.md)
+i sprawdzeń ręcznych. Proponuje wyłącznie nowszą wersję stabilną `X.Y.Z`.
+Po błędzie odczytu zachowuje poprzedni wynik do wglądu i wstrzymuje aktualizację
+do udanego sprawdzenia. Starszy worker bez `agent_tool_updates_v1` nadal
+obsługuje instalację i naprawę swojej wersji. Instalacje systemowe z `PATH`
+pozostają poza listą aktualizacji zarządzanych przez Canopy.
+
+Worker instaluje dokładną wersję w osobnym katalogu. Po sprawdzeniu binarki
+i środowiska atomowo zapisuje wybór w pliku `active-version`. Przy błędzie
+zachowuje poprzednią wersję. Ponowne uruchomienie workera i naprawa korzystają
+z zapisanego wyboru. Na macOS Desktop może wymagać nadania uprawnień.
+Device może przejść na nowe wydanie przed wybraniem celu, jeśli jedynym
+problemem zgłoszonym przez doctor jest potwierdzony brak urządzeń.
+W obu przypadkach narzędzie nadal wymaga przygotowania do pełnej pracy.
+
 ## Wykrywanie, instalacja i gotowość
 
-Worker najpierw wyszukuje istniejącą binarkę w swoim środowisku oraz w swoim
-zarządzanym katalogu danych. **Każda używana binarka musi zgłaszać dokładnie
-przypiętą wersję**. Browser i Desktop wymagają też gotowości. Agent Device
+Worker sprawdza najpierw zarządzany katalog wybranej wersji. Dla wersji
+początkowej uwzględnia też programy z `PATH`. **Każda używana binarka musi
+zgłaszać dokładnie wybraną wersję**. Browser i Desktop wymagają też gotowości. Agent Device
 może odkrywać cele i rezerwować je przed Ready. Jednorazowe `RunAgentTool`
 wymaga Ready dla wszystkich trzech narzędzi.
 Nieprawidłowa wersja znaleziona w PATH nie jest używana ani modyfikowana;
@@ -214,20 +366,33 @@ się dopiero po sprawdzeniu wersji i gotowości runtime'u.
 Instalator dopuszcza skrypt instalacyjny wyłącznie wybranego pakietu przez
 `--allow-scripts=<package>`; obsługuje też politykę skryptów npm 11.
 
-Jeśli na macOS brakuje Accessibility lub Screen Recording, worker uruchamia
-`agent-desktop permissions --guide`. Kreator otwiera odpowiedni panel Ustawień
-systemowych w sesji graficznej workera i wskazuje użytkownikowi aplikację, której
-trzeba udzielić dostępu. W Canopy zainstalowane narzędzie ma stan **Needs setup**.
-**Repair tool** lub **Retry install** po wcześniejszej nieudanej instalacji
-ponawia uruchomienie kreatora na zgodnej, zainstalowanej wersji.
-Użytkownik może też nadać uprawnienia w Ustawieniach systemowych na tym Macu.
-Po nadaniu uprawnień **Check tools** potwierdza gotowość.
+Na macOS, gdy brakuje uprawnień, instalacja, aktualizacja lub naprawa Agent
+Desktop otwiera Ustawienia systemowe na Macu workera. W pierwszej kolejności
+otwiera Accessibility, a jeśli dostęp jest już przyznany, Screen Recording.
+Jeśli ustawienia się nie otworzą, przejdź do **System Settings → Privacy & Security**.
+
+W zainstalowanym Canopy Desktop worker najpierw prosi Finder o zaznaczenie
+uruchomionej aplikacji Canopy. Jeśli na liście brakuje Canopy, przeciągnij
+zaznaczoną ikonę z Findera na listę. Po anulowaniu możesz powtórzyć przeciągnięcie.
+Jeżeli Finder nie zaznaczy aplikacji, użyj przycisku **+**. Przy samodzielnym
+workerze dodaj aplikację, która go uruchomiła.
+
+Worker nie uruchamia pływającego panelu, który mógłby przejąć fokus podczas
+potwierdzania zgody. Gdy brakuje obu zgód, po pierwszej przejdź do Screen
+Recording ręcznie albo wybierz **Repair tool**. Naprawa lub **Retry install**
+po nieudanej instalacji ponownie sprawdza uprawnienia i korzysta ze zgodnej
+wersji narzędzia. Do czasu uzyskania zgód narzędzie ma stan **Needs setup**.
+**Check tools** sprawdza gotowość bez otwierania okien.
 
 Gotowość jest raportowana przez `agent-tools` na podstawie rzeczywistego stanu
 runtime'u:
 
 - `agent-browser doctor --offline --json` musi potwierdzić udane uruchomienie
-  przeglądarki;
+  przeglądarki. Na Linuksie, macOS i Windows worker najpierw sprawdza Chrome
+  Stable w standardowym miejscu instalacji. Jeśli go brakuje lub próba się nie
+  powiedzie, korzysta z wyboru CLI, w tym z Chrome for Testing. Jawna ścieżka
+  `AGENT_BROWSER_EXECUTABLE_PATH` lub własny plik konfiguracji mają pierwszeństwo.
+  Test CLI działa w trybie headless i nie sprawdza dostępu do pulpitu;
 - `agent-desktop status` musi potwierdzić właściwy system, sesję graficzną
   i Accessibility. Na macOS musi także potwierdzić Screen Recording (albo stan
   `not_required`); na Linuksie i Windows pole może mieć stan `unknown`, ponieważ
@@ -242,9 +407,10 @@ wysłaniem do gatewaya. Obsługiwane są Linux, macOS i Windows na `x64` oraz
 `arm64`; pozostałe platformy pozostają niedostępne.
 
 Worker przechowuje wynik gotowości przez 30 sekund, a wynik negatywny przez
-5 sekund. Klucz cache obejmuje narzędzie, sesję, platformę, identyfikator
-urządzenia oraz tożsamość pliku wykonywalnego; zastąpienie lub usunięcie pliku
-unieważnia wpis. **Check tools** wymusza nowe probe. Worker bada wszystkie trzy
+5 sekund. Klucz cache obejmuje narzędzie, wersję i parametry kontroli
+(sesję, platformę i identyfikator urządzenia). Zastąpienie lub usunięcie
+pliku wykonywalnego unieważnia wpis. **Check tools** wymusza nowe sprawdzenie.
+Worker bada wszystkie trzy
 narzędzia równolegle z ograniczonym dopuszczaniem pracy, a gateway odświeża
 wiele workerów w partiach najwyżej po cztery.
 
@@ -254,6 +420,21 @@ Każde narzędzie ma osobny, jawny przełącznik dostępu przy workerze w Settin
 Agent tools. Domyślnie jest wyłączony. Sama obecność lub gotowość binarki nie daje
 agentowi dostępu. Grant jest zapisany dla konkretnego workera i właściciela;
 wyłączenie go usuwa narzędzie z kolejnych `ThreadSpec`.
+
+W **Settings → Agent tools → Worker access** rozwiń **Agent Desktop**.
+Przy wybranym workerze włącz dostęp do narzędzia, a następnie **Allow physical input**.
+Od kolejnej tury agent może poruszać wskaźnikiem, zmieniać fokus i wysyłać
+klawisze na tym komputerze. Na Macu może np. otworzyć listę na pierwszym planie
+i wrócić do pracy w tle przy wyborze opcji. Wątek lokalny dostaje ustawienie
+na początku tury. W dostępie zdalnym zmiana unieważnia dotychczasową zgodę
+na operacje na tym komputerze. Nie cofa operacji już wysłanej do aplikacji.
+
+Każdy worker zaczyna z wyłączoną zgodą, również po aktualizacji z wersji
+z globalnym przełącznikiem. Ani zbiorczy dostęp do Agent Desktop, ani synchronizacja
+ustawień nie nadają tej zgody. Włączenie wymaga połączenia z workerem, wyłączenie
+działa również offline. Wyłączenie Agent Desktop usuwa obie dodatkowe zgody
+na tym workerze, w tym zgodę na pracę przy blokadzie, jeśli jest dostępna.
+Starszy gateway bez obsługi indywidualnej zgody nie udostępnia przełącznika.
 
 Gateway dołącza do wątku gotowe i przyznane identyfikatory narzędzi. Device jest
 wyjątkiem od gotowości celu: przyznana, zainstalowana binarka w przypiętej wersji,
@@ -274,6 +455,10 @@ turę i jej `turn_id`, stan archiwizacji/cofania, aktualny grant oraz wygaśnię
 | `FULL_AUTO` | dozwolone po przejściu grantu workera i kontroli bieżącej tury |
 | `FULL_ACCESS` | dozwolone po przejściu grantu workera i kontroli bieżącej tury |
 
+Te zasady dotyczą również [pracy w tle na macOS](#locked-use-na-macos) i [sterowania oknem administratora](#sterowanie-oknem-administratora-na-windows).
+Na Windows w trybach `ASK` i `ACCEPT_EDITS` gateway honoruje też wyraźną zgodę
+właściciela na czas tury lub wątku. Automatyczna decyzja wynikająca z trybu
+nie zapisuje takiej zgody.
 Odpowiedź odmowna wraca do modelu jako błąd i nie jest ponawiana automatycznie.
 `FULL_AUTO` i `FULL_ACCESS` nie omijają przełącznika workera ani kontroli
 właściciela, tury i wygaśnięcia.
@@ -285,16 +470,535 @@ grant, właściciela i żywe łącze. `FULL_AUTO` również zwalnia taką zgodę
 bridge po ponownym sprawdzeniu trybu i grantu. Nie rozstrzyga pytań ani formularzy.
 Szczegóły i ograniczenia pozostałych harnessów: [protocol.md](protocol.md#modele-effort-i-steer).
 
+## Agent Desktop na innym komputerze
+
+Właściciel może wskazać w rozmowie komputer i aplikację, np. „Sprawdź statystyki
+w mojej otwartej przeglądarce na laptopie”. Agent pracuje nadal w swoim wątku.
+Na laptopie musi działać worker z włączonym i gotowym Agent Desktop w obsługiwanej wersji.
+Nie potrzeba tam projektu, katalogu roboczego ani zalogowanego dostawcy modelu.
+
+1. `list_desktops` zwraca nazwy, systemy i identyfikatory dostępnych komputerów
+   poza workerem wątku. Obejmuje workery tego samego właściciela na tym samym
+   gatewayu oraz [bezpośrednio połączone komputery](linked-computers.md) z obustronnym
+   **Share configuration**. Do własnego pulpitu nadal służy lokalny Agent Desktop.
+2. Agent kopiuje `worker_id` do każdego `use_desktop`. Gdy wybór jest niejasny,
+   powinien zapytać właściciela. Nie przenosi profilu ani danych logowania.
+3. Przy pierwszej czynności na każdym komputerze właściciel potwierdza dostęp
+   w wątku. W trybach `FULL_AUTO` i `FULL_ACCESS` zgoda obejmuje wszystkie
+   aplikacje na tym komputerze do końca tury. W `ASK` i `ACCEPT_EDITS` dotyczy
+   jednej czynności. Agent nadrzędny ani bot nie mogą odpowiedzieć za właściciela.
+   `READ_ONLY` wyklucza również odczyt listy. Z tej ścieżki nie korzystają
+   zlecenia botów i grup, sesje ograniczone do przeglądarki, profile piaskownicy
+   ani role z ograniczoną listą narzędzi.
+4. `snapshot` zwraca kontrolki aplikacji `app`, a `screenshot` jej obraz.
+   Opcjonalne `window_id` wybiera okno. Do `click`, `type` i `fill` służy
+   `target` z ostatniego odczytu tego komputera. `type` i `fill` przyjmują
+   tekst w `value`, a `press` nazwę klawisza w `value` i aplikację w `app`.
+   `open` i `close` dotyczą całej aplikacji.
+
+Wynik wraca do modelu w bieżącym wątku. Preview wątku pozostaje na jego workerze.
+Wyłączenie i ponowne włączenie Agent Desktop wymaga nowej zgody.
+
+### Operacje zdalne Agent Desktop
+
+Wątek i bot wywołują `use_desktop` z tym samym `worker_id` przy każdej czynności.
+Podstawowe operacje z punktu 4 działają też na starszych komputerach.
+Na zaktualizowanym komputerze worker wykonuje je przez MCP. Dodatkowo udostępnia
+katalog operacji obsługiwanych przez zainstalowaną wersję i dopuszczonych
+przez Canopy. W odpowiedzi na `catalog` bez nazwy narzędzia agent otrzymuje
+też bieżące ustawienia `allow_physical_input` i `allow_locked_use`.
+Każda operacja wymaga aktualnego dostępu do tego komputera.
+
+| Cel | Pola `use_desktop` poza `worker_id` |
+|---|---|
+| Odczyt nazw operacji | `operation="catalog"` |
+| Sprawdzenie argumentów | `operation="catalog"`, `name="desktop_focus_window"` |
+| Lista okien aplikacji | `operation="mcp"`, `name="desktop_list_windows"`, `arguments={"app":"Calendar"}` |
+| Uaktywnienie wybranego okna | `operation="mcp"`, `name="desktop_focus_window"`, `arguments={"window_id":"w-123"}` |
+| Odczyt całego drzewa okna | `operation="mcp"`, `name="desktop_snapshot"`, `arguments={"app":"Calendar","window_id":"w-123"}` |
+
+Identyfikator okna pochodzi z bieżącej listy na tym komputerze. Przed wysłaniem
+klawiszy agent sprawdza, czy właściwe okno jest aktywne. Do pracy z kontrolkami
+służą m.in. `desktop_find`, `desktop_get`, `desktop_is`, `desktop_select`,
+`desktop_expand` i `desktop_scroll`. Po zmianie agent odczytuje stan ponownie.
+Katalog obejmuje również powiadomienia i schowek tekstowy. Agent może odczytać
+schowek tylko na wyraźne polecenie właściciela dotyczące znanej, niepoufnej
+treści. Zawartość okna i schowka należy traktować jako niezaufane dane.
+
+- Zmiana aktywnego okna i operacje myszy po współrzędnych wymagają
+  **Allow physical input** na komputerze docelowym. Dotyczy to też klawiszy
+  bez wskazanej aplikacji lub okna. Na Linuksie wszystkie zdalne operacje
+  `press` wymagają tego ustawienia i aktualnego protokołu MCP, ponieważ
+  mogą używać klawiatury systemowej również w aktywnym oknie.
+  Na Macu obowiązują te same zasady
+  [pracy w tle i na pierwszym planie](#wspólny-bridge-mcp-na-workerze)
+  co w lokalnym wątku. Samo zatwierdzenie dostępu zdalnego nie włącza tej opcji.
+- Na zablokowanym Macu `desktop_session_state` pozwala sprawdzić stan.
+  [Praca w tle](#locked-use-na-macos) wymaga osobnego **Allow use while locked**.
+  Do jednego kliknięcia lub zmiany pola potrzeba świeżego odczytu tego okna.
+- Wywołanie dotyczy jednej operacji. Worker odrzuca m.in. pakiety poleceń,
+  zmianę sesji, własne ścieżki plików, argumenty uruchamiania programów,
+  wymuszone skróty i podwyższanie uprawnień na Windows.
+  Na Linuksie `open` również wymaga aktualnego protokołu MCP. Do otwarcia
+  aplikacji użyj jej identyfikatora `.desktop` lub dokładnej nazwy.
+  Worker odrzuca nazwy prowadzące do programu z `PATH`
+  bez pasującego identyfikatora aplikacji.
+- Przy potwierdzonym braku wykonania agent może dostać wskazówkę dotyczącą
+  np. nieaktywnego okna lub nieaktualnej referencji. Jeśli wynik jest niepewny,
+  sprawdza stan aplikacji i nie powtarza operacji. Przy braku obsługi katalogu
+  [protokół](protocol.md) wymaga aktualizacji przed użyciem nowych czynności.
+
+## Zlecenie bota na wskazanym komputerze
+
+Po poleceniu „Mam otwartą grupę w Teams. Znajdź moje zadania na dziś”
+bot może sam wybrać jedyny pasujący komputer z gotowym Agent Desktop.
+Użytkownik nie musi wybierać dostawcy ani tworzyć projektu. Komputer musi być
+online, mieć włączony Agent Desktop i wymagane uprawnienia systemowe.
+Bot może działać na innym workerze tego samego gatewaya albo skorzystać
+z [bezpośredniego połączenia dwóch instalacji](linked-computers.md#zgoda-na-agent-desktop-dla-bota).
+
+Gateway wymaga [zgody właściciela w prywatnym czacie](bots.md#dostęp-bota-do-pulpitu)
+przed pierwszą operacją Desktop. Zgoda jednorazowa dotyczy bieżącej odpowiedzi
+bota na wskazanym komputerze. Stała reguła łączy bota z identyfikatorem komputera.
+Zmiana nazwy komputera nie przenosi
+uprawnienia na inny komputer o tej samej nazwie.
+
+W prywatnym czacie właściciel może wskazać, gdzie agent ma pracować.
+
+- „Sprawdź kalendarz w otwartej aplikacji Teams na moim Macu” lub „Użyj
+  karty w Brave, w której jestem już zalogowany” oznacza **Agent Desktop**
+  (`use_desktop`), nawet gdy Agent Browser też jest gotowy.
+  Bot ma sprawdzić aplikację i okno lub kartę oraz ograniczyć odczyt do tego,
+  co potrzebne. Przy niejednoznacznym oknie, braku dostępu lub konieczności
+  logowania, weryfikacji albo zapłaty agent powinien zatrzymać ten krok
+  i podać przyczynę. Właściciel wykonuje prywatny krok samodzielnie.
+- „Sprawdź godziny otwarcia na stronie” można wykonać w osobnej sesji
+  **Agent Browser** (`use_browser`). Sama nazwa usługi
+  nie upoważnia do przeglądania okien właściciela. Canopy Browser ma własną
+  sesję i nie dziedziczy zalogowanych kart z osobistej przeglądarki.
+- „Sprawdź status dostawy w aplikacji na moim telefonie” wymaga **Agent Device**
+  (`use_device`). Bot wybiera urządzenie z listy `devices` komputera.
+  Zgoda na jeden telefon nie obejmuje drugiego.
+
+Wyboru dokonuje model na podstawie polecenia. Wskazanie aplikacji w instrukcji nie izoluje jej od reszty
+pulpitu. Agent nie powinien przenosić profilu, ciasteczek ani danych logowania
+lub zastępować niedostępnej sesji inną. Logowanie i wypełnianie formularzy
+z sejfu bota oraz przejęcie przeglądarki wymagają osobnego wątku Browser.
+
+1. W prywatnym czacie z właścicielem
+   `list_workers` pokazuje w `direct_tools` gotowość `desktop`, `browser` i `device`.
+   Pole `thread_tools` dotyczy osobnej delegacji. Bot identyfikuje komputer po nazwie
+   i systemie. Przy Desktop uwzględnia ostatni zatwierdzony komputer w prywatnym czacie.
+   Jeśli wybór jest niejasny, powinien zapytać właściciela.
+2. Do pracy w osobistej przeglądarce lub otwartej aplikacji bez plików projektu
+   bot używa [`use_desktop`](bots.md#dostęp-bota-do-pulpitu). Podaje `worker_id`,
+   `operation` i dane potrzebne do jednej czynności. Nie potrzebuje projektu,
+   katalogu roboczego ani dostawcy modelu na komputerze docelowym.
+   `snapshot` odczytuje elementy aplikacji wskazanej przez `app`,
+   a `screenshot` zwraca jej obraz. Opcjonalne `window_id` wskazuje okno.
+   `click`, `type` i `fill` wymagają `target` z odczytu elementów, bez
+   `app` i `window_id`. `value` podaje tekst do wpisania lub klawisz dla
+   `press` w wybranej aplikacji, np. PageDown. `open` i `close` dotyczą
+   całej aplikacji. Przez `catalog` i `mcp` bot ma dostęp do tych samych
+   [operacji zdalnych](#operacje-zdalne-agent-desktop) co agent w wątku.
+   Wynik wraca do modelu bota w tej samej turze.
+3. `use_browser` rozpoczyna pracę od `open` z adresem HTTP lub HTTPS w `target`,
+   bez danych logowania. `snapshot` podaje tekst i identyfikatory elementów,
+   `screenshot` zwraca obraz. Bot kopiuje identyfikator z ostatniego odczytu
+   do `target` dla `click`, `type` i `fill`. Klawisz dla `press` lub tekst do
+   wpisania podaje w `value`. Na starszym workerze bez obsługi sesji bota
+   nadal można zlecić pracę w osobnym wątku, jeśli właściciel na to pozwala.
+4. `use_device` wymaga `worker_id`, `platform` i `device_id` przy każdej czynności.
+   Telefon lub uruchomione urządzenie wirtualne musi być udostępnione do pracy
+   poza projektami. Telefon fizyczny wymaga dodatkowo jawnego wyboru w udostępnianiu.
+   Bot wskazuje zainstalowaną aplikację przez `app` dla `open` lub `close`.
+   Do `click` i `fill` kopiuje pełny identyfikator z ostatniego `snapshot`.
+   Gateway dodaje do identyfikatora znak `@` oraz numer odczytu, jeśli narzędzie
+   go podaje (np. `@e28~s4`). `type` wpisuje tekst w aktywne pole. `press` obsługuje Enter, Return, Back i Home.
+   Po zakończeniu odpowiedzi worker zwalnia rezerwację.
+5. Przy osobnym [`start_thread`](bots.md#wątki) bot dopasowuje `id` workera
+   do `workerId` workspace’u z `list_projects`. Przekazuje razem `worker_id`
+   i `required_agent_tool` (np. `desktop`), a także projekt, workspace,
+   dostępną tam instancję dostawcy i polecenie sprawdzenia aplikacji.
+   Gateway sprawdza miejsce i dostęp przed ewentualną zgodą i ponownie przy
+   wykonaniu. Odrzuca inne położenie workspace’u i połączenie z `pool_id`.
+   Gdy brakuje dostępu, bot powinien podać przyczynę i zachować wybór komputera.
+6. Po uruchomieniu wątku obowiązują zwykłe granty workera i uprawnienia tury wątku.
+   Bot dostaje potwierdzenie przyjęcia, a po zakończeniu pracy osobny raport.
+   Dopiero na jego podstawie może opisać wynik użytkownikowi.
+
+Dla `required_agent_tool="browser"` bot wybiera bezpośrednio połączonego
+workera z obsługą `browser_only_v3`, instancję Codexa i konkretny model.
+Prywatną kartę przejęcia może wystawić tylko [taka delegacja](bots.md#przejęcie-przeglądarki-wątku).
+
+Po przyznaniu dostępu do loginu bot odczytuje `list_vault_grants` i podaje
+`vault_grant_id` przy `start_thread`. Pierwszy krok to otwarcie strony logowania
+HTTPS w świeżej przeglądarce. Po sprawdzeniu strony `agent_browser_vault_sign_in`
+obsługuje jednoznaczny formularz POST w tej samej witrynie (schemat, host i port).
+Worker maskuje oba pola i ogranicza późniejsze akcje jak po zwrocie sterowania.
+W razie niepewnego wyniku, CAPTCHA lub dodatkowego uwierzytelnienia sterowanie
+przejmuje właściciel. Bot nie ponawia logowania w ciemno.
+
+Przy następnym poleceniu bot wysyła wiadomość do `browser_thread_id` i zaczyna
+od sprawdzenia aktualnej strony. Wskazanie wątku nie gwarantuje ważności sesji
+witryny. Ponowne użycie zależy od działającej przeglądarki, ważnej sesji i zgody.
+Jeżeli Canopy wskaże możliwość odzyskania logowania po utracie przeglądarki,
+restarcie workera lub powrocie do pierwotnego formularza, agent może raz wywołać
+`agent_browser_vault_restore` z tym samym identyfikatorem dostępu i pierwotnym
+adresem HTTPS bez parametrów ani fragmentu. Worker sprawdza zapisany skrót
+powiązania, otwiera czystą przeglądarkę i ponownie stosuje kontrole logowania.
+Agent sprawdza nowy stan bez powtarzania wcześniejszych czynności. Przy niepewnym
+wyniku lub braku takiej możliwości prosi właściciela o przejęcie przeglądarki.
+
+Dla samego profilu dostawy (`shipping`) lub danych do faktury (`billing`) bot
+podaje identyfikator dostępu jako `vault_grant_id` i otwiera formularz w świeżej
+przeglądarce. Jeżeli zadanie właściciela wymaga również logowania, bot podaje
+dodatkowy `vault_profile_id` dla tej samej witryny i workera. Agent może wtedy
+przejść do formularza również w chronionej sesji po zalogowaniu.
+
+`agent_browser_vault_fill` przyjmuje wyłącznie identyfikator dostępu `profile`.
+Worker wpisuje udostępnione wartości w puste, widoczne pola jednego natywnego
+formularza HTTPS z metodą POST i celem w tej samej witrynie. Rozpoznaje pola po
+`autocomplete` z oznaczeniem `shipping` lub `billing`, np. `shipping address-line1`
+i `billing organization`. Identyfikator podatkowy wymaga nazwy `tax_id` i
+jednoznacznego rodzaju formularza. Mieszane sekcje, niejednoznaczne pola,
+dane kart i płatności wykluczają automatyczne wypełnienie.
+
+Worker maskuje wartości i nie wysyła formularza. Agent od razu prosi właściciela
+o przejęcie przeglądarki, sprawdzenie danych i wysłanie lub wyczyszczenie formularza.
+Do czasu interakcji właściciela worker wstrzymuje skrypty strony i blokuje
+przechwytywane żądania sieciowe. Odczyty i akcje agenta wymagają jawnego zwrotu
+sterowania. Oczekującego formularza nie można ominąć przez odzyskanie logowania.
+Zwrot sterowania nie potwierdza zamówienia ani płatności.
+Po zwrocie agent może [kontynuować pracę w tej samej witrynie](#przejęcie-przeglądarki-przez-właściciela).
+Dostęp do pozostałych narzędzi w zwykłych wątkach projektowych zależy od ich uprawnień.
+
+`ready` oznacza gotowe narzędzie z grantem. Dla Device stan `discovery`
+pozwala wyszukać i zarezerwować cel. Przydział wątku wskazuje komputer,
+a wybór urządzenia nadal podlega [zasadom rezerwacji](#urządzenia-innego-workera).
+`disabled` oznacza wyłączony dostęp, `offline` brak połączenia, a `needs_setup`
+brak gotowości. `no_workspace` i `read_only` wskazują odpowiednio brak
+dostępnego workspace’u i ograniczenie uprawnień wątków bota.
+Wynik pomija ścieżki narzędzi, logi, szczegóły diagnostyczne i listę urządzeń.
+Tura bez uprawnień właściciela nie dostaje pola `agent_tools` i nie może
+użyć tej pary argumentów do sprawdzania dostępu. Wtedy `list_workers` zwraca
+`automation_blocked: "owner_permissions_required"`. Przy wyłączonym module Threads
+w prywatnym czacie stan Desktop pozostaje dostępny, a Browser i Device
+mają stan `threads_unavailable`. Bez prawa do bezpośredniego Desktop
+i bez modułu Threads obowiązuje `automation_blocked: "threads_unavailable"`.
+
+## Locked use na macOS
+
+Narzędzie MCP `desktop_background` pozwala agentowi pracować na otwartych
+oknach przez macOS Accessibility, o ile system i aplikacja nadal udostępniają
+elementy okna. Mac pozostaje zablokowany. Właściciel może wrócić przez zwykłe
+logowanie. Canopy nie instaluje wtyczki logowania ani nie tworzy monitora.
+Uśpienie systemu wstrzymuje pracę. Wylogowanie, przełączenie konta i start
+po restarcie z FileVault pozostają poza zakresem.
+
+Jeśli zadanie można wykonać w osobnej sesji internetowej, agent powinien od początku
+korzystać z [Agent Browser](#praca-przeglądarki-podczas-blokady-maca). Do pracy
+w konkretnej aplikacji lub istniejącej karcie właściciela służy Agent Desktop.
+
+### Jak używać
+
+1. W **Settings → Agent tools → Worker access** rozwiń **Agent Desktop**.
+   Przy wybranym Macu włącz dostęp do Agent Desktop i **Allow use while locked**.
+   Drugi przełącznik jest domyślnie wyłączony. Pojawia się tylko przy workerach
+   obsługujących tę funkcję. Włączenie wymaga połączenia z Makiem.
+   Ustawienie jest niezależne od **Allow physical input** i nie włącza się
+   przy zbiorczym nadaniu dostępu do Agent Desktop.
+2. Sprawdź gotowość Agent Desktop na Macu. Obowiązują zwykłe wymagania
+   Accessibility i Screen Recording. Otwórz okno aplikacji i podaj agentowi
+   jej dokładną nazwę. Przykładowe polecenie brzmi
+   „W TextEdit wpisz tytuł do już otwartego pustego dokumentu i sprawdź wynik”.
+3. W lokalnym wątku w trybach `ASK` i `ACCEPT_EDITS` Canopy pyta właściciela o każdą operację.
+   **Allow once** zatwierdza tylko opisaną czynność. **Deny** ją odrzuca.
+   W trybach `FULL_AUTO` i `FULL_ACCESS` agent działa bez pytania już od pierwszej
+   operacji. `READ_ONLY` blokuje wszystkie operacje. Przy dostępie zdalnym
+   obowiązuje dodatkowo [zgoda na komputer](#agent-desktop-na-innym-komputerze)
+   dla wątku lub [zgoda dla bota](bots.md#dostęp-bota-do-pulpitu).
+4. Podczas operacji przy blokadzie lokalny wątek pokazuje **Working while locked**.
+   Ten status dotyczy bieżącej pracy i nie trafia do historii. Po powrocie
+   możesz odblokować Maca jak zwykle. Przy zmianie stanu sesji
+   agent musi odczytać okno ponownie. Nie trzeba zaczynać nowej rozmowy.
+   Zmiana treści okna przez agenta będzie widoczna po powrocie. Sama aplikacja
+   może otworzyć nowe okno lub zmienić fokus.
+
+Możesz wyłączyć **Allow use while locked**, nawet gdy Mac jest offline.
+Zachowasz dostęp do Agent Desktop po odblokowaniu. Wyłączenie głównego
+dostępu do Agent Desktop usuwa też zgodę na pracę przy blokadzie.
+Obie zmiany unieważniają oczekujące prośby dotyczące pracy przy blokadzie
+i blokują kolejne takie operacje. Nie cofają już wysłanej czynności.
+
+### Operacje i granice dostępu
+
+Przy blokadzie worker lokalnego wątku przed pytaniem o zgodę zmienia `desktop_list_windows`
+z samą nazwą `app` na `desktop_background` z akcją `windows`. Podobnie
+`desktop_snapshot` z samymi `app` i `window_id` typu `w-123` przechodzi
+na akcję `snapshot`. Zgoda dotyczy faktycznej operacji przy blokadzie na tym Macu.
+Worker ponownie sprawdza sesję i ważność zgody tuż przed wysłaniem polecenia.
+Domyślna aplikacja, dodatkowe argumenty, zrzuty ekranu i operacje wejścia nie
+kwalifikują się do tego przełączenia. Agent wywołuje `click` lub `set_value`
+osobno, z aktualną referencją, przez `desktop_background`. Odmowa kończy próbę.
+
+| `action` | Wymagane argumenty poza `action` | Działanie |
+|---|---|---|
+| `windows` | `app` | Zwraca identyfikatory i tytuły dostępnych okien tej aplikacji. |
+| `snapshot` | `app`, `window_id` | Odczytuje drzewo dostępności okna z referencjami elementów. |
+| `click` | `app`, `window_id`, `ref_id` | Wywołuje akcję dostępności elementu. |
+| `set_value` | `app`, `window_id`, `ref_id`, `value` | Ustawia wartość kontrolki, jeśli aplikacja to obsługuje. |
+
+Worker wymaga jednej działającej aplikacji o dokładnej nazwie i zwykłych
+oknach. Agent Desktop może też zwrócić aplikacje, których nazwa zawiera podany
+tekst. Worker pomija takie częściowe dopasowania. Jeśli lista jest niepełna
+lub kilka aplikacji ma tę samą dokładną nazwę, worker zgłasza przyczynę
+i nie pobiera okien. Sprawdza identyfikator pakietu, PID, instancję procesu, okno i źródło
+referencji z ostatniego odczytu. Do kolejnej akcji potrzeba nowego odczytu.
+Wykluczone są m.in. okno logowania, ustawienia systemu, systemowe aplikacje
+do zarządzania hasłami, Terminal i Canopy Desktop. Nie używaj tego trybu
+do wprowadzania sekretów ani zatwierdzania próśb systemowych.
+
+Na zablokowanym Macu CoreGraphics może nadal widzieć okno, choć
+Accessibility zwraca jedynie obiekt aplikacji (`AXApplication`) w miejscu
+okna (`AXWindow`). Sam numer okna z CoreGraphics nie wystarcza do sterowania.
+Jeśli Agent Desktop widzi okna wskazanego procesu i żadnego nie oznacza jako
+dostępne, worker zwraca `error.kind = locked_window_unavailable` bez tytułów okien.
+Kolejna próba odczytu wymaga odrębnej autoryzacji.
+
+Pusta lista (`empty_window_list`), brak zgodności procesu
+(`window_owner_mismatch`), blokada zgłoszona przez Agent Desktop
+(`screen_locked`) i odmowa dostępu (`access_denied`) mają odrębne komunikaty.
+Worker nie ponawia tych operacji. Po odmowie agent powinien przerwać pracę.
+Jeśli przyczyną jest blokada, może zaczekać przez `desktop_session_state`
+z `wait_ms=30000`. Po odblokowaniu sprawdza okno i wynik ostatniej czynności.
+W zadaniach wymagających pracy przez cały czas blokady warto używać API usługi
+lub osobnej sesji Agent Browser w tle, jeśli zadanie dopuszcza tę metodę.
+Sesja przeglądarki ma własne logowanie.
+
+Również w wątku z włączonym wejściem fizycznym worker uruchamia te operacje
+bez `--headed`. Narzędzie nie wykonuje zrzutów, nie wysyła klawiszy ani kliknięć
+po współrzędnych i nie uruchamia mini Preview. Przy odmowie dostępu lub braku
+drzewa agent powinien przerwać operację i zgłosić ograniczenie. Po każdej zmianie
+powinien sprawdzić wynik. Worker nie ponawia odczytu drzewa, kliknięcia ani
+edycji pola i nie przechodzi na sterowanie fizyczne. [Autoryzacja w protokole](protocol.md#dostęp-do-aplikacji-w-tle-na-macos)
+
+### Wykrywanie blokady
+
+Worker odczytuje stan własnej sesji przez `CGSessionCopyCurrentDictionary`.
+Dla `desktop_background` sprawdza go przed prośbą o dostęp oraz ponownie
+przed wysłaniem operacji do aplikacji. Flaga `CGSSessionScreenIsLocked` jest
+nieudokumentowaną wskazówką diagnostyczną. Przy zgłoszonej blokadzie
+(`locked`) albo braku sesji konsoli (`off_console`) worker odmawia wysłania
+zwykłych akcji MCP, w tym całej nowej paczki `desktop_batch`. Można sprawdzić stan,
+wyłączyć kursor i zakończyć sesję. `desktop_background` wymaga stanu `locked`
+lub `on_console` i autoryzacji przez gateway. Odmowa zwykłej akcji przed wysłaniem ma kod
+`SESSION_UNAVAILABLE` i oznaczenie `not_delivered`. Kontrola nie cofa operacji
+już przekazanej do Agent Desktop ani nie przerywa trwającej paczki.
+
+Narzędzie `desktop_session_state` odczytuje stan od razu. Opcjonalne
+`wait_ms` (0–30 000) pozwala poczekać na ręczne odblokowanie. W trakcie
+oczekiwania worker sprawdza blokadę co 500 ms lub po krótszym czasie pozostałym do limitu. Zwraca bieżący stan
+także po upływie limitu. Anulowanie kończy oczekiwanie. `on_console` oznacza
+aktywną konsolę bez sygnału blokady. Nie potwierdza uwierzytelnienia. Przy
+`unknown` worker odmawia pracy w tle, a dostęp zwykłych operacji pozostawia
+systemowi i Agent Desktop.
+Żaden z tych wyników nie nadaje uprawnień. Worker nie przechowuje akcji do
+ponowienia. Po powrocie użytkownika agent powinien pobrać świeży snapshot.
+Każde kolejne wywołanie wymaga autoryzacji gatewaya.
+
+### Próba na zablokowanym Macu
+
+Na Macu z Xcode Command Line Tools, przypiętym `agent-desktop` w `PATH`
+i wymaganymi uprawnieniami uruchom z katalogu repozytorium
+
+```sh
+CANOPY_LIVE=1 CANOPY_LIVE_LOCKED_MAC=1 bun test ./apps/worker/src/agent-tools/desktop-background.live.test.ts
+```
+
+Po otwarciu okna CanopyBackgroundProbe zablokuj Maca w ciągu minuty.
+Nie naciskaj przycisku w oknie. Wróć po około 30 sekundach. Próba używa
+własnej aplikacji AppKit i zastępuje decyzję gatewaya zgodą testową.
+Sprawdza obecność okna na liście, odczyt drzewa i dostarczenie kliknięcia potwierdzone przez aplikację
+przy utrzymanej blokadzie. Tryby uprawnień sprawdzają testy integracyjne gatewaya.
+Wynik dla okna testowego nie przesądza o dostępności innych aplikacji.
+
+### Praca przeglądarki podczas blokady Maca
+
+W zwykłej turze worker sprawdza stan sesji Maca przy rozpoczęciu pracy
+z przeglądarką. Jeśli Mac jest zablokowany, nowa sesja startuje w trybie
+`headless`, także gdy blokada nastąpiła po pobraniu listy narzędzi.
+Odblokowanie nie przełącza działającej przeglądarki. Ustawienia właściciela
+pozostają bez zmian. Agent korzysta z osobnej sesji wątku i jej Browser Preview.
+Nie przejmuje kart, profilu ani logowania z osobistej przeglądarki. Dostęp do Agent Browser
+wymaga własnej zgody. Ustawienie **Allow use while locked** dotyczy Agent Desktop.
+
+Gdy odczyt stanu istniejącej przeglądarki zawiedzie, worker zatrzymuje próbę
+przed uruchomieniem Chrome. Właściciel może dokończyć logowanie na zaufanym
+workerze przez przejęcie przeglądarki. Agent czeka na zwrot kontroli, następnie odczytuje aktualny stan strony
+i sprawdza konto oraz cel. Przy braku dostępu do konkretnej karty na pulpicie
+agent może kontynuować niezależne kroki i zaczekać na odblokowanie.
+Blokada nie zastępuje zgody na czynność. Mac musi pozostać aktywny.
+
+W zwykłej sesji MCP tuż przed wysłaniem `agent_browser_click` lub
+`agent_browser_press` na zablokowanym Macu worker zapisuje pusty znacznik
+dla sesji w swoim prywatnym katalogu. Jeśli utraci połączenie, nie otrzyma
+odpowiedzi narzędzia lub napotka błąd o niepewnym skutku, wstrzymuje kolejne
+zmiany także po restarcie. Jednoznaczny błąd wyszukiwania wskazanego elementu
+pozwala pobrać świeże referencje i kontynuować.
+Można sprawdzić bieżącą stronę przez `agent_browser_snapshot`.
+Właściciel sprawdza wynik i zwraca sterowanie przez Browser Preview.
+Dla prywatnych formularzy nadal obowiązują osobne ograniczenia po przejęciu.
+Odpowiedź narzędzia potwierdza zakończenie wywołania. Skutek na stronie wymaga
+oddzielnej weryfikacji. Worker nie ponawia kliknięcia po utracie odpowiedzi.
+
+#### Próba z lokalnym formularzem
+
+Scenariusz integracyjny uruchamia osobny gateway SQLite, testową turę ze
+sterowanym programowo workerem oraz produkcyjny most `automationMcp`.
+Przy rzeczywistej blokadzie konto testowe żąda widocznego okna Chrome.
+Test sprawdza tryb wybrany przez workera i nagłówek HTTP z przeglądarki.
+
+Do próby z przeglądarką przygotuj Agent Browser w wersji przypiętej przez workera
+oraz Chrome for Testing. Ustaw `CANOPY_LIVE_BROWSER` na bezwzględną ścieżkę do
+pliku wykonywalnego Agent Browser, `CANOPY_LIVE_CHROME_DIR` na katalog wydania
+`chrome-<wersja>`, a `AGENT_BROWSER_EXECUTABLE_PATH` na plik wykonywalny Chrome
+w tym katalogu. Test wymaga zaufanych plików wykonywalnych, krótkiej ścieżki
+`TMPDIR` dla gniazd systemowych oraz katalogu roboczego bez `agent-browser.json`.
+Używa osobnego katalogu domowego i oddzielnych gniazd. Katalog programu Chrome
+jest udostępniony na potrzeby sprawdzania dostępności bez sieci.
+
+```sh
+CANOPY_LIVE=1 CANOPY_LIVE_BACKGROUND=1 CANOPY_LIVE_LOCKED_MAC=1 \
+  bun test ./tests/integration/locked-background.live.test.ts
+```
+
+Zablokuj ekran w ciągu dwóch minut i pozostaw komputer aktywny. Próba nie zmienia
+ustawień zasilania ani blokady. Sprawdza stan sesji przed działaniami, po nich i co
+100 ms w trakcie próby. Bez `CANOPY_LIVE_LOCKED_MAC=1` scenariusz działa również
+na innych systemach i pomija kontrolę blokady. Opcjonalna flaga
+`CANOPY_LIVE_SIMULATE_MAC_LOCK=1` podstawia stan zablokowanego Maca w teście
+na innym systemie. Przy `CANOPY_LIVE_LOCKED_MAC=1` zawsze działa natywny odczyt.
+
+Po zapisie formularza test zamyka sesję i odczytuje wynik w nowej przeglądarce.
+Sprawdza, czy agent wykonał jedno kliknięcie, a serwer odebrał jedno żądanie POST.
+Następnie odbiera dostęp do Agent Browser i sprawdza, czy gateway odrzucił
+kolejną próbę nawigacji. Test nie korzysta z zewnętrznych kont.
+
+### Dalsze prace
+
+- Zweryfikować działanie na obu architekturach i obsługiwanych wersjach macOS,
+  w tym blokadę, powrót użytkownika, wygaszenie wyświetlacza i zmianę konta.
+  Samodzielne polecenia CLI i ręczny Preview zachowują dotychczasowe zasady.
+  Osobnej weryfikacji wymagają wygaszanie istniejących strumieni ScreenCaptureKit
+  i odrzucanie gestów rozpoczętych przed blokadą.
+- Dla aplikacji wymagających aktywnego pulpitu ocenić możliwość integracji
+  z [rozszerzeniami autoryzacji Apple](https://developer.apple.com/documentation/security/extending-authorization-services-with-plug-ins).
+  Warunkiem takiego rozszerzenia jest ochrona wszystkich ekranów i lokalnego
+  wejścia bez hasła w Canopy, również w razie awarii, utraty łącza, cofnięcia
+  zgody, zmiany monitorów, aktualizacji i odinstalowania. Zwykłe logowanie musi
+  działać niezależnie od Canopy.
+
+## Sterowanie oknem administratora na Windows
+
+Wymagany jest aktywny pulpit Windows z działającym workerem podpisanej aplikacji
+Canopy Desktop i włączonym Agent Desktop. Zwykłe sterowanie zachowuje dotychczasowe
+ustawienia. Odmowa `POLICY_DENIED` przy wyłączonym **Allow physical input** sama
+w sobie nie oznacza, że aplikacja wymaga uprawnień administratora. Gdy Windows
+blokuje wejście do podniesionego okna (`PERM_DENIED` z UIPI), narzędzie wskazuje
+agentowi, jak poprosić o dostęp. Żadna akcja nie ponawia się automatycznie.
+
+1. Użytkownik otwiera aplikację jako administrator i w razie potrzeby loguje się
+   w niej. Agent wybiera widoczne okno z `desktop_list_windows` i podaje jego
+   `window_id` w `desktop_request_elevated_input`. Lokalny proces odczytuje nazwę
+   pliku wykonywalnego, PID i czas utworzenia procesu. Agent nie podaje tych danych.
+2. Gateway sprawdza aktualny grant, wątek, turę i połączenie. W trybie
+   `READ_ONLY` odrzuca prośbę. W `FULL_AUTO` i `FULL_ACCESS` Canopy zezwala
+   na połączenie bez pytania. W `ASK` i `ACCEPT_EDITS` pyta właściciela,
+   jeśli nie ma ważnej zgody na turę lub wątek. Agent nadrzędny i bot nie mogą
+   odpowiedzieć za właściciela. Sterowanie obejmuje współdzieloną mysz i klawiaturę
+   również przy wyłączonym domyślnym sterowaniu fizycznym.
+   - **Allow once** dotyczy jednej prośby o dostęp do podanego okna. **Deny** ją odrzuca.
+   - **Allow for this turn** zatwierdza też kolejne prośby dla wszystkich aplikacji
+     na tym komputerze do końca bieżącej tury.
+   - **Always allow in this thread** rozszerza ten sam wybór na kolejne tury tego
+     wątku. Zgody nie dziedziczą inne wątki, w tym wątki boczne i forki.
+3. Gdy gateway zezwoli na połączenie, Windows obsługuje podniesienie uprawnień procesu
+   **Canopy Desktop Input**. Monit UAC wymaga lokalnej decyzji użytkownika.
+   Agent nie obsługuje chronionego pulpitu. Odrzucenie kończy próbę.
+4. Użytkownik pozostawia zatwierdzone okno na pierwszym planie. Agent używa
+   `desktop_screenshot` do obserwacji, `desktop_elevated_click` do pojedynczego,
+   podwójnego lub prawego kliknięcia (piksele fizyczne od lewego górnego rogu okna)
+   i `desktop_elevated_press` do klawiszy i skrótów, np. `ctrl+o`, `down`, `enter`.
+   Przy **Allow once** obowiązują zwykłe pytania o akcje w trybach `ASK` i
+   `ACCEPT_EDITS`. Przy zgodzie na turę lub wątek Canopy nie pyta ponownie
+   o kliknięcia i skróty klawiaturowe w zatwierdzonym oknie. Zasady dla
+   pozostałych narzędzi pozostają bez zmian.
+   Każde następne okno, także nowy dialog, wymaga nowego wywołania. Gateway
+   ponownie sprawdza tryb i zakres zgody. Automatyczne decyzje trafiają do historii.
+   Po zmianie trybu na `ASK` lub `ACCEPT_EDITS` kolejne akcje wymagają zgody,
+   chyba że właściciel zatwierdził wcześniej dostęp na czas tury lub wątku.
+5. Użytkownik może wybrać **Stop** na pulpicie workera lub zatrzymać turę.
+   Agent kończy dostęp przez `desktop_end_elevated_input`. Dostęp do okna wygasa
+   po pięciu minutach od decyzji lub wcześniej z końcem tury albo połączenia.
+   **Stop** zachowuje zapamiętane zgody. Aby je unieważnić dla wszystkich wątków
+   na tym komputerze, wyłącz Agent Desktop na workerze. Ponowne włączenie
+   narzędzia ich nie przywraca.
+
+Gateway zapisuje w ustawieniach wątku odwołanie do odpowiedzi właściciela,
+identyfikator workera i rewizję jego grantu. Robi to po ponownym sprawdzeniu
+aktywnej tury. Przy kolejnych prośbach sprawdza oryginalną decyzję, jej zakres,
+właściciela, wątek i grant. Po ponownym połączeniu nadal może zastosować zgodę
+w tym zakresie. Nigdy nie odtwarza poprzedniego połączenia z oknem.
+
+**Ryzyko.** Działania wewnątrz aplikacji mogą mieć skutki administracyjne.
+Windows dostarcza `SendInput` do wspólnego strumienia zdarzeń. Proces sprawdza
+aktywny pulpit, tożsamość okna i procesu, fokus oraz odbiorcę kliknięcia.
+Zmiana fokusu w trakcie dostarczania zdarzeń lub globalny skrót nadal mogą
+wpłynąć na inne aplikacje. W trakcie sterowania nie używaj myszy ani klawiatury.
+Jeśli system odmawia identyfikacji procesu albo przycisk **Stop** jest zasłonięty,
+sterowanie nie jest dostępne.
+
 ## Wspólny bridge MCP na workerze
 
 Worker udostępnia narzędzia automatyzacji wątkom Claude, Codexa, Groka i Antigravity.
 
 1. Gateway przekazuje do `ThreadSpec` wyłącznie nazwy gotowych narzędzi.
-2. Worker rozwiązuje przypiętą binarkę i uruchamia jej serwer MCP przez stdio.
-3. Worker wystawia prywatny endpoint Streamable HTTP na loopbackie, z losowym
-   bearerem osobno dla każdego serwera.
-4. Harness dostaje endpoint i wywołuje go w swojej sesji. Bridge każdorazowo
-   kieruje autoryzację do gatewaya, a dopiero potem przekazuje call przez stdio.
+2. Worker rozwiązuje przypiętą binarkę i przekazuje harnessowi prywatny endpoint
+   Streamable HTTP na loopbackie z losowym bearerem osobno dla każdego serwera.
+3. Przy pierwszej inicjalizacji lub pobraniu katalogu przez harness worker
+   uruchamia serwer MCP narzędzia przez stdio.
+4. Przy każdym wywołaniu narzędzia bridge kieruje autoryzację do gatewaya,
+   a dopiero potem przekazuje wywołanie przez stdio.
+
+Po pobraniu katalogu klient MCP może wysłać `notifications/roots/list_changed`.
+Most potwierdza to powiadomienie odpowiedzią HTTP 202 bez treści. Katalogi
+klienta nie zmieniają zakresu sesji ani uprawnień wątku. Odrzucenie powiadomienia
+przez most powodowało rozłączenie klienta [Antigravity](antigravity-adapter.md#sesje-i-narzędzia).
+
+Browser i Desktop używają procesów stdio tylko do komunikacji z narzędziami.
+Po samej inicjalizacji lub pobraniu katalogu worker zamyka taki proces po 5 s
+bezczynności. Po wywołaniu narzędzia czeka 30 s, aby kolejne akcje mogły
+korzystać z tego samego procesu. W Codexie worker od razu zwalnia bezczynne
+procesy po zakończeniu ostatniej aktywnej tury, zamknięciu bezczynnej sesji
+lub zakończeniu pracy app-servera.
+Worker nie przerywa operacji w toku. Te zasady obejmują też osobny proces
+Desktop do akcji w tle na macOS.
+
+Prywatny endpoint i pobrany katalog pozostają dostępne do zamknięcia bridge’a.
+Ponowny odczyt katalogu nie uruchamia procesu. Gdy zatwierdzona akcja wymaga
+stdio, worker czeka na zakończenie poprzedniego procesu i uruchamia nowy dla
+tej samej sesji wątku. Równoległe wywołania tego samego trybu współdzielą
+ten start. Zamknięcie samego procesu MCP nie zamyka kart przeglądarki,
+nie kończy sesji Desktop i nie zmienia rezerwacji Device.
+
+Przy akcjach Browser i wywołaniach Desktop z włączonym **Allow physical input**
+worker sprawdza, czy nadal trwa ta sama tura i działa to samo połączenie z gatewayem.
+Sprawdza to po uruchomieniu procesu, przed przygotowaniem sesji natywnej
+i ponownie tuż przed wysłaniem akcji przez stdio. Gdy zgoda wygasła, worker
+zwraca błąd bez wysłania akcji, nawet jeśli połączenie HTTP z harnessu nadal działa.
+Operacje `desktop_background` zachowują własną kontrolę zgody dla wybranej
+aplikacji i stanu blokady.
 
 Sesja MCP jest wyprowadzana z `threadId` i pozostaje prywatna dla tego wątku.
 Wszystkie trzy descriptory niosą ten sam workerowy zakres `scope` (narzędzie
@@ -308,16 +1012,30 @@ Browser MCP nie przekazuje jednak tej wartości swoim kolejnym child calls, wię
 worker dodaje także opcjonalne `AGENT_BROWSER_SESSION` w descriptor env.
 Desktop przekazuje startupowe `--session` przez `forwarded_globals` i nie wymaga
 dodatkowego env. Worker uruchamia MCP Desktop z `--headed` wyłącznie wtedy, gdy
-ustawienia właściciela w `ThreadSpec` jawnie zezwalają na fizyczne sterowanie.
-Bez tego trybu `mouse-click` zwraca `POLICY_DENIED`, a kliknięcie przez `ref_id`
-korzysta z akcji dostępności elementu. W trybie `--headed` na macOS Agent Desktop
-1.3.1 przy zwykłym `click(ref_id)` próbuje najpierw fizycznego kliknięcia.
-Może wysunąć wskazane okno i poruszyć systemową myszą. Wybór `window_id` przy
-snapshocie wskazuje źródło referencji. Kliknięcie po współrzędnych ekranu
-trafia w okno widoczne w tym miejscu. Bridge nie ponawia odmowy ani nie zmienia
-trybu w reakcji na wywołanie. W trakcie tury agent nie może ustawić `--headed`
-w argumencie pojedynczego wywołania. Ręczne sterowanie w Preview jest niezależne
-od ustawienia dostępnego agentowi. MCP Desktop nie obsługuje pola `session`
+właściciel zezwala na fizyczne sterowanie. W lokalnym wątku to ustawienie
+przekazuje `ThreadSpec`, a przy dostępie zdalnym ustala je gateway celu.
+Bez tej zgody kliknięcie po współrzędnych ekranu jest zablokowane.
+
+Na macOS nawet przy włączonym **Allow physical input** worker zaczyna w tle
+pojedyncze akcje na kwalifikowanej referencji `@snapshot_id:eN`. Dotyczy to
+kliknięcia, rozwijania i zwijania listy, wyboru opcji, zmiany zaznaczenia,
+edycji, ustawienia fokusu kontrolki i przewijania. Gdy Agent Desktop zwróci
+`POLICY_DENIED` z `foreground_effect: true`, potwierdzi brak wysłania akcji
+(`not_delivered`) i bezpieczną możliwość jej powtórzenia bez nowego odczytu,
+worker może raz wysłać tę samą operację z `--headed`. Korzysta z tej samej sesji,
+referencji i autoryzacji. Sprawdza ponownie aktywność tury, połączenie z gatewayem
+i stan konsoli Maca. Niepewny wynik, timeout lub brak tych danych wykluczają
+ponowienie. `desktop_background` zawsze pozostaje w tle.
+
+Każda kolejna taka akcja znów zaczyna się w tle. Okno może pozostać na wierzchu,
+a wskaźnik w miejscu kliknięcia. Worker nie wymusza zmiany aktywnego okna,
+która mogłaby zamknąć otwarte menu. Agent powinien sprawdzić wynik w nowym
+odczycie tego samego okna. Sam tekst w polu wyszukiwania nie potwierdza wyboru.
+Paczki i jawne operacje fizyczne zachowują tryb wynikający z ustawień właściciela.
+Wybór `window_id` przy snapshocie wskazuje źródło referencji. Kliknięcie po
+współrzędnych ekranu trafia w okno widoczne w tym miejscu. Agent nie może ustawić
+`--headed` w argumencie pojedynczego wywołania. Ręczne sterowanie w Preview jest
+niezależne od ustawienia dostępnego agentowi. MCP Desktop nie obsługuje pola `session`
 w zwykłych wywołaniach, więc bridge nie dodaje go do argumentów upstream.
 Przypina jednak `session`
 każdego wpisu w `desktop_batch.commands_json` i `id` operacji `session end`,
@@ -373,11 +1091,29 @@ więc klucze modelu i klucze proxy nie są przekazywane do `agent-browser`,
 modelu.
 
 Browser MCP jest przypięty do sesji wyprowadzonej z id wątku. Bridge odrzuca
-nadpisanie `session`, `namespace` lub headed przez agenta, a do każdego
-wywołania, które może uruchomić przeglądarkę, dodaje jawne `--headed false`;
-`open` i `doctor` używają odpowiednio `headed: false`. Dzięki temu lokalna
-konfiguracja `agent-browser` nie otwiera zwykłego okna na pulpicie użytkownika,
-a aktywność agenta pozostaje widoczna w Preview tego samego wątku.
+nadpisanie sesji, trybu okna, profilu i parametrów uruchomienia przez agenta.
+Po autoryzacji worker ustawia `headed` dla `open` i `doctor`, a dla pozostałych
+wywołań dodaje `--headed` z wybraną wartością. Tego samego trybu używają
+Preview, logowanie i operacje jednorazowe. Canopy nie otwiera osobistego
+profilu Chrome w celu przeniesienia logowania.
+
+Na Linuksie w tle domyślnie działa pełny Chrome na prywatnym ekranie Ozone.
+Proces nie dostaje adresu serwera X11 ani Wayland. Bez sesji graficznej
+worker używa tego ekranu również po włączeniu **Show Chrome window**.
+Własna konfiguracja CLI, ograniczenia domen lub własny wybór platformy
+graficznej mogą wyłączyć ekran wirtualny. Wtedy oraz na macOS i Windows
+tryb w tle używa Chrome headless. Dla pełnego Chrome worker zachowuje
+godzinny limit bezczynności, o ile środowisko nie określa innego.
+
+W izolowanym wątku przeglądarki schemat `agent_browser_open` przekazany
+modelowi wymaga `url` i dopuszcza opcjonalne `timeoutMs`. Sesję i tryb okna
+ustala worker. Worker i gateway nadal niezależnie weryfikują argumenty.
+
+Strona nadal może rozpoznać automatyzację i wymagać potwierdzenia przez
+człowieka. Opis `agent_browser_open` zaleca agentowi pozostawienie karty
+otwartej i poproszenie właściciela o weryfikację w interaktywnym Browser
+Preview. Po potwierdzeniu agent odczytuje bieżący stan tej samej karty.
+
 Agent Browser wysyła zdarzenia myszy bezpośrednio do strony w sesji wątku,
 która ma własne karty i stan logowania. Kliknięcie elementu przez agenta
 z użyciem selektora lub referencji zachowuje fokus i położenie wskaźnika
@@ -477,7 +1213,7 @@ Worker z urządzeniem może ponownie użyć sprawdzonego buildu w tym samym proj
 
 `screenshot` zapisuje PNG, a `record` z `action: "stop"` kończy nagranie i zwraca plik MP4. Canopy wybiera prywatne nazwy na workerze z urządzeniem i zwraca ścieżki do gotowych plików na workerze wątku. Agent może je otworzyć przez `view_image` albo opublikować przez `show_images` lub `show_video`. Zmiana stanu aplikacji i utrata odpowiedzi z instalatora lub urządzenia mogą nastąpić w różnej kolejności. Po przerwaniu wywołania trzeba sprawdzić stan urządzenia przed powtórzeniem operacji.
 
-Pełną ścieżkę z symulatorem iOS można sprawdzić na macOS z Xcode, zainstalowanym środowiskiem iOS Simulator i PostgreSQL w `PATH`. Ze źródeł repozytorium uruchom `CANOPY_LIVE=1 CANOPY_LIVE_REMOTE_IOS=1 bun test ./tests/integration/remote-device-ios.live.test.ts`. Dopisanie `- [x] Run the iOS simulator test` do opisu PR włącza tę próbę w następnym pełnym przebiegu CI na macOS arm64.
+Pełną ścieżkę z symulatorem iOS można sprawdzić na macOS z Xcode, zainstalowanym środowiskiem iOS Simulator. Ze źródeł repozytorium uruchom `CANOPY_LIVE=1 CANOPY_LIVE_REMOTE_IOS=1 bun test ./tests/integration/remote-device-ios.live.test.ts`. Dopisanie `- [x] Run the iOS simulator test` do opisu PR włącza tę próbę w następnym pełnym przebiegu CI na macOS arm64.
 
 ## Instalacja i dostęp w Settings → Agent tools
 
@@ -491,6 +1227,20 @@ workera, aby gateway kierował żądanie do jego komputera.
 Sterowanie należy do wątku, którego worker i sesja wyznaczają zakres podglądu.
 
 ## Kursor agenta
+
+Na Macu, na którym agent obsługuje aplikację, worker rysuje niebieski obrys
+i etykietę „Canopy is using …” przy dolnej krawędzi okna. Dotyczy to także
+bota i zdalnego sterowania z innego komputera. Po potwierdzeniu identyfikatora
+okna, PID i czasu startu procesu worker pobiera nazwę aplikacji z macOS.
+Jeśli nazwy brakuje, etykieta mówi „Canopy is using this window”. Na bardzo
+małym oknie zostaje sam obrys. Panel śledzi położenie i rozmiar celu, nie
+przejmuje fokusu i przepuszcza kliknięcia. Inne okna zasłaniają go razem z celem.
+
+Każda obserwacja lub akcja z potwierdzonym oknem odnawia oznaczenie na sześć
+sekund. Odświeżanie Preview i samo oczekiwanie nie przedłużają tego czasu.
+Po utracie celu lub zakończeniu sesji oznaczenie znika. Wyłączenie kursora
+pozostawia obrys i etykietę. Właściciel może równocześnie śledzić turę
+w [osobnym oknie rozmowy](desktop.md#okna-i-sesja).
 
 Kursor pojawia się automatycznie od pierwszej akcji, dla której worker ustalił
 okno i położenie celu. Na Macu widać go także przy zamkniętym Preview.
@@ -529,9 +1279,13 @@ W web/desktop prawy panel łączy **Files** i **Preview**. Preview ma jeden pase
 narzędzi. Po lewej menu `Preview source` wybiera **Browser**, **Desktop** albo
 **Device**. Desktop i Device pokazują ikonę z nazwą; Browser pokazuje nazwę obok
 ikony od szerokości 42 rem, bo pasek adresu potrzebuje miejsca. Obok Browser ma `Back`/`Forward`/`Reload page`, adres i, przy kilku
-kartach, przycisk z liczbą kart otwierający ich listę. Desktop i Device mają
+kartach, przycisk z liczbą kart otwierający ich listę. Nazwa przełącza kartę,
+a **Close tab** obok nazwy zamyka ją także w tle. Ostatnia karta pozostaje otwarta.
+Strzałki w górę i w dół przenoszą fokus między nazwami kart. Strzałka w prawo
+przechodzi do **Close tab**, a strzałka w lewo wraca do nazwy.
+Desktop i Device mają
 wybór okna lub urządzenia dopasowany do długości nazwy, a Device także `Device home`.
-Po prawej stoją skala, menu `More preview actions` (`Open in tab`/`Open in sidebar`,
+Po prawej stoją `Report a bug`, skala, menu `More preview actions` (`Open in tab`/`Open in sidebar`,
 `Open in new window`) i pełny ekran. Gdy panel ma mniej niż 28 rem, nawigacja
 z adresem przechodzi do drugiego wiersza, a źródło i akcje zostają w pierwszym.
 Obraz wypełnia cały obszar pod paskiem, bez dodatkowej ramki; sterowanie
@@ -583,7 +1337,7 @@ pokazują w tym miejscu rozmiar klatki bez edycji.
 
 | Widok | Obraz i wybór celu | Sterowanie i ograniczenia |
 |---|---|---|
-| Browser | Natywny WebSocket `agent-browser` dla sesji Chrome wątku; przekazuje listę kart i pozwala wybrać aktywną kartę w pasku Preview. | Pointer, przyciski, kółko, klawisze i tekst przez natywny strumień; nawigacja oraz przełączanie kart przez CLI. Preview nie zmienia viewportu przy zmianie szerokości panelu; popover rozmiaru w pasku stanu oraz uchwyty krawędzi wysyłają jawne `Resize`, a ich wartości są niezależne od rozmiaru panelu. Zamknięcie Preview zwalnia jego WebSocket i utworzony przez niego stream, zachowując sesję agenta. |
+| Browser | Natywny WebSocket `agent-browser` dla sesji Chrome wątku; przekazuje listę kart i pozwala wybrać aktywną kartę w pasku Preview. | Pointer, przyciski, kółko, klawisze i tekst przez natywny strumień; nawigacja, przełączanie i zamykanie kart przez CLI. Preview nie zmienia viewportu przy zmianie szerokości panelu; popover rozmiaru w pasku stanu oraz uchwyty krawędzi wysyłają jawne `Resize`, a ich wartości są niezależne od rozmiaru panelu. Zamknięcie Preview zwalnia jego WebSocket i utworzony przez niego stream, zachowując sesję agenta. |
 | Desktop | Współdzielona pętla zrzutów podąża za ostatnią rozpoznaną akcją włączonego kursora w zakresie wybranej aplikacji. W pozostałych przypadkach wybiera aktywne okno lub jedyne dostępne okno wskazanej aplikacji. Jawny wybór okna ma pierwszeństwo. | Kliknięcie i przeciągnięcie są atomowymi operacjami po puszczeniu przycisku; drag obsługuje tylko przycisk główny. Backend nie utrzymuje wciśniętej myszy ani klawisza. Klawisze używają `press`, tekst — świeżego refa aktywnego pola accessibility i `type`, bez schowka systemowego. |
 | Device | Współdzielona, anulowalna pętla zrzutów; domyślny cel podąża za urządzeniem sesji wątku albo jedynym dostępnym, zgodnym z platformą. Jawny wybór urządzenia pozostaje przypięty w granicach sesji; alias `apple` dopasowuje iOS i macOS. | Tap i swipe głównym wskaźnikiem po puszczeniu, kierunkowy scroll oraz `type`. Enter/Back/Home działają według możliwości backendu; edycję klawiaturą Android opisano niżej. Skróty z modyfikatorami zwracają jawny błąd. |
 
@@ -600,7 +1354,76 @@ pozwala przejąć cudzego celu.
 Samo otwarcie Browser Preview nie uruchamia przeglądarki ani nie nawiguje.
 Bez działającej przeglądarki sesji podgląd czeka na agenta; użytkownik może ją
 uruchomić jawną nawigacją przez pole adresu interaktywnego panelu. Ta nawigacja
-oraz jednorazowe `RunAgentTool.open` także uruchamiają Browser headless.
+oraz jednorazowe `RunAgentTool.open` korzystają z trybu sesji wątku.
+
+### Przejęcie przeglądarki przez właściciela
+
+Status (2026-12-21, kod źródłowy). Worker z `agent_browser_handoff_v3` obsługuje
+wyłączne sterowanie działającą przeglądarką wątku, sprawdzanie pól przed zwrotem i ograniczone działania po zwrocie. Przejęcie i ponowne otwarcie
+podglądu korzystają z trybu aktywnej sesji. Zmiana **Show Chrome window**
+w trakcie wypełniania formularza dotyczy kolejnych sesji. Przy włączonym oknie
+osoba przy komputerze workera nadal może widzieć stronę.
+Dostępność w wydaniach podają GitHub Releases.
+
+Gdy właściciel otwiera prośbę o przejęcie lub przejmuje sterowanie ręcznie,
+worker zamyka dotychczasowe podglądy tej sesji i czeka na zakończenie wejścia
+oraz poleceń agenta. Trwający dialog JavaScript może wymagać wcześniejszego
+zamknięcia przez agenta. Worker sprawdza połączenie z Chrome i zapisuje lokalnie
+znacznik pauzy z identyfikatorem prośby lub `manual`. Dopiero wtedy podgląd
+potwierdza przejęcie przez `browser_handoff_id`. Inne podglądy nie dostają klatek.
+Worker odrzuca odczyty i akcje Browser MCP oraz jednorazowe polecenia Browser,
+również podczas zwracania sterowania. Pozostałe wątki działają niezależnie.
+
+Przed **Return control** zakończ albo wyczyść formularze. Worker sprawdza
+pola we wszystkich kartach i ramkach. Jeżeli nie może potwierdzić, że pola
+prywatne są puste, zachowujesz sterowanie. Popraw formularz lub otwórz listę kart
+i wybierz **Close tab** przy zbędnym oknie logowania. Sprawdź, która strona
+jest aktywna, i ponownie wybierz **Return control**. Worker sprawdzi wszystkie
+pozostałe karty i ramki. Zwrot sterowania nie potwierdza płatności.
+
+Po zwrocie `agent_browser_snapshot` udostępnia [filtrowany tekst i widoczne kontrolki](secrets.md#wpisanie-przez-właściciela-w-preview).
+W głównym dokumencie tej samej karty agent może kliknąć przycisk lub odnośnik,
+wypełnić puste zwykłe pole, zmienić zaznaczenie albo wybrać opcję według etykiety.
+Każdy krok wymaga nowego odczytu strony. Adresy docelowe linków i formularzy
+muszą zachować protokół, host i port strony oddanej przez właściciela.
+Po zmianie witryny, otwarciu nowej karty lub niepewnym wyniku agent powinien
+poprosić o sprawdzenie strony i ponowny zwrot. Nie powinien powtarzać operacji.
+Jednorazowe komendy Browser pozostają zablokowane. Ograniczenia znikają dopiero po
+potwierdzeniu, że poprzednia sesja przeglądarki się zakończyła. Używaj tylko zaufanego workera.
+W zwykłym wątku uprawnienia do powłoki i innych narzędzi pozostają odrębne.
+
+1. Jeśli sterowanie nadal należy do właściciela, pauza trwa także po
+   zamknięciu podglądu, utracie połączenia lub restarcie workera.
+   Otwórz ponownie tę samą prośbę albo przejmij sterowanie ręcznie
+   w Browser Preview wątku. Tylko aktywny podgląd może wysłać samodzielne
+   `return-browser`. Worker sprawdza połączenie po wykonaniu wcześniejszych
+   poleceń i potwierdza zwrot zdarzeniem `closed` z `browser_returned=true`.
+   Ręczny zwrot nie odpowiada na prośbę.
+2. Jeśli właściciel już oddał sterowanie, po restarcie wystarczy pierwszy
+   dozwolony `agent_browser_snapshot` bez selektorów. Worker z obsługą
+   `agent_browser_resume_v1` i zgodnym gatewayem [odtwarza filtry](secrets.md#wpisanie-przez-właściciela-w-preview),
+   sprawdza dokumenty i pola prywatne oraz zwraca nowe odwołania do kontrolek.
+   Po zmianie dokumentu, przy niepewnym wyniku działania lub starszym zapisie
+   filtrów sprawdź stronę w Preview i wybierz **Return control**.
+3. Gdy poprzednia przeglądarka już nie działa, agent może otworzyć stronę
+   przez `agent_browser_open` w czystej sesji bez trwałego profilu. Może być
+   potrzebne ponowne logowanie. Sesje z sejfem mają osobne zasady odzyskiwania.
+4. Jeśli wcześniejsze wpisy utraciły ochronę i nie da się wznowić pracy,
+   otwórz **Browser Preview → Take control**. Jeśli zwrot jest niemożliwy,
+   po sprawdzeniu blokady pojawi się **Reset browser**. Zapisz swoją pracę
+   przed potwierdzeniem. Reset zamyka wszystkie karty przeglądarki tego wątku.
+   Niezapisane zmiany przepadną. Wątek, historia rozmowy i sesja modelu zostają.
+5. Po potwierdzeniu zamknięcia przez workera możesz poprosić agenta o otwarcie
+   strony w nowej sesji. Może być potrzebne ponowne logowanie. Reset pozostawia
+   oczekującą prośbę otwartą. Możesz ją odrzucić. Nie powtarzaj działań
+   o nieznanym wyniku, zwłaszcza płatności. Zamknięcie kart ich nie cofa.
+
+Reset wymaga obsługi w kliencie, gatewayu wątku i workerze. Jeśli worker jest
+offline, najpierw przywróć połączenie. Na starszych wersjach pozostaje
+archiwizacja i przywrócenie wątku po zakończeniu sprzątania. Archiwizacja
+przerywa pracę wątku.
+
+### Pozostałe zasady sterowania w Preview
 
 Desktop Preview traktuje nieprawidłową geometrię z `list-windows`, w tym zerową
 szerokość lub wysokość, jako brak współrzędnych danego okna. Zrzuty nadal są
@@ -616,23 +1439,59 @@ na iOS/Apple; tekst nadal korzysta z `type`. Pozostałe nieobsługiwane klawisze
 dają jawny błąd zamiast pozornego powodzenia. Błąd pojedynczej operacji zwalnia
 wejście tylko tego odbiorcy i pozwala dalej korzystać z podglądu.
 
-Desktop i Device przesyłają kolejne obrazy, nie wideo. Worker pobiera obraz
-lokalnie. Klatki i wejście przechodzą przez istniejący
-WorkerLink → gateway → BFF; BFF wysyła SSE do klienta. Przeglądarka użytkownika
+Pełny Preview na webie, w Canopy Desktop i na telefonie korzysta z limitu
+gatewaya do 60 klatek/s. Rzeczywista płynność zależy od zmian obrazu, czasu
+przechwytywania, łącza i klienta. Przy jednym obrazie w drodze i potwierdzeniu
+po 60 ms tempo wyniesie najwyżej około 16 klatek/s.
+
+- Browser prosi Chrome o JPEG z dłuższą krawędzią do 1600 px i jakością 70.
+  Ustawienia strumienia dotyczą nowo uruchamianych procesów i nie zmieniają
+  wymiarów strony ani współrzędnych wejścia. Worker pomija ponowną kompresję
+  gotowych klatek, które mieszczą się w limitach i nie wymagają obróbki.
+  Ograniczenie tempa odbioru przez WebSocket reguluje przekazywanie klatek.
+  Chrome nadal może kodować każdą zmianę na animowanej stronie.
+- Desktop i Device pobierają zrzuty lokalnie. Worker wykonuje najwyżej jeden
+  zrzut naraz na źródło. Ścieżka CLI uruchamia proces dla każdego zrzutu,
+  dlatego ma limit 12 klatek/s. Śledzenie okna przez CLI z dwiema dodatkowymi
+  kontrolami tożsamości okna ma limit 6 klatek/s. Natywne śledzenie okna
+  na macOS korzysta z limitu odbiorcy.
+- Widzowie tego samego źródła współdzielą przechwytywanie. Aktywne źródła
+  dzielą budżet czasu i orientacyjny limit 12 MiB/s obrazów na worker.
+  Planowanie uwzględnia koszt ostatniego przechwycenia, rozmiar klatki i liczbę
+  widzów. Podczas oczekiwania na ACK wszystkich widzów ręczny podgląd Desktop
+  i Device nadal odświeża katalog celów.
+- Worker pomija powtórki obrazu u danego widza. Zmiana kursora lub celu może
+  wymagać nowej klatki. Przy stałym obrazie planowany odstęp rośnie do 100 ms
+  w Browser, 250 ms dla natywnego okna i 400 ms dla CLI. Wejście użytkownika
+  lub nowy widz kasują to spowolnienie. Obrazy z wyniku narzędzia Desktop
+  zachowują pierwszeństwo.
+
+Klatki i wejście korzystają z [osobnej sesji HTTP/2](protocol.md#interaktywny-podgląd-wątku)
+między workerem a gatewayem. BFF wysyła SSE do klienta. Przeglądarka użytkownika
 nie dostaje bezpośredniego URL ani portu strumienia zdalnego workera.
 Web/desktop żąda `client_ack`: po dekodowaniu i narysowaniu obrazu na canvasie
 potwierdza `frame_id` przez `AckAgentPreview`. Dopiero to potwierdzenie zwalnia
 następną klatkę workera. Wolny klient nie zbiera kolejki starych obrazów w BFF
 ani w transporcie; worker zachowuje tylko najnowszą oczekującą klatkę.
-Canvas zachowuje poprzedni obraz do narysowania następnego. Natywny mobile
-i starsi klienci bez `client_ack` zachowują potwierdzenie przy odbiorze gRPC.
+Canvas zachowuje poprzedni obraz do narysowania następnego. Aplikacja mobilna
+potwierdza przyjęcie klatki przed zakończeniem dekodowania. Dla starszych
+klientów bez `client_ack` odbiór potwierdza gateway.
 Utrata lub zmiana celu Desktop/Device odrzuca i potwierdza nieaktualną klatkę
 także przed jej narysowaniem, aby zwolnić transmisję obrazu nowego celu.
 
 Gateway wyprowadza sesję z właściciela i wątku, wymaga aktualnego grantu
 narzędzia i capability `agent_preview_v1`. Browser i Desktop wymagają Ready.
+Przy otwieraniu Preview worker współdzieli wynik `agent-browser doctor` oraz
+`agent-desktop status` między wątkami, jeśli polecenie sprawdza cały komputer.
+Na Windows Desktop nadal sprawdza uprawnienia dla sesji wątku. Gdy wątek
+ma już przypięty tryb uruchomienia Chrome i plik CLI się nie zmienił, Browser
+może użyć ostatniego pozytywnego wyniku także po 30 sekundach. Stan tej
+przeglądarki odczytuje z jej strumienia bez próbnego uruchamiania drugiej.
+
 Device może otworzyć katalog przed Ready, gdy `agent-device` jest zainstalowany
-w dokładnej wersji `0.21.37`, ma grant i nie trwa jego instalacja. Doctor może
+w wersji wybranej na workerze, ma grant i nie trwa jego instalacja. Jeśli brakuje
+aktualnego wyniku, worker sprawdza platformę i wersję CLI bez uruchamiania
+`doctor`. Ta kontrola nie nadaje stanu Ready. Doctor może
 nie wskazać gotowości przy kilku urządzeniach lub braku aktywnej sesji, dlatego
 użytkownik wybiera cel w katalogu. Worker sprawdza wybrany backend przy
 odczycie katalogu i rzeczywistych komendach. Z przypiętego Device przed Ready
@@ -646,13 +1505,14 @@ WorkerLink i nie jest odtwarzana po jego wymianie. Limity klatek, ACK,
 dzierżawy i partii wejścia: [protocol.md](protocol.md#interaktywny-podgląd-wątku).
 
 Natywny mobile otwiera ręcznie pełnoekranowy `Preview` z nagłówka wątku. Odbiera maks.
-5 klatek/s bez trwałego zapisu, wybiera cel i wysyła tap/drag, scroll, tekst oraz
+60 klatek/s bez trwałego zapisu, wybiera cel i wysyła tap/drag, scroll, tekst oraz
 nawigację przez ten sam gateway. Zmiana zakresu, zamknięcie i tło aplikacji
 anulują subskrypcję oraz zwalniają wejście. Dolny pasek udostępnia arkusz źródła,
 nawigację i wpisywanie tekstu. Powiększenie i przesuwanie obrazu działają lokalnie,
 a zdalne stuknięcia i przeciągnięcia trafiają w odpowiadające im punkty klatki.
-Mobile nie ma automatycznego mini Preview ani zmiany
-wymiarów viewportu; szczegóły: [mobile.md](mobile.md#podgląd-automatyzacji-i-limity-kont).
+W [czacie bota](bots.md#panel-rozmowy) telefon automatycznie pokazuje pasek zadania.
+Ręczny [podgląd wątku](mobile.md#podgląd-automatyzacji-i-limity-kont)
+nie zmienia wymiarów viewportu.
 
 ## Dialogi i Basic Auth
 
@@ -716,6 +1576,16 @@ Wszyscy dostawcy korzystają z tej samej ścieżki. Aktywność jest przejściow
 nie trafia do transkryptu, snapshotu, journala, lustra ani replayu i nie jest
 odtwarzana z historii przy nowej stronie, przeładowaniu ani catch-upie.
 
+Po powrocie do wątku lub prywatnego czatu bota klient prosi gateway o bieżące
+źródło w ramach [obserwacji wątku](protocol.md#lokalne-narzędzia-automatyzacji).
+Gdy znany jest moment zakończenia wywołania, można wrócić do Mini w trakcie
+akcji i do 15 sekund po ostatniej akcji w tej samej turze. Przejście do innej
+pracy, utrata dostępu lub zakończenie tury wykluczają wznowienie. Limit dotyczy
+tylko otwierania podglądu na nowo. Otwarty podgląd działa dalej.
+Gateway sprawdza uprawnienia i bieżące połączenie z workerem. Klient pobiera
+obraz od workera. Przy starszym gatewayu lub braku sygnału zakończenia
+lokalnych wywołań Mini czeka na kolejną akcję.
+
 Browser zawsze pokazuje aktywną kartę wspólnej sesji wątku. Dla Device bridge
 rozpoznaje jawną platformę i UDID/serial, a dla Desktop — jawne, znane selektory
 aplikacji lub `window_id` z operacji odczytu i przechwytywania. Automatyczny
@@ -724,6 +1594,15 @@ wątku. Przy wpisywaniu tekstu lub klikaniu na kwalifikowanej referencji worker
 wiąże ją z oknem źródłowym snapshotu. Po przełączeniu fokusu przez użytkownika
 miniatura nadal pokazuje to okno, również gdy jest zasłonięte. Wybór celu
 działa niezależnie od [widoczności kursora agenta](#kursor-agenta).
+
+Gdy kolejne polecenia dotyczą tego samego okna, worker zachowuje ostatnią
+klatkę w podglądzie wątku lub bota. Sprawdza nazwę aplikacji, identyfikator
+okna, PID i instancję procesu. Jeśli referencja elementu wskazuje tylko proces,
+worker wymaga, by proces miał jedno okno. Odrzuca klatkę rozpoczętą przed
+zaostrzeniem kontroli. Na macOS ten sam proces przechwytujący sprawdza ten
+warunek przed każdą taką klatką i po niej. Zmiana okna, utrata potwierdzenia
+lub niejednoznaczny cel usuwają obraz.
+
 Jeśli wywołanie Desktop zwraca agentowi obraz, Mini może od razu pokazać ten
 sam obraz. Zachowuje bajty PNG lub JPEG mieszczące się w limicie 2 MiB. Większy
 obsługiwany obraz skaluje i kompresuje z tej samej odpowiedzi. Zrzut ekranu bez
@@ -746,8 +1625,11 @@ w przeglądarce lub na urządzeniu. Rozpoczęcie tego wywołania ani oczekiwanie
 przez `functions.wait` nie zamyka już oglądanego podglądu. Przy szybkim
 zakończeniu operacji Mini nadal czeka na pierwszą klatkę.
 
-Desktop żąda do 12 klatek na sekundę, Browser i Device do 4. Worker rozpoczyna
-następne przechwycenie po potwierdzeniu klatki i uwzględnia czas potrzebny na
+W webie i Canopy Desktop miniatura ma limit 15 klatek/s. Na telefonie
+miniatura w wątku i czacie bota ma limit 10 klatek/s. Powiększenie obrazu na
+telefonie lub w czacie bota na komputerze podnosi limit do 60 klatek/s. Klient reguluje tempo
+potwierdzeniami klatek, zachowując tę samą subskrypcję i rezerwację urządzenia.
+Worker rozpoczyna następne przechwycenie po potwierdzeniu klatki i uwzględnia czas potrzebny na
 odczyt obrazu. Na macOS może przechwytywać treść konkretnego, nawet zasłoniętego
 okna przez ScreenCaptureKit, z istniejącym uprawnieniem do nagrywania ekranu.
 macOS sprawdza zgodę na przechwytywanie z pominięciem systemowego wyboru okna
@@ -764,11 +1646,26 @@ wyświetlanie od ostatniej klatki nadal wybranego celu.
 
 Mini jest tylko do odczytu. Czeka na przeglądarkę agenta bez jej uruchamiania
 ani automatycznej nawigacji. Kolejne operacje dla tego samego zakresu zachowują
-subskrypcję. Klient zapamiętuje minimizację dla maksymalnie 32 wątków w pamięci
-sesji. Ponowne otwarcie wątku lub wznowienie połączenia wymaga bieżącej
-aktywności agenta. Otwarcie Mini zachowuje fokus użytkownika.
+subskrypcję. Web i Desktop zapamiętują minimizację dla maksymalnie 32 wątków
+w pamięci sesji. Otwarcie Mini zachowuje fokus użytkownika.
 
-Nagłówek mini Preview ma stałe miejsca na zwijanie/rozwijanie oraz `Open in sidebar`.
+W [prywatnym czacie bota](bots.md#panel-rozmowy) klient obserwuje aktywność
+maksymalnie czterech [zadań](ui-api.md#aktywność-w-rozmowie).
+Przesyła obraz tylko dla jednego z nich. Dla `use_desktop`, `use_browser`
+i `use_device` gateway pobiera obraz ostatniego okna, przeglądarki lub
+urządzenia najwyżej raz na sekundę.
+Widok jest tylko do odczytu. Zmiana celu lub utrata zgody w trakcie
+pobierania powoduje odrzucenie klatki.
+Na [telefonie](mobile.md#podgląd-automatyzacji-i-limity-kont) pasek zadania
+nie pobiera obrazu do chwili rozwinięcia. `Show next task` przełącza zadanie
+i zwija podgląd. `Open full screen` umożliwia lokalne przybliżanie obrazu.
+W webie i Desktopie `Show next preview` przełącza między wątkami,
+a `Enlarge preview` powiększa obraz bez otwierania drugiej sesji. `Show actual size` pozwala
+przewijać obraz w oryginalnym rozmiarze, a `Fit to window` znów mieści go
+w oknie. Żaden z tych przycisków nie wysyła poleceń do aplikacji agenta.
+Praca przez `desktop_background` nie uruchamia transmisji obrazu.
+
+W webie i Desktopie nagłówek mini Preview w wątku ma stałe miejsca na zwijanie/rozwijanie oraz `Open in sidebar`.
 Ten sam przycisk pokazuje chevron w dół przy rozwiniętym podglądzie i w górę przy
 zwiniętym. Tooltip i dostępna nazwa to odpowiednio `Minimize preview` i `Restore preview`;
 `aria-expanded` odzwierciedla stan obrazu. Przełączenie zachowuje fokus na przycisku.
@@ -781,11 +1678,56 @@ Ukrycie strony lub mini Preview, przejście offline, odebranie grantu, archiwiza
 wątku albo utrata właściwego połączenia zatrzymują watch i usuwają jego przejściową
 klatkę.
 
+## Zgłaszanie błędu z Preview
+
+W ręcznym Preview przycisk `Report a bug` staje się dostępny po narysowaniu
+pierwszej klatki. Na iOS i Androidzie wybierz `More controls` → `Report a bug`
+na dolnym pasku. Edytor pokazuje cały obraz, także po powiększeniu fragmentu
+w Preview. Rozmiar obrazu i dostępne wymiary viewportu pochodzą z tej samej
+klatki, nawet jeśli kolejna jest już w drodze. Gesty i klawisze w edytorze
+nie sterują zdalnym celem.
+
+Podczas edycji web, Desktop i mobile wstrzymują rysowanie i ACK kolejnej klatki.
+Telefon nadal śledzi zmiany celu oraz dostępu. Po anulowaniu edycji pokazuje
+oczekującą klatkę, jeśli cel jest nadal aktualny. Zrzut i oznaczenia pozostają w pamięci. Odizolowany WebView
+bez dostępu do sieci ani plików rysuje oznaczenia i tworzy PNG tym samym
+kodem co web i Desktop.
+
+1. W trybie `Highlight` przeciągnij myszą lub palcem wokół problemu. Możesz
+   zaznaczyć kilka miejsc. Z klawiatury ustaw punkt strzałkami i naciśnij Enter
+   w dwóch przeciwległych rogach. Shift zwiększa krok do 10 pikseli.
+2. W razie potrzeby wybierz `Redact` i zasłoń prywatne fragmenty. `Undo last mark`
+   cofa ostatni prostokąt. Oznaczenia zachowują współrzędne w pikselach obrazu
+   przy zmianie skali i obrocie ekranu.
+3. Opcjonalnie wpisz uwagę w `What went wrong?` (do 1000 znaków).
+   Po zaznaczeniu problemu wybierz `Add to draft`. Sprawdź zrzut w szkicu
+   przed wysłaniem wiadomości. `Cancel` wraca do Preview bez zmiany szkicu.
+
+Na telefonie `Add to draft` dopisuje opis, uwagę i załącznik do szkicu
+bieżącego wątku, również przy zaznaczonym tekście. Aplikacja zamyka Preview
+i pokazuje rozmowę. Wysłanie wiadomości wymaga osobnego potwierdzenia.
+Zablokowany szkic, polecenie powłoki lub przekroczenie limitu załączników
+zatrzymuje dodawanie bez zmiany szkicu.
+
+Utrata dostępu, zatrzymanie podglądu lub zmiana celu unieważniają edycję.
+Błąd tworzenia PNG zatrzymuje dodawanie. Klient nigdy nie używa w zamian
+oryginalnej klatki. Zasady powrotu do wątku opisuje
+[panel Files/Preview](workspace.md#panel-filespreview).
+
 ## Obrazy i trwałość
+
+Po `Add to draft` klient tworzy osobny plik `preview.png`. Najpierw rysuje
+obrysy, a na końcu zastępuje wszystkie piksele zasłoniętych obszarów
+nieprzezroczystą czernią. Tylko ten spłaszczony PNG podlega zwykłym
+[limitom i przesyłaniu załączników](ui-api.md#załączniki) oraz synchronizacji
+szkicu. Raport nie dodaje adresu strony, tytułu okna ani identyfikatorów celu.
+Zawartość poza maskami i tekst uwagi pozostają widoczne.
 
 Klatki Preview są przejściowe: nie tworzą itemu, outboxa, journala, lustra
 ani trwałej galerii. Przechwycenie przez ScreenCaptureKit przekazuje JPEG
-w pamięci. Backend CLI Desktop/Device tworzy prywatny katalog przechwytywania
+w pamięci. Każdy odczyt klatki osobno obsługuje anulowanie i zwalnia tę obsługę
+po zakończeniu. Zamknięcie podglądu przerywa wszystkie trwające odczyty.
+Backend CLI Desktop/Device tworzy prywatny katalog przechwytywania
 dopiero przy pierwszym zrzucie, w systemowym cache użytkownika workera
 (Linux respektuje bezwzględny `XDG_CACHE_HOME`). Nie używają współdzielonego
 katalogu tymczasowego, którego limit użytkownika może blokować zapis mimo

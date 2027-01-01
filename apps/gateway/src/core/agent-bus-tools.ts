@@ -22,6 +22,8 @@ import { busRead } from "./agent-bus-reads.ts";
 import type { AgentBus } from "./agent-bus.ts";
 import { QUESTION_TIMEOUT_MS } from "../store/questions.ts";
 import { findCanopySettings } from "../settings-guide.ts";
+import { createHash } from "node:crypto";
+import type { MessageFileTransfer } from "../store/image-publications.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 
 /** A created schedule is announced to the UI before the agent hears back. */
@@ -52,6 +54,10 @@ export async function busExecute(
     case "update_tasks":
       // The call itself is the record: its transcript item carries the list to every client.
       return { updated: true, ...taskProgress(call.args.tasks) };
+    case "show_model":
+    case "show_timeline":
+      // Clients following this thread load the workspace file separately.
+      return { updated: true };
     case "switch_worktree":
       return hostContext[busState].host.switchWorktree(source, caller, call.args, hops);
     case "show_images":
@@ -95,14 +101,8 @@ export async function busExecute(
     case "message_delegating_bot":
       return hostContext[busState].host.messageDelegatingBot(source, caller, call.args);
 
-    case "send_message": {
-      const sent = await store((s) => s.send({ source, caller, args: call.args, hops }));
-
-      if (sent.turn) await hostContext[busState].host.queued(call.args.thread_id, sent.turn);
-      else await hostContext[busState].host.steered(sent.steerId);
-
-      return sent.result;
-    }
+    case "send_message":
+      return sendAgentMessage(hostContext[busState].host, source, caller, call.args, hops);
 
     case "wait_threads":
       return busWait(hostContext, source, call.args);
@@ -142,22 +142,8 @@ export async function busExecute(
 
     case "list_interactions":
       return { interactions: [...(await store((s) => s.parentInteractions(caller.id)))] };
-    case "answer_interaction": {
-      const { request_id: requestId, response } = call.args;
-
-      const interaction = await hostContext[busState].host.answer(
-        { threadId: caller.id },
-        create(ui.AnswerInteractionRequestSchema, {
-          requestId,
-          allow: response === "allow",
-          cancelled: response === "cancel",
-          ...(call.args.message !== undefined && { message: call.args.message }),
-          ...(call.args.answer_json !== undefined && { answerJson: call.args.answer_json }),
-        }),
-      );
-
-      return { request_id: requestId, status: interaction.status };
-    }
+    case "answer_interaction":
+      return answerInteractionCall(hostContext[busState].host, caller, call.args);
 
     case "schedule_wakeup":
     case "schedule_recurring":
@@ -167,13 +153,62 @@ export async function busExecute(
     case "list_background_tasks":
     case "get_background_task":
     case "stop_background_task":
-      return await hostContext[busState].host.backgroundTask(call, caller.id);
+      return hostContext[busState].host.backgroundTask(call, caller.id);
     case "link_pull_request":
     case "watch_pr_checks":
     case "list_pr_watches":
     case "cancel_pr_watch":
-      return await hostContext[busState].host.prChecks(call, source, caller, hops);
+      return hostContext[busState].host.prChecks(call, source, caller, hops);
+    case "create_watchdog":
+    case "list_watchdogs":
+    case "cancel_watchdog":
+      return hostContext[busState].host.watchdog(call, source, caller, hops);
   }
+}
+
+async function answerInteractionCall(
+  host: BusHost,
+  caller: ThreadRow,
+  args: AgentBusArgs["answer_interaction"],
+): Promise<JsonValue> {
+  const { request_id: requestId, response } = args;
+
+  const interaction = await host.answer(
+    { threadId: caller.id },
+    create(ui.AnswerInteractionRequestSchema, {
+      requestId,
+      allow: response === "allow",
+      cancelled: response === "cancel",
+      ...(args.message !== undefined && { message: args.message }),
+      ...(args.answer_json !== undefined && { answerJson: args.answer_json }),
+    }),
+  );
+
+  return { request_id: requestId, status: interaction.status };
+}
+
+function sendAgentMessage(
+  host: BusHost,
+  source: CallSource,
+  caller: ThreadRow,
+  args: AgentBusArgs["send_message"],
+  hops: number,
+) {
+  const send = async (transfer?: MessageFileTransfer) => {
+    const sent = await host.run(
+      AgentBusStore.use((s) => s.send({ source, caller, args, hops, ...(transfer && { transfer }) })),
+    );
+
+    if (sent.turn) await host.queued(args.thread_id, sent.turn);
+    else await host.steered(sent.steerId);
+
+    return sent.result;
+  };
+
+  if (!args.files) return send();
+  const hash = createHash("sha256").update(JSON.stringify(args)).digest("hex");
+
+  return host.transferMessageFiles(source, caller, args.files, hash, send);
 }
 
 async function spawnSideThread(

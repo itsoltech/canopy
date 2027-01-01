@@ -76,7 +76,7 @@
     <div
       bind:this={content}
       tabindex="-1"
-      class="grid max-h-[min(24rem,50dvh)] min-w-0 gap-3 overflow-y-auto overscroll-contain"
+      class="-mx-1 -mb-1 grid max-h-[min(24rem,50dvh)] min-w-0 scroll-py-1 gap-3 overflow-y-auto overscroll-contain px-1 pb-1"
     >
       {#if rows.length}
         <ul role="list" class="grid min-w-0 gap-3">

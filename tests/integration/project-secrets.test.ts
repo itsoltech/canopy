@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { AgentToolResult } from "@canopy/contracts";
 import { ItemStatus, Provider, TurnOrigin } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { PROJECT_SECRET_LEASES, SHELL_INPUT_CAPABILITY } from "@canopy/domain";
-import { Code } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, startTestGateway, watchUntil, type ScriptedWorker, type TestGateway } from "./support/gateway.ts";
@@ -18,7 +17,13 @@ const secretName = "SERVICE_PASSWORD";
 const value = () => `synthetic-${crypto.randomUUID()}`;
 const leaseResult = (result: AgentToolResult): LeaseResult => JSON.parse(result.content);
 
-describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => {
+const errorCode = (promise: Promise<unknown>) =>
+  promise.then(
+    () => undefined,
+    (cause) => ConnectError.from(cause).code,
+  );
+
+describe("project secrets (gateway ↔ worker)", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -68,7 +73,7 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
     const threadId = thread!.id;
 
     const turns = await eventually(
-      () => query<{ id: string }>("SELECT id FROM turns WHERE thread_id=$1::uuid AND status='running'", threadId),
+      () => query<{ id: string }>("SELECT id FROM turns WHERE thread_id=$1 AND status='running'", threadId),
       (rows) => rows.length === 1,
     );
 
@@ -88,7 +93,7 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
     return eventually(
       async () =>
         query<{ status: string }>(
-          "SELECT status FROM project_secret_leases WHERE id=$1::uuid AND revision=applied_revision AND file_path IS NULL",
+          "SELECT status FROM project_secret_leases WHERE id=$1 AND revision=applied_revision AND file_path IS NULL",
           requestId,
         ),
       (rows) => rows.length === 1,
@@ -114,60 +119,54 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
     const { secrets } = await gw.api.listProjectSecrets({ projectId });
     expect(secrets.map(({ name }) => name).sort()).toEqual([secretName, secretName.toLowerCase()]);
 
-    const encrypted = await query<{ encrypted: boolean; key_id: string }>(
-      `SELECT ciphertext <> convert_to($3, 'UTF8') AND position(convert_to($3, 'UTF8') in ciphertext)=0 AS encrypted,
-        key_id FROM project_secrets WHERE project_id=$1::uuid AND name=$2`,
+    const encrypted = await query<{ encrypted: number; key_id: string }>(
+      `SELECT ciphertext <> CAST($3 AS BLOB) AND instr(ciphertext, CAST($3 AS BLOB))=0 AS encrypted,
+        key_id FROM project_secrets WHERE project_id=$1 AND name=$2`,
       projectId,
       secretName,
       password,
     );
 
-    expect(encrypted).toEqual([{ encrypted: true, key_id: "env-v1" }]);
-    await expect(gw.api.putProjectSecret({ projectId, name: "bad name", value: password })).rejects.toMatchObject({
-      code: Code.InvalidArgument,
-    });
-    await expect(
-      gw.api.putProjectSecret({ projectId, name: secretName, value: "ą".repeat(16385) }),
-    ).rejects.toMatchObject({
-      code: Code.InvalidArgument,
-    });
+    expect(encrypted).toEqual([{ encrypted: 1, key_id: "env-v1" }]);
+    expect(await errorCode(gw.api.putProjectSecret({ projectId, name: "bad name", value: password }))).toBe(
+      Code.InvalidArgument,
+    );
+    expect(await errorCode(gw.api.putProjectSecret({ projectId, name: secretName, value: "ą".repeat(16385) }))).toBe(
+      Code.InvalidArgument,
+    );
     const foreignOwner = Bun.randomUUIDv7();
     const foreignProject = Bun.randomUUIDv7();
     await query(
-      "INSERT INTO users(id,email,display_name,role) VALUES ($1::uuid,$2,'Other user','user')",
+      "INSERT INTO users(id,email,display_name,role) VALUES ($1,$2,'Other user','user')",
       foreignOwner,
       `${foreignOwner}@example.test`,
     );
     await query(
-      "INSERT INTO projects(id,owner_user_id,name,slug) VALUES ($1::uuid,$2::uuid,'Other project','other')",
+      "INSERT INTO projects(id,owner_user_id,name,slug) VALUES ($1,$2,'Other project','other')",
       foreignProject,
       foreignOwner,
     );
 
     const [scratch] = await query<{ id: string }>(
-      "SELECT id FROM projects WHERE owner_user_id=$1::uuid AND kind='scratch'",
+      "SELECT id FROM projects WHERE owner_user_id=$1 AND kind='scratch'",
       gw.userId,
     );
 
     for (const inaccessible of [foreignProject, scratch!.id]) {
-      await expect(gw.api.listProjectSecrets({ projectId: inaccessible })).rejects.toMatchObject({
-        code: Code.NotFound,
-      });
-      await expect(
-        gw.api.putProjectSecret({ projectId: inaccessible, name: secretName, value: password }),
-      ).rejects.toMatchObject({
-        code: Code.NotFound,
-      });
-      await expect(gw.api.deleteProjectSecret({ projectId: inaccessible, name: secretName })).rejects.toMatchObject({
-        code: Code.NotFound,
-      });
+      expect(await errorCode(gw.api.listProjectSecrets({ projectId: inaccessible }))).toBe(Code.NotFound);
+      expect(
+        await errorCode(gw.api.putProjectSecret({ projectId: inaccessible, name: secretName, value: password })),
+      ).toBe(Code.NotFound);
+      expect(await errorCode(gw.api.deleteProjectSecret({ projectId: inaccessible, name: secretName }))).toBe(
+        Code.NotFound,
+      );
     }
 
     await gw.api.deleteProjectSecret({ projectId, name: secretName.toLowerCase() });
     expect((await gw.api.listProjectSecrets({ projectId })).secrets.map(({ name }) => name)).toEqual([secretName]);
   });
 
-  test("describes local project secret availability in CreateThread and refreshes it for existing threads", async () => {
+  test("refreshes secret availability for existing threads and grants side threads independent leases", async () => {
     const project = (await gw.api.createProject({ name: "Secret capability" })).project!;
 
     const workspace = (
@@ -205,7 +204,39 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
     const configured = await start(gw.worker, project.id, workspace.id);
     expect(createFlag(configured.threadId)).toEqual([true]);
     expect(await startFlag(configured.turnId)).toEqual([true]);
+    const parentLease = leaseResult(await request(configured));
+    expect(parentLease.status).toBe("saved");
+
+    const spawned = await gw.worker.callTool({
+      ...configured,
+      tool: "spawn_thread",
+      args: { title: "Helper", prompt: "Use the project secret", notify: false },
+    });
+
+    expect(spawned.isError).toBe(false);
+    const child: { thread_id: string; turn_id: string } = JSON.parse(spawned.content);
+    const side = { threadId: child.thread_id, turnId: child.turn_id };
+    expect(await startFlag(side.turnId)).toEqual([true]);
+    expect(createFlag(side.threadId)).toEqual([true]);
+    await eventually(
+      () => query("SELECT 1 FROM turns WHERE id=$1 AND status='running'", side.turnId),
+      (rows) => rows.length === 1,
+    );
+    expect(await request(side, { retryId: parentLease.request_id })).toMatchObject({
+      isError: true,
+      content: "Project secret request not found in this turn.",
+    });
+    const childLease = leaseResult(await request(side));
+    expect(childLease.status).toBe("saved");
+    expect(childLease.request_id).not.toBe(parentLease.request_id);
+    expect(events).toContainEqual(
+      expect.objectContaining({ ...side, requestId: childLease.request_id, remove: false }),
+    );
+    gw.worker.finish(side.threadId, side.turnId);
+    await removed(childLease.request_id);
+    expect(leaseResult(await request(configured, { retryId: parentLease.request_id })).status).toBe("saved");
     gw.worker.finish(configured.threadId, configured.turnId);
+    await removed(parentLease.request_id);
 
     const scratch = (await gw.api.getOverview({})).projects.find((p) => p.kind === "scratch")!;
     const scratchWorkspace = scratch.workspaces.find((entry) => entry.workerId === gw.workerId)!;
@@ -223,7 +254,7 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
     expect(await startFlag(last!.id)).toEqual([false]);
     gw.worker.finish(first.threadId, last!.id);
     await eventually(
-      () => query("SELECT 1 FROM turns WHERE id=$1::uuid AND status='completed'", last!.id),
+      () => query("SELECT 1 FROM turns WHERE id=$1 AND status='completed'", last!.id),
       (rows) => rows.length === 1,
     );
   }, 15_000);
@@ -298,10 +329,10 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
 
     const transcript = await eventually(
       () =>
-        query<{ private_path: boolean }>(
-          `SELECT position($3 in (i.content::text||e.payload::text||coalesce(e.raw::text,'')))>0 AS private_path
+        query<{ private_path: number }>(
+          `SELECT instr(i.content || e.payload || coalesce(e.raw, ''), $3)>0 AS private_path
             FROM thread_items i JOIN thread_events e ON e.thread_id=i.thread_id AND e.item_id=i.item_id
-            WHERE i.thread_id=$1::uuid AND i.item_id LIKE $2||'-%'`,
+            WHERE i.thread_id=$1 AND i.item_id LIKE $2||'-%'`,
           first.threadId,
           a!.request_id,
           a!.file!,
@@ -309,14 +340,14 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
       (rows) => rows.length === formats.length,
     );
 
-    expect(transcript).toEqual([{ private_path: false }, { private_path: false }]);
+    expect(transcript).toEqual([{ private_path: 0 }, { private_path: 0 }]);
     expect(
       await query(
-        "SELECT position($2 in result::text)>0 AS private_path FROM agent_bus_calls WHERE id=$1::uuid",
+        "SELECT instr(result, $2)>0 AS private_path FROM agent_bus_calls WHERE id=$1",
         a!.request_id,
         a!.file!,
       ),
-    ).toEqual([{ private_path: false }]);
+    ).toEqual([{ private_path: 0 }]);
 
     const replacement = value();
     await gw.api.putProjectSecret({ projectId, name: secretName, value: replacement });
@@ -368,7 +399,7 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
 
     const completed = () =>
       query<{ id: string; provider_session_id: string }>(
-        "SELECT id, provider_session_id FROM turns WHERE thread_id=$1::uuid AND status='completed' ORDER BY ordinal",
+        "SELECT id, provider_session_id FROM turns WHERE thread_id=$1 AND status='completed' ORDER BY ordinal",
         threadId,
       );
 
@@ -421,7 +452,7 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
                FROM thread_events e LEFT JOIN worker_event_quarantine q USING (event_id)
                JOIN thread_events n ON n.thread_id=e.thread_id AND n.seq>e.seq AND n.kind='turn_started'
                JOIN threads t ON t.id=e.thread_id JOIN turns u ON u.thread_id=t.id AND u.id=n.turn_id
-              WHERE e.event_id=$1::uuid AND n.event_id=$2::uuid AND u.status='running'`,
+              WHERE e.event_id=$1 AND n.event_id=$2 AND u.status='running'`,
             ready.eventId,
             native.eventId,
           ),
@@ -436,7 +467,7 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
           provider_thread_id: session,
           provider_session_id: session,
           provider_turn_ref: providerTurnRef,
-          started_before_ready: shell,
+          started_before_ready: shell ? 1 : 0,
         },
       ]);
 
@@ -481,7 +512,7 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
     const ws = (await gw.api.createWorkspace({ projectId, workerId: old.workerId, rootPath: "/repo" })).workspace!;
     const unsupported = await start(legacy, projectId, ws.id);
     expect(await request(unsupported, { worker: legacy })).toMatchObject({ isError: true });
-    expect(await query("SELECT 1 FROM project_secret_leases WHERE turn_id=$1::uuid", unsupported.turnId)).toEqual([]);
+    expect(await query("SELECT 1 FROM project_secret_leases WHERE turn_id=$1", unsupported.turnId)).toEqual([]);
     expect(oldFrames).toHaveLength(0);
     legacy.finish(unsupported.threadId, unsupported.turnId);
 
@@ -500,18 +531,18 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
     gw.worker.finish(source.threadId, source.turnId);
   }, 12_000);
 
-  test("enforces the lifetime in PostgreSQL and expires a lease while its turn is still running", async () => {
+  test("enforces the lifetime in SQLite and expires a lease while its turn is still running", async () => {
     const source = await start();
     const lease = leaseResult(await request(source));
     await expect(
       query(
-        "UPDATE project_secret_leases SET expires_at=created_at+interval '16 minutes' WHERE id=$1::uuid",
+        "UPDATE project_secret_leases SET expires_at=canopy_timestamp_add(created_at, 960000) WHERE id=$1",
         lease.request_id,
       ),
     ).rejects.toThrow();
     await query(
-      `UPDATE project_secret_leases SET created_at=now()-interval '16 minutes',expires_at=now()-interval '1 minute'
-        WHERE id=$1::uuid`,
+      `UPDATE project_secret_leases SET created_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-16 minutes'),expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute')
+        WHERE id=$1`,
       lease.request_id,
     );
     expect(await removed(lease.request_id)).toEqual([{ status: "expired" }]);
@@ -526,7 +557,7 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
   }, 12_000);
 
   test("supports a shared worker and sends only cleanup when its connection is replaced", async () => {
-    await query("UPDATE workers SET owner_user_id=NULL WHERE id=$1::uuid", gw.workerId);
+    await query("UPDATE workers SET owner_user_id=NULL WHERE id=$1", gw.workerId);
     const source = await start();
     const first = leaseResult(await request(source));
     expect(first.file).toBe("/private/initial");
@@ -545,7 +576,7 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
     expect(events.filter((event) => event.requestId === first.request_id && !event.remove)).toHaveLength(1);
     worker.finish(source.threadId, source.turnId);
     await eventually(
-      () => query("SELECT 1 FROM turns WHERE id=$1::uuid AND status='completed'", source.turnId),
+      () => query("SELECT 1 FROM turns WHERE id=$1 AND status='completed'", source.turnId),
       (rows) => rows.length === 1,
     );
     const next = await start(worker);

@@ -132,10 +132,23 @@
     {/if}
     {#if relinking}
       <Field label="Slack User account">
-        <Select bind:value={userId} options={[{ value: "", label: "Choose an account" }, ...users]} disabled={busy} />
+        <Select
+          data-guide={!selectedUser ? "slack-user" : undefined}
+          bind:value={userId}
+          options={[{ value: "", label: "Choose an account" }, ...users]}
+          disabled={busy}
+        />
       </Field>
     {:else}
-      <Field label="Account name"><Input bind:value={name} maxlength={120} required disabled={busy} /></Field>
+      <Field label="Account name"
+        ><Input
+          data-guide={!name.trim() ? "slack-name" : undefined}
+          bind:value={name}
+          maxlength={120}
+          required
+          disabled={busy}
+        /></Field
+      >
     {/if}
     {#if !relinking}
       <Field label="App-level token" optional={!!account} error={appTokenError}>
@@ -166,7 +179,12 @@
     {#if error}<Alert tone="error">{error}</Alert>{/if}
     <DialogActions>
       <Button disabled={busy} onclick={() => (open = false)}>Cancel</Button>
-      <Button type="submit" variant="primary" loading={busy} disabled={!name.trim() || (relinking && !selectedUser)}
+      <Button
+        data-guide={error || appTokenError || botTokenError ? "slack-fix" : "slack-submit"}
+        type="submit"
+        variant="primary"
+        loading={busy}
+        disabled={!name.trim() || (relinking && !selectedUser)}
         >{relinking
           ? "Link Slack User"
           : account

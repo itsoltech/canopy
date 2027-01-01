@@ -12,6 +12,11 @@ export function workingLabel(thread: ui.Thread, now = Date.now()): string {
   return age && age !== "now" ? `Working ${age}` : "Working";
 }
 
+/** Dispatch reserves the input. Only the worker can confirm execution. */
+export function pendingTurnLabel(status: string) {
+  return status === "creating" ? "Starting" : "Queued";
+}
+
 /** Current list status, including the outcome of an unseen turn. */
 export function threadRowLabel(thread: ui.Thread, now = Date.now()): string {
   const state = workState(thread);
@@ -20,7 +25,7 @@ export function threadRowLabel(thread: ui.Thread, now = Date.now()): string {
 
   if (state === "asks") return "Asking agent";
 
-  if (state === "starting") return "Starting";
+  if (state === "starting") return pendingTurnLabel(thread.status);
 
   if (state === "running") return workingLabel(thread, now);
   const result = unseenResult(thread) ?? (thread.status === "failed" ? "failed" : undefined);

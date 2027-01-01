@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { ContextCompaction } from "@canopy/contracts";
-  import { compactionLabel } from "@canopy/domain/format";
+  import type { ContextCompaction, ItemStatus } from "@canopy/contracts";
+  import Spinner from "#lib/shared/ui/Spinner.svelte";
+  import { compactionDisplay } from "@canopy/domain/format";
   import TimelineDivider from "./TimelineDivider.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import Markdown from "#lib/shared/ui/markdown/Markdown.svelte";
@@ -8,16 +9,23 @@
   import { useLazyContent } from "./lazy-content.ts";
   import { ContentExpansion } from "./content-expansion.svelte.ts";
 
-  /** The provider summarised older context to make room; the summary replaces it from here on. */
-  let { compaction }: { compaction: ContextCompaction } = $props();
+  let { compaction, status, turnEnded }: { compaction: ContextCompaction; status: ItemStatus; turnEnded: boolean } =
+    $props();
+
   let open = $state(false);
-  const label = $derived(compactionLabel(compaction));
+  const { label, running } = $derived(compactionDisplay(compaction, status, turnEnded));
   const expansion = new ContentExpansion(() => open);
   const lazy = useLazyContent();
   const lazyContent = $derived(lazy());
 </script>
 
-{#if compaction.summary}
+{#if running}
+  <TimelineDivider>
+    <span role="status" class="flex items-center justify-center gap-1.5 text-sky-700 dark:text-sky-400">
+      <Spinner class="size-3.5" />{label}
+    </span>
+  </TimelineDivider>
+{:else if compaction.summary}
   <Disclosure
     bind:open
     remember="compaction"

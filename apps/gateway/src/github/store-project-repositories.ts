@@ -41,6 +41,21 @@ export interface ProjectPrInstallation {
   repository_name: string | null;
 }
 
+/** Access proof for the selected repository (m) and its connected account (a). */
+export function selectedRepositoryAccess(sql: SqlClient.SqlClient, catalogueAfter?: Date) {
+  return sql`(
+          (a.auth_kind='device' ${catalogueAfter ? sql`AND a.catalog_verified_at>${catalogueAfter}` : sql``} AND EXISTS (
+            SELECT 1 FROM github_installation_repositories r
+            JOIN github_installations i USING(owner_user_id,account_id,installation_id)
+            WHERE r.owner_user_id=m.owner_user_id AND r.account_id=a.id AND r.repository_id=m.repository_id
+              AND lower(r.full_name)=lower(m.repository_name) AND NOT i.suspended
+          )) OR (a.auth_kind='pat' AND EXISTS (
+            SELECT 1 FROM connector_accounts ca WHERE ca.owner_user_id=a.owner_user_id AND ca.id=a.connector_account_id
+              AND ca.revision=a.connector_revision AND ca.status='connected' AND ca.connector_type='github'
+              AND ca.auth_kind='headers' AND ca.url='https://api.githubcopilot.com/mcp/'
+          )))`;
+}
+
 export function projectRepositories(sql: SqlClient.SqlClient) {
   const active = (owner: string) => sql`p.owner_user_id=${owner} AND p.kind='project'
     AND p.archived_at IS NULL AND NOT p.config_deleted`;
@@ -72,17 +87,7 @@ export function projectRepositories(sql: SqlClient.SqlClient) {
           a.connector_account_id AS connector_id,a.login AS viewer_login
         FROM github_repository_accounts m JOIN github_accounts a ON a.owner_user_id=m.owner_user_id AND a.id=m.account_id
         WHERE m.owner_user_id=${owner} AND a.status='connected'
-          AND lower(m.repository_name) IN (${textSet(sql, repositories)}) AND (
-          (a.auth_kind='device' ${catalogueAfter ? sql`AND a.catalog_verified_at>${catalogueAfter}` : sql``} AND EXISTS (
-            SELECT 1 FROM github_installation_repositories r
-            JOIN github_installations i USING(owner_user_id,account_id,installation_id)
-            WHERE r.owner_user_id=m.owner_user_id AND r.account_id=a.id AND r.repository_id=m.repository_id
-              AND lower(r.full_name)=lower(m.repository_name) AND NOT i.suspended
-          )) OR (a.auth_kind='pat' AND EXISTS (
-            SELECT 1 FROM connector_accounts c WHERE c.owner_user_id=a.owner_user_id AND c.id=a.connector_account_id
-              AND c.revision=a.connector_revision AND c.status='connected' AND c.connector_type='github'
-              AND c.auth_kind='headers' AND c.url='https://api.githubcopilot.com/mcp/'
-          )))
+          AND lower(m.repository_name) IN (${textSet(sql, repositories)}) AND ${selectedRepositoryAccess(sql, catalogueAfter)}
         ORDER BY lower(m.repository_name),a.id`,
     projectPrCatalogueRepositories: (owner: string, names: readonly string[], catalogueAfter: Date) =>
       sql<{ repository_name: string }>`

@@ -31,6 +31,8 @@ service WorkerLinkService {
   // Authenticated reachability check; never replaces the active Connect stream.
   rpc ProbeNetworkRoute(ProbeNetworkRouteRequest) returns (ProbeNetworkRouteResponse);
   rpc Connect(stream WorkerMessage) returns (stream GatewayMessage);
+  // One watch per call on a dedicated HTTP/2 session, bound to the current Connect and preview.
+  rpc Preview(stream AgentPreviewEvent) returns (stream AgentPreviewCommand);
 }
 
 // ---------- Enrollment ----------
@@ -83,6 +85,7 @@ message WorkerMessage {
     AgentToolsReport agent_tools_report = 821;
     AgentToolProgress agent_tool_progress = 822;
     AgentPreviewEvent agent_preview = 823;
+    CodexVoiceEvent codex_voice = 825;
     // Ephemeral completion of an admitted local automation call on this same link.
     LocalAutomationFinished local_automation_finished = 824;
     // Bieżąca gałąź checkoutów wątków (capability "git_heads", docs/worktrees.md).
@@ -97,6 +100,8 @@ message WorkerMessage {
     // Ephemeral pull responses; never journaled or put in a command outbox.
     canopy.ui.v1.DiagnosticsLogSourceReply diagnostics_log_reply = 851;
     canopy.ui.v1.DiagnosticsWorkerTraceReply diagnostics_trace_reply = 852;
+    // Process watchdog lifecycle and stdout trigger events (capability process_watchdogs_v1).
+    WatchdogEvent watchdog_event = 853;
   }
 }
 
@@ -123,10 +128,40 @@ message GatewayMessage {
     NetworkRoutes network_routes = 802;
     AgentEnvironmentDesired agent_environment = 820;
     AgentPreviewCommand agent_preview = 823;
+    CodexVoiceCommand codex_voice = 825;
     HeartbeatEcho heartbeat_echo = 850;
     canopy.ui.v1.DiagnosticsLogSourceCommand diagnostics_log_command = 851;
     canopy.ui.v1.DiagnosticsWorkerTraceRequest diagnostics_trace_command = 852;
   }
+}
+
+// codex_voice_v1. Link-scoped signaling only. Never persist SDP or send it in a durable command.
+message CodexVoiceCommand {
+  string session_id = 1;
+  string action = 2; // start | heartbeat | stop | question | discord_start | discord_context
+  string sdp = 3;
+  ThreadSpec thread = 4;
+  string bot_id = 5;
+  string voice = 6; // Requested output voice on start only.
+  // Ephemeral Discord calls never use a private bot turn or workspace.
+  string discord_profile_id = 7;
+  string discord_model = 8;
+  string discord_prompt = 9;
+  string discord_context = 10;
+  // Thread calls only. An empty token clears the outstanding question.
+  string question_token = 11;
+  string question_context = 12;
+}
+
+message CodexVoiceEvent {
+  string session_id = 1;
+  string state = 2; // connecting | answer | closed | error | heartbeat | question_reply | ready (Discord UI only)
+  string sdp = 3;
+  string detail = 4;
+  string voice = 5; // On answer, the voice set at session creation. Empty leaves selection to the client.
+  // Only a final user transcript for the current thread question.
+  string question_token = 6;
+  string question_reply = 7;
 }
 
 message NetworkRoutes {
@@ -208,6 +243,8 @@ message Hello {
   string worktrees_root = 16;
   // The host is temporarily deferring new agent workloads because of memory pressure.
   optional bool memory_pressure = 17;
+  // Active command/pid process watchdogs still alive on this worker (capability process_watchdogs_v1).
+  repeated string active_watchdog_ids = 18;
 }
 
 message RunningTurn {
@@ -293,6 +330,10 @@ message Welcome {
   bool thread_video_replies_v1 = 10;
   // This gateway preserves durable commands when the worker defers them for memory pressure.
   bool retry_memory_pressure = 11;
+  // Only for agent_preview_stream_v1. Changes on every Connect. Empty means legacy inline previews.
+  string preview_stream_id = 12;
+  // Only an authenticated owner can approve a single ssh_shell operation.
+  bool ssh_owner_approval_v1 = 13;
 }
 
 message ThreadLifecycle {
@@ -568,6 +609,15 @@ message Command {
     ThreadTransferOperation thread_transfer = 240;
     // Transient, capability project_agent_roles_v1. Instructions never enter the outbox or journal.
     ProjectAgentRolesOperation project_agent_roles = 241;
+    // Transient only. Never persist in the outbox or worker journal.
+    DockerPoolOperation docker_pool = 242;
+    // Transient only, autoresearch_v1. Never replay a measurement after losing the link.
+    ResearchEvaluation evaluate_research = 243;
+    // Transient only, process_watchdogs_v1. Never persist in outbox or replay after link loss.
+    StartWatchdog start_watchdog = 244;
+    StopWatchdog stop_watchdog = 245;
+    // Transient only, creative_edit_v1. Never enqueue or replay after link loss.
+    CreativeEdit creative_edit = 246;
     // CLI dostawców (sekcja na końcu pliku). Nietrwała: nigdy z outboxa.
     InstallCli install_cli = 800;
     // Transient owner actions against the public registry on this computer.
@@ -675,6 +725,12 @@ message ThreadSpec {
   AgentToolSessionDefaults agent_tool_defaults = 522;
   // Expose the routed Device MCP even when the thread worker has no local device CLI.
   bool remote_device_tools = 523;
+  // Dedicated session for a bot-delegated browser task. Requires browser_only_v3.
+  bool browser_only = 524;
+  // Direct access to another worker’s desktop through the gateway.
+  bool remote_desktop_tools = 525;
+  // The thread gateway accepts the extended Desktop catalog and MCP calls.
+  bool remote_desktop_mcp = 526;
   // Utwórz zarządzany katalog scratch przed uruchomieniem harnessu.
   bool scratch = 410;
   string thread_id = 1;
@@ -761,6 +817,8 @@ message ForkSpec {
   string after_turn_id = 3;
   // Punkt forka u dostawcy: Codex id tury, Claude uuid wiadomości kończącej turę.
   string after_provider_turn_ref = 4;
+  // Redacted Canopy history through the pinned turn. Only for Codex when its native history is protected.
+  optional string prior_context = 5;
 }
 
 // Tworzy wątek u dostawcy (Codex thread/start lub thread/fork, Claude forkSession lub nowa sesja).
@@ -965,6 +1023,8 @@ message RewindThread {
   repeated string cancelled_turn_ids = 10;
   // Generation before applying this rewind or restoring the previous assignment.
   string expected_provider_binding_id = 11;
+  // Resolve the native predecessor of this stopped input. Never fork the entire session.
+  string before_provider_turn_ref = 12;
 }
 
 message PrepareThreadProvider {
@@ -1026,6 +1086,10 @@ message CommandResult {
   ThreadTransferResult thread_transfer = 242;
   canopy.ui.v1.GetProjectAgentRolesResponse project_agent_roles = 243;
   ProjectAgentRoleDocumentPage project_agent_role_documents = 244;
+  DockerPoolResult docker_pool = 245;
+  ResearchMeasurement research_evaluation = 246;
+  WatchdogStarted watchdog_started = 247;
+  CreativeEditResult creative_edit = 248;
   // Normalized identity only; never the raw remote URL or its credentials.
   string workspace_origin = 216;
   // Credential-free clone URL; only requested by GetWorkspaceCloneSource, never persisted.
@@ -1302,6 +1366,8 @@ message RunBotTurn {
   BotConversationSession shared_session = 19;
   // bot_rooms_v2. Room work is isolated from private and messenger sessions.
   BotRoomSource room = 20;
+  // References an existing, ephemeral call on this exact worker link.
+  string voice_session_id = 21;
 }
 
 message BotRoomSource {
@@ -1328,6 +1394,13 @@ message BotConversationSession {
   map<string, string> connector_fingerprints = 6;
   // Offered tool name to "<account_id>/<binding_digest>". The digest also binds the remote tool.
   map<string, string> connector_tool_fingerprints = 7;
+  // Still authorized in this private session, but unavailable in this read-only turn.
+  // For session compatibility only. Never register or dispatch these tools.
+  repeated ConnectorTool withheld_tools = 8;
+  // A tool-free browser report may rebuild from authorized history if the native session is gone.
+  bool browser_report = 9;
+  // Only for a current private login decision on its approved worker. Never an authorization to use a tool.
+  BotLoginContinuation login_continuation = 10;
 }
 
 message SteerBotTurn {
@@ -1718,6 +1791,8 @@ message UserMessage {
   string client_id = 40;
   // Wzmianki w tekście wiadomości (zakresy w text), żeby UI pokazało je jako chipy.
   repeated Mention mentions = 140;
+  // Końcowa transkrypcja wypowiedzi użytkownika, niezależna od tury delegowanej przez Codexa.
+  bool voice_transcript = 141;
 }
 
 message AgentMessage {
@@ -1978,6 +2053,8 @@ message InteractionResponse {
   string answer_json = 6;
   // Odrzucenie bez odpowiedzi (anuluj pytanie lub formularz).
   bool cancelled = 7;
+  // Native questions only. Verify these files before resolving the prompt (question_attachments_v1).
+  repeated InputAttachment attachments = 8;
 }
 
 // ---------- Szyna agentów ----------
@@ -2010,6 +2087,9 @@ message AgentToolResult {
   // Pliki zapisane przez gateway w zakresie wątku lub bieżącej tury bota.
   // Worker pobiera ich bajty osobno przez FetchBlob (agent_tool_attachments_v1).
   repeated InputAttachment attachments = 5;
+  // Only for the live, internal authorization of a thread's Browser snapshot.
+  // Never part of model content, persisted results, activity or diagnostic output.
+  optional bytes browser_mask_key = 6;
 }
 
 message LocalAutomationFinished {
@@ -2276,6 +2356,8 @@ enum CliInstallMethod {
   CLI_INSTALL_METHOD_ACP_REGISTRY = 13;
   // The executable belongs to an installed uv tool.
   CLI_INSTALL_METHOD_UV = 14;
+  // An automation CLI in the worker's private npm prefix.
+  CLI_INSTALL_METHOD_AGENT_TOOL = 15;
 }
 
 // Inna kopia tego samego CLI znaleziona na urządzeniu (worker jej nie używa).
@@ -2542,6 +2624,8 @@ message FileRequest {
   FileDownloadRange download_range = 10;
   // Podgląd bez download_range: pomiń bajty rozpoznanego wideo także przy include_binary.
   bool omit_video_content = 11;
+  // Podgląd 3D pobiera modele powyżej limitu edycji osobnym strumieniem.
+  bool omit_large_model_content = 12;
 }
 
 message FileDownloadRange {
@@ -2550,11 +2634,15 @@ message FileDownloadRange {
   string expected_revision = 2;
   // Górna granica liczby bajtów od offsetu. Domyślna (0) i maksymalna porcja to 1 MiB.
   uint32 max_bytes = 3;
+  // Klient przyjmuje pojedynczy strumień gzip na porcję. Offset i limit dotyczą źródła.
+  bool accept_gzip = 4;
 }
 
 message FileDownloadChunk {
   uint64 offset = 1;
   string revision = 2;
+  // Liczba bajtów przed kompresją gzip. Zero oznacza surową porcję.
+  uint32 gzip_original_bytes = 3;
 }
 
 message WriteFile {
@@ -2586,6 +2674,8 @@ message FileContent {
   string root_identity = 18;
   bool read_only = 19;
   FileDownloadChunk download_chunk = 20;
+  // Rewizja do porównania z pierwszą porcją strumienia modelu 3D. Nie uprawnia do zapisu.
+  string model_revision = 21;
 }
 
 enum FileResolution {
@@ -2820,4 +2910,140 @@ message ModelChange {
 message AsyncUserQuestion {
   string title = 1;
   repeated string options = 2;
+}
+
+// Capability docker_pool_host_v1. Only named pool lifecycle actions are accepted.
+message DockerPoolOperation {
+  string action = 1;
+  string image = 2;
+  uint32 cpus = 3;
+  uint32 memory_mb = 4;
+  uint32 ttl_minutes = 5;
+  string gateway_url = 6;
+  string fingerprint = 7;
+  string resource = 8;
+  // A single-use invitation. Only set for enroll.
+  string token = 9;
+  string expected_engine = 10;
+  // Single-use, memory-only. Accepted only for enroll or start.
+  string tailscale_key = 11;
+  bool tailscale = 12;
+}
+
+message DockerPoolResult {
+  string value = 1;
+}
+
+message BotLoginContinuation {
+  string grant_id = 1;
+  // Revalidate earlier receipts without exposing operation data in the restricted turn.
+  repeated string operation_fingerprints = 2;
+}
+
+// A trusted evaluator in the committed project, with a data-only proposal.
+message ResearchFile {
+  string path = 1;
+  string content = 2;
+}
+
+message ResearchEvaluation {
+  string workspace = 1;
+  string revision = 2;
+  string evaluator = 3;
+  string candidate_json = 4;
+  string experiment_id = 5;
+  uint32 timeout_seconds = 6;
+  bytes cache = 7;
+  bool share_cache = 8;
+  uint32 seed = 9;
+  // All extensions require autoresearch_v2. Preflight never starts an evaluator.
+  bool preflight = 10;
+  repeated string mutable_paths = 11;
+  repeated string protected_paths = 12;
+  repeated ResearchFile files = 13;
+  string container_image = 14;
+  repeated string evaluator_args = 15;
+  string stage = 16;
+  double budget_ratio = 17;
+  uint32 repetition = 18;
+  // Commands for an explicitly configured scenario runner on a trusted worker.
+  string scenario_json = 19;
+  // Only for autoresearch_files_v1. Standalone file commands never invoke the evaluator.
+  string transfer_json = 20;
+  bytes transfer_chunk = 21;
+  // Pinned inputs and requested outputs for an evaluation.
+  string assets_json = 22;
+}
+
+message ResearchMeasurement {
+  string revision = 1;
+  string metrics_json = 2;
+  string evidence = 3;
+  bytes cache = 4;
+  uint32 duration_ms = 5;
+  string scenario_json = 6;
+  string transfer_json = 7;
+  bytes transfer_chunk = 8;
+  string assets_json = 9;
+}
+
+// Transient only, capability process_watchdogs_v1. Never persisted in the outbox or worker journal.
+message StartWatchdog {
+  string watchdog_id = 1;
+  string thread_id = 2;
+  string turn_id = 3;
+  // command | pid
+  string target_kind = 4;
+  string command = 5;
+  uint32 pid = 6;
+  // exit | stdout_match | stdout_change
+  repeated string trigger_on = 7;
+  string pattern = 8;
+  // substring | regex
+  string match_mode = 9;
+  uint32 debounce_ms = 10;
+  uint32 max_triggers = 11;
+  uint32 cooldown_seconds = 12;
+  bool include_stderr = 13;
+  // Optional timeout deadline (epoch ms) so the worker cleans up even if disconnected.
+  int64 expires_at_ms = 14;
+}
+
+message StopWatchdog {
+  string watchdog_id = 1;
+  string thread_id = 2;
+  // cancelled | timeout | thread_closed | completed
+  string reason = 3;
+}
+
+message WatchdogStarted {
+  uint32 pid = 1;
+  string process_identity = 2;
+}
+
+message WatchdogEvent {
+  string event_id = 1;
+  string watchdog_id = 2;
+  string thread_id = 3;
+  // triggered | output | ended
+  string kind = 4;
+  // stdout_match | stdout_change | exit | error | cancelled | timeout | worker_shutdown | worker_update
+  string trigger = 5;
+  string matched_line = 6;
+  string output_tail = 7;
+  optional int32 exit_code = 8;
+  string reason = 9;
+  uint32 trigger_count = 10;
+  google.protobuf.Timestamp occurred_at = 11;
+}
+
+message CreativeEdit {
+  string thread_id = 1;
+  string workspace = 2;
+  string path = 3;
+  string action_json = 4;
+}
+
+message CreativeEditResult {
+  string result_json = 1;
 }

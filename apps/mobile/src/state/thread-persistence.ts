@@ -42,7 +42,7 @@ export function useThreadPersistence(id: string) {
     saving.current = setTimeout(() => {
       saving.current = undefined;
 
-      if (current.current?.syncCursor) void threadCache.save(current.current).catch(() => {});
+      if (current.current?.syncCursor) void threadCache.checkpoint(current.current).catch(() => {});
     }, 2000);
   }, [active, snapshot, threadCache, current]);
   useEffect(() => {

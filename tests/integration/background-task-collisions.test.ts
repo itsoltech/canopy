@@ -2,14 +2,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { BackgroundTaskKind, ItemStatus, Provider, ThreadEventSchema, type StartTurn } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { BackgroundTaskStore, GatewayStore, Ingest } from "@canopy/gateway/store";
 import { measureKey } from "@canopy/domain/diagnostics";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("background continuation collisions over gRPC", () => {
+describe("background continuation collisions over gRPC", () => {
   let gw: TestGateway;
   let projectId = "";
   let workspaceId = "";
@@ -120,7 +119,7 @@ describe.skipIf(!dockerAvailable)("background continuation collisions over gRPC"
 
   const restart = async () => {
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,

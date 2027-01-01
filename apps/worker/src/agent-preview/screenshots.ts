@@ -1,28 +1,15 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { create } from "@bufbuild/protobuf";
 import { AgentPreviewCursorSchema, AgentTool, type AgentPreviewInput } from "@canopy/contracts";
 import { DesktopCatalog, deviceCatalog } from "./catalog.ts";
 import { DesktopInput } from "./desktop-input.ts";
 import { DeviceInput } from "./device-input.ts";
+import { captureSample, type Capture } from "./capture-pacing.ts";
 import { PreviewCaptureFile } from "./capture-file.ts";
-import type { PreviewBackend, PreviewContext, PreviewUpdate } from "./types.ts";
-
-function delay(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const finish = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", finish);
-      resolve();
-    };
-
-    const timer = setTimeout(finish, ms);
-    signal.addEventListener("abort", finish, { once: true });
-
-    if (signal.aborted) finish();
-  });
-}
+import type { PreviewBackend, PacedPreviewContext, PreviewUpdate } from "./types.ts";
 
 class ScreenshotPreview implements PreviewBackend {
-  readonly #context: PreviewContext;
+  readonly #context: PacedPreviewContext;
   readonly #desktop: DesktopCatalog | undefined;
   readonly #desktopInput: DesktopInput | undefined;
   readonly #deviceInput: DeviceInput | undefined;
@@ -30,10 +17,10 @@ class ScreenshotPreview implements PreviewBackend {
   #loop: Promise<void> | undefined;
   #closed = false;
   #selected = false;
-  #catalogAt = 0;
+  #refreshAt = 0;
   #metadata: PreviewUpdate = { mode: "screenshots" };
 
-  constructor(context: PreviewContext) {
+  constructor(context: PacedPreviewContext) {
     this.#context = context;
     this.#file = new PreviewCaptureFile(context.runtime);
 
@@ -61,32 +48,42 @@ class ScreenshotPreview implements PreviewBackend {
     }
 
     this.#context.emit({ ...this.#metadata, state: "ready" });
-    this.#catalogAt = Date.now();
+    this.#refreshAt = Date.now() + 5_000;
   }
 
   async #captureLoop(): Promise<void> {
     const { signal, runtime } = this.#context;
     let failures = 0;
+    let previous: Capture | undefined;
 
     while (!this.#closed && !signal.aborted) {
       try {
+        const selected = this.#selected;
+
+        if (selected) await this.#context.waitForCapacity(signal, previous, this.#refreshAt);
+        else await delay(500, undefined, { signal });
+
+        const refreshDue = Date.now() >= this.#refreshAt;
+
         if (
-          Date.now() - this.#catalogAt > 5_000 ||
+          refreshDue ||
           this.#desktop?.cursorChanged ||
           (this.#desktop && this.#desktop.targetId !== this.#metadata.targetId)
         )
           await this.#catalog();
 
-        if (this.#selected && this.#context.active()) {
-          await this.#capture();
-        }
+        // Catalog deadlines also wake blocked watches. Recheck demand before capturing a newly selected target.
+        if (refreshDue || !selected || !this.#selected) continue;
+        const started = performance.now();
+        await this.#capture();
+        previous = captureSample(started, "cli");
 
         failures = 0;
       } catch (error) {
         if (signal.aborted || this.#closed) break;
 
         failures++;
-        this.#catalogAt = 0;
+        this.#refreshAt = 0;
 
         if (failures >= 3) {
           this.#context.emit({
@@ -96,9 +93,9 @@ class ScreenshotPreview implements PreviewBackend {
           });
           break;
         }
-      }
 
-      await delay(500, signal);
+        await delay(500, undefined, { signal }).catch(() => {});
+      }
     }
   }
 
@@ -159,4 +156,4 @@ class ScreenshotPreview implements PreviewBackend {
   }
 }
 
-export const screenshotPreview = (context: PreviewContext): PreviewBackend => new ScreenshotPreview(context);
+export const screenshotPreview = (context: PacedPreviewContext): PreviewBackend => new ScreenshotPreview(context);

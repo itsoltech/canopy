@@ -28,6 +28,7 @@
   import { isUnprompted, permissionLabel, permissionLook, providerLabel } from "./labels.ts";
   import { instanceLabel, instanceOf, providerKeyOf } from "./providers.ts";
   import { isSide, sideMark } from "./thread-tree.ts";
+  import ThreadOrigin from "./components/ThreadOrigin.svelte";
   import SummaryRow from "./components/SummaryRow.svelte";
   import ThreadStatusText from "./ThreadStatusText.svelte";
   import ScheduleOrigin from "#lib/features/schedules/ScheduleOrigin.svelte";
@@ -85,6 +86,7 @@
   <div class="grid gap-3 text-sm/5 text-zinc-600 sm:text-xs/5 dark:text-zinc-400">
     <p class="text-base/6 font-semibold text-pretty text-zinc-950 sm:text-sm/5 dark:text-white">{thread.title}</p>
     <ScheduleOrigin {thread} />
+    {#if thread.startedByThreadId}<ThreadOrigin sourceId={thread.startedByThreadId} />{/if}
     {#if away}
       <ComputerAwayBar computer={overview.computer(thread.nodeId)} reason={away} class="px-0" />
     {/if}
@@ -107,7 +109,7 @@
       {/if}
       <SummaryRow>
         {#snippet mark()}<Icon name="computer-desktop" class={muted} />{/snippet}
-        <span class="truncate">{worker?.name ?? "Unknown worker"}</span>
+        <span class="wrap-anywhere whitespace-normal">{worker?.name ?? "Unknown worker"}</span>
         {#snippet aside()}<StatusDot tone={worker?.online ? "emerald" : "neutral"} />{worker?.online
             ? osLabel(worker.os)
             : "Offline"}{/snippet}
@@ -122,13 +124,16 @@
       {#if thread.worktree}
         <SummaryRow>
           {#snippet mark()}<Icon name="git-fork" class={muted} />{/snippet}
-          <code class="truncate font-mono" title={thread.worktree.path}>{headLabel(thread.worktree)}</code>
+          <code class="font-mono wrap-anywhere whitespace-normal" title={thread.worktree.path}
+            >{headLabel(thread.worktree)}</code
+          >
           {#snippet aside()}<span class="text-zinc-500">Worktree</span>{/snippet}
         </SummaryRow>
       {:else if thread.checkoutHead && project?.kind !== "scratch"}
         <SummaryRow>
           {#snippet mark()}<Icon name="git-fork" class={muted} />{/snippet}
-          <code class="truncate font-mono" title={headLabel(thread.checkoutHead)}>{headLabel(thread.checkoutHead)}</code
+          <code class="font-mono wrap-anywhere whitespace-normal" title={headLabel(thread.checkoutHead)}
+            >{headLabel(thread.checkoutHead)}</code
           >
         </SummaryRow>
       {/if}

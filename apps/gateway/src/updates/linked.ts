@@ -9,11 +9,7 @@ import { shareWorker } from "../computers/mirror-projection.ts";
 import { linkedMessage, methodNamed } from "../computers/remote.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { single } from "../api/routed-context.ts";
-import {
-  PEER_READ_TIMEOUT_MS,
-  PEER_UPDATE_CHECK_TIMEOUT_MS,
-  PEER_UPDATE_INSTALL_TIMEOUT_MS,
-} from "../computers/timing.ts";
+import { PEER_UPDATE_CHECK_TIMEOUT_MS, PEER_UPDATE_INSTALL_TIMEOUT_MS } from "../computers/timing.ts";
 import { forward } from "../api/routed-home.ts";
 import { ConfigIds } from "../api/routed-config.ts";
 import { updatesSnapshot } from "./center-composition.ts";
@@ -129,7 +125,7 @@ export async function linkedUpdates(core: GatewayCore): Promise<ui.ComputerUpdat
           method,
           request,
           (signal) => single<ui.UpdatesSnapshot>(forward(core, peer.nodeId, method, request, signal)),
-          PEER_READ_TIMEOUT_MS,
+          undefined,
           reachable,
         );
 
@@ -260,11 +256,7 @@ export function refreshComputerUpdates(core: GatewayCore, nodeId: string): void 
   const method = methodNamed("GetComputerUpdates")!;
   const request = create(link.ComputerUpdatesRequestSchema);
   computers.reads.due(nodeId, method.name);
-  computers.reads.read(
-    nodeId,
-    method,
-    request,
-    (signal) => single<ui.UpdatesSnapshot>(forward(core, nodeId, method, request, signal)),
-    PEER_READ_TIMEOUT_MS,
+  computers.reads.read(nodeId, method, request, (signal) =>
+    single<ui.UpdatesSnapshot>(forward(core, nodeId, method, request, signal)),
   );
 }

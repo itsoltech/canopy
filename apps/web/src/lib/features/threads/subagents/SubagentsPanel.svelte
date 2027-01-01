@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { briefLine } from "#lib/features/playful/aside.svelte.ts";
+  import PlayfulQuote from "#lib/features/playful/PlayfulQuote.svelte";
+  import { groupContext } from "@canopy/client-state/playful";
   import type { ClassValue } from "svelte/elements";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import ProviderIcon from "#lib/features/models/ProviderIcon.svelte";
@@ -37,6 +40,9 @@
     peek = false;
   });
 
+  const group = $derived(compact ? undefined : groupContext(subagents));
+  const aside = briefLine(() => group);
+  const quote = $derived(aside());
   const summary = $derived(subagentSummary(subagents));
 
   const providers = $derived([
@@ -59,13 +65,20 @@
     }}
   >
     <Icon name="sparkles" size="sm" class="text-violet-500 dark:text-violet-400" />
-    <p
-      id="{id}-summary"
-      class="min-w-0 flex-1 truncate text-zinc-700 tabular-nums dark:text-zinc-300"
-      aria-live="polite"
-    >
-      {summary}
-    </p>
+    <span class="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
+      <span
+        id="{id}-summary"
+        class="max-w-full truncate text-zinc-700 tabular-nums sm:shrink-0 dark:text-zinc-300"
+        aria-live="polite"
+      >
+        {summary}
+      </span>
+      {#if quote}
+        <span aria-hidden="true" class="min-w-0">
+          <PlayfulQuote kind={group === "parallel" ? "parallel" : "subagents"} text={quote} />
+        </span>
+      {/if}
+    </span>
     <span class="flex shrink-0 items-center gap-1" aria-hidden="true">
       {#each providers as provider (provider)}<ProviderIcon {provider} size="sm" class="opacity-70" />{/each}
     </span>

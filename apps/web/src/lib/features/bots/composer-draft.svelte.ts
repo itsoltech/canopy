@@ -1,11 +1,12 @@
-import { create } from "@bufbuild/protobuf";
+import { create, equals } from "@bufbuild/protobuf";
 import { bots, type Mention, ui } from "@canopy/contracts";
 import { BotComposerSync } from "@canopy/client-state/bot-draft";
-import { inlineLegacyQuotes, type AttachmentLimits } from "@canopy/domain";
+import type { AttachmentLimits } from "@canopy/domain";
+import { composerTurnContent } from "#lib/features/threads/composer-turn-content.ts";
 import { AttachmentDraft } from "#lib/features/attachments/draft.svelte.ts";
 import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
 import { trimValue } from "#lib/features/mentions/editor.ts";
-import { requestJson } from "#lib/shared/http.ts";
+import { HttpError, requestJson } from "#lib/shared/http.ts";
 import { decode, encode } from "#lib/shared/wire.ts";
 import { draftOf, toWire } from "#lib/features/quotes/quote.ts";
 
@@ -15,12 +16,18 @@ export class BotComposerDraft {
   mentions = $state<Mention[]>([]);
   loaded = $state(false);
   error = $state("");
+  conflict = $state(false);
   sending = $state(false);
   readonly files: AttachmentDraft;
   readonly sync: BotComposerSync;
   readonly quoteKey: string;
-  #appliedId: string | undefined;
+  #appliedId = $state<string>();
+  #restored: bots.BotComposerDraft | undefined;
   #editing = false;
+
+  get requestId() {
+    return this.#appliedId;
+  }
 
   constructor(
     readonly botId: string,
@@ -32,6 +39,7 @@ export class BotComposerDraft {
     this.sync = new BotComposerSync(
       botId,
       {
+        isConflict: (cause) => cause instanceof HttpError && cause.status === 409,
         load: async () => decode(bots.BotComposerDraftSchema, await requestJson("GET", path)),
         save: async (draft, revision) =>
           decode(
@@ -47,6 +55,7 @@ export class BotComposerDraft {
           ),
       },
       () => crypto.randomUUID(),
+      () => !this.sending && !this.files.blocker,
     );
     this.sync.subscribe(() => this.#receive());
   }
@@ -54,83 +63,76 @@ export class BotComposerDraft {
   #receive() {
     this.loaded = this.sync.loaded;
     this.error = this.sync.error;
+    this.conflict = this.sync.conflict;
     const next = this.sync.value;
 
-    if (this.#editing || !this.loaded || this.#appliedId === next.clientRequestId) return;
+    if (this.#editing || !this.loaded || (next.clientRequestId && this.#appliedId === next.clientRequestId)) return;
     this.#appliedId = next.clientRequestId;
-    const restored = inlineLegacyQuotes(next);
+    const restored = composerTurnContent(next, next.text);
     this.text = restored.text;
-    this.mentions = next.mentions;
+    this.mentions = restored.mentions;
     this.files.clear();
-    this.files.files = next.attachments.map((a) => ({
-      key: a.id,
-      name: a.name,
-      size: Number(a.sizeBytes),
-      image: true,
-      localUrl: undefined,
-      status: "ready",
-      progress: 1,
-      error: undefined,
-      attachment: a,
-    }));
-    useQuoteDrafts().restore(this.quoteKey, restored.quotes);
+    this.files.files = restored.files;
+    this.files.place(this.mentions);
+    useQuoteDrafts().place(this.quoteKey, restored.quotes);
+    // Displaying an older quote or file as an inline chip is not an edit.
+    this.#restored = this.#editorValue();
+  }
+
+  #editorValue() {
+    return create(bots.BotComposerDraftSchema, {
+      text: this.text,
+      mentions: this.files.wire(this.mentions),
+      attachments: this.files.attached.flatMap((f) => f.attachment ?? []),
+      quotes: useQuoteDrafts().wire(this.quoteKey),
+    });
   }
 
   persist() {
     this.files.place(this.mentions);
 
     if (!this.loaded || this.sending) return;
+    const draft = this.#editorValue();
+
+    if (this.#restored && equals(bots.BotComposerDraftSchema, this.#restored, draft)) return;
+    this.#restored = undefined;
     this.#editing = true;
 
     try {
-      this.sync.update(
-        create(bots.BotComposerDraftSchema, {
-          text: this.text,
-          mentions: this.files.wire(this.mentions),
-          attachments: this.files.attached.flatMap((f) => f.attachment ?? []),
-          quotes: useQuoteDrafts().wire(this.quoteKey),
-        }),
-      );
+      this.sync.update(draft);
       this.#appliedId = this.sync.value.clientRequestId;
     } finally {
       this.#editing = false;
     }
   }
 
-  async send(
-    deliver: (
-      text: string,
-      mentions: Mention[],
-      quotes: ui.Quote[],
-      attachments: ui.Attachment[],
-      requestId: string,
-      revision: bigint,
-    ) => boolean | void | Promise<boolean | void>,
-  ) {
-    if (this.sending || this.files.blocker) return;
+  /** Snapshot the message for immediate display. Only the saved revision can be submitted. */
+  prepare() {
+    if (!this.loaded || this.sending || this.files.blocker) return;
     this.persist();
-    this.sending = true;
+    const draft = this.sync.value;
+    const trimmed = trimValue({ text: draft.text, mentions: draft.mentions, quotes: draft.quotes.map(draftOf) });
 
-    try {
-      const draft = await this.sync.outgoing();
-      const trimmed = trimValue({ text: draft.text, mentions: draft.mentions, quotes: draft.quotes.map(draftOf) });
+    if (!trimmed.text && !trimmed.quotes?.length && !draft.attachments.length) return;
 
-      if (
-        (await deliver(
-          trimmed.text,
-          trimmed.mentions,
-          (trimmed.quotes ?? []).map((q) => create(ui.QuoteSchema, toWire(q))),
-          draft.attachments,
-          draft.clientRequestId,
-          draft.revision,
-        )) !== false
-      )
-        await this.sync.sent(draft);
-    } catch {
-      this.error = this.sync.error || "Could not confirm delivery. Check the connection and send this message again.";
-    } finally {
-      this.sending = false;
-    }
+    return {
+      id: draft.clientRequestId,
+      text: trimmed.text,
+      mentions: trimmed.mentions,
+      quotes: (trimmed.quotes ?? []).map((q) => create(ui.QuoteSchema, toWire(q))),
+      attachments: draft.attachments,
+    };
+  }
+
+  async saveForSend(requestId: string) {
+    // The synchronizer reports save errors to the editor. Never send an intervening replacement.
+    const saved = await this.sync.outgoing().catch(() => undefined);
+
+    if (!saved || (requestId && requestId !== saved.clientRequestId)) return;
+    // Older drafts can acquire their first request id in outgoing().
+    this.#appliedId = saved.clientRequestId;
+
+    return saved;
   }
 }
 

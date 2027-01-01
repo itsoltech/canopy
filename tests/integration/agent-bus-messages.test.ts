@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, ItemStatus, Provider, type AgentToolResult } from "@canopy/contracts";
 import type { JsonValue } from "@canopy/domain";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { SteerStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
@@ -15,7 +14,7 @@ const json = (result: AgentToolResult) => {
   return JSON.parse(result.resultJson);
 };
 
-describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
+describe("agent bus child messages", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -30,20 +29,17 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
     );
 
   const turns = (id: string) =>
-    query<{ id: string; status: string; input: { text: string } }>(
-      "SELECT id, status, input FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+    query<{ id: string; status: string; text: string }>(
+      "SELECT id, status, input->>'text' AS text FROM turns WHERE thread_id = $1 ORDER BY ordinal",
       id,
     );
 
   const steers = (id: string) =>
-    query<{ id: string; status: string }>("SELECT id, status FROM turn_steers WHERE agent_call_id = $1::uuid", id);
+    query<{ id: string; status: string }>("SELECT id, status FROM turn_steers WHERE agent_call_id = $1", id);
 
   const consumed = async (id: string) =>
     (
-      await query<{ message_consumed: string | null }>(
-        "SELECT message_consumed FROM agent_bus_calls WHERE id = $1::uuid",
-        id,
-      )
+      await query<{ message_consumed: string | null }>("SELECT message_consumed FROM agent_bus_calls WHERE id = $1", id)
     )[0]!.message_consumed;
 
   const call = (threadId: string, turnId: string, tool: string, args: JsonValue, callId = Bun.randomUUIDv7()) =>
@@ -147,7 +143,7 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
     );
 
     await eventually(
-      () => query("SELECT id FROM agent_bus_calls WHERE id = $1::uuid AND status = 'requested'", waitId),
+      () => query("SELECT id FROM agent_bus_calls WHERE id = $1 AND status = 'requested'", waitId),
       (rows) => rows.length === 1,
     );
     const sent = await send(pair, "Run the DB check now");
@@ -180,7 +176,7 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
     );
 
     await eventually(
-      () => query("SELECT id FROM agent_bus_calls WHERE id = $1::uuid AND status = 'requested'", waitId),
+      () => query("SELECT id FROM agent_bus_calls WHERE id = $1 AND status = 'requested'", waitId),
       (rows) => rows.length === 1,
     );
     const sent = await send(pair, "Racing final result");
@@ -189,9 +185,7 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
     expect(result.messages).toMatchObject([{ call_id: sent.id, text: "Racing final result" }]);
     expect(await consumed(sent.id)).toBe("consumed_by_wait");
     expect(await steers(sent.id)).toHaveLength(0);
-    expect(await query("SELECT id FROM turn_steers WHERE notification_call_id = $1::uuid", pair.spawnId)).toHaveLength(
-      0,
-    );
+    expect(await query("SELECT id FROM turn_steers WHERE notification_call_id = $1", pair.spawnId)).toHaveLength(0);
     await finish(pair);
     expect(gw.worker.started.has(sent.result.turn_id)).toBe(false);
   });
@@ -202,7 +196,7 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
     const args = { thread_ids: [pair.childId], timeout_seconds: 10 };
     const waiting = call(pair.parentId, pair.parentTurn, "wait_threads", args, waitId);
     await eventually(
-      () => query("SELECT id FROM agent_bus_calls WHERE id = $1::uuid AND status = 'requested'", waitId),
+      () => query("SELECT id FROM agent_bus_calls WHERE id = $1 AND status = 'requested'", waitId),
       (rows) => rows.length === 1,
     );
     await gw.core.bus.handle(
@@ -272,7 +266,7 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
         );
 
         expect(queued[0]?.id).toBe(pair.childTurn);
-        expect(queued[1]?.input.text).toContain("A separate task");
+        expect(queued[1]?.text).toContain("A separate task");
 
         if (mode === "explicit queue") {
           expect(result.turn_id).toBe(queued[1]?.id);
@@ -322,7 +316,7 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
 
     await query(
       `UPDATE turns SET trigger='advisor_review', hops=1, author_user_id=NULL,
-        input=input||'{"advisorReportOnly":true}'::jsonb WHERE id=$1::uuid`,
+        input=json_set(input,'$.advisorReportOnly',json('true')) WHERE id=$1`,
       pair.parentTurn,
     );
 
@@ -373,7 +367,7 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
     expect(await steers(sent.id)).toHaveLength(0);
     const queued = (await turns(pair.parentId)).find((row) => row.id === sent.result.turn_id)!;
     expect(queued.status).toBe("queued");
-    expect(queued.input.text).toContain("queued while your previous turn was running");
+    expect(queued.text).toContain("queued while your previous turn was running");
     const history = json(await call(pair.parentId, pair.parentTurn, "read_provider_history", { query: "delegate" }));
     expect(history.entries).toMatchObject([{ role: "user", text: "delegate" }]);
     expect(await consumed(sent.id)).toBeNull();
@@ -407,11 +401,7 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
         ).toMatchObject([{ text }]);
       gw.worker.finish(pair.childId, pair.childTurn, text);
       await eventually(
-        () =>
-          query<{ notify_status: string }>(
-            "SELECT notify_status FROM agent_bus_calls WHERE id = $1::uuid",
-            pair.spawnId,
-          ),
+        () => query<{ notify_status: string }>("SELECT notify_status FROM agent_bus_calls WHERE id = $1", pair.spawnId),
         (rows) => rows[0]?.notify_status !== "pending" && rows[0]?.notify_status !== "steering",
       );
       const inputs = [...gw.worker.started.values()].filter((input) => input.text.includes(text));
@@ -455,7 +445,7 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
         },
       });
       await eventually(
-        () => query("SELECT item_id FROM thread_items WHERE thread_id = $1::uuid AND type = 'tool_call'", pair.childId),
+        () => query("SELECT item_id FROM thread_items WHERE thread_id = $1 AND type = 'tool_call'", pair.childId),
         (rows) => rows.length === 1,
       );
 
@@ -488,10 +478,10 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
           (rows) => rows[0]?.status === "queued",
         );
         const queued = (await turns(pair.parentId))[1]!;
-        expect(queued.input.text).toContain("queued while your previous turn was running");
-        expect(queued.input.text).toContain("sent at ");
+        expect(queued.text).toContain("queued while your previous turn was running");
+        expect(queued.text).toContain("sent at ");
         await finish(pair);
-        expect(gw.worker.started.get(queued.id)?.text).toBe(queued.input.text);
+        expect(gw.worker.started.get(queued.id)?.text).toBe(queued.text);
         expect(await turns(pair.parentId)).toHaveLength(2);
       } finally {
         gw.worker.steerMode = "accept";
@@ -524,11 +514,7 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
     );
     gw.worker.finish(pair.childId, pair.childTurn, "DB checks passed; migration ready");
     await eventually(
-      () =>
-        query(
-          "SELECT id FROM turn_steers WHERE notification_call_id = $1::uuid AND status = 'delivered'",
-          pair.spawnId,
-        ),
+      () => query("SELECT id FROM turn_steers WHERE notification_call_id = $1 AND status = 'delivered'", pair.spawnId),
       (rows) => rows.length === 1,
     );
     expect(
@@ -564,7 +550,7 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
     );
 
     await eventually(
-      () => query("SELECT id FROM agent_bus_calls WHERE id = $1::uuid AND status = 'requested'", waitId),
+      () => query("SELECT id FROM agent_bus_calls WHERE id = $1 AND status = 'requested'", waitId),
       (rows) => rows.length === 1,
     );
 

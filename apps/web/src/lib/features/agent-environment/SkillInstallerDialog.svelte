@@ -169,6 +169,7 @@
     <form id={formId} class="grid min-w-0 gap-4" onsubmit={run}>
       <Field label="Installer command" description="This command runs with your access on the selected computer.">
         <Textarea
+          data-guide="skill-command"
           name="skill-installer-command"
           bind:value={command}
           bind:element={commandInput}

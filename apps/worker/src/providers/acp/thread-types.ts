@@ -17,14 +17,15 @@ import type {
 } from "@canopy/contracts";
 import type { JsonValue } from "@canopy/domain";
 import type { HarnessKind } from "@canopy/domain/diagnostics";
-import type { ViewImageResult } from "../../images/index.ts";
+import type { ThreadMediaOptions } from "../mcp-media.ts";
 import type { ThreadEventInit } from "../../journal/index.ts";
 import type { ResolvedProfile } from "../profiles.ts";
 import type { AutomationMcpOptions } from "../local-automation.ts";
 import type { AcpEventMapper } from "./mapping.ts";
 import type { AcpPermissionEntry } from "./permissions.ts";
+import type { SessionClient } from "./session-client.ts";
 
-export interface AcpThreadOptions extends AutomationMcpOptions {
+export interface AcpThreadOptions extends AutomationMcpOptions, ThreadMediaOptions {
   dataDir: string;
   executable: string;
   linkDeviceLogin: boolean;
@@ -34,7 +35,6 @@ export interface AcpThreadOptions extends AutomationMcpOptions {
   sessionSettled?(spec: ThreadSpec, nativeId: string): Promise<void>;
   record(threadId: string, init: ThreadEventInit): Promise<ThreadEvent>;
   interact(request: InteractionRequest, signal?: AbortSignal): Promise<InteractionResponse>;
-  viewImage?(threadId: string, cwd: string, path: string): Promise<ViewImageResult>;
 }
 
 export interface AcpSettings {
@@ -67,7 +67,8 @@ export interface PendingAcpSteer {
 }
 
 export interface AcpThreadSession extends AcpPermissionEntry {
-  client: AcpClient;
+  client: SessionClient;
+  prompting: boolean;
   session: SessionResult;
   mapper(turnId: string): AcpEventMapper;
   dispose(): Promise<void>;

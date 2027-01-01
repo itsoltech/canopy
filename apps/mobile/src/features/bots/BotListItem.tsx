@@ -15,6 +15,7 @@ import { useComputerHome } from "../computers/presence";
 import { BotActions } from "./BotActions";
 import { IconButton } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
+import { usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { useSidebarTypography } from "../navigation/sidebar-scale";
 
 export const BotListItem = memo(function BotListItem({
@@ -29,7 +30,9 @@ export const BotListItem = memo(function BotListItem({
   const c = useColors("sidebar-list");
   const type = useSidebarTypography();
   const { threadsEnabled } = useAppearance();
-  const [actions, setActions] = useState<boolean>();
+  const rowAnchor = usePickerAnchor();
+  const buttonAnchor = usePickerAnchor();
+  const [actions, setActions] = useState<{ anchor: PickerAnchor; visible: boolean }>();
   const home = useComputerHome(bot.nodeId);
   const { pop } = useMotion();
   const layout = useLayout();
@@ -50,12 +53,13 @@ export const BotListItem = memo(function BotListItem({
   return (
     <>
       <Pressable
+        ref={rowAnchor}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         accessibilityValue={bot.unreadCount ? { text: `${bot.unreadCount} unread` } : undefined}
         accessibilityState={{ selected: active }}
         onPress={() => layout.open({ pathname: "/bot/[id]", params: { id: bot.id } })}
-        onLongPress={() => setActions(true)}
+        onLongPress={() => setActions({ anchor: rowAnchor, visible: true })}
         style={({ pressed }) => ({
           flexDirection: "row",
           alignItems: "center",
@@ -125,9 +129,14 @@ export const BotListItem = memo(function BotListItem({
             )}
           </View>
         </View>
-        <IconButton icon="ellipsis-horizontal" label="Bot actions" onPress={() => setActions(true)} />
+        <IconButton
+          ref={buttonAnchor}
+          icon="ellipsis-horizontal"
+          label="Bot actions"
+          onPress={() => setActions({ anchor: buttonAnchor, visible: true })}
+        />
       </Pressable>
-      {actions !== undefined && <BotActions bot={bot} visible={actions} onClose={() => setActions(false)} />}
+      {actions && <BotActions bot={bot} {...actions} onClose={() => setActions({ ...actions, visible: false })} />}
     </>
   );
 });

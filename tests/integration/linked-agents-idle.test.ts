@@ -2,21 +2,21 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { InteractionKind, PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { ACP_THREADS_CAPABILITY } from "@canopy/domain/release/protocol";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { linkedComputers } from "./support/computers.ts";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { Schema } from "effect";
 
 const spawned = Schema.decodeSync(
   Schema.fromJsonString(Schema.Struct({ thread_id: Schema.String, turn_id: Schema.String })),
 );
 
-describe.skipIf(!dockerAvailable)("linked agent delivery without local bots", () => {
-  let a: TestGateway;
-  let b: TestGateway;
+describe("linked agent delivery without local bots", () => {
+  let a: ScriptedTestGateway;
+  let b: ScriptedTestGateway;
   let la: LinkedComputers;
   let lb: LinkedComputers;
   let parent: string;
@@ -25,8 +25,8 @@ describe.skipIf(!dockerAvailable)("linked agent delivery without local bots", ()
 
   beforeAll(async () => {
     const worker = { hello: { capabilities: [ACP_THREADS_CAPABILITY] } };
-    a = await startTestGateway({ role: "desktop", worker });
-    b = await startTestGateway({ role: "desktop", worker });
+    a = await startScriptedSqliteTestGateway({ role: "desktop", worker });
+    b = await startScriptedSqliteTestGateway({ role: "desktop", worker });
 
     for (const gw of [a, b]) {
       const computers = linkedComputers({

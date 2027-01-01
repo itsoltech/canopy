@@ -1,4 +1,6 @@
-import { isSqlite, readStrings, confirmedPost } from "./sql.ts";
+import { postContent, renderPost } from "./post-content.ts";
+import { savePost } from "./store-posts.ts";
+import { isSqlite, readStrings, confirmedPost, inboundMessageOrder } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { attachmentFields, storedBotImage, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
@@ -100,7 +102,7 @@ export function inboundActivity(sql: SqlClient.SqlClient, turnId: string, inputI
           ORDER BY p.id) FROM bot_channel_messages p WHERE p.conversation_id=m.conversation_id
           AND p.source_message_id=m.source_message_id HAVING count(*)>1), nullif(m.text,''),'Attachment') AS body
       FROM bot_channel_messages m WHERE m.input_id=${inputId} AND m.message_id=m.source_message_id || ':0'
-      ORDER BY m.received_at,m.id`;
+      ORDER BY ${inboundMessageOrder(sql, source.provider)}`;
 
     for (const row of rows) {
       const name = activityLabel(row.author_name ?? "");
@@ -118,26 +120,57 @@ export function inboundActivity(sql: SqlClient.SqlClient, turnId: string, inputI
   });
 }
 
+/** The receipt and the owner timeline must agree on the call and its destination.
+ * The turn's own route can be for a different messenger entirely. */
+export function confirmedDirectPosts(sql: SqlClient.SqlClient) {
+  return sql`SELECT x.id AS call_id,t.id AS turn_id,t.bot_id,b.owner_user_id AS owner,
+      a.id AS account_id,a.name AS account,a.provider,
+      x.arguments->>'channel' AS channel,coalesce(x.arguments->>'reply_to','') AS thread,
+      EXISTS(SELECT 1 FROM bot_channel_routes r CROSS JOIN bot_channel_conversations c
+        WHERE c.route_id=r.id AND r.owner_user_id=b.owner_user_id AND r.bot_id=t.bot_id AND r.account_id=a.id
+          AND c.channel_id=x.arguments->>'channel' AND c.direct) AS direct,
+      x.result->>'message_id' AS message_id,x.arguments->'tasks' AS tasks,
+      x.tool->>'sourceSlackReply' AS scoped,coalesce(x.arguments->>'message','') AS body,coalesce(x.arguments->'attachment_ids','[]') AS files
+    FROM bot_tool_calls x JOIN bot_turns t ON t.id=x.turn_id JOIN bots b ON b.id=t.bot_id
+    JOIN messenger_accounts a ON ${isSqlite(sql) ? sql`a.id` : sql`CAST(a.id AS TEXT)`}=lower(x.arguments->>'account_id')
+      AND a.owner_user_id=b.owner_user_id
+    WHERE x.status='completed' AND x.tool->>'source'='platform' AND x.tool->>'name'='post_' || a.provider || '_message'
+      AND ${confirmedPost(sql, sql`x.result`)}`;
+}
+
 /** Read the persisted, gateway-catalogued call. Connector results and unconfirmed writes cannot mint a post. */
 export function recordDirectPost(sql: SqlClient.SqlClient, turnId: string, callId: string) {
   return Effect.gen(function* () {
     const [post] = yield* sql<
-      Source & { body: string; owner: string; files: string[] | string }
-    >`SELECT t.bot_id,a.provider,a.name AS account,
-      x.arguments->>'channel' AS channel,coalesce(x.arguments->>'reply_to','') AS thread,
-      EXISTS(SELECT 1 FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id
-        WHERE r.bot_id=t.bot_id AND r.account_id=a.id AND c.channel_id=x.arguments->>'channel' AND c.direct) AS direct,
-      coalesce(x.arguments->>'message','') AS body, b.owner_user_id AS owner,
-      coalesce(x.arguments->'attachment_ids','[]') AS files
-      FROM bot_tool_calls x JOIN bot_turns t ON t.id=x.turn_id JOIN bots b ON b.id=t.bot_id
-      JOIN messenger_accounts a ON CAST(a.id AS TEXT)=lower(x.arguments->>'account_id') AND a.owner_user_id=b.owner_user_id
-      WHERE x.id=${callId} AND x.turn_id=${turnId} AND x.status='completed'
-        AND x.tool->>'source'='platform' AND x.tool->>'name'='post_' || a.provider || '_message'
-        AND ${confirmedPost(sql, sql`x.result`)}`;
+      Source & {
+        body: string;
+        owner: string;
+        files: string[] | string;
+        account_id: string;
+        message_id: string | null;
+        tasks: string | null;
+        scoped: boolean | null;
+      }
+    >`SELECT * FROM (${confirmedDirectPosts(sql)}) p WHERE p.call_id=${callId} AND p.turn_id=${turnId}`;
 
     if (!post) return;
 
     const ids = readStrings(post.files);
+    const content = postContent(post.body, post.tasks ? readStrings(post.tasks) : undefined);
+
+    if (post.message_id && !ids.length && !post.scoped)
+      yield* savePost(
+        sql,
+        {
+          owner: post.owner,
+          accountId: post.account_id,
+          channelId: post.channel,
+          messageId: post.message_id,
+          callId,
+          connector: false,
+        },
+        content,
+      );
 
     const files = ids.length
       ? yield* sql<AttachmentRow>`SELECT ${attachmentFields(sql)} FROM
@@ -152,7 +185,7 @@ export function recordDirectPost(sql: SqlClient.SqlClient, turnId: string, callI
       `activity:post:${callId}`,
       "channel",
       destination(post),
-      post.body.trim() ? post.body : "",
+      post.body.trim() ? renderPost(content) : "",
       files.map(storedBotImage),
     );
   });

@@ -151,6 +151,7 @@ export function taskListCurrent(tasks: TaskList, laterTurns: readonly string[]):
 export function shownTaskList(
   entries: readonly { readonly item: Item; readonly turnId: string; readonly inherited: boolean }[],
   turns: readonly TaskTurn[],
+  policyPausedTurnId?: string,
 ): CurrentTaskList | undefined {
   const tasks = currentTaskList(entries);
 
@@ -158,7 +159,10 @@ export function shownTaskList(
   const turn = turns.find((entry) => entry.id === tasks.turnId);
 
   if (!turn) return undefined;
-  const later = turns.flatMap((entry) => (entry.ordinal > turn.ordinal ? [entry.status] : []));
+
+  const later = turns.flatMap((entry) =>
+    entry.ordinal > turn.ordinal ? [entry.id === policyPausedTurnId ? "running" : entry.status] : [],
+  );
 
   return taskListCurrent(tasks, later) ? tasks : undefined;
 }

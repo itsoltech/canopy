@@ -54,7 +54,7 @@ test.skipIf(!Bun.which("codex"))("Codex bot catalog takes the real model limits 
 
   expect(
     await parsed(home, codexBotCatalog(model, "low", { ...real, input_modalities: ["text", "image", "audio"] })),
-  ).toMatchObject({ input_modalities: ["text", "image"] });
+  ).toMatchObject({ input_modalities: ["text", "image", "audio"] });
   expect(await parsed(home, codexBotCatalog(model, "low", { ...real, input_modalities: ["text"] }))).toMatchObject({
     input_modalities: ["text"],
   });

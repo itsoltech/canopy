@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { IconName } from "@canopy/ui/icons";
 import { Button, IconButton } from "../../ui/Button";
 import { PickerSheet, type PickerOption } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 
 export type EnvironmentAction = Omit<PickerOption<number>, "value"> & { onPress: () => void };
 
@@ -23,6 +24,7 @@ export function EnvironmentActionMenu({
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState<boolean>();
+  const anchor = usePickerAnchor();
   const pending = useRef<(() => void) | undefined>(undefined);
   const show = () => setOpen(true);
 
@@ -30,6 +32,7 @@ export function EnvironmentActionMenu({
     <>
       {buttonTitle ? (
         <Button
+          ref={anchor}
           title={buttonTitle}
           label={label}
           size="sm"
@@ -39,10 +42,11 @@ export function EnvironmentActionMenu({
           onPress={show}
         />
       ) : (
-        <IconButton icon={icon} label={label} size="sm" disabled={disabled} onPress={show} />
+        <IconButton ref={anchor} icon={icon} label={label} size="sm" disabled={disabled} onPress={show} />
       )}
       {open !== undefined && (
         <PickerSheet
+          anchor={anchor}
           title={title}
           visible={open}
           sections={[{ options: actions.map(({ onPress: _onPress, ...action }, value) => ({ ...action, value })) }]}

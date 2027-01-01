@@ -13,9 +13,10 @@ import type { HostContext } from "./host-context.ts";
 import { openInDefaultApp, revealFileInFileManager } from "./reveal.ts";
 import { fileImageMetadata } from "../files/file-image.ts";
 import { checkFileRoot } from "../files/file-root.ts";
-import { readExactFileChunk, readThreadFileChunk } from "../files/thread-file-download.ts";
+import { modelRevision, readExactFileChunk, readThreadFileChunk } from "../files/thread-file-download.ts";
 import { isAbsolute } from "node:path";
 import { isWithin } from "../git/worktrees.ts";
+import type { FileMutation } from "../files/file-mutation.ts";
 import { openFileMutation } from "../files/file-mutation-open.ts";
 
 type FileCommand = Extract<
@@ -72,13 +73,22 @@ export async function runFileCommand(ctx: HostContext, kind: FileCommand): Promi
   const path = resolution?.path || resolveThreadFile(target, extraRoots);
   checkFileRoot(workspace, rootIdentity);
 
+  const preview = (pinned?: FileMutation) => {
+    const file = readThreadFile(path, target.maxBytes, target, pinned);
+
+    return {
+      ...file,
+      ...resolution,
+      rootIdentity,
+      modelRevision: modelRevision(path, rootIdentity, BigInt(file.size ?? 0), pinned),
+    };
+  };
+
   if (exact && kind.case === "readFile") {
     const pinned = openFileMutation(path, "read", threadFileRoots(target, []));
 
     try {
-      const file = download
-        ? readExactFileChunk(pinned, path, rootIdentity, download)
-        : { ...readThreadFile(path, target.maxBytes, target, pinned), ...resolution, rootIdentity };
+      const file = download ? await readExactFileChunk(pinned, path, rootIdentity, download) : preview(pinned);
 
       checkFileRoot(workspace, rootIdentity);
 
@@ -92,13 +102,7 @@ export async function runFileCommand(ctx: HostContext, kind: FileCommand): Promi
 
   switch (kind.case) {
     case "readFile":
-      return {
-        file: await fileImageMetadata({
-          ...readThreadFile(path, target.maxBytes, target),
-          ...resolution,
-          rootIdentity,
-        }),
-      };
+      return { file: await fileImageMetadata(preview()) };
     case "openFile":
       await openInDefaultApp(path);
 

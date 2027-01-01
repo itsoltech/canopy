@@ -2,38 +2,103 @@ import { useCallback, useEffect, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, AppState, Pressable, StyleSheet, View } from "react-native";
 import { useEvent, useEventListener } from "expo";
 import { useFocusEffect } from "expo-router";
-import { useVideoPlayer, VideoView } from "expo-video";
+import { useVideoPlayer, VideoView, type VideoSize } from "expo-video";
 import type { ui } from "@canopy/contracts";
 import { VIDEO_CONTROLS_IDLE_MS } from "@canopy/ui/video-controls";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { motion, useTween } from "../../ui/motion";
 import { VideoControlBar, VideoGlyph, videoInk, type PlaybackGlyph } from "./VideoControlBar";
+import { AudioControls } from "./AudioControls";
 import { VideoPoster } from "./VideoPoster";
+import { videoFrame } from "./video-frame";
 
 export function VideoSurface({
   uri,
   file,
+  audio,
+  autoPlay,
   expanded,
+  bounds,
+  posterRatio,
+  onPosterRatio,
   onExpandedChange,
   onError,
 }: {
   uri: string;
   file: ui.Attachment;
+  audio: boolean;
+  autoPlay: boolean;
   expanded: boolean;
-  onExpandedChange: (expanded: boolean) => void;
+  bounds: VideoSize;
+  posterRatio: number | undefined;
+  onPosterRatio: (ratio: number) => void;
+  onExpandedChange?: ((expanded: boolean) => void) | undefined;
   onError: () => void;
 }) {
-  const video = useVideoPlayback(uri, (file.durationMs ?? 0) / 1000, onError);
-  const controls = useVideoControls(video.isPlaying);
-  const [firstFrame, setFirstFrame] = useState(false);
+  const video = useVideoPlayback(uri, (file.durationMs ?? 0) / 1000, onError, audio, autoPlay);
+  const controls = useVideoControls(!audio && video.isPlaying);
+  const [showPoster, setShowPoster] = useState(!autoPlay);
 
   function togglePlayback() {
+    setShowPoster(false);
     video.togglePlayback();
     controls.wake();
   }
 
+  if (audio)
+    return (
+      <AudioControls
+        file={file}
+        playback={video.playback}
+        waiting={video.waiting}
+        time={video.time}
+        duration={video.duration}
+        muted={video.muted}
+        onTogglePlayback={video.togglePlayback}
+        onSeek={video.seek}
+        onToggleMute={() => {
+          video.player.muted = !video.player.muted;
+        }}
+      />
+    );
+
+  const frame = expanded ? bounds : videoFrame(bounds, video.size, posterRatio);
+
+  const bar = (
+    <VideoControlBar
+      playback={video.playback}
+      time={video.time}
+      duration={video.duration}
+      buffered={video.buffered}
+      muted={video.muted}
+      expanded={expanded}
+      compact={frame.width < 264}
+      captions={video.captions}
+      onFocusChange={controls.setFocused}
+      onScrubbingChange={controls.setScrubbing}
+      onTogglePlayback={togglePlayback}
+      onSeek={(next) => {
+        setShowPoster(false);
+        video.seek(next);
+        controls.wake();
+      }}
+      onToggleMute={() => {
+        video.player.muted = !video.player.muted;
+        controls.wake();
+      }}
+      onToggleExpanded={() => {
+        onExpandedChange?.(!expanded);
+        controls.wake();
+      }}
+      onToggleCaptions={() => {
+        video.toggleCaptions();
+        controls.wake();
+      }}
+    />
+  );
+
   return (
-    <View style={layout.frame}>
+    <View style={[layout.frame, expanded ? StyleSheet.absoluteFill : [layout.preview, frame]]}>
       <VideoView
         player={video.player}
         nativeControls={false}
@@ -41,29 +106,20 @@ export function VideoSurface({
         allowsPictureInPicture={false}
         surfaceType="textureView"
         contentFit="contain"
-        onFirstFrameRender={() => setFirstFrame(true)}
         style={StyleSheet.absoluteFill}
       />
-      {!firstFrame && file.hasThumbnail ? (
+      {showPoster ? (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <VideoPoster file={file} showPlay={false} />
+          <VideoPoster file={file} showPlay={false} onRatio={onPosterRatio} />
         </View>
       ) : null}
       <Pressable
         accessible={false}
         importantForAccessibility="no"
         onPress={controls.shown ? togglePlayback : controls.wake}
-        style={layout.surface}
+        style={[layout.surface, frame.height < 220 && layout.shortSurface]}
       >
-        {video.waiting ? (
-          <View style={[layout.badge, layout.spinner]}>
-            <ActivityIndicator color={videoInk} accessibilityLabel="Buffering video" />
-          </View>
-        ) : video.playback !== "pause" ? (
-          <View style={layout.badge}>
-            <VideoGlyph name={video.playback} size={28} />
-          </View>
-        ) : null}
+        <PlaybackBadge waiting={video.waiting} playback={video.playback} height={frame.height} />
       </Pressable>
       <Animated.View
         pointerEvents={controls.shown ? "box-none" : "none"}
@@ -71,42 +127,38 @@ export function VideoSurface({
         importantForAccessibility={controls.shown ? "auto" : "no-hide-descendants"}
         style={[layout.overlay, controls.opacity]}
       >
-        <VideoControlBar
-          playback={video.playback}
-          time={video.time}
-          duration={video.duration}
-          buffered={video.buffered}
-          muted={video.muted}
-          expanded={expanded}
-          captions={video.captions}
-          onFocusChange={controls.setFocused}
-          onScrubbingChange={controls.setScrubbing}
-          onTogglePlayback={togglePlayback}
-          onSeek={(next) => {
-            video.seek(next);
-            controls.wake();
-          }}
-          onToggleMute={() => {
-            video.player.muted = !video.player.muted;
-            controls.wake();
-          }}
-          onToggleExpanded={() => {
-            onExpandedChange(!expanded);
-            controls.wake();
-          }}
-          onToggleCaptions={() => {
-            video.toggleCaptions();
-            controls.wake();
-          }}
-        />
+        {bar}
       </Animated.View>
     </View>
   );
 }
 
-function useVideoPlayback(uri: string, fallbackDuration: number, onError: () => void) {
+function PlaybackBadge({ waiting, playback, height }: { waiting: boolean; playback: PlaybackGlyph; height: number }) {
+  if (waiting)
+    return (
+      <View style={[layout.badge, layout.spinner]}>
+        <ActivityIndicator color={videoInk} accessibilityLabel="Buffering video" />
+      </View>
+    );
+
+  if (playback === "pause" || height < 160) return null;
+
+  return (
+    <View style={layout.badge}>
+      <VideoGlyph name={playback} size={28} />
+    </View>
+  );
+}
+
+function useVideoPlayback(
+  uri: string,
+  fallbackDuration: number,
+  onError: () => void,
+  audio: boolean,
+  autoPlay: boolean,
+) {
   const player = useVideoPlayer({ uri, contentType: "progressive", useCaching: false }, (value) => {
-    value.muted = true;
+    value.muted = !audio;
     value.staysActiveInBackground = false;
     value.showNowPlayingNotification = false;
     value.bufferOptions = { preferredForwardBufferDuration: 5 };
@@ -116,7 +168,9 @@ function useVideoPlayback(uri: string, fallbackDuration: number, onError: () => 
   const { isPlaying } = useEvent(player, "playingChange", { isPlaying: player.playing });
   const { status } = useEvent(player, "statusChange", { status: player.status });
   const { muted } = useEvent(player, "mutedChange", { muted: player.muted });
-  const nativeDuration = useEvent(player, "sourceLoad")?.duration ?? player.duration;
+  const source = useEvent(player, "sourceLoad");
+  const { videoTrack } = useEvent(player, "videoTrackChange", { videoTrack: player.videoTrack });
+  const nativeDuration = source?.duration ?? player.duration;
   const duration = Number.isFinite(nativeDuration) && nativeDuration > 0 ? nativeDuration : fallbackDuration;
 
   const { availableSubtitleTracks } = useEvent(player, "availableSubtitleTracksChange", {
@@ -133,6 +187,13 @@ function useVideoPlayback(uri: string, fallbackDuration: number, onError: () => 
     player.pause();
     setPlayRequested(false);
   }, [player]);
+
+  useEffect(() => {
+    if (autoPlay && AppState.currentState === "active") {
+      setPlayRequested(true);
+      player.play();
+    }
+  }, [autoPlay, player]);
 
   useFocusEffect(useCallback(() => pause, [pause]));
   useEffect(() => {
@@ -186,6 +247,7 @@ function useVideoPlayback(uri: string, fallbackDuration: number, onError: () => 
 
   return {
     player,
+    size: videoTrack?.size ?? source?.availableVideoTracks[0]?.size,
     isPlaying,
     playback,
     waiting: playRequested && status === "loading",
@@ -242,7 +304,9 @@ function useVideoControls(isPlaying: boolean) {
 }
 
 const layout = StyleSheet.create({
-  frame: { flex: 1, backgroundColor: "#09090b" },
+  frame: { backgroundColor: "#09090b" },
+  preview: { borderRadius: 8, overflow: "hidden" },
+  shortSurface: { paddingBottom: 92 },
   surface: {
     ...StyleSheet.absoluteFill,
     alignItems: "center",

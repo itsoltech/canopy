@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
+import { ShowConnection } from "../navigation/ConnectionStatus";
+import { useRouteStatus } from "../../state/route-status";
 import { useSession } from "../../state/session";
 import { Button, Notice, Sheet } from "../../ui/components";
 import { QrCode } from "../../ui/QrCode";
@@ -16,13 +18,15 @@ import { SettingsSkeletonRows } from "./SettingsSkeleton";
 import { useLiveTime } from "../../ui/time";
 import { SettingsDisclosure } from "./SettingsDisclosure";
 import { useCopyText } from "../viewers/useCopyText";
-import { useOpenSettingsSection } from "./navigation";
+import { DeviceSettingsNetwork } from "./DeviceSettingsNetwork";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 
 function useDeviceSettings() {
   const resource = useSettingsResource("GetMobileDevices", (api) => api.getMobileDevices({}));
   const { client, session, forget, unpair } = useSession();
   const network = useSettingsResource("GetNetworkAccess", (api) => api.getNetworkAccess({}));
   const [invitation, setInvitation] = useState<ui.CreateMobilePairingResponse>();
+  const [pairError, setPairError] = useState("");
 
   const now = useLiveTime(
     !!invitation || !!resource.data?.pairings.some((pairing) => !pairing.usedAt && !pairing.revokedAt),
@@ -42,18 +46,29 @@ function useDeviceSettings() {
   );
 
   async function pair(desktop: boolean) {
-    const result = await resource.run(async (api) => {
-      const status = await api.getNetworkAccess({});
+    setPairError("");
 
-      if (status.state !== "on") {
-        const updated = await api.updateNetworkAccess({ action: "set_enabled", enabled: true });
+    const result = await resource.run(
+      async (api) => {
+        const status = await api.getNetworkAccess({});
+
+        if (status.state !== "on") {
+          const updated = await api.updateNetworkAccess({ action: "set_enabled", enabled: true });
+          void network.reload();
+
+          if (updated.state !== "on") throw new Error("Network access is unavailable.");
+        }
+
+        return desktop ? api.createDesktopPairing({}) : api.createMobilePairing({});
+      },
+      "",
+      () => {
         void network.reload();
-
-        if (updated.state !== "on") throw new Error("Network access is unavailable.");
-      }
-
-      return desktop ? api.createDesktopPairing({}) : api.createMobilePairing({});
-    });
+        setPairError(
+          "Canopy couldn’t confirm a new pairing code. Check network access and revoke any unused codes before trying again.",
+        );
+      },
+    );
 
     if (result) setInvitation(result);
   }
@@ -80,6 +95,7 @@ function useDeviceSettings() {
     session,
     forget,
     invitation,
+    pairError,
     setInvitation,
     now,
     format,
@@ -94,31 +110,50 @@ function useDeviceSettings() {
 
 export function DeviceSettings() {
   const state = useDeviceSettings();
+  const { topic } = useLocalSearchParams<{ topic?: string }>();
 
   return (
-    <ResourceState resource={state.resource}>
-      <SettingsTopics
-        topics={[
-          { id: "pairing", label: "Pairing", content: <DevicePairing state={state} /> },
-          {
-            id: "device-access",
-            label: "Device access",
-            content: (
-              <>
-                <PairedDevices state={state} />
-                <ThisPhone state={state} />
-              </>
-            ),
-          },
-        ]}
+    <>
+      <PhoneGateway />
+      <ResourceState resource={state.resource}>
+        {!!state.pairError && <Notice error>{state.pairError}</Notice>}
+        <SettingsTopics
+          defaultTopic={topic}
+          topics={[
+            { id: "pairing", label: "Pairing", content: <DevicePairing state={state} /> },
+            {
+              id: "device-access",
+              label: "Device access",
+              content: (
+                <>
+                  <PairedDevices state={state} />
+                  <ThisPhone state={state} />
+                </>
+              ),
+            },
+          ]}
+        />
+        <PairingInvitation state={state} />
+      </ResourceState>
+    </>
+  );
+}
+
+function PhoneGateway() {
+  const { active, manualAddress, routes } = useRouteStatus();
+
+  return (
+    <SettingsGroup title="Gateway">
+      <SettingsRow
+        title={active ? "Connected address" : "Saved address"}
+        description={active ?? manualAddress ?? routes[0]?.address}
+        control={<ShowConnection />}
       />
-      <PairingInvitation state={state} />
-    </ResourceState>
+    </SettingsGroup>
   );
 }
 
 function DevicePairing({ state }: { state: ReturnType<typeof useDeviceSettings> }) {
-  const openSettingsSection = useOpenSettingsSection();
   const { resource, data, network, pair, now, format } = state;
 
   const pending = data?.pairings.filter(
@@ -130,8 +165,22 @@ function DevicePairing({ state }: { state: ReturnType<typeof useDeviceSettings> 
 
   return (
     <>
+      {!state.invitation && data && network.data && !state.pairError && (
+        <DiscoveryHint
+          stage={2}
+          text={
+            network.data.state === "on"
+              ? "Choose Pair a phone to create a private code for another phone."
+              : network.data.state === "error"
+                ? "Choose Manage to check network access before you pair another phone."
+                : "Choose Manage to review network access before you pair another phone."
+          }
+        />
+      )}
       <Text style={[styles.meta, { color: c.muted }]}>
-        Pair once and connect on any Wi-Fi or VPN you share with this computer.
+        {network.data && network.data.state !== "on"
+          ? "Pairing enables network access for this computer. Use a trusted network or VPN."
+          : "Use a Wi-Fi network or VPN that the new device and this computer can reach."}
       </Text>
       <SettingsActions>
         <Button title="Pair a desktop app" disabled={disabled} onPress={() => void pair(true)} />
@@ -143,47 +192,7 @@ function DevicePairing({ state }: { state: ReturnType<typeof useDeviceSettings> 
           onPress={() => void pair(false)}
         />
       </SettingsActions>
-      <ResourceState resource={network}>
-        <SettingsGroup>
-          <SettingsRow
-            title={
-              network.data?.state === "on"
-                ? "Network access is on"
-                : network.data?.state === "error"
-                  ? "Network access can’t start"
-                  : network.data?.state === "off"
-                    ? "Network access is off"
-                    : "Network access"
-            }
-            description={
-              network.data?.error ||
-              network.data?.note ||
-              network.data?.addresses.map((address) => address.origin).join("\n")
-            }
-            control={
-              <SettingsActions>
-                {network.data?.state === "off" && (
-                  <Button
-                    title="Turn on"
-                    size="sm"
-                    disabled={network.busy || resource.busy}
-                    onPress={() =>
-                      void network.run((api) => api.updateNetworkAccess({ action: "set_enabled", enabled: true }))
-                    }
-                  />
-                )}
-                <Button
-                  title="Manage"
-                  size="sm"
-                  variant="ghost"
-                  label="Manage network access"
-                  onPress={() => openSettingsSection("network")}
-                />
-              </SettingsActions>
-            }
-          />
-        </SettingsGroup>
-      </ResourceState>
+      <DeviceSettingsNetwork network={network} busy={resource.busy} />
       {!!pending?.length && (
         <SettingsGroup title="Pending pairing codes">
           {pending.map((p) => (
@@ -272,11 +281,10 @@ function ThisPhone({ state }: { state: ReturnType<typeof useDeviceSettings> }) {
 
   return (
     <SettingsGroup title="This phone">
-      <SettingsValue title="Gateway" value={session?.gatewayUrl} />
       <SettingsValue
         title="Device name"
         value={session?.deviceName}
-        description="To change gateway or device name, unpair and pair again."
+        description="To pair with another gateway or change the device name, unpair and pair again."
       />
       <SettingsRow
         title="Unpair this phone"
@@ -288,7 +296,7 @@ function ThisPhone({ state }: { state: ReturnType<typeof useDeviceSettings> }) {
             onPress={() =>
               confirmAction(
                 "Unpair this phone",
-                "This revokes access on the gateway and removes the saved key.",
+                "This revokes gateway access and removes the saved key. Canopy also permanently deletes local templates for this pairing.",
                 () => void revoke(session!.deviceId),
               )
             }
@@ -298,14 +306,14 @@ function ThisPhone({ state }: { state: ReturnType<typeof useDeviceSettings> }) {
       {resource.error && (
         <SettingsRow
           title="Forget pairing locally"
-          description="This only removes the local key. Revoke this phone from another paired client to end its gateway access."
+          description="Remove the local key and saved templates. Revoke this phone from another paired client to end its gateway access."
           control={
             <Button
               title="Forget pairing locally"
               onPress={() =>
                 confirmAction(
                   "Forget this pairing",
-                  "Gateway access remains active until you revoke this phone from another paired client.",
+                  "This permanently deletes local templates for this pairing. Gateway access stays active until you revoke this phone.",
                   () => void forget().then(() => router.replace("/pair")),
                 )
               }
@@ -337,6 +345,18 @@ function PairingInvitation({ state }: { state: ReturnType<typeof useDeviceSettin
       title={desktop ? "Pair a desktop app" : "Pair a phone"}
       onClose={() => setInvitation(undefined)}
     >
+      {invitation && !desktop && (
+        <DiscoveryHint
+          stage={3}
+          text={
+            current?.usedAt
+              ? "Open a thread on the new phone to check the connection."
+              : usable
+                ? "Anyone who pairs with this code gets access to Canopy. Scan it only on a device you trust."
+                : "Close this sheet. Choose Pair a phone to start again."
+          }
+        />
+      )}
       {current?.usedAt ? (
         <Notice>Device paired.</Notice>
       ) : !invitation || !usable ? (
@@ -346,7 +366,7 @@ function PairingInvitation({ state }: { state: ReturnType<typeof useDeviceSettin
           <Text style={[styles.meta, { color: c.muted }]}>
             {desktop
               ? "Copy this invitation into Desktop settings → Connect to a Canopy gateway. It grants full access to your gateway’s UI."
-              : "Open Canopy on your phone and scan this QR code. Use a network both devices can reach."}
+              : "Open Canopy on the other phone and scan this QR code. Keep the code private."}
           </Text>
           {!desktop && (
             <View style={{ alignItems: "center" }}>

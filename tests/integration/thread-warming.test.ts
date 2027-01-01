@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { ThreadCache } from "@canopy/domain/thread-cache";
@@ -14,6 +13,8 @@ import { threadSortModes } from "@canopy/domain/thread-order";
 import { overviewThreadHeads } from "../../apps/gateway/src/core/overview-thread-heads.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { startTestGateway, eventually } from "./support/gateway.ts";
+import { OverviewThreads } from "../../apps/mobile/src/state/overview-thread-store.ts";
+import { MobileThreadWarmer } from "../../apps/mobile/src/state/mobile-thread-warmer.ts";
 import { PersistentThreadCache } from "../../apps/mobile/src/storage/thread-cache.ts";
 import { MobileThreadView } from "../../apps/mobile/src/storage/thread-view.ts";
 import { DiskThreadStorage } from "./support/thread-cache.ts";
@@ -21,7 +22,7 @@ import { longThreadSnapshot } from "../../apps/web/src/lib/features/threads/dev/
 
 const directory = tempDirs();
 
-describe.skipIf(!dockerAvailable)("background thread sequence reads", () => {
+describe("background thread sequence reads", () => {
   let gateway: Awaited<ReturnType<typeof startTestGateway>>;
   let store: ComputerStore;
   let id: string;
@@ -52,15 +53,15 @@ describe.skipIf(!dockerAvailable)("background thread sequence reads", () => {
 
   test("overview multiplexes owner-scoped heads and detects changes without a thread watch", async () => {
     const foreign = crypto.randomUUID();
-    await store.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other owner','user')", [
+    await store.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other owner','user')", [
       foreign,
       `${foreign}@example.test`,
     ]);
     const hidden = crypto.randomUUID();
     await store.query(
       `INSERT INTO threads(id,root_thread_id,owner_user_id,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status)
-        SELECT $1::uuid,$1::uuid,$2::uuid,project_id,'main',runtime,provider,worker_id,workspace_id,cwd,'idle'
-        FROM threads WHERE id=$3::uuid`,
+        SELECT $1,$1,$2,project_id,'main',runtime,provider,worker_id,workspace_id,cwd,'idle'
+        FROM threads WHERE id=$3`,
       [hidden, foreign, id],
     );
     const abort = new AbortController();
@@ -129,9 +130,10 @@ describe.skipIf(!dockerAvailable)("background thread sequence reads", () => {
 
   test("a distant cache gets only the latest bounded tail with older history pageable", async () => {
     await store.query(
-      `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-      SELECT $1::uuid,'warm-' || n,'agentMessage','completed',jsonb_build_object('itemId','warm-' || n,'agentMessage',jsonb_build_object('text','message ' || n)),n,n
-      FROM generate_series(1,2000) n`,
+      `WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 2000)
+      INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+      SELECT $1,'warm-' || n,'agentMessage','completed',json_object('itemId','warm-' || n,'agentMessage',json_object('text','message ' || n)),n,n
+      FROM s`,
       [id],
     );
     const updates = await warm(base);
@@ -143,6 +145,13 @@ describe.skipIf(!dockerAvailable)("background thread sequence reads", () => {
     expect(tail.historyItemsHasMore).toBe(true);
     expect(tail.historyBeforeItemId).toBeTruthy();
     expect(toBinary(ui.ThreadSnapshotSchema, tail).length).toBeLessThan(600 * 1024);
+
+    const phone = applyThreadUpdate(undefined, (await warm(base, 8))[0]!);
+    expect(phone.items).toHaveLength(48);
+    expect(phone.items[0]?.item?.itemId).toBe("warm-1953");
+    expect(phone.items.at(-1)?.item?.itemId).toBe("warm-2000");
+    expect(phone.historyItemsHasMore).toBe(true);
+    expect(phone.historyBeforeItemId).toBe("warm-1953");
   });
 
   test("recent warming follows replies and filters across created and manual sidebar order", async () => {
@@ -309,6 +318,112 @@ describe.skipIf(!dockerAvailable)("background thread sequence reads", () => {
     }
   });
 
+  test("a mobile reader preempts an in-flight peer delta and resumes from the untouched disk checkpoint", async () => {
+    const disk = new DiskThreadStorage(directory("canopy-warm-reader-"));
+    const stored = new PersistentThreadCache(disk);
+    let checkpoint: ui.ThreadSnapshot | undefined;
+
+    for (const update of await warm()) checkpoint = applyThreadUpdate(checkpoint, update);
+    await stored.save(checkpoint!);
+    const cache = new PersistentThreadCache(disk);
+    const original = checkpoint!.syncCursor!;
+    const open = crypto.randomUUID();
+
+    const reader = new MobileThreadView(
+      create(ui.ThreadSnapshotSchema, {
+        thread: { id: open, status: "idle" },
+        syncCursor: { threadId: open, epoch: "visible", appliedSeq: 5n },
+      }),
+    );
+
+    const store = new OverviewThreads();
+    store.update(() => [
+      reader.snapshot!.thread!,
+      checkpoint!.thread!,
+      create(ui.ThreadSchema, { id: crypto.randomUUID(), status: "archived" }),
+      create(ui.ThreadSchema, { id: crypto.randomUUID(), status: "running" }),
+    ]);
+    const visible = reader.snapshot!.syncCursor!;
+    const targets: string[] = [];
+    const calls: [string, bigint | undefined][] = [];
+    const received = Promise.withResolvers<AbortSignal>();
+    const release = Promise.withResolvers<void>();
+
+    const warmer = new MobileThreadWarmer(
+      cache,
+      async function* (threadId, syncCursor, signal) {
+        calls.push([threadId, syncCursor?.appliedSeq]);
+
+        for await (const update of gateway.api.watchThread(
+          { threadId, syncCursor, sequence: true, background: true, pageSize: 8 },
+          { signal },
+        )) {
+          if (calls.length === 1) {
+            received.resolve(signal);
+            await release.promise;
+          }
+
+          yield update;
+        }
+      },
+      (task) => {
+        const handle = setTimeout(task, 0);
+
+        return () => clearTimeout(handle);
+      },
+      () => {},
+      { quietMs: 1, intervalMs: 10 },
+    );
+
+    const stop = warmer.route(open, [], store, (ids) => targets.push(ids));
+    const leave = warmer.reading(open, reader);
+
+    try {
+      warmer.allow(true);
+      warmer.heads([{ ...visible, appliedSeq: 6n }]);
+      expect(warmer.enabled).toBe(false);
+      reader.apply({ ...reader.snapshot!, syncCursor: { ...visible, appliedSeq: 6n } });
+      const current = reader.snapshot!;
+      warmer.heads([current.syncCursor!]);
+      expect(
+        await eventually(
+          async () => targets.at(-1),
+          (ids) => ids !== open,
+        ),
+      ).toBe(`${open},${id}`);
+      await gateway.api.updateThread({ threadId: id, title: "Peer updated while reading" });
+      const { heads } = await overviewThreadHeads(gateway.core, [id]);
+      warmer.heads([current.syncCursor!, ...heads]);
+      const signal = await received.promise;
+      warmer.touchStart();
+      expect(signal.aborted).toBe(true);
+      expect(warmer.enabled).toBe(false);
+      release.resolve();
+      warmer.heads([current.syncCursor!, ...heads]);
+      warmer.touchEnd();
+      expect(
+        await eventually(
+          async () => cache.peek(id)?.thread?.title,
+          (title) => title === "Peer updated while reading",
+        ),
+      ).toBe("Peer updated while reading");
+      expect(calls).toEqual([
+        [id, original.appliedSeq],
+        [id, original.appliedSeq],
+      ]);
+      expect(reader.snapshot).toBe(current);
+      // A foreground disk read joins behind the atomic peer write.
+      await cache.load(open);
+      expect((await new PersistentThreadCache(disk).load(id))?.syncCursor).toEqual(heads[0]);
+    } finally {
+      release.resolve();
+      leave();
+      stop?.();
+      warmer.close();
+      await cache.close();
+    }
+  });
+
   test.each(["web", "mobile"])(
     "%s keeps loaded pages when a thread moves more than a warm can replay",
     async (platform) => {
@@ -326,9 +441,10 @@ describe.skipIf(!dockerAvailable)("background thread sequence reads", () => {
 
       const insert = (from: number, to: number) =>
         store.query(
-          `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-        SELECT $1::uuid,'far-' || n,'agentMessage','completed',jsonb_build_object('itemId','far-' || n,'agentMessage',jsonb_build_object('text','message ' || n)),n,n
-        FROM generate_series($2::int,$3::int) n`,
+          `WITH RECURSIVE s(n) AS (SELECT $2 UNION ALL SELECT n + 1 FROM s WHERE n < $3)
+        INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+        SELECT $1,'far-' || n,'agentMessage','completed',json_object('itemId','far-' || n,'agentMessage',json_object('text','message ' || n)),n,n
+        FROM s`,
           [far, from, to],
         );
 
@@ -467,11 +583,11 @@ describe.skipIf(!dockerAvailable)("background thread sequence reads", () => {
     20_000,
   );
 
-  async function warm(snapshot?: ui.ThreadSnapshot) {
+  async function warm(snapshot?: ui.ThreadSnapshot, pageSize = 0) {
     const updates: ui.ThreadUpdate[] = [];
 
     for await (const update of gateway.api.watchThread(
-      { threadId: id, sequence: true, background: true, syncCursor: snapshot?.syncCursor },
+      { threadId: id, sequence: true, background: true, syncCursor: snapshot?.syncCursor, pageSize },
       { timeoutMs: 5000 },
     ))
       updates.push(update);

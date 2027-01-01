@@ -36,18 +36,16 @@
     class={[
       "flex w-full min-w-0 items-start gap-2 rounded-md text-left text-base/6 focus-ring sm:text-sm/5",
       activityHeader,
+      open ? "text-zinc-600 dark:text-zinc-300" : "text-zinc-500 dark:text-zinc-400",
     ]}
     aria-expanded={open}
     onclick={ontoggle}
   >
-    <span class="flex h-lh shrink-0 items-center"
-      ><Icon
-        name="chevron-right"
-        class={["t-acc-chevron fill-zinc-400 dark:fill-zinc-500", open && "rotate-90"]}
-      /></span
-    >
-    <span class="flex h-lh shrink-0 items-center"><Icon name={icon} /></span>
-    <span class="flex min-w-0 flex-1 gap-2">
+    <span class="activity-summary flex min-w-0 flex-1 gap-2">
+      <span class="flex h-lh shrink-0 items-center">
+        <Icon name="chevron-right" class={["t-acc-chevron fill-zinc-400 dark:fill-zinc-500", open && "rotate-90"]} />
+      </span>
+      <span class="flex h-lh shrink-0 items-center"><Icon name={icon} /></span>
       <LiveText text={label} active={running} class="min-w-0 flex-1 truncate" />
       {#if running && !open}
         <span class="min-w-0 flex-1 truncate text-zinc-500 dark:text-zinc-400">{hint}</span>

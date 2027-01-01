@@ -17,7 +17,7 @@ export function speedLabel(choice: ModelChoice | undefined, value: string, inher
     : choice?.serviceTierOptions.find((option) => option.id === tier)?.name || "Default";
 }
 
-export function speedOptions(choice: ModelChoice | undefined) {
+function speedOptions(choice: ModelChoice | undefined) {
   return [
     { id: "", name: "Default" },
     { id: "default", name: "Standard" },

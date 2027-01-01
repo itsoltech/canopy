@@ -1,3 +1,4 @@
+import { canDetachFromSource } from "./thread-starts.ts";
 import { storedAdvisor } from "./thread-advisor.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -14,7 +15,8 @@ import { threadSandbox } from "./thread-sandbox.ts";
 import { threadNotice } from "./thread-notice.ts";
 import { threadTasks } from "./thread-tasks.ts";
 import { toUiChecksNote } from "./pr-check-ui.ts";
-import type { InteractionRow, ThreadRow, TurnRow } from "./rows.ts";
+import { toUiWatchdogNote } from "./process-watchdog-notes.ts";
+import type { InteractionRow, SenderColumns, ThreadRow, TurnRow } from "./rows.ts";
 import type { ComposerChoiceColumns } from "./composer-choice-select.ts";
 
 export function toInteraction(row: InteractionRow): ui.Interaction {
@@ -34,6 +36,7 @@ export function toInteraction(row: InteractionRow): ui.Interaction {
     routedTo: row.routed_to,
     createdAt: timestampFromDate(new Date(row.created_at)),
     asynchronous: row.question_wait === false,
+    answerAttachments: row.kind === "question" && Boolean(row.turn_id),
     expiresAt: row.expires_at ? timestampFromDate(new Date(row.expires_at)) : undefined,
   });
 }
@@ -71,6 +74,19 @@ export function toUiComposerChoices(row: ComposerChoiceColumns): ui.ComposerTurn
     serviceTier: row.service_tier ?? "",
     permissionMode: permissionModeOf(row.permission_mode),
   });
+}
+
+function threadOrigin(row: ThreadRow) {
+  return {
+    agentId: row.agent_id ?? "",
+    spawnedByAgent: row.origin === "agent" || Boolean(row.remote_parent_ref),
+    startedAutomatically: row.origin !== "user" || Boolean(row.remote_parent_ref || row.started_automatically),
+    autoresearchId: row.autoresearch_id ?? "",
+    autoresearchRole: row.autoresearch_role ?? "",
+    startedByThreadId: row.started_by_thread_id ?? "",
+    detachedFromSource: canDetachFromSource(row) ? row.detached_from_source : undefined,
+    startedByBotId: row.started_by_bot_id ?? "",
+  };
 }
 
 export function toUiThread(row: ThreadRow): ui.Thread {
@@ -123,8 +139,7 @@ export function toUiThread(row: ThreadRow): ui.Thread {
     workspaceId: row.workspace_id ?? "",
     cwd: row.cwd ?? "",
     status: row.status,
-    agentId: row.agent_id ?? "",
-    spawnedByAgent: row.origin === "agent" || Boolean(row.remote_parent_ref),
+    ...threadOrigin(row),
     snoozed: snoozed ?? false,
     ...(snoozed && snoozedUntil && { snoozedUntil: timestampFromDate(snoozedUntil) }),
     scheduleId: row.schedule_id ?? "",
@@ -135,6 +150,7 @@ export function toUiThread(row: ThreadRow): ui.Thread {
     createdAt: timestampFromDate(new Date(row.created_at)),
     pendingInteractions: Number(row.pending_interactions ?? 0),
     hasPendingRequests: row.has_pending_requests,
+    policyPausedTurnId: row.policy_paused_turn_id ?? "",
     turnStarting: row.turn_starting ?? false,
     forkSourceThreadId: row.fork_source_thread_id ?? "",
     forkAfterTurnId: row.fork_after_turn_id ?? "",
@@ -192,17 +208,6 @@ export function toUiThread(row: ThreadRow): ui.Thread {
   });
 }
 
-/** Joined columns describing the thread an agent's steer or turn came from (ui.AgentSender). */
-export interface SenderColumns {
-  source_thread_id?: string | null;
-  source_title?: string | null;
-  source_provider?: string | null;
-  source_profile_id?: string | null;
-  source_model?: string | null;
-  source_project_id?: string | null;
-  source_worker_id?: string | null;
-}
-
 export function toUiSender(row: SenderColumns, snapshot?: JsonValue): ui.AgentSender | undefined {
   if (snapshot) return fromJson(ui.AgentSenderSchema, snapshot);
 
@@ -211,9 +216,10 @@ export function toUiSender(row: SenderColumns, snapshot?: JsonValue): ui.AgentSe
   return create(ui.AgentSenderSchema, {
     threadId: row.source_thread_id,
     title: row.source_title,
-    provider: providerOf(row.source_provider),
-    providerProfileId: row.source_profile_id ?? "",
-    model: row.source_model ?? "",
+    provider: providerOf(row.sender_turn_provider ?? row.source_provider),
+    providerProfileId: row.sender_turn_profile_id ?? row.source_profile_id ?? "",
+    model: row.sender_turn_model ?? row.source_model ?? "",
+    effort: row.sender_turn_effort ?? "",
     projectId: row.source_project_id ?? "",
     workerId: row.source_worker_id ?? "",
   });
@@ -245,6 +251,7 @@ export function toUiTurn(row: TurnRow & { inherited?: boolean }): ui.Turn {
     rewindId: row.inherited ? "" : (row.rewind_id ?? ""),
     id: row.id,
     ordinal: row.ordinal,
+    ...(row.first_item_seq !== undefined && { firstItemSeq: BigInt(row.first_item_seq ?? 0) }),
     status: row.status,
     trigger: row.trigger,
     dispatched: row.dispatched ?? false,
@@ -265,12 +272,14 @@ export function toUiTurn(row: TurnRow & { inherited?: boolean }): ui.Turn {
     inherited: row.inherited ?? false,
     fromThreadId: row.inherited ? row.thread_id : "",
     messageText: row.input?.message ?? row.input?.text ?? "",
+    playfulShortcuts: row.input?.playfulShortcuts ?? [],
     platformNote: row.input?.note ?? "",
     sourceStatus: row.input?.sourceStatus ?? row.source_status ?? "",
     questionKind: row.question_kind ?? "",
     questionTool: row.question_tool ?? "",
     backgroundItemIds: row.background_item_ids ?? [],
     prChecks: (row.input?.prChecks ?? []).map(toUiChecksNote),
+    watchdogs: (row.input?.watchdogs ?? []).map(toUiWatchdogNote),
     botId: sender?.botId || row.bot_id || row.answer_bot_id || "",
     sourceKind: row.input?.sourceKind ?? row.source_kind ?? "",
     sourceThreadId: sender?.threadId || row.source_thread_id || "",

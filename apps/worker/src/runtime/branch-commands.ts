@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import type { Command, SwitchThreadBranch, ThreadGitRequest } from "@canopy/contracts";
-import { Journal } from "../journal/index.ts";
+import { checkoutInUse } from "./checkout-activity.ts";
 import { repoRoot } from "../git/refs.ts";
 import { canonicalCheckoutRoot, matchingCheckoutPaths } from "../git/checkout-paths.ts";
 import { boundedGit, GitError } from "../git/git.ts";
@@ -111,22 +111,13 @@ export class BranchCommands {
           throw new CommandError("INVALID_CHECKOUT", "Worktree unavailable. Refresh and choose a worktree.", true);
       }
 
+      await this.#statuses.settled(root);
       const paths = new Set(matchingCheckoutPaths(root, [...state.cwds.values()]));
       const ids = new Set([...state.cwds].flatMap(([id, cwd]) => (paths.has(cwd) ? [id] : [])));
 
-      const turns = await state.options.runtime.runPromise(Journal.use((j) => j.openTurns()));
-      const tasks = await state.options.runtime.runPromise(Journal.use((j) => j.openBackgroundTasks()));
-
-      if (
-        state.admitting ||
-        turns.some((t) => ids.has(t.threadId)) ||
-        tasks.some((t) => ids.has(t.threadId)) ||
-        [...state.running].some((key) => ids.has(key.split("/")[0] ?? "")) ||
-        [...state.interactions.values()].some(({ request }) => ids.has(request.threadId))
-      )
+      if (checkoutInUse(state, ids))
         throw new CommandError("CHECKOUT_BUSY", "A thread is using this directory. Wait for its turn to finish.", true);
 
-      await this.#statuses.settled(root);
       const result = await run(root);
 
       for (const id of ids) await state.heads.check(id);

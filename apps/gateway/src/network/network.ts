@@ -2,6 +2,7 @@ import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
+import { mobileRoutesFromNetwork } from "@canopy/domain/mobile-routes";
 import type { Socket } from "node:net";
 import type { TLSSocket } from "node:tls";
 import type { ComputerStore } from "../computers/store.ts";
@@ -121,6 +122,10 @@ export class NetworkAccess {
     return this.#listener?.host;
   }
 
+  get unrestricted() {
+    return allowsAllNetworks(this.#settings.allowedNetworks);
+  }
+
   get allowsLan() {
     return this.#settings.allowedNetworks.includes("lan");
   }
@@ -144,7 +149,7 @@ export class NetworkAccess {
     const port = this.#listener?.port;
 
     if (!port) return [];
-    const restricted = !allowsAllNetworks(this.#settings.allowedNetworks);
+    const restricted = !this.unrestricted;
 
     const detected = preferTailnet(
       this.options.host && !this.options.detect
@@ -169,7 +174,7 @@ export class NetworkAccess {
   }
 
   status() {
-    const note = this.#note();
+    const addresses = this.addresses();
 
     return create(ui.NetworkAccessSchema, {
       enabled: this.#settings.enabled,
@@ -177,11 +182,11 @@ export class NetworkAccess {
       error: this.#settings.enabled ? this.#error : "",
       port: this.#listener?.port ?? this.options.port ?? this.#settings.port ?? 0,
       portFixed: this.options.port !== undefined,
-      addresses: this.addresses(),
+      addresses,
       hostnames: this.#settings.hostnames,
       allowedNetworks: this.#settings.allowedNetworks,
       fingerprint: this.fingerprint,
-      note,
+      note: this.#note(addresses),
       tailscale: tailscaleMessage(this.options.tailscale?.snapshot, this.#https?.message()),
     });
   }
@@ -280,12 +285,12 @@ export class NetworkAccess {
     for (const listener of this.#retiring) listener.enforceAccess(graceMs);
   }
 
-  #note() {
+  #note(addresses: ui.NetworkAddress[]) {
     if (this.#blockedAt > Date.now() - 600_000) return LOCAL_NETWORK_HELP;
 
     if (!this.#listener) return "";
 
-    if (this.addresses().length) return "";
+    if (addresses.length) return "";
 
     if (
       !this.options.host &&
@@ -421,7 +426,8 @@ export class NetworkAccess {
   }
 
   #publish() {
-    const key = `${this.#listener?.port ?? ""}|${this.origins().join()}|${this.#settings.allowedNetworks.join()}|${this.#error}`;
+    const routes = mobileRoutesFromNetwork(this.status());
+    const key = JSON.stringify([this.#listener?.port, routes, this.#settings.allowedNetworks, this.#error]);
 
     if (key === this.#published) return;
     this.#published = key;

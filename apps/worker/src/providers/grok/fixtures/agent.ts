@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 /** Deterministic process fixture for the complete gateway↔worker ACP path. */
+import { worktreePrompt } from "../../fixtures/worktree-prompt.ts";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
 import type { JsonObject, JsonValue } from "@canopy/domain";
@@ -68,7 +69,16 @@ for await (const line of createInterface({ input: process.stdin })) {
     send({ id: m.id, result: { sessionId } });
   } else if (m.method === "session/prompt") {
     const { sessionId } = m.params;
-    const text = m.params.prompt.map((c: { text?: string }) => c.text ?? "").join("\n");
+    const blocks = m.params.prompt.map((c: { text?: string }) => c.text ?? "");
+    const text = blocks.join("\n");
+    const session = sessions.get(sessionId)!;
+    const report = await worktreePrompt(blocks, session.mcpServers[0], session.cwd);
+
+    if (report) {
+      update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: report } });
+      send({ id: m.id, result: { stopReason: "end_turn" } });
+      continue;
+    }
 
     const failure = [
       ["FAIL_AUTH", "HTTP 401: login expired api_key=fixture-leak"],

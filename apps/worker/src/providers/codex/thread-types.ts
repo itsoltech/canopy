@@ -1,3 +1,4 @@
+import type { JsonValue } from "@canopy/domain";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { ServerNotification } from "@canopy/codex-protocol";
 import {
@@ -8,6 +9,7 @@ import {
   type ThreadEvent,
   type ThreadSpec,
 } from "@canopy/contracts";
+import type { MediaPart } from "../../media/index.ts";
 import type { ViewImageResult } from "../../images/index.ts";
 import { Predicate, Schema, type Semaphore } from "effect";
 import { Journal, type ThreadEventInit } from "../../journal/index.ts";
@@ -18,6 +20,7 @@ import { CodexEventMapper } from "./mapping.ts";
 import { RolloutTail } from "./rollout.ts";
 import type { codexConnectorMcp } from "./connector-mcp.ts";
 import type { AutomationMcpOptions } from "../local-automation.ts";
+import type { ThreadShellSpec } from "../thread-shell-tool.ts";
 import type { SandboxEvidence } from "./sandbox-profile.ts";
 import type { codexProjectSecretProtection } from "./project-secret-protection.ts";
 import { projectSecretGuard } from "../../runtime/project-secret-guard.ts";
@@ -40,6 +43,9 @@ export interface CodexThreadsOptions extends AutomationMcpOptions {
     quota?: import("@canopy/contracts").CodexQuotaObservation | null,
   ): void;
   readQuota?: boolean;
+  /** Interval between observations of a missed rollout end. */
+  readonly rolloutPollMs?: number;
+  readonly browser?: Awaited<ReturnType<typeof import("./browser-only.ts").browserCodexLaunch>>["browser"];
   readonly launch: CodexAppServerLaunch;
   readonly clientVersion: string;
   /** Set by the host only for a verified Linux sandbox and stable policy sources. */
@@ -63,7 +69,8 @@ export interface CodexThreadsOptions extends AutomationMcpOptions {
   /** The device owner's default reasoning effort (their config.toml, default-effort.ts); read on every use. */
   configuredEffort?(): string | undefined;
   /** The platform's view_image (worker-side; docs/agent-bus.md), offered to every new thread as a dynamic tool. */
-  viewImage?(threadId: string, path: string): Promise<ViewImageResult>;
+  viewImage?(threadId: string, path: string, original?: boolean): Promise<ViewImageResult>;
+  readMedia?(threadId: string, name: string, args: JsonValue, audio: boolean): Promise<MediaPart[]>;
   /** Prepares image previews and writes the event to the journal. */
   recordEvent?(
     journal: Journal["Service"],
@@ -74,8 +81,26 @@ export interface CodexThreadsOptions extends AutomationMcpOptions {
   readonly connectors?: boolean;
 }
 
+export interface BoundTurn {
+  platformId: string;
+  command: boolean;
+  interrupting?: boolean;
+  /** Stop accepting input immediately, but retain the binding until the end is durable. */
+  ending?: boolean;
+  /** Undefined while awaiting the start, null if unavailable, otherwise the ID actually published. */
+  publishedTurnId?: string | null;
+}
+
+/** Codex can send a completion from a previous session, without a local binding. */
+export interface FinishedTurn extends Partial<BoundTurn> {
+  warnedLate?: boolean;
+}
+
 export interface Entry {
+  audioInput?: boolean;
+  originalImage?: boolean;
   builtinReadScope: boolean;
+  shellScope: ReturnType<typeof import("./shell-access.ts").shellScope>;
   advisorPolicy: (() => boolean) | undefined;
   advisorReadTurn?: import("./advisor-permissions.ts").AdvisorReadTurn;
   /** A prepared session accepts provider events only after the gateway commits this binding. */
@@ -83,35 +108,35 @@ export interface Entry {
   serviceTier: string;
   readonly sandboxProfile: SandboxEvidence | undefined;
   sandboxProfileInvalid?: boolean;
+  voicePolicyOverridden?: boolean;
+  voicePolicy?: Pick<ThreadSpec, "providerBindingId" | "providerProfileId" | "permissionMode">;
   readonly platformId: string;
   readonly cwd: string;
   readonly codexId: string;
   readonly mapper: CodexEventMapper;
-  /** Platform turn ids awaiting the authoritative turn/start response. */
-  readonly pendingTurns: string[];
+  /** Pending turn/start bindings, including the release of their buffered notifications. */
+  readonly pendingTurns: Set<Promise<void>>;
   /** Notifications wait for admission to bind command turns, without blocking other threads. */
   readonly pendingNotifications: ServerNotification[];
   readonly turnStartPublication: TurnStartPublication;
   readonly recording: Semaphore.Semaphore;
   recordingNotifications: boolean;
-  /** Warn at most once per completed turn about unexpected late model events. */
-  readonly warnedLateTurns: Set<string>;
-  readonly codexToPlatform: Map<string, string>;
-  readonly platformToCodex: Map<string, string>;
-  readonly commandTurns: Set<string>;
+  readonly activeTurns: ReadonlyMap<string, BoundTurn>;
+  readonly finishedTurns: ReadonlyMap<string, FinishedTurn>;
+  readonly platformToCodex: ReadonlyMap<string, string>;
+  platformTurn(codexTurn: string): string | undefined;
+  bindCommandTurn(codexTurn: string, platformTurn: string): void;
+  finishTurn(codexTurn: string): void;
   /** Codex's rollout of the thread: items app-server does not notify about (docs/codex-adapter.md, "Code mode"). */
   readonly rollout: { readonly tail: RolloutTail; turn?: string | undefined; readonly ended: Set<string> } | undefined;
-  /** Codex turns that completed: a steer for them falls back to the queue. */
-  readonly finishedTurns: Set<string>;
   /** Native wakes interrupted during an update, awaiting the provider's end event. */
   suppressedNativeTurns?: Set<string>;
   /** Steered inputs (SteerTurn.input_id) accepted by Codex. */
   readonly steered: Set<string>;
-  /** Mentions of the platform's inputs by client id (turn id, steer input id), put on Codex's userMessage echo. */
-  /** Input text and mentions by client id: the userMessage echo shows the text as sent (one text, its ranges). */
-  readonly mentions: Map<string, { readonly text: string; readonly mentions: readonly Mention[] }>;
-  /** Codex turns the platform asked to interrupt (their interruption is the user's). */
-  readonly interrupting: Set<string>;
+  /** Original text and ranges until the completed userMessage echo is durable. */
+  readonly mentions: Map<string, { readonly text: string; readonly mentions: readonly Mention[]; requests: number }>;
+  /** Client IDs only. A replay must not replace the enriched item with the provider's text. */
+  readonly completedMentions: Set<string>;
   readonly rolloutPath: string | null;
   /** Set while releasing an out-of-home rollout through unsubscribe and immediate idle unload. */
   onClosed?: () => void;
@@ -119,12 +144,13 @@ export interface Entry {
 }
 
 export interface CodexThreadContext {
+  mediaForModel?(model: string): { audioInput: boolean; originalImage: boolean };
   options: CodexThreadsOptions;
   codex: CodexAppServer["Service"];
   journal: Journal["Service"];
   byPlatform: Map<string, Entry>;
   byCodex: Map<string, Entry>;
-  mcpSpecs: Map<string, ThreadSpec>;
+  mcpSpecs: Map<string, ThreadShellSpec>;
   connectorMcp?: ReturnType<typeof codexConnectorMcp>;
   projectSecrets?: NonNullable<ReturnType<typeof codexProjectSecretProtection>>;
   failure: string | undefined;

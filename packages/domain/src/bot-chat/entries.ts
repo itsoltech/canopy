@@ -100,10 +100,16 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
           text: m.senderId === "system" ? "Reminder" : displayText(m),
           ...(m.senderId === "system" && { detail: m.text }),
           actorId: m.senderId,
+          failed: m.errorCode === "MESSENGER_REQUEST_FAILED" || undefined,
+          answeredQuestionId: m.answeredQuestionId || undefined,
           // A thread sends reports, requests and messages into the bot's conversation as inputs.
           threadId: m.recipientId === botId && m.senderId !== botId && isEntityId(m.senderId) ? m.senderId : undefined,
           threadReplyExcerpt: m.threadReplyExcerpt || undefined,
           themeBuilderPatch: m.themeBuilderPatch || undefined,
+          connectorSetupAccountId: m.connectorSetupAccountId || undefined,
+          vaultRequestId: m.vaultRequestId || undefined,
+          browserHandoffId: m.browserHandoffId || undefined,
+          browserThreadId: m.browserThreadId || undefined,
           pluginProposal: m.pluginProposal,
         },
       };
@@ -115,6 +121,7 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
         at: createdAt,
         senderId: m.senderId === "user" ? "me" : m.senderId,
         messengerLabel: m.messengerLabel || undefined,
+        messengerPost: m.messengerPost,
         messengerDirection: m.senderId === "channel" ? "received" : m.recipientId === "channel" ? "sent" : undefined,
         text: m.text,
         mentions: m.mentions,
@@ -161,7 +168,7 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
   return entries;
 }
 
-function questionView(a: bots.BotApproval): QuestionView {
+export function questionView(a: bots.BotApproval): QuestionView {
   const options = a.options.map((label, index) => ({ id: `option:${index}`, label }));
   const chosen = options.find((o) => o.label === a.answer);
 

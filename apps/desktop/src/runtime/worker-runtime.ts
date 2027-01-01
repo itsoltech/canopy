@@ -6,7 +6,7 @@ import { ui } from "@canopy/contracts";
 import { routedPinnedTransport, type PinnedRoutes } from "@canopy/transport";
 import type { JsonValue } from "@canopy/domain";
 import type { DesktopStatus } from "@canopy/ui/desktop";
-import type { LocalBffTarget } from "@canopy/domain/bff-target";
+import type { DesktopControlSession, LocalBffTarget } from "@canopy/domain/bff-target";
 import type { DesktopClientCredential } from "../remote-client.ts";
 import { enrollWorker } from "@canopy/transport/worker-enrollment";
 import { isString, isWorkerConfiguration, isWorkerStatus } from "./config.ts";
@@ -15,7 +15,14 @@ import type { Supervisor } from "./process.ts";
 import { Schema } from "effect";
 import { writePrivateFile } from "./private-file.ts";
 
-export function readDesktopWorkerState(statusFile: string): DesktopStatus["worker"] {
+/** Only the confirmation flag crosses the controller's status bridge. */
+export function readDesktopWorkerStatus(statusFile: string, control: DesktopControlSession | undefined) {
+  const worker = readDesktopWorkerState(statusFile);
+
+  return { worker, workerConfirmed: worker === "online" && !!control?.id };
+}
+
+function readDesktopWorkerState(statusFile: string): DesktopStatus["worker"] {
   try {
     const value: unknown = JSON.parse(readFileSync(statusFile, "utf8"));
 

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ItemStatus, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Journal } from "@canopy/worker/journal";
@@ -10,7 +9,7 @@ import { Effect } from "effect";
 import { eventually, failure } from "./support/gateway.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("closed-thread worktree cleanup over gRPC", () => {
+describe("closed-thread worktree cleanup over gRPC", () => {
   const dir = tempDir("canopy-worktree-closed-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   beforeAll(async () => {
@@ -35,7 +34,9 @@ describe.skipIf(!dockerAvailable)("closed-thread worktree cleanup over gRPC", ()
 
   const archivePastGrace = async (id: string) => {
     await f.gw.api.setThreadArchived({ threadId: id, archived: true });
-    await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '25 hours' WHERE id=${id}::uuid`);
+    await f.sql(
+      (sql) => sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-25 hours') WHERE id=${id}`,
+    );
   };
 
   const closeThread = (id: string, closed: string) =>
@@ -63,8 +64,8 @@ describe.skipIf(!dockerAvailable)("closed-thread worktree cleanup over gRPC", ()
 
       if (rule === "inactive") {
         const old = new Date(Date.now() - 10 * 86_400_000);
-        await f.sql((sql) => sql`UPDATE threads SET created_at=${old} WHERE id=${t.id}::uuid`);
-        await f.sql((sql) => sql`UPDATE worktrees SET last_used_at=${old} WHERE id=${t.worktree!.id}::uuid`);
+        await f.sql((sql) => sql`UPDATE threads SET created_at=${old} WHERE id=${t.id}`);
+        await f.sql((sql) => sql`UPDATE worktrees SET last_used_at=${old} WHERE id=${t.worktree!.id}`);
 
         for (const path of [
           t.cwd,
@@ -149,7 +150,7 @@ describe.skipIf(!dockerAvailable)("closed-thread worktree cleanup over gRPC", ()
       const t = await f.tree();
       await f.sql(
         (sql) => sql`INSERT INTO goals(id,thread_id,objective,status,created_by,created_by_user_id)
-        VALUES (${Bun.randomUUIDv7()}::uuid,${t.id}::uuid,'Paused work','paused','user',${f.gw.userId}::uuid)`,
+        VALUES (${Bun.randomUUIDv7()},${t.id},'Paused work','paused','user',${f.gw.userId})`,
       );
       expect((await f.entry(t.worktree!.id)).busy).toBe(true);
       await enableClosed(closed);
@@ -279,7 +280,7 @@ describe.skipIf(!dockerAvailable)("closed-thread worktree cleanup over gRPC", ()
       const rows = await f.sql(
         (sql) =>
           sql<{ removal_token: string | null; removal_command: Uint8Array | null }>`
-          SELECT removal_token,removal_command FROM worktrees WHERE id=${t.worktree!.id}::uuid`,
+          SELECT removal_token,removal_command FROM worktrees WHERE id=${t.worktree!.id}`,
       );
 
       expect(rows[0]).toMatchObject({ removal_token: null, removal_command: null });
@@ -351,7 +352,7 @@ describe.skipIf(!dockerAvailable)("closed-thread worktree cleanup over gRPC", ()
               removal_command: Uint8Array | null;
               removal_started_at: Date | null;
             }>`SELECT removal_token,removal_command,removal_started_at FROM worktrees
-            WHERE id=${t.worktree!.id}::uuid`,
+            WHERE id=${t.worktree!.id}`,
         );
 
         expect(rows[0]).toMatchObject({ removal_token: null, removal_command: null, removal_started_at: null });
@@ -407,7 +408,7 @@ describe.skipIf(!dockerAvailable)("closed-thread worktree cleanup over gRPC", ()
       () =>
         f.sql(
           (sql) => sql<{ status: string }>`SELECT status FROM worker_commands
-          WHERE thread_id=${t.id}::uuid AND kind='unloadThread' ORDER BY created_at DESC LIMIT 1`,
+          WHERE thread_id=${t.id} AND kind='unloadThread' ORDER BY created_at DESC LIMIT 1`,
         ),
       (rows) => rows[0]?.status === "completed",
     );

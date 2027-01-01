@@ -2,6 +2,8 @@ import type { ManagedRuntime } from "effect";
 import type { BotRow, BotSteerDelivery } from "../bots/types.ts";
 import type { GenerationTarget } from "../memory/reflection-generation.ts";
 import type { StoreDatabase } from "../store/transaction.ts";
+import type { DiscordInvitation } from "./discord-invitation.ts";
+import type { DiscordPresence } from "./discord-presence.ts";
 import type { MessengerTransport } from "./provider.ts";
 import type { MessengerStore } from "./store.ts";
 
@@ -15,6 +17,7 @@ export interface MessengerHost {
   readonly runtime: MessengerDatabaseRuntime;
   readonly transport?: MessengerTransport | undefined;
   readonly log?: ((message: string) => void) | undefined;
+  joinDiscord?(accountId: string, presence: DiscordPresence, input: DiscordInvitation): Promise<string>;
   now(): Date;
   readAttachment(sha256: string): Promise<Uint8Array>;
   /** Steer the bot turn's running harness job; false when the turn has no live job. */

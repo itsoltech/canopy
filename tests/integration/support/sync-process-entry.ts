@@ -17,10 +17,9 @@ import { SERVICE_TOKEN } from "./gateway.ts";
 async function main() {
   const role = process.env["CANOPY_SYNC_ROLE"];
 
-  const computer =
-    role === "bff"
-      ? undefined
-      : await scenarioComputer(false, process.env["CANOPY_SYNC_MEMORY"] === "1" ? 100 : undefined);
+  const memoryScenario = process.env["CANOPY_SYNC_MEMORY"] === "1";
+
+  const computer = role === "bff" ? undefined : await scenarioComputer(false, memoryScenario ? 100 : undefined);
 
   const memory =
     process.env["CANOPY_SYNC_MEMORY"] === "1" && computer

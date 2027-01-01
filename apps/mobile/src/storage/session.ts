@@ -14,6 +14,7 @@ export interface DeviceSession extends MobileConnection {
   lastThreadProjectId?: string;
   moduleOrder?: string;
   mobilePush?: MobilePushPreference;
+  voiceConsentVersion?: string;
   pendingServerMigration?: ServerMigrationNotice;
   token: string;
 }
@@ -40,6 +41,7 @@ function isDeviceSession(value: unknown): value is DeviceSession {
         "docker" in value.pendingServerMigration &&
         typeof value.pendingServerMigration.docker === "boolean")) &&
     (!("mobilePush" in value) || value.mobilePush === "on" || value.mobilePush === "off") &&
+    (!("voiceConsentVersion" in value) || typeof value.voiceConsentVersion === "string") &&
     "gatewayUrl" in value &&
     typeof value.gatewayUrl === "string" &&
     "deviceId" in value &&
@@ -51,8 +53,13 @@ function isDeviceSession(value: unknown): value is DeviceSession {
     "fingerprint" in value &&
     typeof value.fingerprint === "string" &&
     /^[a-f0-9]{64}$/.test(value.fingerprint) &&
+    (!("manualAddress" in value) || isGatewayAddress(value.manualAddress)) &&
     "addresses" in value &&
     Array.isArray(value.addresses) &&
+    (!("detectedTailscaleAddresses" in value) ||
+      (Array.isArray(value.detectedTailscaleAddresses) &&
+        value.detectedTailscaleAddresses.length <= 32 &&
+        value.detectedTailscaleAddresses.every(isGatewayAddress))) &&
     value.addresses.length > 0 &&
     value.addresses.length <= 32 &&
     value.addresses.every(isGatewayAddress)
@@ -104,12 +111,29 @@ export class SessionPersistence {
 
       if (!current || current.deviceId !== deviceId) return;
 
+      // An automatic save queued before the edit must not bring the previous preference back.
+      const lastAddress = connection.manualAddress === current.manualAddress ? connection.lastAddress : undefined;
+
       const next = {
         ...current,
         ...connection,
-        lastAddress: connection.lastAddress,
-        gatewayUrl: connection.lastAddress ?? connection.addresses[0] ?? current.gatewayUrl,
+        manualAddress: current.manualAddress,
+        lastAddress,
+        gatewayUrl: lastAddress ?? current.manualAddress ?? connection.addresses[0] ?? current.gatewayUrl,
       };
+
+      await saveSession(next);
+      this.#current = next;
+    });
+  }
+
+  rememberAddress(deviceId: string, manualAddress: string | undefined) {
+    return this.#serial(async () => {
+      const current = this.#current;
+
+      if (!current || current.deviceId !== deviceId) throw new Error("Pairing changed");
+      const next = { ...current, manualAddress, gatewayUrl: manualAddress ?? current.addresses[0]! };
+      delete next.lastAddress;
 
       await saveSession(next);
       this.#current = next;
@@ -171,6 +195,19 @@ export class SessionPersistence {
 
       if (!current || current.deviceId !== deviceId || current.mobilePush === mobilePush) return;
       const next = { ...current, mobilePush };
+      await saveSession(next);
+      this.#current = next;
+    });
+
+  rememberVoiceConsent = (deviceId: string, version: string | undefined) =>
+    this.#serial(async () => {
+      const current = this.#current;
+
+      if (!current || current.deviceId !== deviceId) throw new Error("Pairing changed");
+      const next = { ...current };
+
+      if (version) next.voiceConsentVersion = version;
+      else delete next.voiceConsentVersion;
       await saveSession(next);
       this.#current = next;
     });

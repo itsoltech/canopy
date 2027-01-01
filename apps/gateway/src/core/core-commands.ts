@@ -6,6 +6,7 @@ import { recordCommandResult } from "./command-result.ts";
 import { recordPrepared, switchCapabilityRefusal } from "./provider-switch-dispatch.ts";
 import { stopLegacyThreadWork } from "./legacy-thread-cleanup.ts";
 import { coreSettings } from "./core-settings.ts";
+import { setRemoteDesktopTools } from "./remote-desktop-session.ts";
 import { hasDeviceSharing } from "./device-sharing.ts";
 import { restrictRoomWorkspaceTools } from "../bot-rooms/thread-delegation-tool.ts";
 import { create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
@@ -17,10 +18,19 @@ import {
 } from "@canopy/domain";
 import {
   STEER_ATTACHMENTS_CAPABILITY,
+  THREAD_REWIND_BEFORE_CAPABILITY,
   THREAD_REWIND_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
 } from "@canopy/domain/release/protocol";
-import { CommandResultSchema, CommandSchema, type Command, type CommandResult } from "@canopy/contracts";
+import {
+  AgentTool,
+  DesktopSessionDefaultsSchema,
+  AgentToolSessionDefaultsSchema,
+  CommandResultSchema,
+  CommandSchema,
+  type Command,
+  type CommandResult,
+} from "@canopy/contracts";
 import { AgentBusStore, GatewayStore, SteerStore } from "../store/index.ts";
 import { Cause, Effect, Exit } from "effect";
 import { turnNotRunning, type WorkerConnection } from "../worker-link/index.ts";
@@ -183,8 +193,10 @@ function awaitingRewindWorker(command: Command, connection: WorkerConnection) {
 
   return (
     kind.case === "rewindThread" &&
-    Boolean(kind.value.expectedProviderBindingId) &&
-    !connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY)
+    ((Boolean(kind.value.expectedProviderBindingId) &&
+      !connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY)) ||
+      (Boolean(kind.value.beforeProviderTurnRef) &&
+        !connection.hello.capabilities.includes(THREAD_REWIND_BEFORE_CAPABILITY)))
   );
 }
 
@@ -211,6 +223,14 @@ async function deliverCommand(
     !(await coreRun(hostContext, (s) => s.turnStartDispatchable(command.commandId)))
   )
     return;
+
+  // An older outbox may still have a goal saved before the worker announced its session.
+  if (kind.case === "setGoal" && kind.value.thread && !kind.value.thread.providerThreadId) {
+    const thread = await coreRun(hostContext, (store) => store.thread(kind.value.threadId));
+
+    if (!thread.provider_thread_id || thread.worker_id !== workerId) return;
+    kind.value.thread.providerThreadId = thread.provider_thread_id;
+  }
 
   if (await refuseUnsupportedBot(hostContext, connection, command)) return;
 
@@ -377,20 +397,58 @@ async function resumeAfterUnload(core: GatewayCore, threadId: string): Promise<v
 }
 
 async function prepareThreadTools(core: GatewayCore, workerId: string, command: Command): Promise<void> {
-  if (command.kind.case !== "createThread" && command.kind.case !== "startTurn") return;
-  const spec = commandThreadSpec(command);
+  const kind = command.kind;
+
+  if (kind.case !== "createThread" && kind.case !== "startTurn" && kind.case !== "prepareThreadProvider") return;
+
+  // A worktree change prepares the same profile. Opening it with a different MCP catalog would
+  // immediately require session/load, which some ACP programs do not implement.
+  if (
+    kind.case === "prepareThreadProvider" &&
+    (kind.value.source?.provider !== kind.value.target?.provider ||
+      kind.value.source?.providerProfileId !== kind.value.target?.providerProfileId)
+  )
+    return;
+  const spec = kind.case === "prepareThreadProvider" ? kind.value.target : commandThreadSpec(command);
 
   if (!spec) return;
   const thread = await coreRun(core, (s) => s.thread(spec.threadId));
 
-  if (restrictRoomWorkspaceTools(command.kind, spec, thread)) return;
+  if (thread.settings.browserOnly || spec.browserOnly) {
+    spec.localMcpTools = (await core.agentTools.readyTools(workerId)).filter((tool) => tool === AgentTool.BROWSER);
+    spec.agentToolDefaults = (await coreSettings(core, (s) => s.user(thread.owner_user_id))).agentToolDefaults;
+
+    return;
+  }
+
+  if (
+    kind.case === "prepareThreadProvider"
+      ? thread.memory_audience?.startsWith("room:")
+      : restrictRoomWorkspaceTools(kind, spec, thread)
+  )
+    return;
   spec.projectSecretsConfigured = thread.project_secrets_configured ?? false;
   spec.connectorTools = await core.connectors.tools(thread.owner_user_id, { projectId: thread.project_id, workerId });
-  [spec.localMcpTools, spec.remoteDeviceTools] = await Promise.all([
-    core.agentTools.readyTools(workerId),
+
+  const [access, remote, settings] = await Promise.all([
+    core.agentTools.turnAccess(workerId),
     hasDeviceSharing(core, workerId, thread.project_id),
+    coreSettings(core, (s) => s.user(thread.owner_user_id)),
   ]);
-  spec.agentToolDefaults = (await coreSettings(core, (s) => s.user(thread.owner_user_id))).agentToolDefaults;
+
+  spec.localMcpTools = access.tools;
+  spec.remoteDeviceTools = remote;
+  setRemoteDesktopTools(spec, thread, core.link.connections.get(workerId));
+  const defaults = settings.agentToolDefaults;
+  spec.agentToolDefaults = defaults;
+
+  if (access.physicalInput) {
+    const desktop = defaults?.desktop ?? create(DesktopSessionDefaultsSchema);
+    spec.agentToolDefaults = {
+      ...(defaults ?? create(AgentToolSessionDefaultsSchema)),
+      desktop: { ...desktop, allowPhysicalInput: true },
+    };
+  }
 }
 
 async function commandFailed(
@@ -404,8 +462,8 @@ async function commandFailed(
   switch (command.kind.case) {
     case "createThread": {
       const threadId = commandThreadSpec(command)?.threadId ?? "";
-      await coreRun(hostContext, (s) => s.setThreadStatus(threadId, "failed", `${result.errorCode}: ${reason}`));
       await coreBroadcastThread(hostContext, threadId);
+      await coreBroadcastGoal(hostContext, threadId);
 
       const failed = await hostContext[coreState].actions.run(
         AgentBusStore.use((s) =>
@@ -432,7 +490,7 @@ async function commandFailed(
       if (threadId && !settled) await hostContext.pump(threadId);
 
       // The request still says what the work is, also when its turn did not start.
-      hostContext.worktrees.nameBranchAfterTurn(threadId);
+      hostContext.worktrees.nameBranchFromConversation(threadId);
 
       // A Claude /goal turn: the goal shows why it did not start.
       if (await coreGoals(hostContext, (s) => s.turnFailed(turnId, `${result.errorCode}: ${reason}`)))

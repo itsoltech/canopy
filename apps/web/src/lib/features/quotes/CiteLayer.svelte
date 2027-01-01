@@ -6,12 +6,12 @@
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
   import CiteButton from "./CiteButton.svelte";
   import { citePosition } from "./cite-position.ts";
-  import { useQuoteDrafts } from "./quote-drafts.svelte.ts";
+  import { QUOTE_LIMIT_MESSAGE, useQuoteDrafts } from "./quote-drafts.svelte.ts";
   import { selectedQuote, type SelectedQuote } from "./selection.ts";
   import SelectionMenu from "./SelectionMenu.svelte";
 
   /**
-   * Cite: select text the agent produced inside `root` (the thread's feed) and a small "Cite" button appears at
+   * Select quotable text inside `root` and a small "Cite" button appears at
    * the end of the selection — after the mouse is released or the keyboard selection settles (with a mouse),
    * or below the selection handles on touch screens, clear of the system's own menu above it. It inserts the
    * citation at the composer's saved caret. Alt+Q cites the current selection from the keyboard.
@@ -35,6 +35,7 @@
 
   const CITE_HOTKEY = $derived(keybindings.get("message:quote")[0] ?? "");
   const drafts = useQuoteDrafts();
+  const enabled = $derived(drafts.accepts(threadId));
   let quote = $state.raw<SelectedQuote>();
   let button = $state<HTMLButtonElement>();
   let touch = $state(false);
@@ -50,10 +51,10 @@
 
   function read() {
     const selection = getSelection();
-    const found = select(selection);
-    const live = found && selection ? selection.getRangeAt(0) : undefined;
+    const live = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
+    const found = live && root?.contains(live.commonAncestorContainer) ? select(selection) : undefined;
 
-    if (!found || !live || !root?.contains(live.commonAncestorContainer)) {
+    if (!found || !live) {
       quote = undefined;
       range = undefined;
 
@@ -71,7 +72,7 @@
   }
 
   $effect(() => {
-    if (!root) return;
+    if (!root || !enabled) return;
 
     const onselectionchange = () => {
       // While a mouse drags the selection, the button waits for the release.
@@ -101,7 +102,7 @@
       if (event.defaultPrevented) return;
 
       if (keybindings.matches(event, "message:quote")) {
-        if (!quote) read();
+        read();
 
         if (!quote) return;
         event.preventDefault();
@@ -117,6 +118,8 @@
     document.addEventListener("keydown", onkeydown);
 
     return () => {
+      done();
+      menuOpen = false;
       clearTimeout(timer);
       document.removeEventListener("selectionchange", onselectionchange);
       document.removeEventListener("pointerdown", onpointerdown, true);
@@ -134,11 +137,15 @@
       const rects = [...(range?.getClientRects() ?? [])].filter((r) => r.width > 0 || r.height > 0);
       const backward = quote?.backward ?? false;
       const line = backward ? rects[0] : rects.at(-1);
+      const bounds = root?.getBoundingClientRect();
 
-      // The room: from the top of the feed to the top of what sits over its bottom (the composer).
+      // Stay inside the reading area, above any sticky composer.
       const room = {
-        top: Math.max(0, root?.getBoundingClientRect().top ?? 0),
-        bottom: Math.min(window.innerHeight, avoid?.getBoundingClientRect().top ?? window.innerHeight),
+        top: Math.max(0, bounds?.top ?? 0),
+        bottom: Math.min(
+          window.innerHeight,
+          avoid?.getBoundingClientRect().top ?? bounds?.bottom ?? window.innerHeight,
+        ),
         width: document.documentElement.clientWidth,
       };
 
@@ -184,8 +191,8 @@
     await beforeinsert?.();
     const added = drafts.add(targetThread, { text: selected.text, source: selected.source });
 
-    if (added) announced = "Quote added to the message";
-    else toast("A message can carry up to 20 quotes", { tone: "error" });
+    if (added) announced = "Citation added";
+    else if (drafts.accepts(targetThread)) toast(QUOTE_LIMIT_MESSAGE, { tone: "error" });
     done();
   }
 
@@ -195,13 +202,15 @@
   }
 </script>
 
-<SelectionMenu bind:open={menuOpen} {root} shortcut={CITE_HOTKEY} oncite={insert} {select} />
+{#if enabled}
+  <SelectionMenu bind:open={menuOpen} {root} shortcut={CITE_HOTKEY} oncite={insert} {select} />
+{/if}
 
 {#if quote && !menuOpen}
   <CiteButton
     bind:element={button}
     {@attach place}
-    {@attach tooltip("Quote in your message", { hotkey: CITE_HOTKEY })}
+    {@attach tooltip("Cite selection", { hotkey: CITE_HOTKEY })}
     popover="manual"
     data-window-keep-drag
     class="t-tt fixed inset-auto top-(--float-y) left-(--float-x) m-0"

@@ -68,8 +68,8 @@ export async function expectRotatedDeviceTargetRefused(gw: TestGateway, threadId
   const update = (before: bigint, after: bigint) =>
     gw.runtime.runPromise(
       SqlClient.SqlClient.use(
-        (sql) => sql`UPDATE worker_connections SET epoch=${after}::bigint
-        WHERE worker_id=${link.workerId}::uuid AND epoch=${before}::bigint RETURNING worker_id`,
+        (sql) => sql`UPDATE worker_connections SET epoch=${after}
+        WHERE worker_id=${link.workerId} AND epoch=${before} RETURNING worker_id`,
       ),
     );
 

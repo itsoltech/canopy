@@ -1,6 +1,19 @@
 # Skala typografii i gęstości UI
 
-Status gałęzi rozwojowej (2026-12-09). W webie i Desktopie **Settings → Appearance →
+Status (2026-12-26, kod źródłowy). W webie i Desktopie lista **Add priority**
+w [Today](threads.md#przegląd-dnia) rezerwuje dwie linie na tytuł wątku i szczegóły.
+Wiersz ma 60 px w wąskim widoku i 44 px od `sm` przy domyślnej skali.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). W webie i Desktopie [pasek zakładek wątku](workspace.md#jeden-rząd-nagłówka-i-przepełnienie)
+i nagłówek zadokowanego panelu mają wspólną wysokość zależną od gęstości.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status gałęzi rozwojowej (2026-12-12). W wąskim kompozytorze web i Desktopu
+przyciski modelu i doradcy przechodzą razem do kolejnego wiersza, gdy obok
+mikrofonu i [wyboru głosu](ui-api.md#tryb-głosowy) brakuje miejsca na obie ikony.
+
+Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie **Settings → Appearance →
 Interface → Interface density** pozwala przełączać tryby Standard i Compact. Compact
 zmniejsza odstępy w ustawieniach, wierszach wątków, dymkach i treści wiadomości. Od
 40 rem bez wskaźnika dotykowego zmniejsza też tekst, ikony i paski aplikacji.
@@ -12,10 +25,10 @@ Status (2026-12-05, kod źródłowy). Gdy w webie lub desktopie dane zmienią ro
 lub położenie otwieranego panelu, jego animowane tło płynnie dociera do aktualnych
 krawędzi w zaplanowanym czasie. Dotyczy to m.in. listy w „Link pull request”.
 
-Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie nawigację prowadzi
+Status (2026-12-26, kod źródłowy). W webie i Desktopie nawigację prowadzi
 szyna o szerokości 48 px przy lewej krawędzi. U góry ma widoki (Threads, Bots,
-Connectors, Issues, Pull requests, Projects, Skills, Mod+1…7), u dołu skróty narzędzi:
-stan połączenia, limity dostawców, Workers, Updates, Activity, Usage i Settings.
+Connectors, Issues, Pull requests, Projects, Skills, Automations, Autoresearch, Mod+1…9), u dołu skróty narzędzi:
+stan połączenia, limity dostawców, Workers, Updates, Decisions, Activity, Usage i Settings.
 Wskaźniki zależne od stanu (stan połączenia przy lokalnym gatewayu, limity dostawców
 bez aktywnych danych oraz Workers przy jednym workerze) nie zajmują miejsca, gdy są
 ukryte — leżą nad stałymi skrótami zakotwiczonymi do dołu szyny, więc pojawiając się
@@ -106,13 +119,16 @@ tytuł ze statusem oraz metadane. Rezerwa wysokości przy pomijaniu renderowania
 niewidocznych kart wynosi 56 px na telefonie i 48 px na desktopie. Nagłówki grup
 mają 36 / 32 px, licznik po prawej i ucinanie długich nazw w jednej linii.
 
-W grupowaniu projektów nagłówek zachowuje znak projektu. Każdy poziom hierarchii
-(projekt → worktree → wątki) dodaje wcięcie 1,25 rem i pionową linię prowadzącą.
-Oczekiwanie i zadania w tle mają oznaczenia przy linii bez przesuwania tytułu;
-praca jest opisana statusem po prawej bez spinnera.
+W webie i Desktopie nagłówek projektu ma znak i pogrubioną nazwę. Nagłówek worktree
+jest wcięty o 0,5 rem. Tytuły wątków zaczynają się pod nazwą najbliższej grupy,
+a pojedyncza pionowa linia biegnie pod jej ikoną. Oznaczenie oczekiwania lub zadań
+w tle zastępuje fragment linii bez przesuwania tytułu. Bieżąca praca jest opisana statusem po prawej bez spinnera.
 Bezczynne wątki nie mają zastępczej ikony. Karty pod worktree z jedynym lokalnym
-workerem mają jedną linię (34 / 28 px). Dodatkowe oznaczenia, w tym cel i pull requesty,
-stoją po prawej za statusem, obok dostawcy, w tym samym wierszu.
+workerem mają jedną linię (34 / 28 px), jeśli nie mają dodatkowych oznaczeń.
+Oznaczenia, w tym postęp zadań i pull requesty, zaczynają się pod tytułem
+i mogą się zawijać. W grupach z widoczną nazwą gałęzi lub komputera oznaczenia
+stoją tuż za nazwą albo od lewej krawędzi w kolejnej linii. Znak dostawcy
+ma stałe miejsce po prawej w pierwszej linii metadanych.
 Wewnętrzny padding pionowy kart w grupie projektu wynosi 6 / 4 px.
 Dostawca pozostaje po prawej przy statusie (slot 72 px), a menu i archiwizacja mają osobne sloty.
 
@@ -263,7 +279,9 @@ natywne działanie przeglądarki na zaznaczalnych obszarach.
   bez wskaźnika dotykowego główne stopnie tekstu zmieniają się z 14 na 13 px
   i z 13 na 12 px, wysokość linii Markdown z 24 na 22 px, a kontrolki oparte
   na `--control-chrome` z 32 na 28 px. Górny pasek aplikacji zmienia wysokość
-  z 48 na 40 px, zwykłe ikony nawigacji z 16 na 14 px, a znak Canopy w sidebarze
+  z 48 na 40 px, a w widoku z zakładkami wątku z 40 na 36 px przy domyślnej skali.
+  macOS zachowuje miejsce na przyciski okna. Zwykłe ikony nawigacji zmniejszają się
+  z 16 na 14 px, a znak Canopy w sidebarze
   z 32 na 26 px. Wymiary w rem skaluje **Interface size**, a tekst kodu
   **Monospace size**. [Rezerwa paska systemowego](desktop.md#okno-na-macos-pasek-tytułu-i-przeciąganie)
 

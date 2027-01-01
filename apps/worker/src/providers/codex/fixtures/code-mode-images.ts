@@ -50,6 +50,8 @@ for await (const line of createInterface({ input: process.stdin })) {
           { type: "input_text", text: "before\n" },
           { type: "input_image", image_url: `data:image/png;base64,${image}`, detail: "original", label: "capture" },
           { type: "input_image", image_url: `data:image/png;base64,${image}`, detail: "low" },
+          { type: "input_audio", audio_url: "data:audio/wav;base64,AAAA" },
+          { type: "input_audio", file_id: "file-sound" },
           { type: "input_text", text: "after\n" },
         ],
       });

@@ -1,6 +1,6 @@
 /** Numbers and spans of time as the timeline shows them, the same on every client. */
 import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
-import type { ContextCompaction } from "@canopy/contracts";
+import { ItemStatus, type ContextCompaction } from "@canopy/contracts";
 
 export { connectorStatus, connectorAccessSummary } from "./connector-display.ts";
 
@@ -44,8 +44,20 @@ export function formatCount(value: bigint | number): string {
 const tokenCount = (value: bigint) =>
   value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value).toLocaleString() : value.toLocaleString();
 
+/** An early token count is a snapshot, not evidence that the operation finished. */
+export function compactionDisplay(compaction: ContextCompaction, status: ItemStatus, turnEnded: boolean) {
+  if (status === ItemStatus.IN_PROGRESS && !turnEnded) return { label: "Compacting context…", running: true };
+
+  if (status === ItemStatus.FAILED) return { label: "Context compaction failed", running: false };
+
+  if (status === ItemStatus.INTERRUPTED || status === ItemStatus.IN_PROGRESS || status === ItemStatus.DECLINED)
+    return { label: "Context compaction interrupted", running: false };
+
+  return { label: compactionLabel(compaction), running: false };
+}
+
 /** The provider can report either side of compaction independently. Zero is a measured count. */
-export function compactionLabel({ preTokens, postTokens }: ContextCompaction): string {
+function compactionLabel({ preTokens, postTokens }: ContextCompaction): string {
   if (postTokens !== undefined) {
     const after = `${tokenCount(postTokens)} ${postTokens === 1n ? "token" : "tokens"}`;
 

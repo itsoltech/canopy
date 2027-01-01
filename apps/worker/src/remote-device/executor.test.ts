@@ -34,7 +34,7 @@ async function fixture() {
   const command = executable(
     join(dataDir, "bin", "agent-device"),
     `
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 const args = process.argv.slice(2);
 const ok = data => console.log(JSON.stringify({success:true,data}));
@@ -52,7 +52,9 @@ else if (args.includes("mcp")) {
     if (rpc.method === "initialize") reply({protocolVersion:rpc.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:"device",version:"1"}});
     else if (rpc.method === "tools/list") reply({tools:["snapshot","click"].map(name=>({name,inputSchema:{type:"object"}}))});
     else if (rpc.method === "tools/call") {
-      writeFileSync(${JSON.stringify(dispatched)}, String(process.pid));
+      const path = ${JSON.stringify(dispatched)};
+      writeFileSync(path + ".tmp", String(process.pid));
+      renameSync(path + ".tmp", path);
       if (rpc.params.name === "click") process.exit(1);
     }
   }

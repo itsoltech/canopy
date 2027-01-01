@@ -130,11 +130,8 @@ test("a paired desktop worker keeps its healthy route and reconnects over a veri
         web,
         worker: join(import.meta.dir, "../../worker/src/desktop-sidecar.ts"),
         gateway: "",
-        postgres: "",
       },
       {
-        databasePassword: "fixture",
-        runtimeDatabasePassword: "fixture",
         secretsKey: "fixture",
         serviceToken: "fixture",
       },

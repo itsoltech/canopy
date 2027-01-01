@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { computerLink, PermissionMode, Provider, ui } from "@canopy/contracts";
 import { isBigInt, tempDir } from "@canopy/testing";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
@@ -70,7 +69,7 @@ async function rename(c: ConfigComputer, id: string, name: string) {
 const credentials = (c: ConfigComputer, id: string) =>
   c.gateway.runtime.runPromise(ConnectorStore.use((s) => Effect.flatMap(s.owned(c.gateway.userId, id), s.credentials)));
 
-describe.skipIf(!dockerAvailable)("shared connectors across separate linked databases", () => {
+describe("shared connectors across separate linked databases", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
   let fake: ReturnType<typeof fakeConnector>;
@@ -110,7 +109,12 @@ describe.skipIf(!dockerAvailable)("shared connectors across separate linked data
 
   test("rotated credentials beat B's old refresh token and recover its local reconnect status", async () => {
     const stale = (
-      await a.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind='connector' AND local_id=$1", [id])
+      await a.store.query<ConfigRow>(
+        "SELECT * FROM config_items WHERE kind='connector' AND local_id=$1",
+        [id],
+        undefined,
+        { json: ["fields", "deleted"] },
+      )
     )[0]!;
 
     const old = JSON.stringify(await credentials(a, id));
@@ -176,9 +180,7 @@ describe.skipIf(!dockerAvailable)("shared connectors across separate linked data
 
     const turns = await eventually(
       () =>
-        b.store.query<{ id: string; status: string }>("SELECT id,status FROM turns WHERE thread_id=$1::uuid", [
-          thread.id,
-        ]),
+        b.store.query<{ id: string; status: string }>("SELECT id,status FROM turns WHERE thread_id=$1", [thread.id]),
       (r) => r[0]?.status === "running",
     );
 
@@ -202,15 +204,11 @@ describe.skipIf(!dockerAvailable)("shared connectors across separate linked data
     expect((await account(a, id))?.lastUsedAt).toBeUndefined();
 
     const aCipher = (
-      await a.store.query<{ credentials: Uint8Array }>("SELECT credentials FROM connector_accounts WHERE id=$1::uuid", [
-        id,
-      ])
+      await a.store.query<{ credentials: Uint8Array }>("SELECT credentials FROM connector_accounts WHERE id=$1", [id])
     )[0]!.credentials;
 
     const bCipher = (
-      await b.store.query<{ credentials: Uint8Array }>("SELECT credentials FROM connector_accounts WHERE id=$1::uuid", [
-        id,
-      ])
+      await b.store.query<{ credentials: Uint8Array }>("SELECT credentials FROM connector_accounts WHERE id=$1", [id])
     )[0]!.credentials;
 
     expect(Buffer.from(aCipher).equals(Buffer.from(bCipher))).toBe(false);
@@ -241,7 +239,7 @@ describe.skipIf(!dockerAvailable)("shared connectors across separate linked data
       Effect.flatMap(SqlClient.SqlClient, (sql) =>
         projectTransaction(
           sql,
-          sql`UPDATE project_workspaces SET git_origin='code.example.test/team/delayed-project-grant' WHERE id=${workspace}::uuid`,
+          sql`UPDATE project_workspaces SET git_origin='code.example.test/team/delayed-project-grant' WHERE id=${workspace}`,
         ),
       ),
     );
@@ -254,7 +252,14 @@ describe.skipIf(!dockerAvailable)("shared connectors across separate linked data
       (await b.gateway.api.getThreadPanel({ threadId: thread })).connectors.find((c) => c.accountId === accountId)!;
 
     const record = async (kind: string, local: string) =>
-      (await b.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind=$1 AND local_id=$2", [kind, local]))[0]!;
+      (
+        await b.store.query<ConfigRow>(
+          "SELECT * FROM config_items WHERE kind=$1 AND local_id=$2",
+          [kind, local],
+          undefined,
+          { json: ["fields", "deleted"] },
+        )
+      )[0]!;
 
     await wait(async () => !!(await account(b, accountId)));
 
@@ -327,7 +332,7 @@ describe.skipIf(!dockerAvailable)("shared connectors across separate linked data
       async () =>
         (
           await b.store.query<{ count: number }>(
-            "SELECT jsonb_array_length(tools) AS count FROM connector_accounts WHERE id=$1::uuid",
+            "SELECT json_array_length(tools) AS count FROM connector_accounts WHERE id=$1",
             [probeId],
           )
         )[0]?.count === 2,
@@ -336,7 +341,12 @@ describe.skipIf(!dockerAvailable)("shared connectors across separate linked data
 
     const state = async (c: ConfigComputer) => {
       const row = (
-        await c.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind='connector' AND local_id=$1", [probeId])
+        await c.store.query<ConfigRow>(
+          "SELECT * FROM config_items WHERE kind='connector' AND local_id=$1",
+          [probeId],
+          undefined,
+          { json: ["fields", "deleted"] },
+        )
       )[0]!;
 
       return { fields: row.fields, revision: row.revision, localRevision: (await account(c, probeId))!.revision };
@@ -409,12 +419,14 @@ describe.skipIf(!dockerAvailable)("shared connectors across separate linked data
       expect((await account(a, probeId))?.status).toBe("connected");
       expect((await account(a, probeId))?.error).toBeUndefined();
       expect(
-        (
-          await a.store.query<{ cleared: boolean }>(
-            "SELECT error IS NULL AS cleared FROM connector_accounts WHERE id=$1::uuid",
-            [probeId],
-          )
-        )[0]?.cleared,
+        Boolean(
+          (
+            await a.store.query<{ cleared: number }>(
+              "SELECT error IS NULL AS cleared FROM connector_accounts WHERE id=$1",
+              [probeId],
+            )
+          )[0]?.cleared,
+        ),
       ).toBe(true);
       const visible = json([await state(a), await state(b), printed]);
       expect(visible.includes(fake.secret)).toBe(false);
@@ -599,9 +611,11 @@ describe.skipIf(!dockerAvailable)("shared connectors across separate linked data
     ).toBe(true);
     // Client id and PKCE are secrets/session state, never account identity.
     expect(
-      (await b.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind='connector'")).some(
-        (r) => !!r.fields["accountIdentity"]?.value,
-      ),
+      (
+        await b.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind='connector'", [], undefined, {
+          json: ["fields", "deleted"],
+        })
+      ).some((r) => !!r.fields["accountIdentity"]?.value),
     ).toBe(true);
   }, 60_000);
 
@@ -703,20 +717,25 @@ describe.skipIf(!dockerAvailable)("shared connectors across separate linked data
   test("foreign owner rows cannot be read, merged into, deleted or served as blobs", async () => {
     const owner = crypto.randomUUID();
     const foreign = crypto.randomUUID();
-    await b.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other owner','user')", [
+    await b.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other owner','user')", [
       owner,
       `${owner}@example.test`,
     ]);
     await b.store.query(
       `INSERT INTO connector_accounts(id,owner_user_id,connector_type,name,namespace,url,transport,auth_kind,status)
-      VALUES($1::uuid,$2::uuid,'custom','Foreign',$1,'https://example.test/mcp','http','headers','disconnected')`,
+      VALUES($1,$2,'custom','Foreign',$1,'https://example.test/mcp','http','headers','disconnected')`,
       [foreign, owner],
     );
     expect(await failure(b.gateway.api.testConnector({ accountId: foreign }))).toContain("not found");
     expect(await failure(b.gateway.api.deleteConnectorAccount({ accountId: foreign }))).toContain("not found");
 
     const source = (
-      await a.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind='connector' AND local_id=$1", [id])
+      await a.store.query<ConfigRow>(
+        "SELECT * FROM config_items WHERE kind='connector' AND local_id=$1",
+        [id],
+        undefined,
+        { json: ["fields", "deleted"] },
+      )
     )[0]!;
 
     source.global_id = foreign;
@@ -728,8 +747,7 @@ describe.skipIf(!dockerAvailable)("shared connectors across separate linked data
       () => true,
     );
     expect(
-      (await b.store.query<{ name: string }>("SELECT name FROM connector_accounts WHERE id=$1::uuid", [foreign]))[0]
-        ?.name,
+      (await b.store.query<{ name: string }>("SELECT name FROM connector_accounts WHERE id=$1", [foreign]))[0]?.name,
     ).toBe("Foreign");
     expect((await accounts(b)).some((a) => a.id === foreign)).toBe(false);
   }, 30_000);

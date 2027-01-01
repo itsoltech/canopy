@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { createClient } from "@connectrpc/connect";
 import { NetworkRoutesSchema, WorkerLinkService, ui, update } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { createGrpcClientTransport } from "@canopy/transport";
 import { Result } from "effect";
@@ -15,16 +14,17 @@ import { enrollWorker } from "@canopy/transport/worker-enrollment";
 import { loadLocalConfig, type LocalConfig } from "@canopy/domain/worker-local-config";
 import { openGatewayLink } from "../../apps/worker/src/gateway-link/index.ts";
 import { WorkerNetworkRoute } from "../../apps/worker/src/network-route.ts";
-import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("worker server-port compatibility and secure route migration", () => {
+describe("worker server-port compatibility and secure route migration", () => {
   const directory = tempDir("canopy-worker-route-migration-");
-  let gw: TestGateway;
+  let gw: ScriptedTestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
     unmount = mountMobileNetwork(gw.core, network);
@@ -213,6 +213,37 @@ describe.skipIf(!dockerAvailable)("worker server-port compatibility and secure r
       await worker.stop();
     }
   }, 60_000);
+
+  test("a pool worker keeps its pinned relay after enrollment and does not request route migration", async () => {
+    await enabled(true);
+    const configPath = join(directory, "relay.json");
+    const invitation = await gw.api.createWorkerEnrollment({ name: "pool-relay" });
+
+    const local = await enrollWorker({
+      gateway: network.origins()[0]!,
+      fingerprint: network.fingerprint,
+      fixedRoute: true,
+      token: invitation.token,
+      configPath,
+      dataDir: join(directory, "relay"),
+    });
+
+    const worker = startWorker(configPath);
+
+    try {
+      const connection = await eventually(
+        () => Promise.resolve(gw.core.link.connections.get(local.worker_id)),
+        (value) => !!value?.isOpen,
+        15_000,
+      );
+
+      expect(connection?.isOpen).toBe(true);
+      expect(connection!.hello.capabilities).not.toContain("network_route_migration");
+      expect(connection!.hello.capabilities).toContain("docker_pool_tailscale_v1");
+    } finally {
+      await worker.stop();
+    }
+  }, 25_000);
 
   test("failed pin and unreachable routes keep the authenticated old link and report a visible reason", async () => {
     await enabled(true);

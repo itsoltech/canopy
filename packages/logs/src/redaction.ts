@@ -65,9 +65,9 @@ const events = [
   ["link_changed", /^worker [a-f0-9-]{36} disconnected\b/i],
   [
     "process_started",
-    /^(?:Canopy (?:gateway|worker)|gateway listening|worker connected|Server listening|Listening on|database system is ready to accept connections)\b/i,
+    /^(?:Canopy (?:gateway|worker)|gateway listening|worker connected|Server listening|Listening on)\b/i,
   ],
-  ["process_stopped", /^(?:Process exited|gateway stopping|worker stopping|database system is shut down)\b/i],
+  ["process_stopped", /^(?:Process exited|gateway stopping|worker stopping)\b/i],
   [
     "process_restarting",
     /^(?:Restarting owned process|Restart budget exhausted|Liveness restart canceled|Could not announce the health restart)\b/i,
@@ -94,13 +94,6 @@ export function exportedRecord(line: string, source: LogSource, at: number, lega
   }
 
   const event = events.find(([, pattern]) => pattern.test(message))?.[0];
-
-  if (
-    !event &&
-    source === "postgres" &&
-    /^(?:\d{4}-\d\d-\d\d[^\n]*?\s)?(?:\[\d+\]\s*)?(?:LOG|WARNING|ERROR|FATAL):\s/i.test(message)
-  )
-    return JSON.stringify({ at, source, event: "postgres_status", legacy }) + "\n";
 
   return event ? JSON.stringify({ at, source, event, legacy }) + "\n" : undefined;
 }

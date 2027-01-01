@@ -5,8 +5,9 @@ import { create, toJsonString } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { GitHubPullRequests } from "./pull-requests.ts";
+import { unchangedWatches, watchUpdate, watchScopeChanged, type WatchVersion } from "./watch-versions.ts";
 import { checks } from "./checks.ts";
-import { digest, readScope, type ReadScope } from "./read-scope.ts";
+import { readScope, type ReadScope } from "./read-scope.ts";
 import { readProbe, terminalSnapshot, watchScope, type ProbeTarget, type ProbeSignal } from "./watch-probes.ts";
 
 interface Producer {
@@ -21,6 +22,7 @@ interface Producer {
   targets: ProbeTarget[];
   signals: Map<string, ProbeSignal & { expires: number }>;
   update?: github.PullRequestUpdate;
+  version?: WatchVersion | undefined;
   flight?: Promise<void> | undefined;
   cleanup?: ReturnType<typeof setTimeout> | undefined;
   controller?: AbortController;
@@ -77,7 +79,8 @@ function reportPollFailure(cause: unknown) {
 /** The sweep and streams share the same deadlines and single flight; there is no second header poller. */
 export async function pollVisiblePullRequests(prs: GitHubPullRequests) {
   for (const [id, p] of producers.get(prs) ?? []) {
-    if (!p.viewers && !p.panels && !p.agents && !p.autoArchive && !mergeFollowUpActive(prs, p)) continue;
+    // The archive sweep just polled its candidates. Agent-only watches have their own five-second wake-up.
+    if (p.autoArchive || (!p.viewers && !p.panels && !mergeFollowUpActive(prs, p))) continue;
     // One unavailable repository must not prevent maintenance of the remaining threads.
     await poll(prs, id, p).catch(reportPollFailure);
   }
@@ -161,9 +164,13 @@ export async function followPullRequestAfterChecks(prs: GitHubPullRequests, id: 
 
 /**
  * Agent CI watches share the visible producer's deadlines, validators and single flight (no second poller): the
- * pull requests in `ids` are held and polled when due; the others are let go. Returns each held one's latest update.
+ * pull requests in `ids` are held and polled when due. Only return updates checked on this pass.
  */
-export async function pollAgentWatches(prs: GitHubPullRequests, ids: ReadonlySet<string>) {
+export async function pollAgentWatches(
+  prs: GitHubPullRequests,
+  ids: ReadonlySet<string>,
+  quiet: (id: string, revision: string) => boolean,
+) {
   for (const [id, p] of producers.get(prs) ?? [])
     if (p.agents && !ids.has(id)) {
       p.agents = false;
@@ -171,11 +178,36 @@ export async function pollAgentWatches(prs: GitHubPullRequests, ids: ReadonlySet
     }
 
   const updates = new Map<string, github.PullRequestUpdate | Error>();
+  const candidates = new Map<string, WatchVersion>();
 
   for (const id of ids) {
     const { p } = producerOf(prs, id);
     clearTimeout(p.cleanup);
     p.agents = true;
+
+    if (
+      !p.flight &&
+      p.version &&
+      p.update &&
+      p.signals.size &&
+      quiet(id, p.update.revision) &&
+      prs.accounts.http.now() < Math.min(p.nextFast, p.nextSlow, p.nextMergeFollowUp)
+    )
+      candidates.set(id, p.version);
+  }
+
+  const unchanged = await unchangedWatches(prs, candidates);
+
+  for (const id of ids) {
+    const { p } = producerOf(prs, id);
+
+    if (
+      unchanged.has(id) &&
+      !p.flight &&
+      p.version === candidates.get(id) &&
+      prs.accounts.http.now() < Math.min(p.nextFast, p.nextSlow, p.nextMergeFollowUp)
+    )
+      continue;
 
     try {
       await poll(prs, id, p);
@@ -228,23 +260,6 @@ async function probe(scope: ReadScope, p: Producer, target: ProbeTarget, signal:
   return result.changed;
 }
 
-function publish(p: Producer, snapshot: github.PullRequestSnapshot, invalidated: string[]) {
-  const revision = digest(
-    JSON.stringify([
-      toJsonString(
-        github.PullRequestSnapshotSchema,
-        create(github.PullRequestSnapshotSchema, {
-          ...snapshot,
-          summary: snapshot.summary ? { ...snapshot.summary, verifiedAt: undefined } : undefined,
-        }),
-      ),
-      [...p.signals].map(([key, value]) => [key, value.revision]),
-    ]),
-  );
-
-  p.update = create(github.PullRequestUpdateSchema, { snapshot, revision, invalidated });
-}
-
 async function refreshChecks(scope: ReadScope, signal: AbortSignal) {
   signal.throwIfAborted();
   const request = create(github.PullRequestPageRequestSchema, { pullRequestId: scope.pr.id, refresh: true });
@@ -273,21 +288,16 @@ async function poll(prs: GitHubPullRequests, id: string, p: Producer) {
       throw new ConnectError(moduleDisabledMessage("threads"), Code.FailedPrecondition);
     }
 
-    let scope = await watchScope(prs, id);
+    const initialScope = await watchScope(prs, id);
+    p.version = initialScope.version;
+    let scope: ReadScope = initialScope;
     const now = prs.accounts.http.now();
 
     if (p.autoArchive && p.nextSlow === Infinity && scope.snapshot.summary?.state === "closed") p.nextSlow = 0;
     const mergeFollowUp = mergeFollowUpActive(prs, p);
     const previous = p.update?.snapshot;
 
-    if (
-      previous &&
-      (previous.accountId !== scope.snapshot.accountId ||
-        previous.accessRevision !== scope.snapshot.accessRevision ||
-        previous.summary?.headSha !== scope.head ||
-        previous.baseSha !== scope.snapshot.baseSha ||
-        terminalSnapshot(previous) !== terminalSnapshot(scope.snapshot))
-    ) {
+    if (previous && watchScopeChanged(previous, scope)) {
       p.signals.clear();
       p.targets = newProducer().targets;
       p.nextSlow = 0;
@@ -299,7 +309,11 @@ async function poll(prs: GitHubPullRequests, id: string, p: Producer) {
         toJsonString(github.PullRequestSnapshotSchema, scope.snapshot);
 
     if (!p.update || changedSnapshot)
-      publish(p, scope.snapshot, changedSnapshot ? ["timeline", "reviews", "checks", "files", "commits"] : []);
+      p.update = watchUpdate(
+        p.signals,
+        scope.snapshot,
+        changedSnapshot ? ["timeline", "reviews", "checks", "files", "commits"] : [],
+      );
 
     const terminal = () =>
       terminalSnapshot(scope.snapshot) && !(p.autoArchive && scope.snapshot.summary?.state === "closed");
@@ -376,7 +390,7 @@ async function poll(prs: GitHubPullRequests, id: string, p: Producer) {
       invalidated.push("checks");
     }
 
-    if (metadataChanged || checksChanged) publish(p, scope.snapshot, invalidated);
+    if (metadataChanged || checksChanged) p.update = watchUpdate(p.signals, scope.snapshot, invalidated);
 
     if (mergeFollowUp) {
       p.nextMergeFollowUp = Math.min(p.mergeFollowUpUntil, now + jitter(MERGE_FOLLOW_UP_INTERVAL_MS));
@@ -397,9 +411,14 @@ async function poll(prs: GitHubPullRequests, id: string, p: Producer) {
     p.nextFast = running.length ? Math.max(now + jitter(15_000), ...running.map((value) => value.expires)) : Infinity;
 
     if (terminal()) p.nextSlow = p.nextFast = Infinity;
-  })().finally(() => {
-    p.flight = undefined;
-  });
+  })()
+    .catch((cause: unknown) => {
+      p.version = undefined;
+      throw cause;
+    })
+    .finally(() => {
+      p.flight = undefined;
+    });
 
   return p.flight;
 }

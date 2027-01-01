@@ -1,10 +1,11 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { CliInstallMethod } from "@canopy/contracts";
 import type { DiscoveredCli } from "./discovery.ts";
 import type { Env } from "./shell-env.ts";
 import { miseRecipe } from "./mise.ts";
 import { antigravityPlan } from "./antigravity-install.ts";
+import { bunDirectories } from "./bun-shim.ts";
 
 /**
  * Fixed install/update recipes per provider and install method (docs/provider-cli.md). The UI only picks a provider
@@ -55,12 +56,17 @@ function managerOf(tools: RecipeTools, command: string, homes: readonly (string 
   return homes.map((dir) => dir && join(dir, exe)).find((p): p is string => Boolean(p && existsSync(p))) ?? null;
 }
 
-function nativeRecipe(cli: DiscoveredCli, version: string, posix: boolean): RecipePlan {
+function nativeRecipe(cli: DiscoveredCli, version: string, platform: NodeJS.Platform): RecipePlan {
   const { spec } = cli;
 
   if (spec.name === "claude") return { recipe: { kind: "run", argv: [cli.path, "install", version] } };
 
-  if (spec.name === "codex" && !posix)
+  if (spec.name === "codex" && platform === "darwin")
+    return {
+      recipe: { kind: "script", url: "https://chatgpt.com/codex/install.sh", args: ["--release", version] },
+    };
+
+  if (spec.name === "codex" && platform === "win32")
     return {
       recipe: {
         kind: "script",
@@ -70,7 +76,7 @@ function nativeRecipe(cli: DiscoveredCli, version: string, posix: boolean): Reci
       },
     };
 
-  if (spec.script && posix)
+  if (spec.script && platform !== "win32")
     return { recipe: { kind: "script", url: spec.script, args: version === "latest" ? [] : [version] } };
 
   return { managedBy: "you", detail: "No recipe for this platform yet." };
@@ -115,7 +121,7 @@ export function planRecipe(cli: DiscoveredCli, version: string, tools: RecipeToo
         detail: `Installed outside a known installer (${cli.resolvedPath || cli.path}). Update it the way you installed it.`,
       };
     case CliInstallMethod.NATIVE:
-      return nativeRecipe(cli, version, posix);
+      return nativeRecipe(cli, version, tools.platform);
     case CliInstallMethod.NPM: {
       const npm = npmOf(cli.owner);
 
@@ -139,7 +145,13 @@ export function planRecipe(cli: DiscoveredCli, version: string, tools: RecipeToo
 
       if (!runtime) return { managedBy: "Bun", manualCommand: `bun add -g ${pkg}`, detail: "bun was not found." };
 
-      return { recipe: { kind: "run", argv: [runtime, "add", "--global", pkg] } };
+      const argv = [runtime, "add", "--global", pkg];
+      const { bin, global } = bunDirectories(tools);
+
+      if (!posix && !relative(join(bin, spec.name + ".exe"), cli.path))
+        return { recipe: { kind: "run", argv, env: { BUN_INSTALL_BIN: bin, BUN_INSTALL_GLOBAL_DIR: global } } };
+
+      return { recipe: { kind: "run", argv } };
     }
 
     case CliInstallMethod.VOLTA: {

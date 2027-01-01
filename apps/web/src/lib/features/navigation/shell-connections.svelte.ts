@@ -12,6 +12,9 @@ import { connectRecentThreadProject } from "#lib/features/projects/recent-thread
 import { appearanceState } from "#lib/features/settings/appearance-state.svelte.ts";
 import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
 import type { SettingsState } from "#lib/features/settings/settings-state.svelte.ts";
+import { todayPlan } from "#lib/features/today/plan.svelte.ts";
+import { clearRepeatHistory } from "#lib/features/threads/repeat-history.ts";
+import { threadCache } from "#lib/features/threads/thread-cache.ts";
 import { updateCenter } from "#lib/features/workers/updates.svelte.ts";
 import { connectWorkspace } from "#lib/features/workspace/workspace.svelte.ts";
 import { forgetWorkspaceRefs } from "#lib/features/worktrees/refs-cache.ts";
@@ -46,16 +49,25 @@ export function connectPluginInstallations(overview: OverviewState, capabilities
 /** Device view, workspace, drafts and appearance follow the client preferences scope of this gateway. */
 export function connectClientPreferences(capabilities: GatewayCapabilities, settings: SettingsState): void {
   $effect(() => {
+    // On a gateway switch the new connection can arrive before its preferences.
+    const scope = devicePreferences.viewScope;
+
+    if (scope && !devicePreferences.view.repeatSuggestions) untrack(() => clearRepeatHistory(scope));
+  });
+
+  $effect(() => {
     const scope = capabilities.clientPreferencesScope;
 
     if (scope)
       return untrack(() => {
         const offView = devicePreferences.connectView(scope);
-        const offWorkspace = connectWorkspace(scope);
+        const offPlan = todayPlan.connect(scope);
+        const offWorkspace = window.canopyConversation ? undefined : connectWorkspace(scope);
 
         return () => {
           offView();
-          offWorkspace();
+          offPlan();
+          offWorkspace?.();
         };
       });
   });
@@ -79,7 +91,13 @@ export function connectClientPreferences(capabilities: GatewayCapabilities, sett
     void capabilities.clientPreferencesScope;
 
     if (settings.loaded && devicePreferences.viewLoaded)
-      untrack(() => devicePreferences.initializeView(legacyDeviceView(settings.user)));
+      untrack(() => {
+        const initial = legacyDeviceView(settings.user);
+
+        // A saved choice on this device wins, including an explicit expansion of Thread details.
+        if (capabilities.offerOnboarding || settings.user.version === 0n) initial.threadPanelCollapsed = true;
+        devicePreferences.initializeView(initial);
+      });
   });
 
   $effect(() => {
@@ -108,12 +126,24 @@ export function followOverview({ overview, settings, models, capabilities, botsE
 
   $effect(() => updateCenter.follow(overview, capabilities));
 
-  // connect() negotiates initially; genuine stream gaps renegotiate after recovery.
+  let wasLive = false;
+
+  // The initial snapshot increments resyncs just before the stream goes live. Plugin setup already
+  // checks the scope on each live connection. Keep a fallback when that check cannot run.
   $effect(() => {
+    const connection = overview.connection;
     const resyncs = overview.resyncs;
 
-    if (resyncs > 1 || overview.connection === "unavailable" || (resyncs > 0 && overview.connection !== "live"))
-      untrack(() => void capabilities.reload());
+    untrack(() => {
+      if (connection === "live") {
+        wasLive = true;
+
+        if (capabilities.state === "ready" && capabilities.clientPreferencesScope) return;
+      }
+
+      if (connection === "unavailable" || (connection === "reconnecting" && wasLive) || resyncs > 1)
+        void capabilities.reload();
+    });
   });
 
   // Shared reads (worker records, agent environment, …) follow the stream's events and its gaps.
@@ -122,6 +152,11 @@ export function followOverview({ overview, settings, models, capabilities, botsE
   $effect(() =>
     overview.subscribe((update) => {
       invalidation.apply(update);
+
+      if (update.change.case === "thread" && update.change.value.deletedAt) {
+        threadCache.forget(update.change.value.id);
+        todayPlan.forget(update.change.value.id);
+      }
 
       if (update.change.case === "workerRecordsChanged") forgetWorkspaceRefs();
     }),

@@ -11,6 +11,7 @@
   import ThreadLineage from "./ThreadLineage.svelte";
   import PanelRow from "./PanelRow.svelte";
   import BackgroundTasksSection from "./BackgroundTasksSection.svelte";
+  import WatchdogsSection from "./WatchdogsSection.svelte";
   import type { BackgroundEntry } from "../background-tasks.ts";
   import type { Item } from "@canopy/contracts";
   import { useThreadDirectory } from "../thread-directory.ts";
@@ -40,6 +41,8 @@
     secrets = [],
     onsecretchange,
     backgroundTasks = [],
+    watchdogs = [],
+    onwatchdogchange,
     items = new Map(),
     onshowartifact,
     onbackground,
@@ -59,6 +62,8 @@
     secrets?: readonly ui.ThreadSecret[];
     onsecretchange?: ((secret: ui.ThreadSecret) => void) | undefined;
     backgroundTasks?: readonly BackgroundEntry[];
+    watchdogs?: readonly ui.ProcessWatchdog[];
+    onwatchdogchange?: ((watchdog: ui.ProcessWatchdog) => void) | undefined;
     items?: ReadonlyMap<string, Item>;
     onshowartifact?: ((item: Item) => void) | undefined;
     onbackground?: ((id: string) => void) | undefined;
@@ -100,6 +105,10 @@
     away || syncStatus?.reason === "computer_unreachable" ? (panel.data?.schedules ?? schedules) : schedules,
   );
 
+  const panelWatchdogs = $derived(
+    away || syncStatus?.reason === "computer_unreachable" ? (panel.data?.watchdogs ?? watchdogs) : watchdogs,
+  );
+
   // A forked main thread ("Fork from here") is in its own tree: its source is found among the project's threads.
   const source = $derived(
     thread.forkSourceThreadId
@@ -131,6 +140,10 @@
       {items}
       onopen={onbackground}
     />{/if}
+
+  {#if panelWatchdogs.length > 0}
+    <WatchdogsSection threadId={thread.id} watchdogs={panelWatchdogs} disabled={stale} onupdate={onwatchdogchange} />
+  {/if}
 
   {#if activeSecrets.length > 0 && onsecretchange}
     <section aria-labelledby="secrets-title" class="grid min-w-0 grid-cols-1 px-1.5 py-1">

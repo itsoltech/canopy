@@ -157,6 +157,16 @@ export const reconcileTurn = (open: OpenTurn, cause: EndCause) =>
     const journal = yield* Journal;
     const raw = yield* Effect.promise(() => readHarnessRecord(open));
 
+    const record = yield* protectedRecord(journal, open, raw);
+    const out: ThreadEvent[] = [];
+
+    for (const init of reconcileEvents(open, record, cause)) out.push(yield* journal.append(open.threadId, init));
+
+    return { events: out, record };
+  });
+
+export const protectedRecord = (journal: Journal["Service"], open: OpenTurn, raw: HarnessRecord | undefined) =>
+  Effect.gen(function* () {
     const protectedTurn =
       open.projectSecret ||
       (yield* journal.hasProjectSecretTurn(open.threadId, open.turnId)) ||
@@ -164,10 +174,5 @@ export const reconcileTurn = (open: OpenTurn, cause: EndCause) =>
         (yield* journal.hasProjectSecretFileHistory(open.threadId, open.harness.sessionId)));
 
     // A native transcript can contain the original tool output after the in-memory values are gone.
-    const record = raw && protectedTurn ? safeProjectSecretRecord(raw) : raw;
-    const out: ThreadEvent[] = [];
-
-    for (const init of reconcileEvents(open, record, cause)) out.push(yield* journal.append(open.threadId, init));
-
-    return { events: out, record };
+    return raw && protectedTurn ? safeProjectSecretRecord(raw) : raw;
   });

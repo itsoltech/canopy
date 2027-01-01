@@ -11,15 +11,15 @@ import {
   type AgentPreviewEvent,
   type AgentPreviewTarget,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
+import { watchPreviewActivity } from "@canopy/client-state/thread-preview-activity";
 import { sharingChoices } from "@canopy/domain/agent-tool-settings";
 import { objectOf, objectsOf, parseObject, str } from "@canopy/domain/json";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import * as deviceAccess from "../../apps/gateway/src/remote-devices/access.ts";
 import { saveToolEnabled } from "../../apps/gateway/src/store/device-sharing.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import {
@@ -54,7 +54,7 @@ function success(result: CallToolResult) {
 
 const selected = (worker: DeviceWorker) => `${worker.workerId}:${simulator.id}`;
 
-describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker links", () => {
+describe("Agent Device across authenticated worker links", () => {
   let gw: TestGateway;
   let source: DeviceWorker;
   let mac: DeviceWorker;
@@ -174,6 +174,21 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
     const before = mac.calls().length;
     const standby = secondMac.calls().length;
     expect(text(success(await t.call("snapshot")))).toContain("@e1 Continue");
+    const mini = watchPreviewActivity(gw.api, t, AbortSignal.timeout(5000));
+
+    try {
+      expect(await mini.next()).toMatchObject({ done: false, value: undefined });
+      expect(await mini.next()).toMatchObject({
+        done: false,
+        value: {
+          settled: true,
+          activity: { deviceLeaseId: leaseId, executorWorkerId: mac.workerId, deviceId: simulator.id },
+        },
+      });
+    } finally {
+      await mini.return(undefined);
+    }
+
     expect((await t.call("click", { device: otherId, ref: "@e1" })).isError).toBe(true);
     success(await t.call("batch", { steps: [{ command: "click", input: { ref: "@e1" } }] }));
     const native = mac.calls().slice(before);
@@ -245,9 +260,9 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
     expect((await view())?.tool?.deviceInventory?.devices.find((d) => d.id === address)?.name).toBe(wirelessPhone.name);
     await gw.runtime.runPromise(
       SqlClient.SqlClient.use(
-        (sql) => sql`UPDATE workers SET capabilities=jsonb_set(capabilities,
-        '{deviceSharing,physicalDeviceIds}', capabilities#>'{deviceSharing,physicalDeviceIds}' || jsonb_build_array(${address}::text))
-        WHERE id=${mac.workerId}::uuid`,
+        (sql) => sql`UPDATE workers SET capabilities=json_insert(capabilities,
+        '$.deviceSharing.physicalDeviceIds[#]', ${address})
+        WHERE id=${mac.workerId}`,
       ),
     );
 
@@ -438,42 +453,24 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
     const query = <A extends object>(statement: string, params: readonly string[] = []) =>
       gw.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe<A>(statement, params)));
 
-    await query(`CREATE FUNCTION pause_snapshot_audit() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN PERFORM pg_advisory_xact_lock(829314, 1); RETURN NEW; END $$`);
-    await query(`CREATE TRIGGER pause_snapshot_audit BEFORE INSERT ON audit_log FOR EACH ROW
-      WHEN (NEW.action='device.route' AND NEW.details->>'tool'='snapshot' AND NEW.details->>'outcome'='completed')
-      EXECUTE FUNCTION pause_snapshot_audit()`);
-
-    const locked = Promise.withResolvers<void>();
+    const paused = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
+    const originalAudit = deviceAccess.auditDevice;
 
-    const holder = gw.runtime.runPromise(
-      SqlClient.SqlClient.use((sql) =>
-        sql.withTransaction(
-          Effect.gen(function* () {
-            yield* sql`SELECT pg_advisory_xact_lock(829314, 1)`;
-            locked.resolve();
-            yield* Effect.promise(() => release.promise);
-          }),
-        ),
-      ),
-    );
+    const auditSpy = spyOn(deviceAccess, "auditDevice").mockImplementation(async (...args) => {
+      await originalAudit(...args);
 
-    void holder.catch(locked.reject);
+      if (args[3] === "snapshot" && args[5] === "completed") {
+        paused.resolve();
+        await release.promise;
+      }
+    });
+
     let pending: ReturnType<typeof source.sendCall> | undefined;
 
     try {
-      await locked.promise;
       pending = source.sendCall(snapshot);
-
-      const waiting = await eventually(
-        () =>
-          query(`SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted AND classid=829314 AND objid=1
-          AND database=(SELECT oid FROM pg_database WHERE datname=current_database())`),
-        (rows) => rows.length === 1,
-      );
-
-      expect(waiting).toHaveLength(1);
+      await paused.promise;
       expect(mac.calls().slice(before)).toMatchObject([{ name: "snapshot" }]);
       await share(mac, []);
       await share(mac, [shared.projectId]);
@@ -493,9 +490,8 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
       expect(audit).toEqual([{ outcome: "admitted" }, { outcome: "completed" }, { outcome: "uncertain" }]);
     } finally {
       release.resolve();
-      await Promise.allSettled([holder, pending]);
-      await query("DROP TRIGGER pause_snapshot_audit ON audit_log");
-      await query("DROP FUNCTION pause_snapshot_audit()");
+      await Promise.allSettled([pending]);
+      auditSpy.mockRestore();
       await share(mac, [shared.projectId]);
     }
   }, 30_000);
@@ -672,9 +668,7 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
     const targetLink = spyOn(mac.host.previews, "accept");
 
     const receivedAck = ({ previewId, frameId }: AgentPreviewEvent) =>
-      targetLink.mock.calls.some(
-        ([{ kind }]) => kind.case === "ack" && kind.value.previewId === previewId && kind.value.frameId === frameId,
-      );
+      mac.previewAcks.some((ack) => ack.previewId === previewId && ack.frameId === frameId);
 
     const native = mac.calls().length;
 
@@ -706,6 +700,7 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
       const firstWatch = open(target);
       const first = await firstWatch.read("frame");
       expectBorrowedFrame(first, mac, target.id);
+      expect(targetLink.mock.calls[0]?.[0].kind).toMatchObject({ case: "start", value: { maxFps: 60 } });
       await type(first.previewId, "first viewer");
       await ack(first);
       const outstanding = await firstWatch.read("frame");

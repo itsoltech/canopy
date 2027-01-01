@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { ItemSchema, ItemStatus, Provider, ThreadEventSchema, type Item } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { AttachmentStore, BackgroundTaskStore, Ingest } from "@canopy/gateway/store";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -14,7 +13,7 @@ import { eventually, failure, startTestGateway, type TestGateway } from "./suppo
 const encode = (text: string) => new TextEncoder().encode(text);
 const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 
-describe.skipIf(!dockerAvailable)("thread content blobs through their home", () => {
+describe("thread content blobs through their home", () => {
   let home: TestGateway;
   let client: TestGateway;
   let homeLink: LinkedComputers;
@@ -201,7 +200,7 @@ describe.skipIf(!dockerAvailable)("thread content blobs through their home", () 
     await store.query("UPDATE blobs SET size_bytes=$1 WHERE sha256=$2", [8 * 1024 ** 2 + 1, sha256]);
     expect(await failure(home.api.getThreadBlob({ threadId, sha256 }))).toContain("viewing limit");
     const foreign = crypto.randomUUID();
-    await store.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other','user')", [
+    await store.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other','user')", [
       foreign,
       `${foreign}@example.test`,
     ]);

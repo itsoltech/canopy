@@ -1,12 +1,129 @@
 # Boty
 
+Status (2027-01-01, kod źródłowy). W prywatnym czacie [dostęp bota do pulpitu](#dostęp-bota-do-pulpitu)
+obejmuje katalog MCP komputera docelowego. Właściciel ponownie zatwierdza
+rozszerzony zakres. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2027-01-01, kod źródłowy). W Slacku, Telegramie i Discordzie bot może
+[aktualizować listę zadań i poprawiać własne wiadomości](#edycja-wiadomości-i-postęp-pracy).
+Wynik pracy wysyła osobno. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
+Status (2026-12-31, kod źródłowy). W [obserwowanym kanale Slack](#odbiór-i-kolejka-wiadomości)
+gateway zachowuje kolejność wiadomości z kanału głównego także wtedy, gdy autorzy
+piszą na zmianę i bot odpowiada im w różnych wątkach. Dostępność w kanałach
+zależy od [wydania](release.md).
+
+Status (2026-12-31, kod źródłowy). W gatewayu z SQLite powiadomienia
+[watchdogów procesów](execution.md#watchdogi-procesów) z tej samej tury
+nie blokują [raportu do bota](#wysyłanie-wiadomości-do-wątków-projektu).
+Dotyczy to też bezpośredniego subagenta. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-26, kod źródłowy). Zgody na [operacje SSH](execution.md#stała-sesja-ssh)
+z wątków zleconych przez bota rozstrzyga wyłącznie właściciel w wątku
+lub w kolejce **Decisions**. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-25, kod źródłowy). **Create bot** w webie i Desktopie otwiera
+[wybór roli bota](bots-wizard.md#wybór-roli). Kreator proponuje instrukcje,
+konta i pierwsze zadania. Właściciel decyduje o dostępie i wysyłce.
+Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
+Status (2026-12-22, kod źródłowy). W webie i Desktopie czat bota używa tych
+samych tabel Markdown i [ikon witryn](ui-api.md#ikony-witryn-w-wiadomościach)
+co wątki. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). Właściciel może poprosić bota w prywatnym czacie
+o [otwarcie strony lub obsługę telefonu](#przeglądarka-i-urządzenia-w-czacie).
+Bot wykonuje zadanie w swojej odpowiedzi, także przy wyłączonych wątkach.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). W prywatnym czacie bot może sam
+[obsługiwać aplikacje na wybranym komputerze](#dostęp-bota-do-pulpitu).
+Nie tworzy w tym celu wątku ani projektu. **Stop reply** zatrzymuje jego pracę.
+W webie i Desktopie podgląd jest w prawym panelu. Na telefonie dotknij
+paska nad polem wiadomości, aby rozwinąć obraz.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). [Not started by you](threads.md#not-started-by-you)
+grupuje wątki według bota, który je utworzył. Zakres narzędzi archiwizacji bota
+pozostaje bez zmian. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). W webie, Desktopie i aplikacji mobilnej
+[czat bota](#7-ui-czatu) pokazuje samodzielny załącznik bez pustego dymka.
+Web i Desktop grupują powtarzające się godziny.
+Potwierdzone [publikacje w komunikatorach](#wspólna-rozmowa-i-adres-odpowiedzi)
+mają wspólny nagłówek i osobną godzinę przy każdej wiadomości.
+Odpowiedź na zaparkowane pytanie prowadzi do pytania. Gdy właściciel odpowie
+jeszcze w trakcie tury bota, dymek odpowiedzi pojawia się po ostatniej wiadomości tej tury.
+Podczas czytania historii nagłówek zajmuje mniej miejsca.
+Po wysłaniu wiadomość od razu pojawia się w rozmowie, a pole pisania jest puste.
+Web, Desktop i aplikacja mobilna odświeżają [szkic](#szkice-i-załączniki-w-rozmowie)
+po wysyłce z innego urządzenia.
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Gateway [sprawdza pochodzenie pytań](#bezczynna-kolejka) dopiero po wykryciu oczekującej prośby. [Komunikatory](#odbiór-i-kolejka-wiadomości) budzą kolejkę botów tylko po dodaniu tury. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). W prywatnym czacie można [zezwolić botowi na użycie pulpitu](#dostęp-bota-do-pulpitu) na jedno zadanie albo zapamiętać zgodę dla tego bota i komputera. Canopy samo dobiera miejsce pracy na wybranym komputerze. Wątek może nadal pytać o poszczególne czynności. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-17, kod źródłowy). Bot może zaplanować [jedną ponowną próbę wysłania odpowiedzi na Slacku](#odbiór-i-kolejka-wiadomości), jeśli Slack odmówi dostępu do kanału. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-17, kod źródłowy). W prywatnym czacie bot może [przekazać wybór właściciela](#3-wykonanie-i-odtwarzanie) do lokalnego wątku także po zakończeniu pytającej tury i restarcie gatewaya. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-17, kod źródłowy). W webie, Desktopie oraz na iOS i Androidzie [panel bota](#panel-rozmowy) pokazuje pytania, zlecone wątki i najbliższe terminy. Można w nim zlecić nową rutynę. [Historia rutyny](#historia-rutyny) pokazuje przebiegi i działania bota poza prywatną rozmową. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). W [rozmowie z botem](#wspólna-rozmowa-i-adres-odpowiedzi) karty ze Slacka, Telegrama i Discorda pokazują dostępne nazwy nadawców i kanałów. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Bot dostaje [powód ograniczenia wyboru narzędzi](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze).
+Przy zadaniu z komunikatora instrukcja rozróżnia to ograniczenie i dostęp wątku do sekretów projektu. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Po zgodzie na logowanie bot może kontynuować zadanie, gdy wcześniej odczytał historię lub otrzymał potwierdzenia innych operacji. [Warunki wznowienia](bots-harness.md#wznowienie-sesji). Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Worker sprawdza [izolację przeglądarki](#zakres-izolacji) niezależnie od numeru wersji Codex CLI. W prywatnym czacie bot dostaje wcześniejszą odpowiedź właściciela, gdy wątek ponawia ten sam zestaw pytań w ramach zlecenia. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Bot może wypełniać formularze i [zalogować się przez sejf](#sejf-osobisty), wrócić do tej samej przeglądarki, kontynuować niezależne zadanie po decyzji właściciela i zatrzymać wskazaną delegację. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). Właściciel może [przejąć przeglądarkę wątku](#przejęcie-przeglądarki-wątku) z karty w prywatnym czacie z lokalnym botem. Nowa delegacja Browser działa w osobnej sesji Codexa z ograniczonym zestawem narzędzi. Po zwrocie agent może kontynuować zlecenie w tej samej witrynie. Bot uwzględnia w raporcie poprawki z tego czatu. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). [Sejf osobisty](#sejf-osobisty) pozwala nadać botowi stały dostęp do wybranych pól dla konkretnej witryny. Płatność wykonuje właściciel. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). Przy [jednoznacznym poleceniu właściciela](#jednoznaczne-polecenie-właściciela) bot może usunąć wskazany lokalny wątek albo dodać konektor bez ponownego pytania. Może też [wybrać komputer do zadania](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze). Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). Na prośbę właściciela w prywatnym czacie bot może [dodać sobie konektor](connectors.md#konfiguracja-w-rozmowie-z-botem). Jeśli potrzebuje logowania lub tokenu, właściciel kończy konfigurację na karcie w rozmowie. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). Gateway utrzymuje [rozmowę na Discordzie](#kanał-głosowy-discorda) po zamknięciu ustawień. Właściciel może przywołać bota poleceniem `/join-channel` lub wiadomością w Canopy albo na Discordzie. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-14, kod źródłowy). Gateway zachowuje numeryczną ścieżkę przydzieloną przez Discorda podczas [łączenia głosu](#kanał-głosowy-discorda). W razie odrzucenia przydziału log podaje kategorię błędu bez wartości pól. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-14, kod źródłowy). Web i Desktop wykrywają [kanał głosowy Discorda](#kanał-głosowy-discorda) po powiązaniu konta właściciela. Uczestnicy włączają przekazywanie głosu do Codexa na czas rozmowy. Trasy tekstowe zachowują własne uprawnienia. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-13, kod źródłowy). Właściciel wybiera, które boty mogą [zlecać zadania na tymczasowych workerach](#zadanie-na-tymczasowym-workerze), kiedy wymagają zgody oraz czy pobierają kod z lokalnego workspace’u, czy z dozwolonej gałęzi przez SSH.
+
+Status (2026-12-13, kod źródłowy). Przy [wysyłce wiadomości do wątku](#wysyłanie-wiadomości-do-wątków-projektu)
+bot dowiaduje się o archiwizacji przed pytaniem o zgodę, jeśli może odczytać wątek.
+
+Status (2026-12-13, kod źródłowy). [Rozmowa głosowa z botem Codex](#rozmowa-głosowa-z-botem-codex) działa w prywatnym czacie w webie, Desktopie, na iOS i Androidzie przez Realtime V3. Dostępność wyboru głosu zależy od wersji CLI bota.
+
+Status (2026-12-12, kod źródłowy). **Decisions** w webie i Desktopie udostępnia
+wszystkie oczekujące karty właściciela z prywatnego czatu bota, również
+kilka pytań tego samego bota.
+
+Status (2026-12-12, kod źródłowy). Powiadomienia CI dołączone do trwającej
+tury nie blokują już pytań ani raportu dla bota, który zlecił pracę z komunikatora.
+[Połączenie z wątkami](#połączenie-z-wątkami)
+
+Status (2026-12-13, kod źródłowy). W webie, Desktopie, na iOS i Androidzie właściciel może przygotować
+[rutynę na podstawie odpowiedzi bota](#rutyna-z-odpowiedzi-bota) w prywatnym czacie.
+
+Status (2026-12-12, kod źródłowy). Właściciel może wybrać głos i rozmawiać z botem Codex w prywatnym czacie w webie i Desktopie. [Rozmowa głosowa z botem Codex](#rozmowa-głosowa-z-botem-codex)
+
+Status (2026-12-12, kod źródłowy). Boty analizują klatki filmów, a przy obsłudze audio w Codexie i Groku także dźwięk. [Szkice i załączniki w rozmowie](#szkice-i-załączniki-w-rozmowie)
+
 Status (2026-12-08, kod źródłowy). Gdy prywatny raport od agenta proponuje aktualizację zgłoszenia rozpoczętego na Slacku, bot może przygotować odpowiedź w oryginalnym wątku. Właściciel zatwierdza tekst i miejsce wysyłki na karcie w Canopy. [Połączenie z wątkami](#połączenie-z-wątkami)
 
 Status (2026-12-08, kod źródłowy). Pytania zadane bezpośrednio w prywatnym czacie bota oraz parkowane pytania przebiegów w tle czekają na odpowiedź bez limitu czasu. Odpowiedź uruchamia kontynuację, także po restarcie gatewaya. [Parkowane pytania i zgody](#parkowane-pytania-i-zgody)
 
 Status (2026-12-08, kod źródłowy). W webie, Desktopie, na iOS i Androidzie awatar bota jest wyrównany do dolnej krawędzi dymka. [UI czatu](#7-ui-czatu)
 
-Status (2026-12-09, kod źródłowy). Właściciel może wygenerować własny kontur maskotki w kreatorze i ustawieniach bota. Web i Desktop przyjmują także obraz referencyjny. Generowanie używa wybranej instancji i modelu bota. [Kreator](bots-wizard.md) · [Generowanie kształtu maskotki](#generowanie-kształtu-maskotki)
+Status (2026-12-13, kod źródłowy). W webie, Desktopie, na iOS i Androidzie można wygenerować kontur maskotki z opisu, obrazu referencyjnego lub obu naraz. Kreator i ustawienia bota używają wybranej instancji i modelu. [Kreator](bots-wizard.md) · [Generowanie kształtu maskotki](#generowanie-kształtu-maskotki)
 
 Status (2026-12-08, kod źródłowy). W prywatnym czacie karta pytania lub zgody
 pozostaje nad odpowiedzią już podczas strumieniowania, tak jak w zapisanej
@@ -26,7 +143,7 @@ także wtedy, gdy ta tura doprecyzowała bezpośredniego subagenta wiadomością
 ani odpowiedzi z interakcji.
 [Połączenie z wątkami](#połączenie-z-wątkami)
 
-Status (2026-12-07, kod źródłowy). Właściciel może ustawić politykę zgód bota na **Never (full access)** (`full_access`) w ustawieniach bota lub w menu karty zgody na webie, Desktopie, iOS i Androidzie po potwierdzeniu. W tym trybie dozwolone akcje bota wykonują się bez kart zgód, z zachowaniem pytań `ask_user`, istniejących oczekujących kart oraz granic dostępu do projektów, konektorów i komunikatorów. [Polityka zgód](#stałe-reguły-zgody)
+Status (2026-12-07, kod źródłowy). Właściciel może ustawić politykę zgód bota na **Never (full access)** (`full_access`) w ustawieniach bota lub w menu karty zgody na webie, Desktopie, iOS i Androidzie po potwierdzeniu. W tym trybie dozwolone akcje bota wykonują się bez kart zgód, z zachowaniem pytań `ask_user`, istniejących oczekujących kart, polityki zgód puli, zgody na pulpit, potwierdzenia adresu serwera wybranego przez bota oraz granic dostępu do projektów, konektorów i komunikatorów. [Polityka zgód](#stałe-reguły-zgody)
 
 Status (2026-12-06, kod źródłowy). W webie i Desktopie pomiar szerokości tabeli
 na potrzeby podglądu zachowuje pozycję przewijania rozmowy.
@@ -150,11 +267,8 @@ Status (2026-11-29). Web i desktop udostępniają szeroki podgląd pojedynczej
 wiadomości w rozmowie, gdy tabela lub kod skorzystają z dodatkowej szerokości.
 
 Status (2026-11-28): lista Bots rozróżnia pracę bota od pracy uruchomionych
-przez niego wątków. Liczniki są w jego szczegółach, w sekcji [Delegated threads](#aktywność-zleconych-wątków).
+przez niego wątków. Zlecenia są w jego szczegółach, w sekcji [Delegated threads](#aktywność-zleconych-wątków).
 Dostępność w kanałach określa [promocja wydań](release.md).
-
-Status (2026-11-28): zapisane wiadomości botów i użytkownika mają widoczną datę
-i godzinę wysłania w web/desktop oraz na iOS i Androidzie.
 
 Status (2026-11-28): wątek założony przez bota może dołączyć wybrane pliki z workspace’u do wiadomości dla tego bota. Bot może udostępnić załącznik w bieżącej rozmowie. Szczegóły w sekcji [Połączenie z wątkami](#połączenie-z-wątkami). Dostępność w kanałach określa [promocja wydań](release.md).
 
@@ -278,12 +392,11 @@ Status (2026-11-19): wyłączenie modułu Bots zatrzymuje pracę botów właści
 w tym tury na workerach, rutyny i dostarczanie przypomnień.
 W web/desktop akcja Delete bot jest dostępna także dla aktywnych botów.
 Usunięcie kończy pracę i odłącza źródła bota w tej samej transakcji co soft delete.
-Prywatny czat pokazuje odbiór wiadomości ze Slacka, przebieg rutyn i bieżącą czynność bota.
+Prywatny czat pokazuje odbiór wiadomości ze Slacka. W webie i Desktopie przebiegi rutyn są w [historii rutyny](#historia-rutyny).
 Na webie, desktopie i telefonie kolejne zdarzenia w historii można rozwijać i zwijać.
 Panel Bots w web/desktop oznacza pracujące boty na przypiętych kafelkach i zwykłych wierszach.
 Aktualizacja rozmowy zachowuje w panelu stan pracy i oczekującej zgody z podsumowania bota.
 Mobilna rozmowa potwierdza odczyt najnowszych wiadomości i odświeża listę botów.
-Wysyłana wiadomość ma przygaszony dymek, który zachowuje wysokość po potwierdzeniu.
 Aktualizacja (2026-11-24): w web/desktop **Connectors → Messaging** (wcześniej w Settings) zarządza kontami
 wiadomości przy włączonym module Bots. Konta Slack User są w zakładce **Tool accounts**.
 Zaimplementowano trwałe rozmowy botów przez Slack Socket Mode,
@@ -334,13 +447,23 @@ o ile nadal jest aktywne. Anulowane przypomnienia pozostają anulowane.
 
 ## Aktywność w rozmowie z botem
 
-Status (2026-12-06, kod źródłowy). Prywatny czat na webie, Desktopie, iOS i Androidzie
-pokazuje jeden wiersz aktywności nad polem wiadomości. **Working…** oznacza trwającą turę tego
+Status (2026-12-20, kod źródłowy). Prywatny czat na webie, Desktopie, iOS i Androidzie
+pokazuje aktywność nad polem wiadomości. **Working…** oznacza trwającą turę tego
 czatu. **Typing…** pojawia się po odebraniu fragmentu strumieniowanej odpowiedzi.
 Przy pytaniu lub zgodzie bota wiersz wskazuje, że potrzebna jest odpowiedź
 użytkownika. Przy braku połączenia z wykonawcą pokazuje **Waiting for a worker**.
 
-**Waiting for a thread result** pojawia się, gdy czat ma potwierdzone zlecenie
+Przy pracy na pulpicie widać nazwę komputera z zatwierdzonej karty, np.
+**Working on MacBook Pro**. Gdy bieżące narzędzie wskazuje aplikację, czat
+pokazuje np. **Using MacBook Pro · Brave**. Na telefonie **Using Brave** pojawia się
+nad nazwą komputera. Przy bezpośrednim dostępie **Stop reply** zatrzymuje
+turę bota wraz z obsługą aplikacji, również po zwinięciu podglądu.
+Jeśli bot zlecił zadanie w wątku, osobny przycisk **Stop task** zatrzymuje
+tylko wskazaną turę wątku, także oczekującą w kolejce. Spóźniona decyzja
+nie zatrzyma kolejnego zadania. Lista korzysta z tych samych
+maksymalnie czterech źródeł co [podgląd](#panel-rozmowy).
+
+**Waiting for a thread result** pojawia się przy innych potwierdzonych zleceniach
 z trasą zwrotną na tym samym gatewayu, a obserwowana tura wątku nadal jest w toku
 lub w kolejce. Ten status znika po zamknięciu obserwacji albo zakończeniu tej tury,
 także gdy żaden wynik nie trafi do czatu. Gdy w rozmowie nie ma potwierdzonej
@@ -352,9 +475,13 @@ rozmów zewnętrznych, wymian botów oraz rutyn.
 
 Na liście Bots dotychczasowe **Working** opisuje turę samego bota. Osobny
 sygnał, np. **2 threads working**, pokazuje pracę wątków tego bota. Oba sygnały
-mogą wystąpić jednocześnie. W **Bot details → Delegated threads** widać
-**Working** i **Finished**. Przy braku aktualnych danych lista pokazuje
-**Threads unknown**, a szczegóły pokazują kreski. Zero oznacza potwierdzony odczyt.
+mogą wystąpić jednocześnie. W **Bot details → Delegated threads**
+wybranie tytułu otwiera wątek. Panel pokazuje nazwę komputera dla zadań Desktop lub nazwę projektu dla pozostałych wątków, stan, a podczas pracy
+także bieżące zadanie i postęp, jeśli agent udostępnia listę zadań.
+Najpierw widać do trzech wątków. Można rozwinąć listę do 20, z pierwszeństwem dla
+oczekujących na odpowiedź i pracujących. Starszy gateway przekazuje tylko liczniki.
+Panel pomija pustą listę. Przy braku aktualnych danych lista botów pokazuje
+**Threads unknown**, a szczegóły **Thread status unavailable**.
 
 Gateway domu bota liczy wątki ze zapisanym powiązaniem z bezpośrednim
 `start_thread` tego bota we wszystkich projektach. Wątki usunięte, zarchiwizowane,
@@ -413,6 +540,9 @@ W **Bot settings → Permissions → Project access** właściciel wybiera wszys
 wybrane projekty. Starsze boty domyślnie mają dostęp do wszystkich projektów,
 które dopuszczają pozostałe reguły gatewaya. Pusta lista wybranych projektów
 odbiera dostęp do wszystkich projektów. **No project** można wybrać osobno.
+[Zadania w przeglądarce i na telefonie](#przeglądarka-i-urządzenia-w-czacie)
+oraz [obsługa pulpitu](#dostęp-bota-do-pulpitu) działają również przy pustej liście.
+Zgoda na te czynności nie zmienia dostępu do projektów.
 
 Dom bota sprawdza zapisany zakres przed odczytem, przygotowaniem zgody oraz przy
 wykonaniu akcji. Filtr obejmuje m.in. listy, bezpośrednie identyfikatory wątków i
@@ -442,6 +572,15 @@ Dotyczy to również ustawienia **All projects**, wątków innego bota oraz izol
 tur po automatycznym raporcie. Gateway sprawdza rzeczywisty projekt celu przed
 przygotowaniem zgody i ponownie w transakcji wysyłki. Cofnięcie dostępu blokuje
 kolejne wysyłki, w tym akcje czekające na wykonanie po zgodzie właściciela.
+
+Wiadomość do zarchiwizowanego wątku lokalnego wymaga najpierw jego przywrócenia.
+Gateway sprawdza stan wątku przed pytaniem o zgodę i ponownie przy wysyłce.
+Jeśli bieżąca tura może odczytać wątek, `send_message` informuje o archiwizacji.
+Przy samym prawie do wysyłania tekstu w projekcie bot dostaje ogólną odmowę
+bez informacji o stanie wątku. Przy odmowie odczytu `get_thread` i `read_thread`
+informują o ograniczeniu bieżącej tury bez sugerowania, że trzeba założyć kolejny wątek.
+Prywatna rutyna właściciela i wiadomość ze Slacka
+mogą mieć [różne uprawnienia](#uprawnienia-bota-w-różnych-turach).
 
 Przy wysyłce tekstu w ramach projektu osobny zakres odbiorców nie wymaga
 dodatkowej zgody. Nadal obowiązują polityka zgód bota i globalny budżet kroków
@@ -512,6 +651,23 @@ jeżeli ta uruchomiła subagenta w tym samym zakresie odbiorców, a wszystkie je
 tury i wiadomości sterujące do chwili odpowiedzi pochodziły wyłącznie z tej
 obserwowanej tury, bez innych wejść ani treści z interakcji.
 
+Powiadomienie o checkach PR dołączone do trwającej tury wątku lub jego
+bezpośredniego subagenta zachowuje dotychczasowy zakres odbiorców. Gateway
+potwierdza w `pr_check_notes`, że wysyła lub dostarczył tę notatkę przez
+ten sam `steer` w tym samym wątku. Pozostałe wejścia sprawdza osobno.
+Jeśli CI uruchomi osobną turę po zakończeniu pracy, obserwacja zleconej
+tury jej nie obejmuje.
+
+Powiadomienie watchdoga dołączone do trwającej tury pozwala nadal wysłać
+`message_delegating_bot` i przekazać automatyczny raport końcowy. Gateway
+sprawdza, czy każda notatka w tym samym `steer` pochodzi z wywołania
+`create_watchdog` w tej turze i w tym wątku. Przy obserwacji przez `task_id`
+również samo zadanie w tle musi pochodzić z tej tury. Te same zasady obowiązują
+w wątku bezpośredniego subagenta. Jeśli choć jedna notatka pochodzi z innej
+tury lub brakuje potwierdzenia jej pochodzenia, cała wiadomość podlega
+zwykłej kontroli źródeł. Osobna tura uruchomiona przez watchdog nie dziedziczy
+obserwacji zakończonej tury.
+
 Właściciel może w prywatnym czacie polecić botowi obserwowanie wskazanego
 lokalnego wątku przez `subscribe_thread`. Subskrypcja jest wyzwalaczem
 `thread.turn_finished` i obejmuje wyniki zapisane od chwili jej włączenia.
@@ -580,6 +736,162 @@ ponownie delegować pracę.
 Na połączonych komputerach oba gatewaye sprawdzają dostęp dla wiadomości, pytań
 i raportów między botem i wątkiem. Szczegóły w [opisie szyny agentów](agent-bus.md).
 
+## Przejęcie przeglądarki wątku
+
+Przy zadaniu z komunikatora, np. ze Slacka, bot może otrzymać w `list_workers`
+pole `automation_blocked` zamiast stanu Browser. Ograniczenie dotyczy wyboru
+narzędzia przez bota w tej turze. Zwykły wątek projektu sprawdza własne
+narzędzia oraz [loginy projektu](secrets.md#loginy-projektu). Odmowa wydania
+pliku sekretu jest osobnym zdarzeniem. Jeśli test wymaga prywatnego logowania,
+bot powinien wskazać właścicielowi w Canopy, który krok pozostał do sprawdzenia.
+Właściciel może zlecić ten krok w prywatnym czacie z botem. Nie przekazuj
+profilu przeglądarki, plików cookie ani hasła w rozmowie.
+
+Jeśli logowanie, CAPTCHA lub koszyk wymagają otwartej sesji, bot zleca pracę przez
+`start_thread` z `worker_id` i `required_agent_tool="browser"`. Agent otwiera stronę
+w Canopy Browser. Gateway dodaje do takiego zadania instrukcję dla agenta.
+Przed przekazaniem koszyka agent powinien pokazać sprzedawcę, zamówienie,
+pełną kwotę z opłatami, walutę i warunki, w tym opłaty cykliczne.
+Tylko właściciel płaci bezpośrednio u sprzedawcy lub w banku.
+
+1. Na karcie w czacie wybierz **Take control**. Korzystaj wyłącznie z zaufanego
+   workera. Sprawdź bieżącą witrynę i poczekaj na potwierdzenie przejęcia.
+   Canopy wstrzymuje narzędzia Browser agenta.
+2. Wykonaj prywatny krok. Przed wybraniem **Return control** zakończ lub wyczyść
+   formularze. Po zwrocie agent może np. otworzyć statystyki i wyłączyć odnowienie,
+   jeśli było to częścią zlecenia. Przy kolejnym prywatnym kroku, takim jak wpisanie
+   kodu, w tym samym czacie może pojawić się następna karta przejęcia.
+3. Zamknięcie podglądu lub utrata połączenia pozostawia narzędzia Browser
+   wstrzymane. Otwórz ponownie tę samą kartę, aby zwrócić sterowanie i odpowiedzieć
+   na prośbę. Ręczne przejęcie i zwrot w podglądzie Browser wątku pozwalają
+   odblokować narzędzia bez odpowiedzi na kartę. Odrzucenie prośby również
+   nie zwalnia już przejętej przeglądarki.
+
+### Zakres izolacji
+
+Nowe zlecenie z `required_agent_tool="browser"` wymaga workera podłączonego
+do tego gatewaya, włączonego Browser i Codex CLI (profil natywny lub CLIProxyAPI).
+O zgodności decyduje [kontrola izolacji](codex-adapter.md#izolacja-sesji-przeglądarki).
+Przy tworzeniu lub wznawianiu sesji, przed logowaniem, worker sprawdza zestaw
+narzędzi w próbnej turze tego samego procesu Codexa. Jednorazowy lokalny serwer
+odbiera żądanie bez treści rozmowy. Próba nie wymaga odpowiedzi modelu.
+Przed każdą turą worker sprawdza konfigurację, katalog modeli i oba serwery MCP.
+Jeśli nie może potwierdzić izolacji, zatrzymuje zadanie.
+W razie niepowodzenia instrukcja bota wymaga zgłoszenia przyczyny właścicielowi
+i zabrania ponawiania zadania przez zwykły wątek, Desktop lub powłokę.
+
+Gateway zapisuje ten tryb przy tworzeniu wątku. Przy kolejnych turach nadal
+wymaga obsługi izolacji i przejęcia przez workera. Brak obsługi, brak dostępu
+do Browser lub utrata historii sesji zatrzymuje pracę. Wątek przyjmuje tekst
+i zachowuje wybrany model, instancję oraz identyfikator natywnej sesji Codexa.
+
+Worker uruchamia osobny proces Codexa z prywatnym katalogiem roboczym i
+`CODEX_HOME`. Model ma do dyspozycji nawigację HTTP(S), odczyt strony i obsługę
+formularza w przeglądarce wątku, `ask_user` do przekazania sterowania
+i tekstowy raport `message_delegating_bot`. Nie otrzymuje narzędzi do pracy
+z plikami, wykonywania kodu, Desktop, Device, konektorów, sekretów ani delegacji.
+Gateway i worker sprawdzają także argumenty, w tym sesję przeglądarki. Codex
+pokazuje trzy standardowe funkcje obsługi zasobów MCP. Oba dopuszczone serwery
+MCP nie udostępniają zasobów ani szablonów, co worker sprawdza przed turą.
+
+Ograniczenia dotyczą narzędzi tej sesji w oficjalnym CLI. Nie izolują komputera,
+sieci, innych procesów ani zwykłych wątków. Przejęcie przeglądarki w zwykłym
+wątku nie zmienia jego uprawnień. Po zwrocie narzędzia Browser udostępniają
+[filtrowany tekst i ograniczone działania](automation-tools.md#przejęcie-przeglądarki-przez-właściciela)
+na widocznych elementach tej samej witryny.
+Nie każda informacja widoczna na stronie jest rozpoznawalna jako poufna.
+
+### Przekazanie sterowania i raport
+
+Wątek zgłasza prośbę przez `ask_user` z `browser_handoff=true` i `wait=false`.
+Podaje krótki cel bez adresu URL, danych karty ani prywatnych pól. Gateway
+sprawdza źródło delegacji, zakres projektu i odbiorców tury. Do prywatnego
+czatu trafia jedno zdarzenie powiązane z pierwotną turą bota, także gdy obserwacja
+wyniku wątku już się zakończyła. Gateway pomija tę prośbę w `read_thread`
+bota i w regułach `thread.needs_input`. Blokuje też odpowiedź oraz odrzucenie
+przez `answer_interaction`.
+
+Dopiero potwierdzony zwrot na karcie wznawia zadanie w bieżącej lub nowej turze.
+Sam zwrot nie potwierdza płatności ani nie upoważnia do działania. Agent powinien
+sprawdzić wynik u sprzedawcy, bez ponawiania niepewnej operacji, i przekazać
+ustalenia przez `message_delegating_bot`. Zakończenie tury podczas oczekiwania
+na właściciela nie wysyła automatycznego raportu końcowego. Po odrzuceniu
+agent może zgłosić tę decyzję botowi w wiadomości tekstowej. Odrzucenie
+nie daje podstawy do kolejnego przejęcia ani przekazania plików.
+
+Gdy zwrot otwiera nową turę wątku, gateway wiąże jej raport z kartą,
+potwierdzeniem właściciela, delegacją i konkretną rozmową bota. Sprawdza
+ponownie dostęp do projektu i obu modułów. Dzięki temu bot może połączyć
+wynik z poprawkami przekazanymi w czacie podczas przejęcia. Na czas tego
+raportu Canopy wyłącza narzędzia bota i wyszukiwanie w sieci. Jeśli zabraknie
+powiązania z kartą lub dostępu do projektu, raport nie uzyska kontekstu
+prywatnej rozmowy.
+
+## Sejf osobisty
+
+W prywatnym czacie z lokalnym botem otwórz **Bot actions → Manage personal vault**
+w webie lub Desktopie albo **Bot details → Manage vault** na telefonie. Wpisy
+należą do właściciela. W tym samym miejscu możesz sprawdzić, które boty mają
+dostęp, cofnąć uprawnienie albo usunąć wpis wraz z uprawnieniami.
+
+1. Opisz zadanie. Bot może sprawdzić swoje uprawnienia przez `list_vault_grants`.
+   Jeżeli ich brakuje, `request_vault_access` pokazuje kartę z nazwą bota, witryną,
+   celem i polami. Wybierz pasujący wpis albo dodaj go w formularzu. Nie wklejaj
+   hasła ani klucza API do rozmowy.
+2. Zgoda obejmuje wskazanego bota, wpis, dokładny adres HTTPS (wraz z portem),
+   czynność i pola. Obowiązuje do odwołania. Inny bot, dodatkowe pola lub inna
+   witryna wymagają osobnego dostępu. Dotyczy to także trybu **Full access**.
+3. Po decyzji gateway zapisuje kontynuację w tej samej transakcji. Powtórne
+   kliknięcie nie wywoła drugiej odpowiedzi. Gateway sprawdza aktualność prośby
+   przy decyzji i pobraniu z kolejki. Prośba wygasa po 30 minutach. **Stop**,
+   archiwizacja, zmiana planu lub niepewność zatrzymują automatyczny powrót.
+   Bot porównuje nową wiadomość z każdą wcześniejszą kartą przez
+   `review_pending_requests`. Jeśli wszystkie późniejsze wiadomości dotyczą
+   niezależnych spraw, karta może pozostać aktualna. Wyjątkiem jest płatność.
+   Ocena związku tematów zależy częściowo od modelu.
+4. [Wznowienie sesji](bots-harness.md#wznowienie-sesji) zachowuje wcześniejsze
+   ustalenia. Bot może odczytać dozwolone statystyki lub rozpocząć jedno zlecone
+   zadanie w przeglądarce z przyznanym loginem albo profilem. Sama prośba o zapisanie dostępu
+   nie zleca logowania. Odmowa lub zgłoszenie płatności nie otwierają innych wpisów.
+   **Sign-in allowed** potwierdza zapisanie zgody. Jeżeli Canopy nie może wznowić
+   rozmowy, wyślij w tym czacie nową wiadomość z nazwą zadania i prośbą o użycie
+   zapisanej zgody. Nie podawaj ponownie danych logowania.
+5. Gdy zmienisz zdanie, wskaż zadanie do zatrzymania. Bot używa `cancel_delegation`
+   z identyfikatorem wątku i tury. Oczekująca karta może zostać anulowana.
+   Wysłanie żądania przerwania do workera nie potwierdza jeszcze zatrzymania.
+   Wcześniejsze operacje pozostają w mocy. Przejęta przeglądarka pozostaje pod Twoją kontrolą.
+
+| Zadanie | Co wykonuje Canopy |
+|---|---|
+| Odczyt statystyk Plausible | Przy włączonym dostępie do sieci gateway pobiera przez API liczbę odwiedzających i odsłon za 7 lub 30 dni. Bot otrzymuje liczby i okres. Dostęp dotyczy jednej domeny podanej w polu **Site ID**. |
+| Logowanie | Nowa zgoda obejmuje wskazanego workera. Przy standardowym formularzu HTTPS bot może zalogować się i później użyć tej samej sesji. Złożone formularze, dodatkowe kody i CAPTCHA wymagają [przejęcia przeglądarki](#przejęcie-przeglądarki-wątku). Starszą zgodę na sam zapis trzeba cofnąć i przyznać dostęp ponownie. |
+| Adres dostawy lub dane do faktury | Po osobnej zgodzie na wybranym workerze Canopy wpisuje udostępnione pola profilu osoby lub firmy do jednoznacznego formularza HTTPS. Przejmij przeglądarkę, sprawdź i wyślij formularz. Starszą zgodę na sam zapis trzeba cofnąć i przyznać dostęp ponownie. |
+| Płatność | Bot używa `request_payment` tylko wtedy, gdy sprawdził, że publiczny link działa także w innej przeglądarce bez bieżącej sesji i jej plików cookie. Dla koszyka zależnego od sesji stosuje [przejęcie przeglądarki](#przejęcie-przeglądarki-wątku). `request_payment` tworzy kartę z odbiorcą, zamówieniem, kwotą, walutą, metodą, warunkami i adresem. Porównaj je z ofertą sprzedawcy. Jeśli się zgadzają, zapłać u sprzedawcy lub w banku. **Report payment** przekazuje botowi Twoją deklarację. Canopy nie sprawdza rozliczenia w banku. |
+
+**History** w sejfie pokazuje także użycie danych innych botów właściciela.
+Filtry obejmują wczytane strony. Udostępnienie danych przeglądarce pozostawia ślad
+nawet po usunięciu wpisu. Samo udostępnienie nie potwierdza wysłania formularza.
+
+Po restarcie workera, utracie Chrome lub wykryciu wygaśnięcia sesji bot może
+[odzyskać logowanie](worker-config.md) w tym samym wątku. Najpierw sprawdza aktualny
+stan. Jeśli właściciel przejął kontrolę albo wynik poprzedniej akcji jest niepewny,
+potrzeba sprawdzenia przez właściciela. Kilka prób logowania mogłoby zablokować konto.
+
+Żeby sprawdzić płatność lub rezerwację u usługodawcy, podaj w prywatnej wiadomości
+nazwę [zgodnego konektora](secrets.md#potwierdzenia-płatności-i-rezerwacji-przez-konektor)
+w cudzysłowie albo jego identyfikator oraz publiczny numer sprawy. Po zgłoszeniu
+płatności bot może odczytać wynik z tego konta. Brak wyniku nie upoważnia do ponowienia.
+
+Dla [konektorów](connectors.md) z obsługą operacji masowych bot może sprawdzić zakres
+zmian przed wykonaniem. Dodatkowe zmiany wymagają decyzji także przy **Full access**.
+Aby wznowić pracę, wskaż istniejące zadanie. Bot pobierze stan każdej pozycji,
+pominie sukcesy i sprawdzi u usługodawcy pozycje o niepewnym wyniku.
+
+Karta płatności nie obciąża rachunku. Każda płatność wymaga osobnej decyzji.
+Zmiana oferty w tej samej turze wygasza wcześniejszą kartę. Odrzucenie płatności
+zachowuje stałe uprawnienia. Canopy nie przechowuje pełnego numeru karty ani
+kodu zabezpieczającego w sejfie. [Ochrona wartości i granice dostępu](secrets.md#sejf-osobisty-botów)
+
 ## Reakcje w prywatnym czacie
 
 Właściciel może dodać do zapisanej wiadomości bota dowolne z sześciu emoji
@@ -595,6 +907,144 @@ Jeśli trwa prywatna tura obsługująca steer, gateway próbuje dostarczyć powi
 w jej trakcie. W pozostałych przypadkach bot otrzymuje je w osobnej turze z kolejki.
 Taka tura nie publikuje odpowiedzi w czacie. Zmiana reakcji przez bota aktualizuje
 wiadomość właściciela bez uruchamiania kolejnej tury.
+
+## Rozmowa głosowa z botem Codex
+
+Menu [**Choose voice**](ui-api.md#tryb-głosowy) przy mikrofonie pojawia się dla
+instancji Codex CLI od 0.164 do 0.173. Wybór jest wspólny dla botów Codex i wątków
+Codexa na tym urządzeniu. Przy nowszej lub nieznanej wersji CLI bot używa
+głosu domyślnego. Na telefonie przycisk mikrofonu otwiera wybór głosu, jeśli
+bot go obsługuje. Wybierz głos i naciśnij **Start voice mode**. Przy głosie
+domyślnym bez menu przycisk mikrofonu bezpośrednio rozpoczyna połączenie.
+Wyjście z czatu lub przeniesienie aplikacji do tła kończy rozmowę.
+
+Połączenie można rozpocząć, gdy bot jest wolny. Gateway sprawdza właściciela,
+stan modułu Bots, konfigurację bota i dostępność jego instancji Codexa na
+workerze z `codex_voice_v1`. Przy wyborze automatycznym obowiązują te same
+preferencje co w czacie tekstowym. Po potwierdzeniu gotowości przez workera
+gateway zapisuje wejście **Voice call** i kolejkuje jedną turę właściciela na
+cały czas połączenia. Bot korzysta z historii, pamięci, narzędzi i reguł zgód
+prywatnego czatu. Wiadomości tekstowe wysłane podczas połączenia czekają
+w kolejce na swoją turę. Grupy i komunikatory nie mogą inicjować prywatnych połączeń.
+
+Gateway zapisuje ukończone wypowiedzi właściciela i bota jako osobne wiadomości
+w historii. Powtórzenie zdarzenia `bot_voice_transcript` z dziennika workera
+nie powiela wiadomości. W trwałym poleceniu `RunBotTurn` połączenie wskazuje
+wyłącznie `voice_session_id`. Dane negocjacji WebRTC przechodzą osobnym,
+nietrwałym kanałem.
+
+Po rozłączeniu gateway od razu blokuje start polecenia i czeka krótko na
+ostatnie wypowiedzi i wynik tury. Po restarcie zamyka osieroconą turę przy
+przejęciu jej dzierżawy. Zachowuje odebrane wypowiedzi i zwalnia kolejkę.
+Kolejne połączenie wymaga nowego wywołania przez właściciela.
+
+## Kanał głosowy Discorda
+
+1. Zainstaluj bota na serwerze Discorda i połącz konto **Discord Bot** w **Connectors → Messaging**.
+   Włącz **Message Content Intent**. Bot potrzebuje **View Channel**, **Connect** i **Speak**
+   na zwykłym kanale głosowym. Sprawdź też uprawnienia samego kanału prywatnego.
+2. W ustawieniach bota Codex otwórz **Messengers → Discord voice**. Wybierz **Link Discord user**.
+   Skopiuj jednorazowe polecenie i w ciągu pięciu minut wyślij je w prywatnej wiadomości
+   do właściwego bota Discorda. Jeśli Discord blokuje wiadomości prywatne, sprawdź ustawienia
+   prywatności wspólnego serwera. Nie publikuj polecenia na kanale.
+3. Sprawdź nazwę użytkownika w Canopy. Wybierz **Confirm link** tylko dla własnego konta.
+   **Start over** unieważnia poprzednią próbę. Powiązanie dotyczy wszystkich botów Canopy
+   używających tego samego konta Discord Bot. **Unlink** usuwa je i kończy aktywną rozmowę.
+4. Wejdź na kanał głosowy. Poinformuj wszystkich, że osoby na kanale słyszą
+   odpowiedzi bota i że Codex przetwarza głos i nazwę każdej osoby, która włączy
+   udostępnianie. Zaproszenie bota włącza udostępnianie Twojego głosu na czas rozmowy.
+   Możesz go zaprosić na kilka sposobów.
+   - Na Discordzie użyj `/join-channel`. Na serwerze bot szuka Cię tylko na tym serwerze.
+     W razie potrzeby wpisz nazwę bota Canopy w opcji `bot`. Odpowiedź widzisz tylko Ty.
+   - Napisz do bota „Dołącz do mnie na Discordzie” w prywatnym czacie Canopy
+     na komputerze bota lub w DM na Discordzie. Na kanale tekstowym Discorda
+     dodaj wzmiankę o bocie na początku albo końcu prośby. Bot odpowie w DM.
+   - W ustawieniach bota w Canopy sprawdź nazwę serwera i kanału. Przy kilku
+     kanałach wybierz jeden i naciśnij **Join my channel**.
+5. Każdy inny uczestnik może wysłać `canopy voice on` na czacie tego kanału głosowego
+   lub w prywatnej wiadomości do bota w czasie rozmowy. Wysłanie `canopy voice off`
+   zatrzymuje udostępnianie. Wyjście z kanału także cofa zgodę. Po powrocie lub przy
+   kolejnej rozmowie trzeba ponownie ją wyrazić. Liczą się nowe wiadomości od użytkowników.
+   Edycje, boty i webhooki nie mogą wyrazić zgody. Polecenia nie uruchamiają tury tekstowej.
+6. Właściciel kończy rozmowę przyciskiem **Leave channel**, poleceniem `canopy voice off`
+   albo wyjściem z kanału. Możesz zamknąć ustawienia lub kartę przeglądarki.
+   Po ponownym otwarciu panel pokazuje też połączenie rozpoczęte na Discordzie.
+   Gateway i worker muszą działać przez całą rozmowę.
+
+Gateway rejestruje globalne polecenie `/join-channel` po nawiązaniu nowej sesji Discorda.
+Aktualizuje polecenie o tej nazwie, pozostałe pozostawia bez zmian. Jeśli polecenia
+nie widać, sprawdź zakres `applications.commands` i uprawnienie **Use Application Commands**.
+Gdy polecenie nie wskazuje bota, gateway wybiera jedynego bota Codex. Przy kilku
+wybiera jedynego z trasą na tym koncie. Jeśli nadal nie ma jednoznacznego wyboru,
+poprosi o nazwę. Przy kilku możliwych kanałach lub kontach Discord Bot wybierz
+konkretne połączenie w ustawieniach.
+
+Gateway rozpoznaje samodzielne prośby po polsku (także bez polskich znaków)
+i po angielsku, np. „Join me on Discord”. W Canopy obsługuje je bez wywoływania
+modelu tekstowego. Zapisuje prośbę i wynik w czacie. Powtórzenie tego samego
+`client_request_id` nie ponawia połączenia. Cytaty, załączniki, przekazane wiadomości,
+edycje i polecenia z historii nie dają zgody. Na Discordzie gateway przyjmuje
+tylko świeże zaproszenia od powiązanego użytkownika. Nie wysyła ich do kolejki
+tekstowej ani nie wykonuje ponownie po wznowieniu połączenia.
+
+Trasa wiadomości nie jest potrzebna. Aktualizacja zachowuje zapisane trasy, ale przed
+pierwszą rozmową trzeba powiązać własne konto. Ani dodanie autora do trasy, ani obecność
+na kanale nie oznacza zgody na głos. Udostępnienie głosu nie daje prawa do wysyłania
+wiadomości do bota ani do korzystania z jego projektów.
+
+Opcja wymaga dostępnego workera z obsługą głosu na Discordzie, włączonej instancji
+Codexa i CLI od 0.177.4. Codex sprawdza dostęp do Realtime podczas łączenia.
+Model bota obsługuje zaplecze rozmowy, a model głosowy dobiera Codex. Obsługa plików
+audio w katalogu modeli nie określa dostępności Realtime. Canopy nie wymaga osobnego
+klucza do transkrypcji ani syntezy. Obowiązują limity konta i ewentualne opłaty
+dostawcy lub skonfigurowanego proxy.
+
+Gateway potrzebuje ruchu UDP w obie strony i publicznego adresu IPv4 usługi WebRTC.
+Discord przydziela host serwera głosowego, czasem także port i ścieżkę.
+Gateway sprawdza nazwę hosta i port przed otwarciem WebSocketu. Dla subdomen
+`discord.media` dopuszcza też jeden segment ścieżki złożony z 1–20 cyfr
+i przekazuje go bez zmian do biblioteki głosowej. Przy przejściowym
+`endpoint: null` gateway odłącza poprzedni transport i czeka na przydział nowego.
+Obsługuje DAVE z transportem AES-GCM lub XChaCha20-Poly1305. Przed uzyskaniem
+kluczy nie przekazuje dźwięku. Nie przechodzi na płatne API mowy.
+
+Gateway obsługuje jedną rozmowę na konto Discord Bot. Wejście innych osób
+nie kończy rozmowy. Przeniesienie bota lub utrata sesji kończy połączenie.
+Co 4 s gateway sprawdza powiązanie właściciela, konto, konfigurację bota i workera.
+Po rozłączeniu trzeba ponownie uruchomić rozmowę.
+
+Bot zna swoją nazwę, serwer i kanał. Gateway przekazuje Codexowi wyłącznie nazwy
+i tymczasowe oznaczenia osób udostępniających głos (do 20 w zestawieniu).
+Miksuje maksymalnie osiem osób mówiących jednocześnie. Przy wycofaniu zgody
+usuwa oczekujące pakiety i stan dekodera tej osoby. Dane już przekazane podczas
+udostępniania mogą pozostawać w kontekście do końca rozmowy. Przy opóźnieniu lub
+nakładaniu głosów model może pomylić autorów. Głos nie potwierdza tożsamości ani
+zgody na działanie. [Osobna sesja Codexa](bots-harness.md#rozmowa-głosowa) nie
+dostaje prywatnej historii, instrukcji ani narzędzi bota. Canopy nie utrwala
+nagrania ani transkryptu tej rozmowy.
+
+#### Diagnostyka połączenia
+
+Sprawdź log gatewaya obsługującego konto Discord Bot. Wpisy `discord-voice:`
+podają etap, uzgodniony tryb transportu i miejsce błędu lub przekroczenia czasu.
+Nie zawierają adresów, kluczy, tokenów, danych uczestników ani próbek audio.
+
+| Etap | Co sprawdzić |
+|---|---|
+| `offer`, `codex`, `webrtc` | Przygotowanie i zestawienie połączenia głosowego z Codexem |
+| `codecs`, `send` | Wersję gatewaya i połączenie z kontem bota |
+| `join`, `state`, `moved` | Potwierdzenie obecności bota, uprawnienia i limit osób na kanale |
+| `server`, `endpoint` | Przydział i poprawność adresu serwera głosowego |
+| `websocket`, `identify` | Dostęp gatewaya do serwera i potwierdzenie sesji |
+| `udp`, `protocol`, `cipher` | Ruch UDP, wybór transportu i szyfrowania |
+| `dave`, `audio` | Zestawienie kluczy grupy i utrzymanie szyfrowanej rozmowy |
+
+Wpis `failed=endpoint` oznacza odrzucenie danych z `VOICE_SERVER_UPDATE`
+przed otwarciem WebSocketu dla tego przydziału. Pole `reason` wskazuje
+niezgodność serwera Discorda (`guild`), brak lub niewłaściwy typ pola adresu
+(`format`), brak prawidłowego pola tokenu (`credential`) albo odrzucenie
+hosta, portu lub ścieżki (`host`, `port`, `route`). Starszy wpis bez
+`reason` nie pozwala rozróżnić tych przyczyn.
 
 ## Kolejne wiadomości w prywatnym czacie
 
@@ -630,16 +1080,39 @@ Kolejka bota obsługuje tury po kolei także wtedy, gdy wiadomości nadejdą
 jednocześnie. Bot ma kontekst wcześniejszych wypowiedzi z tych miejsc. Uczestnik
 komunikatora widzi wiadomości wysłane do rozmowy, do której ma dostęp.
 
-W web, desktop i na telefonie wpis z komunikatora jest domyślnie zwinięty do jednego
-obramowanego wiersza: ikona komunikatora, autor (przy wysłanej odpowiedzi
-„Sent to Telegram”) i pierwszy wiersz treści, a bez tekstu liczba załączników
-lub linków. Kliknięcie lub dotknięcie rozwija wpis. Rozwinięty ma nagłówek np. „From Telegram”
-lub „Sent to Telegram”. Kanał, wątek i inne zapisane szczegóły mieszczą się
-pod nim, a załączniki są w tym samym obramowaniu co treść. Wyszukiwanie
-w przeglądarce rozwija pasujący wpis, a stan rozwinięcia przetrwa przewinięcie
-osi.
-Treść przychodząca i wychodząca używa tej samej typografii.
-Prywatne powiadomienie wysłane do właściciela w Canopy nadal ma formę dymku.
+W webie, Desktopie, na iOS i Androidzie przychodzący wpis z komunikatora
+pokazuje ikonę, autora i początek treści. Po rozwinięciu widać źródło,
+np. „From Telegram”, oraz nadawcę, konto i kanał, np. „Ana Ruiz · Studio · #general”.
+Prywatna rozmowa ma oznaczenie „Direct message”. Jeśli brakuje nazwy osoby
+lub kanału, pozostaje odpowiedni identyfikator.
+
+Kolejne potwierdzone wysyłki do tego samego miejsca mają jeden nagłówek
+z ikoną, nazwą komunikatora, kontem i datą, np. „Sent to Slack as Canopy”.
+Grupę kończy zmiana dnia według zegara urządzenia, konta, kanału, odbiorcy
+lub wątku, inny wpis w rozmowie albo granica nieprzeczytanych wiadomości.
+Dłuższa przerwa w tym samym dniu nie rozdziela grupy. Każda publikacja
+ma własny wiersz z początkiem treści i godziną wysyłki. Przy nagłówku wersji
+podgląd pomija końcową datę z godziną i strefą czasową. Przy wysyłce bez
+tekstu podaje liczbę załączników lub linków.
+
+Kliknięcie lub dotknięcie wiersza odsłania pełną treść, konto, miejsce
+dostarczenia i załączniki. **Allowed by rule** rozwija nazwę reguły
+z odnośnikiem do jej ustawień. Wpis o automatycznej zgodzie przechodzi
+do szczegółów tylko po [powiązaniu z konkretną wysyłką](ui-api.md#aktywność-w-rozmowie).
+Oczekujące prośby i błędy są widoczne osobno. Przy braku potwierdzenia celu
+klient pozostawia osobną kartę wiadomości i dotychczasowy wpis o zgodzie.
+Wyszukiwanie w przeglądarce rozwija pasujący wpis. Stan rozwinięcia
+wiadomości przetrwa przewinięcie listy. Prywatne powiadomienie wysłane
+do właściciela w Canopy nadal ma formę dymku.
+
+Telegram przekazuje tytuł czatu i nazwę autora. Discord podaje pseudonim na serwerze,
+nazwę wyświetlaną lub login oraz nazwę kanału nadrzędnego dla wątków. Po zapisaniu
+wiadomości ze Slacka gateway odczytuje profil i nazwę kanału w tle przez
+`users.info` i `conversations.info`. Wymaga to odpowiednio `users:read` oraz
+`channels:read` lub `groups:read`. Brak tych uprawnień nie wstrzymuje odbioru.
+Gateway zapisuje [nazwy lokalnie](data-model.md). Po ponownym odczycie historii
+może je pokazać także przy starszych wiadomościach z tego samego kanału.
+Uprawnienia i adresy odpowiedzi nadal wynikają z identyfikatorów.
 
 Na wiadomość z aplikacji bot odpowiada w Canopy. Przy trasie `reply`
 odpowiada w źródłowym kanale, wątku lub DM komunikatora. Przy trasie `notify`
@@ -690,13 +1163,83 @@ autor wiadomości w komunikatorze może poprosić bota o działanie w przyznanym
 zakresie. Właściciel zarządza kontami, ustawieniami i nasłuchiwaniem w Canopy oraz wybiera zakres działań dostępny dla rozmówców danego bota.
 Gateway osobno sprawdza prawo do odczytu notatek i użycia plików.
 
+### Edycja wiadomości i postęp pracy
+
+Gdy bot ma pokazywać postęp, wywołuje `post_slack_message`, `post_telegram_message`
+lub `post_discord_message` z nagłówkiem w `message` i listą w `tasks`. Samo rozpoczęcie
+pracy nie publikuje statusu. Poniższy przykład dotyczy Slacka.
+
+```json
+{
+  "account_id": "43ad76ec-99a2-4257-8fd2-f3b7c8eeb40d",
+  "channel": "CTEAM",
+  "message": "Sprawdzam",
+  "tasks": ["Odtworzyć błąd", "Sprawdzić poprawkę"]
+}
+```
+
+Nagłówek i każda z 1–20 pozycji zajmują po jednym wierszu do 200 znaków.
+Cały wpis musi zmieścić się w limicie komunikatora. Po potwierdzeniu bot dostaje
+`message_id` i `version` równą 1. Do `edit_slack_message`, `edit_telegram_message`
+lub `edit_discord_message` przekazuje ten sam adres, identyfikator wpisu, ostatnią
+wersję i tylko zmienione pozycje. Numeracja zaczyna się od 1.
+
+```json
+{
+  "account_id": "43ad76ec-99a2-4257-8fd2-f3b7c8eeb40d",
+  "channel": "CTEAM",
+  "message_id": "1700000000.000012",
+  "expected_version": 1,
+  "updates": [{"item": 1, "status": "completed"}, {"item": 2, "status": "in_progress"}]
+}
+```
+
+Gateway składa wiadomość z zapisanej treści, oblicza licznik i edytuje ten sam wpis.
+Po tej zmianie zwraca wersję 2. W rozmowie pozostaje jeden wpis z aktualnym stanem zadań.
+
+```text
+Sprawdzam · 1/2
+✅ Odtworzyć błąd
+⏳ Sprawdzić poprawkę
+```
+
+Pozycja może czekać (`pending`), być w toku (`in_progress`), zakończona
+(`completed`) lub zablokowana (`blocked`). W poście z listą można zmieniać
+wyłącznie stany pozycji. Bot wysyła wynik w nowej wiadomości. W trasie `reply`
+gateway dostarcza odpowiedź końcową nawet wtedy, gdy jest identyczna z nagłówkiem listy.
+
+W zwykłym poście tekstowym bot może na przykład przesunąć termin z piątku na środę.
+Zamiast `updates` podaje wtedy pola `"find": "w piątek"` i `"replace": "w środę"`.
+Szukany fragment musi wystąpić dokładnie raz.
+Edycja obejmuje własne potwierdzone posty z tej rozmowy, wysłane tym samym
+narzędziem publikacji. Właściciel może też prywatnie zlecić botowi korektę
+jego ogłoszenia z rutyny. Poza zakresem są posty z plikami, automatyczne
+odpowiedzi końcowe i jednorazowe odpowiedzi z prywatnego raportu do wątku Slacka.
+
+Zgoda na publikowanie nie obejmuje edycji. Karta pokazuje proponowaną treść.
+Przy aktualizacji listy **Always allow** pozwala zezwolić wyłącznie na zmiany
+stanów zadań albo na wszystkie edycje własnych postów tego bota na danym koncie
+i kanale. Bez pasującej reguły bot potrzebuje zgody na każdą zmianę,
+chyba że ma **Full access**. Gateway sprawdza aktualny dostęp i [wersję wpisu](data-model.md#edycja-postów-w-komunikatorach).
+Po utracie potwierdzenia blokuje kolejne zmiany tego wpisu. Sprawdź wtedy rozmowę
+w komunikatorze. Wersja uwzględnia tylko edycje wykonane przez Canopy.
+
 ### Odbiór i kolejka wiadomości
 
-Status gałęzi rozwojowej (2026-12-01). Podczas sprawdzania kolejki komunikatorów gateway odczytuje z indeksów SQLite rozmowy z buforem wiadomości i próby przekazania wiadomości do trwającej tury. Gdy taka tura już się zakończyła bez potwierdzenia odbioru, rozmowa kwalifikuje się do odzyskania wiadomości. W obu przypadkach gateway sprawdza właściciela, konto i trasę przed dostarczeniem.
+Przy aktywnych kontach co 250 ms gateway jednym zapytaniem sprawdza rozmowy z buforem wiadomości,
+niepotwierdzone próby przekazania wiadomości do zakończonych tur i konta
+z odpowiedziami gotowymi do wysłania. Limit 100 rozmów w przebiegu nie obejmuje
+wysyłki odpowiedzi. Gateway budzi kolejkę botów tylko wtedy, gdy zapisał nową turę.
+Aktualizacje trwających tur przekazuje bezpośrednio do workera.
+
+Po nawiązaniu połączenia i przy odświeżaniu kont (co 5 s lub po zmianie ustawień)
+gateway sprawdza również wysyłki przerwane w poprzedniej sesji. Dzięki temu
+odzyskuje ich stan także przy pustej kolejce odpowiedzi. Przed dostarczeniem
+ponownie sprawdza właściciela, konto i trasę.
 
 Konta komunikatorów mają dostawcę `slack`, `telegram` albo `discord`. Adapter dostawcy
 (`apps/gateway/src/messengers/provider.ts`) sprawdza konto, odbiera wiadomości
-i wysyła jedną odpowiedź bez ponawiania zapisu. Trasy, rozmowy, bufor, outbox
+i wysyła odpowiedź. O ponowieniu decyduje kolejka w gatewayu. Trasy, rozmowy, bufor, outbox
 i zgody są wspólne. Identyfikatory kanałów i użytkowników są natywne dla dostawcy;
 rozmowa zapisuje, czy jest wiadomością prywatną (`direct`).
 
@@ -705,8 +1248,8 @@ instalacja w workspace ma wiele tras do botów. Można użyć niezależnej aplik
 z tokenem bota lub aplikacji Slack User z osobną zgodą OAuth bota. Gateway
 odnawia rotowane tokeny współdzielonej aplikacji. App-level token, bot token i refresh token są
 szyfrowane; listy, protobuf, worker i model ich nie otrzymują. Gateway weryfikuje
-zgodność aplikacji i workspace przed odbiorem. Konsument konta utrzymuje odnawiany
-lease w PostgreSQL; nowy token lease odcina poprzedni proces także po restarcie.
+zgodność aplikacji i workspace przed odbiorem. Gateway odnawia dzierżawę konta
+w bazie. Nowy token dzierżawy odcina poprzedni proces także po restarcie.
 Wyłączenie lub usunięcie powiązanego connectora albo zmiana client ID blokują
 źródło także dla aktywnej tury i outboxa. Szczegóły konfiguracji i odnawiania:
 [connectors.md](connectors.md#slack-jako-komunikator-bota).
@@ -729,12 +1272,30 @@ w kanale otwiera kolejny wątek na Slacku. Gateway osobno adresuje odpowiedzi
 w kanale głównym, jego wątkach i wiadomościach prywatnych. Otwarcie kontekstu
 trwa 5 minut od ostatniej przyjętej wiadomości oraz przez czas aktywnej tury.
 
+Gateway porządkuje wiadomości czekające w buforze Slacka według znacznika
+`ts` oryginalnej wiadomości. W tej kolejności przekazuje je botowi i zapisuje
+w historii czatu właściciela.
+Przy obserwacji kanału z odpowiedziami w wątkach gateway wybiera najstarszą
+oczekującą wiadomość spośród rozmów rozpoczętych w kanale głównym. Dołącza
+do niej kolejne wiadomości tylko do chwili zmiany wątku odpowiedzi.
+Jeśli między wypowiedziami jednej osoby odezwie się druga, bot dostanie
+trzy osobne partie. Gdy środkowa czeka na upływ minutowego limitu, ostatnia
+też czeka. Inne kanały mają niezależne bufory. Gateway nie zmienia kolejności
+już przekazanych partii po spóźnionym zdarzeniu ze Slacka.
+[Wspólny kontekst kanału](#wspólny-kontekst-kanału-slack) może zawierać
+wiadomości, które wciąż czekają w buforze.
+
 Wiadomości, autorzy, identyfikatory i kolejność odbioru są trwałe. Gateway usuwa
 duplikaty zarówno po identyfikatorze zdarzenia, jak i po wiadomości w rozmowie
 (`message` i `app_mention` mogą opisywać tę samą wiadomość). Zegar odbioru gatewaya,
 a nie czas klienta Slack, steruje buforem: rozmowa czeka 3 s ciszy, najwyżej 10 s;
 obserwator 10 s ciszy, najwyżej 30 s. Obserwacja rozpoczyna nowe tury nie częściej
-niż co 60 s; ten limit nie opóźnia uzupełniania już aktywnej tury tej samej rozmowy.
+niż co 60 s w danej rozmowie. Limit nie opóźnia uzupełniania aktywnej tury
+tej samej rozmowy. W obserwowanych rozmowach rozpoczętych w kanale głównym
+gateway czeka na potwierdzenie aktualizacji, zanim przekaże dalsze wiadomości.
+Jeśli w kolejce jest już tura dla innego wątku tej samej grupy rozmów,
+późniejsza wiadomość poczeka na osobną turę.
+
 Partia zawiera najwyżej 40 fragmentów i 32 kB wejścia. Długie wiadomości dzielą się
 na oznaczone części; pełna treść pozostaje w bazie, a dalsze części trafiają do
 kolejnych partii. Edycje aktualizują wyłącznie nieprzetworzone wiadomości z zachowaniem
@@ -799,12 +1360,28 @@ które weszły do tury. Cofnięcie dostępu, gdy odpowiedź czekała w kolejce,
 zatrzymuje jej wysyłkę. Nadawca zajmuje z kolejki konta jedną odpowiedź naraz,
 dopiero gdy przychodzi jej kolej. Oznacza wpis jako wysyłany przed rozpoczęciem
 żądania i zwalnia blokady przed oczekiwaniem na wynik. Potwierdzony błąd
-przejściowy może odroczyć wysyłkę.
+przejściowy może odroczyć wysyłkę. Przy limicie liczby żądań Slacka gateway
+uwzględnia `Retry-After` niezależnie od decyzji bota.
+
+Na trasie Slack z `delivery=reply` bot może przed zakończeniem tury wywołać
+`plan_slack_reply_retry` z opóźnieniem `delay_minutes` od 1 do 60 minut.
+Ma to sens, gdy dostęp może wkrótce wrócić i odpowiedź nadal będzie przydatna.
+Tylko jawna odmowa dostępu do kanału (`not_in_channel`, `no_permission`,
+`restricted_action`) uruchamia ten plan. Gateway odlicza czas od odmowy
+i powiadamia właściciela o terminie próby. W tej samej transakcji zapisuje
+termin przy oryginalnej odpowiedzi i odnotowuje wykorzystanie planu.
+Po restarcie nadal obowiązuje ten sam termin. Gateway ponownie sprawdza
+uprawnienia i wysyła tę samą odpowiedź w to samo miejsce. Nie uruchamia kolejnej
+tury modelu ani nie tworzy osobnego przypomnienia. Druga odmowa kończy wysyłkę.
+Plan nie obejmuje bezpośrednich postów, zbyt długich wiadomości ani błędów
+formatowania. Przy takich błędach odpowiedzi właściciel dostaje wskazówkę,
+co poprawić.
+
 Nieznany wynik zapisu lub przerwany proces nie powoduje automatycznego wysłania
 kolejnej kopii. Po restarcie niepewna jest tylko odpowiedź przerwana w trakcie
 wysyłki; kolejne odpowiedzi z kolejki nowy proces wysyła normalnie. Właściciel
-otrzymuje jedną prywatną notkę o niepotwierdzonym dostarczeniu albo o jawnej
-odmowie dostawcy; pełna odpowiedź pozostaje w outboxie.
+otrzymuje prywatną notkę o niepotwierdzonym dostarczeniu albo o ostatecznej
+odmowie dostawcy. Pełna odpowiedź pozostaje w outboxie.
 Przy przenoszeniu bota na inny komputer konta, trasy i powiązane z nimi tury
 komunikatorów pozostają na komputerze źródłowym. W nowym domu trzeba ponownie
 podłączyć konta i przypisać trasy. [Kanały komunikatorów botów](linked-computers.md#kanały-komunikatorów-botów)
@@ -832,7 +1409,7 @@ zwykłe wiadomości w grupie, musi być jej administratorem albo mieć wyłączo
 prywatności przez BotFather. Po zmianie trybu prywatności dodaj bota ponownie
 do grupy. Telegram nie zgłasza botom usunięć wiadomości.
 
-Discord działa przez gateway WebSocket z intencjami Guilds, Guild Messages, Direct
+Discord działa przez gateway WebSocket z intencjami Guilds, Guild Voice States, Guild Messages, Direct
 Messages i Message Content. Gateway potwierdza sekwencję zdarzenia dopiero po jego
 zapisaniu. Po rozłączeniu wznawia sesję, a Discord powtarza niezapisane zdarzenia.
 Zdarzenia zapisuje po kolei, a ramki sterujące (heartbeat, jego potwierdzenie,
@@ -903,8 +1480,11 @@ załącznikach.
 Wspólny kontekst kanału oraz narzędzia
 `list_messenger_channels`, `list_messenger_channel_members` i `list_messenger_users`
 działają tylko dla Slacka. Pobieranie plików przez konektor Slack dotyczy
-tylko Slacka. Właściciel podaje ID czatów i użytkowników Telegrama i Discorda
-w trasie. Narzędzie pomijania odpowiedzi zachowuje nazwę
+tylko Slacka. Właściciel podaje ID czatów i użytkowników Telegrama w trasie.
+Dla Discorda w webie i Desktopie może wyszukiwać kanały i znane osoby po nazwie.
+Gateway korzysta ze stanu serwerów, uczestników głosu i autorów ostatnich wiadomości.
+Lista jest częściowa. **Enter IDs** pozwala dodać brakujące pozycje, a zapisane
+identyfikatory pozostają dostępne również poza listą. Narzędzie pomijania odpowiedzi zachowuje nazwę
 `skip_slack_reply` dla wszystkich dostawców.
 
 ### Odczyt wiadomości z Telegrama
@@ -1092,15 +1672,20 @@ uwzględnia zmianę; wcześniejsze wypowiedzi i zapisane handoffy zachowują swo
 
 ## Bezczynna kolejka
 
-Pętla gatewaya najpierw sprawdza jednym odczytem pracę właściciela. Gdy nie ma
-gotowej tury, oczekującego zakończenia wątku ani należnego przypomnienia/rutyny,
-nie otwiera transakcji dostarczenia i claim. Właściciel bez skonfigurowanych botów
-ma odczyt co najwyżej raz na 5 s. Dostarczenia agentów przez link zachowują rytm
-250 ms także bez lokalnych botów. Gdy właściciel ma bota, tani odczyt gotowości
-również działa co 250 ms, bez dodawania czasu zapytania do okresu: inny proces
-może zapisać turę lub zmienić termin rutyny bez lokalnej pobudki. Wysłanie wiadomości, retry, odpowiedź na kartę
-i zmiana konfiguracji budzą kolejkę od razu; pobudka podczas odczytu jest ponawiana.
-Ostateczną kwalifikację, blokady i idempotencję nadal sprawdzają trwałe transakcje.
+Gdy właściciel ma bota, gateway sprawdza kolejkę co 250 ms. Dzięki temu zauważa
+także turę dodaną przez inny proces lub zmianę terminu rutyny bez lokalnej pobudki.
+Bez lokalnych botów sprawdza kolejkę co 5 s. Dostarczenia przez łącza między
+komputerami zachowują rytm 250 ms. Utworzenie bota, wysłanie wiadomości, ponowienie
+próby, odpowiedź na kartę i zmiana konfiguracji budzą kolejkę od razu.
+Gateway ponawia pobudkę, która przyszła w trakcie odczytu.
+
+Wstępny odczyt wykrywa m.in. pytania w obserwowanych turach i prośby o przejęcie
+przeglądarki. Dopiero gdy znajdzie taki wpis, gateway sprawdza pochodzenie
+wiadomości i prawo bota do odbioru. Przy pustej kolejce pomija transakcje
+dostarczenia i przejęcia tury. Gdy gateway osiągnął limit równoległych tur,
+sama oczekująca tura nie uruchamia tych transakcji. Gateway nadal obsługuje
+terminy, wyniki obserwacji i zadania grup. Przed dostarczeniem sprawdza
+uprawnienia i wcześniejsze potwierdzenia pod blokadą w transakcji.
 
 ## Dostęp do sieci i izolowane pliki
 
@@ -1126,7 +1711,7 @@ Worker jawnie konfiguruje narzędzia dla każdej nowej i wznawianej sesji:
 Claude otrzymuje `WebSearch` i `WebFetch`, Codex natywne web search, Grok wyłącznie
 narzędzia wyszukiwania/pobierania rzeczywiście dostępne w przypiętym CLI.
 Transport MCP `search_tool` Groka sam w sobie nie oznacza dostępu do internetu.
-Wyłączenie Web access usuwa natywne narzędzia sieciowe i odczyt changelogów Canopy. Nie odbiera osobnych
+Wyłączenie Web access blokuje `use_browser`, natywne narzędzia sieciowe i odczyt changelogów Canopy. Nie odbiera osobnych
 grantów connectorów; ich dostęp i zgody nadal egzekwuje gateway.
 Handoff nie otrzymuje żadnych narzędzi, niezależnie od ustawień bota.
 Zmiana uprawnień unieważnia ukrytą sesję przed następną turą; aktywna tura
@@ -1210,8 +1795,8 @@ audyt i wynik narzędzia są atomowe i deduplikowane po call id; reconnect nie
 wysyła drugiej kopii. Zwykła polityka zgód pozostaje egzekwowana w gatewayu.
 
 Załącznik pojawia się jako wiadomość bota w web, desktop i mobile. Wspólny
-widok otwiera obsługiwane obrazy, odtwarza obsługiwane wideo i pokazuje ograniczony
-podgląd tekstu. Inne pliki są dostępne do pobrania. Odczyt z poziomu modelu
+widok otwiera obrazy, odtwarza obsługiwane nagrania audio i wideo oraz pokazuje
+ograniczony podgląd tekstu. Inne pliki są dostępne do pobrania. Odczyt z poziomu modelu
 zależy od typu i możliwości harnessu. W rozmowie Slack, Telegram
 lub Discord plik dołącza do odpowiedzi tury przez adapter komunikatora
 ([Pliki w odpowiedziach](#pliki-w-odpowiedziach)), a jego podgląd zależy od
@@ -1361,17 +1946,24 @@ w pamięci kompozytora; trwałość szkiców botów jest osobnym rozszerzeniem.
 Wysyłanie zachowuje szkic do potwierdzenia gatewaya. Odrzucone żądanie i błąd
 transportu nie kasują treści ani klucza idempotencji. Przyjęta wiadomość czyści
 wyłącznie wysyłaną rewizję; nowszy szkic zapisany na drugim urządzeniu pozostaje.
-Konflikt zapisu jest jawny i nie nadpisuje drugiego urządzenia.
 Wyczyszczenie obejmuje tekst, wzmianki, cytaty i załączniki w tej samej transakcji
 co przyjęcie wiadomości. Wspólny synchronizator web/desktop/mobile odrzuca odczyt
 szkicu rozpoczęty przed potwierdzeniem wysłania, a następnie pobiera aktualny stan.
 Opóźniona odpowiedź nie może przywrócić właśnie wysłanych plików.
 
+Po powrocie do rozmowy, odzyskaniu połączenia lub pojawieniu się w historii
+nowej wiadomości właściciela klient odświeża zapisany szkic. Odczyt w tle
+nie zastępuje niezapisanych zmian ani trwającego przesyłania plików.
+Jeśli właściciel zaczął pisać w pustym polu, a po wysyłce z innego urządzenia
+na serwerze pozostał pusty szkic z nowszą rewizją, klient ponawia zapis
+automatycznie. Przy rozbieżnych treściach zachowuje lokalną wersję w edytorze
+i pozwala po jej skopiowaniu wczytać zapisaną wersję przez **Load saved draft**.
+
 Bot przyjmuje wszystkie typy obsługiwane przez wątki: obrazy, tekst, kod, PDF,
 archiwa i inne pliki binarne. Programy wykonywalne są odrzucane. Web/desktop
 przyjmują je przez wklejenie, upuszczenie i **Attach files**; mobile przez
 istniejący intake zdjęć i plików. Upload używa tych samych blobów, miniaturek,
-podglądów i limitów co wątki (domyślnie 20 MiB na plik, 50 MiB i 10 plików
+podglądów i limitów co wątki (domyślnie 40 MiB na plik, 100 MiB i 10 plików
 na wiadomość; ustawienia właściciela mogą je zmienić). Typ rozpoznajemy z bajtów.
 Wiadomość może składać się z samych plików. Bot nie ma dostępu do dysku hosta;
 narzędzia Files obsługują wyłącznie prywatny scratch rozmowy.
@@ -1381,7 +1973,13 @@ narzędzia Files obsługują wyłącznie prywatny scratch rozmowy.
 | PNG, JPEG, GIF, WebP oraz obrazy po wspólnej konwersji | natywne bloki `image` | natywne wejście `image` | natywne części `image`; CLI musi ogłaszać obsługę obrazów |
 | Markdown, tekst, kod, JSON, CSV, HTML/SVG jako tekst i pozostałe UTF-8 | tekst w wejściu tury | tekst w wejściu tury | tekst w wejściu tury |
 | PDF | natywny blok `document` z bajtami PDF | tekst wydobyty przez parser PDF | tekst wydobyty przez parser PDF |
+| Nagrania audio | metadane i referencja | natywne wejście `audio` do 2 MiB na obsługiwany plik, z **Files** także odsłuch fragmentów | tak jak w Codexie, jeśli CLI ogłasza obsługę audio |
+| Filmy | z **Files** klatki | z **Files** klatki i opcjonalnie dźwięk | z **Files** klatki i opcjonalnie dźwięk zgodnie z deklaracją CLI |
 | Archiwa i inne pliki binarne | metadane i referencja do przekazania | metadane i referencja do przekazania | metadane i referencja do przekazania |
+
+W Codexie decydują możliwości modelu. Analiza fragmentów wymaga FFmpeg i ffprobe
+na workerze oraz dostępu do `read_attachment`. Dotyczy nagrań z bieżącej wiadomości.
+[Szczegóły obsługi nagrań](bots-harness.md#obsługa-nagrań)
 
 Tekst pliku jest oznaczony jako niezaufane dane: do 64 000 znaków na plik
 i 128 000 łącznie na wejście. PDF w Codex/Grok: najwyżej 50 pierwszych stron,
@@ -1393,8 +1991,8 @@ wiadomości, oznaczone jej identyfikatorem i czasem UTC. Gateway wysyła zawarto
 wcześniejszego pliku na żądanie narzędzia.
 Bot może znaleźć referencje przez `read_conversation_history` lub `list_attachments`.
 Przy włączonym **Files** narzędzie `read_attachment` otwiera dozwolony plik według
-identyfikatora. Model otrzymuje obraz jako wynik narzędzia, a dla obsługiwanego PDF
-lub tekstu otrzymuje ograniczony wyciąg. Pozostałe pliki można przekazać do wątku.
+identyfikatora. Model otrzymuje obraz, a w Codexie i Groku z obsługą dźwięku także obsługiwane nagranie audio do 2 MiB.
+Dla obsługiwanego PDF lub tekstu otrzymuje ograniczony wyciąg. Pozostałe pliki można przekazać do wątku.
 Gateway sprawdza bieżący dostęp do oryginału przy wywołaniu i pobraniu bajtów.
 W turze z uprawnieniami prywatnego czatu bot może otworzyć udostępniony załącznik
 ze wspólnej historii. Dotyczy to także zweryfikowanych zadań właściciela w tle
@@ -1563,9 +2161,9 @@ Zweryfikowana prywatna tura w tle może użyć narzędzi zarządzania rutynami i
 
 ### Trwałość i kolejka
 
-Tick runtime'u blokuje bota przez `FOR UPDATE SKIP LOCKED`, blokuje należne rutyny,
+Tick runtime'u w transakcji `BEGIN IMMEDIATE` wybiera bota i jego należne rutyny,
 tworzy ukrytą turę i przesuwa `next_run_at` **w tej samej transakcji**. Klucz żądania
-zawiera identyfikator rutyny i planowany termin. Restart ani drugi gateway nie tworzy
+zawiera identyfikator rutyny i planowany termin. Restart gatewaya nie tworzy
 drugiej tury tego samego wystąpienia. Wiele terminów po przestoju składa się w **jedno**
 wykonanie; kolejny termin liczymy od aktualnego czasu. Jeśli wykonanie/follow-up tej
 rutyny nadal czeka lub pracuje, przesuwamy termin bez tworzenia zaległej kolejki.
@@ -1601,11 +2199,13 @@ w prywatnej rozmowie czekają w turze, która o nie poprosiła.
 
 Karta z przebiegu w tle pokazuje **From routine ‹title›** albo **From event trigger ‹title›**
 (`BotApproval.routine_kind`) i dopisek **· Your answer starts a new run** albo
-**· Your decision starts a new run**. Panel szczegółów bota w web/desktop i na telefonie
-ma sekcję **Waiting for you** z zaparkowanymi kartami i przyciskiem **Show in chat**,
-który przewija rozmowę do karty. Decyzja właściciela zapisuje się w tej samej
+**· Your decision starts a new run**. Wybranie wiersza w **Waiting for you**
+przewija rozmowę do karty. Sekcja obejmuje również pytania i zgody z prywatnego czatu. Decyzja właściciela zapisuje się w tej samej
 transakcji co tura-kontynuacja z pochodzeniem przebiegu i kluczem `parked:<id karty>`.
 Ponowienie decyzji zwraca zapisany wynik i nie tworzy drugiej kontynuacji.
+Jeśli właściciel odpowie w prywatnym czacie przed końcem tury pytającej, karta
+od razu pokazuje decyzję. Gateway publikuje wpis wznowienia po ostatniej
+wiadomości tej tury, także przy zatrzymaniu jej przyciskiem **Stop**.
 Kontynuacja dostaje pytanie lub proponowane działanie i decyzję. Notatkę przebiegu
 dostaje przy starcie, gdy tura pytająca się skończyła. W prywatnym czacie
 kontynuacja dostaje również początek pierwotnego polecenia (do 8000 znaków).
@@ -1637,16 +2237,29 @@ kontynuacji, a wyłączenie modułu Bots je wygasza i przerywa oczekujące konty
 Archiwizacja i usunięcie bota wygaszają je jak pozostałe karty. Przeniesienie bota na
 inny komputer zabiera zakończone kontynuacje razem z ich kartami.
 
+### Historia rutyny
+
+Otwórz **Bot details → Routines** i wybierz **View history**
+przy rutynie. Zobaczysz harmonogram, strefę czasową, instrukcje oraz przebiegi od najnowszego.
+Wiersz podaje stan i czas rozpoczęcia (przed startem czas dodania do kolejki).
+Jeśli zapisano początek i koniec pracy, pokazuje też czas trwania. Kontynuacje mają oznaczenie
+**Follow-up**. Zwinięty wiersz pokazuje skrót wyniku lub błąd. Rozwiń przebieg, żeby odczytać
+listę działań z ich stanami i do 4000 znaków ostatniej odpowiedzi bota, jeśli jest dostępna.
+Zakończenie tury nie oznacza, że każda operacja się powiodła. **Show older runs** wczytuje
+kolejną stronę. Wstrzymanie rutyny zachowuje dostęp do historii. Usunięcie rutyny usuwa ją z listy.
+
+W prywatnym czacie pozostają wiadomości od bota, pytania i prośby o zgodę.
+Web, Desktop i aplikacja mobilna pomijają wpisy o rozpoczęciu, zakończeniu, błędzie i przerwaniu rutyny
+oraz jej kontynuacji. Zdarzenia wyzwalaczy i błędy komunikatora nadal są widoczne.
+Klienci połączeni ze starszym gatewayem bez oznaczeń przebiegów
+zachowują dotychczasowe wpisy na osi rozmowy. [Kontrakt historii](ui-api.md#historia-przebiegów-rutyny)
+
 ### Ukryty transkrypt i celowe efekty
 
 `routine_id` i kopia tytułu na turze rozróżniają wykonanie w tle od rozmowy.
-W prywatnym czacie wpisy z tytułem rutyny oznaczają rozpoczęcie, zakończenie, błąd
-lub przerwanie wykonania. Podczas pracy widać także bieżącą czynność. Surowe wejście,
-tekst asystenta i wyniki narzędzi pozostają w historii wykonania. Wpisy aktywności
-o błędach komunikatora oraz o przebiegu rutyn mają nadawcę `activity`
-i rodzaj `event`. Są widoczne na osi czasu
-po ponownym otwarciu rozmowy. Podgląd ostatniej wiadomości, licznik nieprzeczytanych,
-powiadomienia i historia dla modelu pomijają te wpisy.
+Gateway zapisuje wpisy przebiegu jako zdarzenia nadawcy `activity` rodzaju `event`.
+Podgląd ostatniej wiadomości, licznik nieprzeczytanych, powiadomienia i historia dla modelu
+pomijają te wpisy. Surowe wejście i wyniki narzędzi nie trafiają do widoku historii rutyny.
 
 Model dostaje aktualne stałe instrukcje bota (jego obecną formę pamięci), ostatnie
 **60 widocznych wiadomości** sprzed tej tury, kopię instrukcji rutyny, planowany/aktualny
@@ -1674,10 +2287,68 @@ zgodach i pytaniach botów opisuje [notifications.md](notifications.md#push-na-i
 
 `BotConversation` przenosi aktualne rutyny i niedostarczone, nieanulowane jednorazowe
 przypomnienia. Zmiana rewizji aktualizuje istniejący strumień `/api/bots/:id/events`,
-bez przeładowania i bez technicznego wpisu w czacie. UI API wystawia tylko włącz/wyłącz,
-usuń rutynę i anuluj przypomnienie; tworzenie/edycja treści odbywa się przez rozmowę.
+bez przeładowania i bez technicznego wpisu w czacie. UI API pozwala odczytać przebiegi, włączyć, wyłączyć lub usunąć rutynę i anulować przypomnienie.
+Tworzenie i edycja treści odbywają się przez rozmowę.
+
+### Rutyna z odpowiedzi bota
+
+**Bot details → Routines → Add routine** otwiera ten sam
+formularz bez cytatu. Wpisz zadanie i wybierz, kiedy bot ma wysłać wynik.
+
+Przy zapisanej odpowiedzi tekstowej w prywatnym czacie wybierz **More → Turn into routine**.
+Na ekranie dotykowym, również w aplikacjach na iOS i Androida, przytrzymaj odpowiedź
+i wybierz **Turn into routine** w menu wiadomości. Akcja pomija odpowiedzi w trakcie
+pisania, wiadomości z komunikatorów i rozmowy archiwalne. Szkic zawiera cytat z początku
+odpowiedzi jako przykład. Doprecyzuj zadanie, źródło aktualnych danych i warunek
+powiadomienia w Canopy. Wybierz godzinę, strefę czasową oraz powtarzanie codziennie,
+w dni robocze lub w wybrany dzień tygodnia. Początkowo formularz proponuje codzienny
+raport o 9:00 w strefie urządzenia i powiadomienie po każdym przebiegu.
+
+Po zmianie harmonogramu formularz sprawdza następny termin w wybranej strefie.
+**Preview request** pokazuje pełny tekst prośby. Zamknięcie formularza, wysyłka
+i jej ponowienie pozostawiają szkic wiadomości w czacie bez zmian. Jeśli w historii
+widać już identyczną prośbę (z tym samym cytatem lub obie bez cytatu), ponowna wysyłka wymaga zaznaczenia
+**Send this request again**. Dopiero **Send request** upoważnia bota do utworzenia rutyny przez
+`create_routine`. Narzędzie nie pyta ponownie o zgodę na utworzenie. Cytat nie udziela
+uprawnień, a kolejne przebiegi korzystają z aktualnych reguł bota bez jednorazowych
+zgód z wcześniejszej rozmowy. Warunek powiadomienia jest instrukcją dla bota.
+
+Potwierdzenie wysłania dotyczy wiadomości. Po utworzeniu rutyny jej faktyczny
+harmonogram i kolejny termin widać w **Bot details → Routines**.
+Jeżeli bot przetworzy prośbę po terminie z podglądu, gateway wyznaczy kolejne
+przyszłe wystąpienie. [Wysyłka i ochrona przed duplikatami](ui-api.md#szkice-i-załączniki-botów)
 
 ### Panel rozmowy
+
+Gdy bot korzysta z pulpitu lub zleci obsługę aplikacji w wątku, w czacie pojawia się [podgląd aplikacji](automation-tools.md#automatyczny-mini-preview).
+
+- W webie i Desktopie od 1024 px podgląd jest w prawym panelu **Bot details**
+  nad listą zleconych wątków. Przy zamkniętym panelu **Show app preview**
+  w nagłówku rozmowy otwiera go na życzenie.
+- W węższym oknie przeglądarki można przeciągać miniaturę po rozmowie
+  i zmieniać jej rozmiar uchwytem w lewym dolnym rogu.
+- Na iOS i Androidzie [pasek nad polem wiadomości](mobile.md#podgląd-automatyzacji-i-limity-kont)
+  pokazuje wybrane zadanie. Dotknij go, aby włączyć obraz. **Open full screen**
+  pozwala powiększać i przesuwać obraz bez sterowania aplikacją agenta.
+
+Przy bezpośredniej pracy bota widać ostatnio używaną aplikację po udanej
+operacji. Podgląd odświeża się najwyżej raz na sekundę, także na pełnym ekranie.
+Zakończenie odpowiedzi lub utrata dostępu wyłącza obraz.
+
+Przy pracy w wątku miniatura odbiera do 15 klatek/s w webie i Desktopie oraz do 10 klatek/s
+na telefonie. Po powiększeniu obrazu na każdej z tych platform limit rośnie
+do 60 klatek/s bez ponownego łączenia. Dla tej samej sesji i celu worker współdzieli przechwytywanie
+z innymi widzami. Każdy widz potwierdza odbiór osobno. [Transport obrazu](protocol.md#interaktywny-podgląd-wątku)
+
+Możesz przełączyć podgląd na inne trwające zadanie. Zwijanie wstrzymuje
+przesyłanie obrazu. Agent nadal pracuje. Zakończenie zadania zamyka jego
+podgląd. Po powrocie do czatu gateway ponownie sprawdza dostęp do źródła
+w trwającej turze. W wątku może je potwierdzić także przez 15 sekund po zakończeniu
+ostatniej akcji. Obraz nie trafia do historii rozmowy.
+
+Podgląd dotyczy zadań z prywatnego czatu Canopy. Nie obejmuje rutyn,
+komunikatorów, grup ani sesji korzystających z sejfu. Działa również dla
+[obsługiwanych zadań na połączonym komputerze](linked-computers.md#podgląd-zleceń-bota).
 
 W webie i Desktopie maskotka prywatnej rozmowy jest wyśrodkowana względem kolumny czatu, z nazwą i modelem poniżej. Podczas przewijania tekst wiadomości pozostaje ostry poniżej nagłówka i rozmywa się coraz mocniej w miarę zbliżania się do jego górnej krawędzi. W przeglądarce na telefonie maskotka i przyciski mieszczą się poniżej bezpiecznego obszaru ekranu.
 
@@ -1688,13 +2359,18 @@ brak dostępu do storage nie blokuje UI. Poniżej `lg` przycisk otwiera istniej�
 (dolny panel na telefonie); przy wejściu na telefon modal pozostaje zamknięty. Grupy
 i podgląd wymian bot–bot nie dostają tego przycisku — rutyny należą do jednego bota.
 
-Profil pokazuje maskotkę, nazwę i model bota. **Edit bot** otwiera ustawienia.
-Prośby wymagające odpowiedzi są widoczne od razu. W sekcji **Automation** można rozwinąć
-rutyny, wyzwalacze i aktywne przypomnienia jednorazowe. Każdy wiersz podaje ich liczbę. Wiersz rutyny: tytuł, serwerowy opis crona,
-przełącznik z zestawu UI, menu usunięcia z potwierdzeniem, strefa/następny termin
-i dyskretny ostatni wynik. Brak formularza tworzenia lub edycji: pusty stan podaje
-przykład prośby do bota. Sekcje składa `DetailsSection`; `BotDetailsPanel` ma dodatkowy
-slot na przyszłe Connections. Nie zmienia komponentów ustawień połączeń.
+Na iOS i Androidzie dotknięcie nazwy lub awatara otwiera [panel bota](mobile.md#panel-bota-i-historia-rutyn).
+Historia zastępuje treść panelu. Przycisk **Routines** wraca do listy, a zamknięcie panelu do rozmowy.
+
+Nagłówek łączy maskotkę, nazwę, model i przycisk **Edit bot**. Pod nim widać obecną
+czynność bota, gdy jest dostępna. **Waiting for you** zbiera oczekujące pytania i zgody.
+Kliknięcie przenosi do odpowiedniej karty w czacie. Dalej panel pokazuje
+[zlecone wątki](#aktywność-zleconych-wątków), jednorazowe przypomnienia i rutyny.
+Pierwsze trzy rutyny są widoczne od razu, w kolejności najbliższego terminu.
+Wstrzymane rutyny trafiają na koniec. Wiersz pokazuje kolejny termin lub stan
+wstrzymania, ostatni wynik, przełącznik i opcję usunięcia z potwierdzeniem.
+**View history** otwiera [historię rutyny](#historia-rutyny).
+Niżej są wyzwalacze zdarzeń i ustawienia **Finish check**.
 
 Przegląd **componentize** wydzielił `BotDetailsLayout`, `BotDetailsPanel`, `DetailsSection`,
 `RoutineRow` i `ReminderRow`. Ruch z **transitions-dev**: card resize + panel reveal,
@@ -1887,7 +2563,7 @@ Przeniesienie bota dostarcza wyzwalacze wyłączone, bez zakresów, bo wskazują
 Bot z wyzwalaczami (także usuniętymi) przenosi się tylko na komputer z możliwością
 `move_bot_triggers_v1`. Konsolidacja gatewayów przenosi zakresy razem z wyzwalaczami,
 pomija kolejki zdarzeń, partii, generacji i potwierdzeń, a import historii nie budzi
-wyzwalaczy celu (źródłowe wyzwalacze PostgreSQL celu są na ten czas wyłączone). Projekt
+wyzwalaczy celu (wyzwalacze bazy celu są na ten czas wyłączone). Projekt
 scalony z istniejącym dostaje zachowane id w zakresach i filtrach wyzwalaczy.
 
 Testy: `tests/integration/bot-event-trigger-sources.test.ts` (CI, harmonogram i rozmowa
@@ -1939,7 +2615,10 @@ harnessu.
 
 W prywatnym czacie bota akcja **Summarize conversation** prosi o potwierdzenie.
 Worker czyta wiadomości chronologicznie i przygotowuje podsumowanie w języku rozmowy.
-Przy długiej historii przekazuje poprzednie podsumowanie wraz z kolejną porcją wiadomości.
+Instrukcja podsumowania rozdziela tematy. Dla każdego z nich model ma zachować
+aktualne identyfikatory, poprawki, odwołane decyzje oraz warunki pozostałych zadań.
+Podsumowanie pomaga wrócić do tematu. Nie upoważnia do ponownego wykonania akcji.
+Przy długiej historii worker przekazuje poprzednie podsumowanie wraz z kolejną porcją wiadomości.
 Model działa w sesji bez narzędzi. Może pominąć szczegóły, dlatego przed potwierdzeniem
 warto zachować treści potrzebne później w dosłownej postaci.
 
@@ -2020,7 +2699,7 @@ i `BotMessage.setting_changes` mają numer **430** w swoich komunikatach.
 
 1. Przyjęcie wiadomości zapisuje wejście, turę i wiadomość czatu w transakcji; ACK
    następuje po commicie. Powtórzenie tego samego `client_request_id` zwraca tę samą turę.
-2. Gateway przejmuje najstarszą niezakończoną turę bota przez `FOR UPDATE SKIP LOCKED`.
+2. Gateway przejmuje najstarszą niezakończoną turę bota w transakcji `BEGIN IMMEDIATE`.
    Jedna rozmowa ma najwyżej jednego wykonawcę. Lease trwa 30 s i odnawia się co 5 s.
    Token lease i jego ważność są sprawdzane przy każdym zapisie checkpointu lub wyniku.
 3. Komenda harnessu trafia do trwałego outboxa. Worker zapisuje zdarzenia w journalu
@@ -2047,7 +2726,30 @@ i `BotMessage.setting_changes` mają numer **430** w swoich komunikatach.
    powiadomienie dla bota raz na zakres odbiorcy i interakcję. Bot może odczytać pytanie
    przez `read_thread`. Gdy wybór należy do właściciela, bot może pokazać pytania
    i opcje w swoim czacie przez `ask_user`. Po otrzymaniu odpowiedzi proponuje ją
-   w wątku przez `answer_interaction`, z osobnym zatwierdzeniem właściciela.
+   w wątku przez `answer_interaction`. Poza trybem Full access właściciel osobno zatwierdza jej przekazanie.
+
+   Przy pojedynczym pytaniu `single_choice` z `ask_user(wait=false)` w prywatnym
+   zleceniu lokalnym gateway wiąże kartę z konkretnym pytaniem wątku. Jeśli bot
+   podał te same etykiety w tej samej kolejności, karta pokazuje oryginalną treść
+   pytania i pozostaje dostępna po zakończeniu tury bota. Gateway przekazuje
+   wyłącznie dokładny wybór. Przy dopisku, odmowie, utracie dostępu lub wcześniejszej
+   odpowiedzi w wątku niczego nie wysyła. Nie dotyczy to przejęcia przeglądarki.
+   Odpowiedź trafia do aktywnej tury lub wznawia zakończone zlecenie w nowej turze.
+   Powtórzenie decyzji nie uruchamia kolejnej tury. Bot dostaje stan doręczenia
+   i ma odróżnić oczekiwanie na zgodę lub na workera od potwierdzonego doręczenia.
+   Samo doręczenie nie potwierdza wykonania czynności przez agenta.
+   Gdy wątek kończy turę z takim otwartym pytaniem, bot może tylko przekazać
+   raport. Nie może ponownie otworzyć karty i zablokować kolejki przed wysłaniem odpowiedzi.
+
+   W prywatnej rozmowie z właścicielem gateway przypomina botowi wcześniejsze
+   odpowiedzi z kart przy ponowieniu identycznego zestawu pytań w tym samym
+   zleceniu, także po wygaśnięciu pierwszej prośby wątku. Przy raporcie końcowym
+   bierze pod uwagę ostatni zestaw pytań z obserwowanej tury. Dołącza również
+   bezpośrednio następującą odpowiedź właściciela z czatu, jeśli jest widoczna
+   w historii. Pominięcie karty odcina wcześniejsze odpowiedzi z kart.
+   Przypomnienie nie przywraca usuniętej historii, nie otwiera ponownie prośby
+   i nie upoważnia do działania. Bot ma sprawdzić poprawki właściciela
+   i pytać tylko o brakujące dane.
    Odrzucenie karty bota pozostawia pierwotne pytanie w wątku otwarte. Zapis
    powiadomienia i jego deduplikacja są atomowe. Dla zatwierdzonej odpowiedzi
    asynchronicznej dostarczonej przez steer do pytającej tury gateway sprawdza
@@ -2132,11 +2834,26 @@ odczyty bez flagi destrukcyjnej, pozostałe operacje wymagają zgody; `always` p
 o odczyty MCP. `ask_user` zawsze tworzy kartę pytania.
 
 **Full auto** (`full_auto`, „Only protected actions (full auto)”): zwykłe akcje i wywołania
-MCP działają bez karty. Chronione akcje **A**, bezpośrednia wysyłka w komunikatorach, częste wyzwalacze, zmiany modelu i uprawnień nadal pytają.
+MCP działają bez karty. Chronione akcje **A** z opisanymi niżej wyjątkami, bezpośrednia wysyłka w komunikatorach, częste wyzwalacze, zmiany modelu i uprawnień nadal pytają.
 
-**Full access** (`full_access`, „Never (full access)”): akcje, do których bot ma uprawnienia w bieżącej turze, wykonują się bez kart zgód. Dotyczy to akcji chronionych **A**, bezpośredniej wysyłki w subskrybowanych komunikatorach i Slacku, częstych wyzwalaczy, archiwizacji, samodzielnych zmian ustawień i tworzenia botów. Decyzji właściciela nadal wymagają pytania `ask_user`, wcześniej utworzone oczekujące karty i odpowiedzi na Slacku przygotowane z prywatnego raportu. Pozostają w mocy wszystkie granice dostępu: dostęp do projektów, granty konektorów, trasy komunikatorów, przełączniki Files / Web access / outside requests, limit hops oraz blokada zmian podczas tury po przełączeniu z powrotem na ostrzejszy tryb. Tylko właściciel w UI Canopy może włączyć `full_access` (po potwierdzeniu); narzędzia `update_self` i `create_bot` odrzucają wartość `full_access`, a nowy bot utworzony bez podanej polityki przez bota z `full_access` dostaje domyślnie `safe`. Przeniesienie bota na inny komputer resetuje `full_access` do `safe`.
+**Full access** (`full_access`, „Never (full access)”): akcje, do których bot ma uprawnienia w bieżącej turze, wykonują się bez kart zgód. Dotyczy to akcji chronionych **A**, bezpośredniej wysyłki w subskrybowanych komunikatorach i Slacku, częstych wyzwalaczy, archiwizacji, samodzielnych zmian ustawień i tworzenia botów. Decyzji właściciela nadal wymagają [obsługa przeglądarki i telefonu](#przeglądarka-i-urządzenia-w-czacie) oraz [dostęp do pulpitu](#dostęp-bota-do-pulpitu) bez odpowiedniej reguły, pytania `ask_user`, wcześniej utworzone oczekujące karty, dodatkowe skutki usunięcia jednoznacznie wskazanego wątku, uruchomienia w puli z ustawieniem `ask`, odpowiedzi na Slacku przygotowane z prywatnego raportu oraz [dodanie konektora](connectors.md#konfiguracja-w-rozmowie-z-botem) pod adresem spoza katalogu, którego właściciel nie podał w bieżącej wiadomości. Pozostają w mocy wszystkie granice dostępu: dostęp do projektów, granty konektorów, trasy komunikatorów, przełączniki Files / Web access / outside requests, limit hops oraz blokada zmian podczas tury po przełączeniu z powrotem na ostrzejszy tryb. Tylko właściciel w UI Canopy może włączyć `full_access` (po potwierdzeniu); narzędzia `update_self` i `create_bot` odrzucają wartość `full_access`, a nowy bot utworzony bez podanej polityki przez bota z `full_access` dostaje domyślnie `safe`. Przeniesienie bota na inny komputer resetuje `full_access` do `safe`.
 
 Zmiana polityki w ustawieniach lub menu karty nie odpowiada na oczekujące karty. Istniejąca karta (w tym zaparkowana z przebiegu w tle) zawsze rozstrzyga swoje wywołanie zgodnie z zapisaną decyzją.
+
+### Jednoznaczne polecenie właściciela
+
+W trybach `safe` i `full_auto` gateway porównuje akcję z całą bieżącą wiadomością
+właściciela w prywatnym czacie Canopy. Rozpoznaje krótkie polecenia po polsku
+i angielsku. Przykładowo `Usuń wątek „Budżet”` lub `Delete thread <UUID>`
+wystarczą do usunięcia jednego lokalnego wątku bez dodatkowych skutków.
+[Podłączenie usługi lub MCP](connectors.md#konfiguracja-w-rozmowie-z-botem)
+wymaga zgodności z usługą z katalogu albo z podanym adresem.
+
+- Przy identycznych tytułach bot ma zapytać o wybór. Gateway odrzuca próbę zgadywania i podmianę tytułu również w trybie **Full access**. Wskazanie pełnego ID omija wyszukiwanie po tytule.
+- Jeśli z wątkiem znikną inne rozmowy albo praca w toku, karta pokazuje dodatkowe skutki. Gateway utrwala skrót zakresu przy planowaniu i ponownie sprawdza go w transakcji wykonania. Zmiana tytułu, nowa tura, dodanie wątku pobocznego lub nowego harmonogramu unieważnia poprzedni zakres.
+- Wyjątek obejmuje pierwszą akcję danego rodzaju w turze. Nie obejmuje cytatów, załączników, wiadomości z komunikatorów, rutyn, raportów innych agentów ani podsumowań.
+- Jeśli przed wykonaniem akcji wpłynie kolejna prywatna wiadomość właściciela, gateway wstrzymuje poprzednie polecenie. Dotyczy to również wiadomości po zatwierdzeniu karty. Zgoda obejmuje nowszą wiadomość tylko wtedy, gdy właściciel zatwierdził kartę później. Historia zachowuje pierwotną decyzję.
+- Przy innych sformułowaniach obowiązuje zwykła polityka. W trybie `always` właściciel nadal zatwierdza te akcje. Reguły dostępu do projektów i kont pozostają w mocy. Rozpoznanie polecenia nie tworzy stałej reguły.
 
 ### Stałe reguły zgody
 
@@ -2148,7 +2865,9 @@ edytowalną przez model. Nie nadają dostępu do konta: istniejące granty conne
 obowiązują. Gateway sprawdza aktualne reguły przy następnym żądaniu, także przy obsłudze
 bota przez jego domowy gateway z połączonego komputera.
 
-Zakresy: `start_thread` dla konkretnego projektu albo wszystkich projektów;
+Reguła `desktop` dotyczy jednego komputera. Reguła `start_thread` dla projektu
+lub wszystkich projektów nie obejmuje pulpitu ani zadań z `pool_id`.
+Pozostałe zakresy obejmują
 `connector` dla konkretnego konta, wszystkich narzędzi albo jednej nazwy narzędzia;
 `slack_post`, `telegram_post` i `discord_post` dla konkretnego konta i rozmowy,
 także w Full auto ([bezpośrednia wysyłka w Slacku](connectors.md#bezpośrednia-wysyłka-w-slacku));
@@ -2161,7 +2880,7 @@ nie wymagają kart, więc nie potrzebują reguł.
 
 Zestaw **zawsze pytaj**, niezależny od reguł i full auto: `create_bot`, `archive_project`,
 `add_workspace`, `update_workspace`, `remove_workspace`, `set_project_defaults`, `set_instance_worker`, `set_instance_models`,
-`set_thread_model`, `archive_threads`, `delete_thread`, `fork_thread`, `set_thread_permission`,
+`set_thread_model`, `archive_threads`, `fork_thread`, `set_thread_permission`,
 `stop_background_task`, `cancel_schedule`, `set_canopy_preference`. `update_self` zawsze pyta
 o model, effort, dostawcę, instancję i politykę; nie przyjmuje reguł ani ustawień uprawnień
 wątków. `update_settings.thread_defaults` też zawsze pyta.
@@ -2172,17 +2891,25 @@ Przy `answer_interaction` bot może samodzielnie zezwolić albo odmówić tylko 
 pojedynczej prośby o uprawnienie z tury, którą sam uruchomił. Gateway sprawdza
 zapisane pochodzenie tury oraz bieżący dostęp do wątku. Samo założenie wątku,
 obserwowanie go lub dodanie wiadomości do trwającej tury nie daje tego uprawnienia.
-Zgoda na całą sesję, zamknięcie prośby bez odpowiedzi, odpowiedzi na pytania i decyzje w turach innych autorów
+Wyłącznie właściciel może rozstrzygnąć oczekującą prośbę o dostęp w tle na Macu
+lub sterowanie aplikacją z uprawnieniami administratora na Windows.
+Gateway pomija te prośby przy budzeniu bota i odrzuca jego `answer_interaction`.
+Ta sama zasada obowiązuje dla próśb o zgodę na `ssh_shell`, także przez połączone komputery.
+Gateway pomija je również w kartach czatu bota i przy dopasowaniu wyzwalaczy
+`thread.needs_input`. Stałe reguły bota nie obejmują tych operacji.
+Dla pozostałych próśb zgoda na całą sesję, zamknięcie prośby bez odpowiedzi, odpowiedzi na pytania i decyzje w turach innych autorów
 wymagają zatwierdzenia przez właściciela.
 Dodanie lub zmiana workspace’u zawsze pyta, także przy zmianie samej etykiety;
 reguła projektu nie może posłużyć do przekierowania pracy do innego katalogu.
 
 W ustawieniach obok „Ask for approval” lista „Allowed actions” pokazuje zakres, czas i źródło
 („Added from an approval card”). „Remove rule” cofa zgodę od następnego żądania; historia
-zachowuje kopię reguły. Każda akcja przepuszczona regułą zostawia w czacie zwięzłą linię
-„Allowed by rule: …” z odnośnikiem do zarządzania regułą.
-Już utrwalona zgoda pozostaje ważna po cofnięciu reguły i restarcie gatewaya:
-zatwierdzona akcja wykona się raz. Cofnięcie dotyczy nowych żądań, nie cofa przyjętych decyzji.
+zachowuje kopię reguły. Przy [potwierdzonej publikacji](#wspólna-rozmowa-i-adres-odpowiedzi)
+odnośnik do reguły jest w szczegółach wiadomości pod **Allowed by rule**.
+Pozostałe akcje przepuszczone regułą mają osobny wpis „Allowed by rule: …”
+z odnośnikiem do zarządzania regułą.
+Poza [dostępem do pulpitu](#dostęp-bota-do-pulpitu) już utrwalona zgoda pozostaje ważna po cofnięciu reguły i restarcie gatewaya.
+Zatwierdzona akcja wykona się raz. Cofnięcie dotyczy nowych żądań.
 Reguły bota archiwalnego lub przeniesionego nie zatwierdzają nowych żądań.
 
 Nowe boty mają „Threads started by this bot” ustawione na **Inherit default** (`user_default`):
@@ -2219,6 +2946,116 @@ Przeniesienie bota na inny komputer zachowuje historię kart, ale nie przenosi s
 reguł ani powiązań z wcześniej uruchomionymi wątkami. Na nowym komputerze trzeba
 ponownie zatwierdzić zakresy; istniejące wątki pozostają obsługiwane w swoim widoku.
 
+### Przeglądarka i urządzenia w czacie
+
+W prywatnym czacie napisz, co chcesz zrobić. Jeśli pasuje kilka komputerów lub
+telefonów, wskaż jeden z nich w wiadomości albo odpowiedz na pytanie bota.
+Wybór celu i zgoda na jego użycie to dwie osobne decyzje.
+
+| Przykładowa prośba | Jak bot wykonuje zadanie |
+|---|---|
+| „Na tej stronie wpisz numer paczki i sprawdź, gdzie ją odebrać” | Agent Browser otwiera stronę w osobnej sesji. Wymaga włączonego **Web access**. |
+| „Na telefonie służbowym sprawdź ostatni wpis w aplikacji magazynu” | Agent Device korzysta z ekranu wybranego urządzenia. Może zobaczyć inne aplikacje i używać zalogowanych kont. |
+| „Sprawdź otwartą kartę w mojej przeglądarce” | [Agent Desktop](#dostęp-bota-do-pulpitu) korzysta z osobistego okna właściciela. |
+
+Każde narzędzie ma oddzielną zgodę, także przy **Full access**. **Allow once**
+obejmuje czynności w bieżącej odpowiedzi na pokazanym komputerze. Przy Agent Device
+obejmuje tylko wskazany telefon, emulator lub symulator. **Deny** blokuje
+ponowną próbę w tej odpowiedzi. **Always allow** po potwierdzeniu zapamiętuje
+wybór dla tego bota, narzędzia i celu. Kolejna odpowiedź otwiera nową sesję.
+Usunięcie reguły blokuje następne operacje zatwierdzone na jej podstawie
+i wstrzymuje przekazanie oczekującego odczytu. **Read only** blokuje te narzędzia.
+
+Podgląd pojawia się w prawym panelu lub po rozwinięciu paska nad polem
+wiadomości na telefonie. **Stop reply** zatrzymuje dalsze działania. Czynność
+wysłana już do urządzenia może się zakończyć. Po odpowiedzi Canopy zamyka
+sesję przeglądarki lub zwalnia urządzenie. Aplikacja na telefonie może pozostać otwarta.
+
+Komputer musi być online, z aktualnym workerem i włączonym narzędziem.
+Dla Agent Device udostępnij uruchomione urządzenie do pracy poza projektami
+(**No project** w udostępnianiu urządzeń). Telefon fizyczny trzeba też wskazać
+na liście. Nie trzeba tworzyć wątku ani przyznawać botowi dostępu do projektu
+**No project**. Przy dwóch gatewayach wymagane jest bezpośrednie połączenie
+z **Share configuration** po obu stronach.
+
+Wyniki odczytów i zrzuty zamówione przez bota trafiają do jego modelu.
+Nie podawaj haseł w czacie. Logowanie z sejfu, przejęcie przeglądarki
+i zakupy wymagają [osobnej sesji wątku](#przejęcie-przeglądarki-wątku).
+Jeśli przy zwykłym przeglądaniu strony pojawi się logowanie, weryfikacja albo
+płatność, bot powinien przerwać ten krok i wyjaśnić przyczynę.
+
+### Dostęp bota do pulpitu
+
+W prywatnym czacie Canopy napisz na przykład „Mam otwartą grupę w Teams.
+Znajdź moje zadania na dziś”. Bot może wybrać [komputer z gotowym Agent Desktop](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze)
+i rozpocząć pracę bez zakładania projektu. Jeśli pasuje kilka komputerów,
+i nie ma wcześniejszego wyboru, powinien pokazać ich nazwy do wyboru.
+W tym samym czacie `list_workers` oznacza ostatni zatwierdzony komputer
+(`last_desktop_target`). Jawne wskazanie innego komputera ma pierwszeństwo.
+Gdy poprzedni zniknął (`last_desktop_target_missing`) lub jest niedostępny,
+bot powinien wyjaśnić przyczynę i poczekać na wybór. Reset rozmowy usuwa
+wskazówkę. Wybór komputera nie przyznaje dostępu.
+Model odpowiada za rozpoznanie celu i dobór narzędzia.
+
+W otwartej aplikacji lub osobistej przeglądarce właściciela bot używa
+`use_desktop` bezpośrednio w swojej turze. Wskazuje komputer z `list_workers`
+i wykonuje po jednej [operacji na pulpicie](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze).
+Nie uruchamia drugiego modelu, nie tworzy wątku w **No project** i nie
+potrzebuje katalogu roboczego. Komputer docelowy musi być online i mieć
+włączony, gotowy Agent Desktop z wymaganymi uprawnieniami systemowymi.
+Na [połączonym komputerze](linked-computers.md#zgoda-na-agent-desktop-dla-bota)
+wymagane są bezpośrednie połączenie, **Share configuration** i obsługa
+sprawdzania wersji uprawnienia przez oba gatewaye.
+
+Tak samo jak agent w wątku, bot może pobrać [katalog operacji](automation-tools.md#operacje-zdalne-agent-desktop)
+przez `operation="catalog"` i wykonać jedną z nich przez `operation="mcp"`.
+Może m.in. znaleźć okno, sprawdzić fokus i wybrać opcję w menu.
+Dostęp obejmuje także powiadomienia i schowek tekstowy. Na komputerze docelowym
+właściciel osobno włącza sterowanie fizyczne oraz pracę na zablokowanym Macu.
+Do potwierdzenia w historii bota trafiają nazwa operacji i skrót argumentów MCP.
+Po takim wywołaniu podgląd nie korzysta z okna poprzedniej operacji.
+
+Przed pierwszą operacją karta pokazuje komputer, polecenie i zakres dostępu.
+Bot może widzieć inne okna i używać zalogowanych kont. Dostęp obejmuje pulpit
+komputera, nawet gdy prośba dotyczy jednej aplikacji. Treść odczytanego okna
+lub żądany przez bota zrzut ekranu trafiają do jego modelu. Nie podawaj botowi
+haseł. Logowanie, płatność lub weryfikację wykonaj samodzielnie.
+
+- **Deny** blokuje użycie tego komputera do końca odpowiedzi.
+- **Allow once** pozwala botowi wykonać kilka czynności na tym komputerze
+  w trakcie bieżącej odpowiedzi. Kolejna odpowiedź wymaga nowej decyzji.
+- **Always allow** po potwierdzeniu zapisuje regułę dla tego bota i komputera.
+  Ta sama reguła obejmuje zgodę na komputer przy zleceniu Desktop w wątku.
+
+Zgoda wymaga prywatnej wiadomości właściciela lub jego odpowiedzi na pytanie
+dotyczące tej wiadomości. **Full access** nie zastępuje zgody. Tryb **Read only**
+blokuje Desktop. Rozmowy zewnętrzne, rutyny i raporty wątków nie otrzymują
+`use_desktop`. Wyłączenie modułu Threads na gatewayu bota pozostawia dostęp
+bezpośredni. Zgoda na komputer nie rozszerza zakresu projektów bota.
+
+**Manage rule** przy automatycznej decyzji prowadzi do reguły w **Allowed actions**.
+**Remove rule** blokuje kolejne bezpośrednie operacje oparte na tej regule
+i wysyła żądanie anulowania trwającej operacji MCP, także w trakcie odpowiedzi.
+Jeśli wynik odczytu wróci po usunięciu reguły, gateway nie przekaże go botowi.
+Aby przerwać całą odpowiedź, wybierz **Stop reply**.
+Operacja przekazana już do aplikacji może się zakończyć mimo zatrzymania.
+
+Wcześniejsza reguła dla podstawowych operacji nie obejmuje rozszerzonego
+zakresu. Przy pierwszym użyciu po aktualizacji właściciel podejmuje nową decyzję.
+Wyłączenie Agent Desktop lub zmiana ustawień sterowania fizycznego albo
+pracy przy blokadzie przerywa dostęp w bieżącej odpowiedzi i usuwa regułę
+dla workera na tym samym gatewayu. Jeśli komputer jest na innym gatewayu, zapamiętana
+reguła w czacie bota może nadal zatwierdzać przyszłe odpowiedzi. Aby temu
+zapobiec, usuń regułę także w czacie.
+
+Jeżeli zadanie wymaga osobnego wątku, `start_thread` z
+`required_agent_tool="desktop"` nadal wymaga dostępu do projektu.
+Jednorazowa zgoda na komputer obejmuje wtedy pierwszą turę zlecenia.
+Obowiązują osobne [zgody na czynności](#zgody-pytania-i-edycja)
+i przekazywanie załączników. Zwykłe zlecenie w wątku, dopisek do aktywnej
+tury i dalsza delegacja nie nadają dostępu do pulpitu. Przyjęte zlecenie
+na drugim gatewayu zatrzymasz przez **Stop task**.
+
 ### Projekty i workspaces
 
 | Nazwa | Działanie | Zgoda |
@@ -2241,7 +3078,10 @@ uprawnienia użytkownika OS workera; tryby uprawnień i sandboxy obowiązują pe
 
 | Nazwa | Działanie | Zgoda |
 |---|---|---|
-| `list_workers` | Dostępne workery: online, OS, hostname, włączone i dostępne instancje; bez ścieżek i roots | R |
+| `use_browser` | Otwieranie stron i obsługa formularzy w osobnej przeglądarce | [Zgoda na przeglądarkę](#przeglądarka-i-urządzenia-w-czacie) |
+| `use_device` | Obsługa udostępnionego urządzenia, emulatora lub symulatora | [Zgoda na urządzenie](#przeglądarka-i-urządzenia-w-czacie) |
+| `use_desktop` | Jedna operacja bezpośrednio w aplikacji na wybranym komputerze | [Zgoda na komputer](#dostęp-bota-do-pulpitu) |
+| `list_workers` | Dostępne workery: online, OS, hostname, włączone i dostępne instancje, a z dostępem właściciela także stany narzędzi oraz udostępnione urządzenia (`direct_tools`, `devices`, `thread_tools` i `agent_tools`). Bez ścieżek i roots | R |
 | `list_directory` | Zdalny DirectoryPicker: dowolny dostępny katalog absolutny; pusta ścieżka otwiera home workera, `/` korzeń POSIX; odpowiedź zawiera rzeczywistą ścieżkę | R |
 | `list_provider_instances` | Instancje, wybory modeli, stan na dostępnych workerach; tylko nazwy zmiennych, bez wartości | R |
 | `list_models` | Katalog modeli i effort instancji na dostępnym workerze | R |
@@ -2261,16 +3101,16 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `list_threads` | Wszystkie projekty lub jeden projekt, wyszukiwanie fragmentu tytułu, statusy, archiwum i limit | R |
 | `get_thread` | Stan, miejsce, model, effort, permission | R |
 | `read_thread` | Ostatnie 100 wiadomości, widoczne turn ids (również odziedziczone) i oczekujące interakcje | R |
-| `start_thread` | Nowy wątek i prompt, atomowy watch wyniku | C; A dla jawnego `accept_edits`/`full_auto` |
+| `start_thread` | Nowy wątek i prompt, atomowy watch wyniku | C, A dla jawnego `accept_edits`/`full_auto`. Dla Agent Desktop obowiązuje [zgoda na komputer](#dostęp-bota-do-pulpitu). Z `pool_id` obowiązuje [polityka puli](#zadanie-na-tymczasowym-workerze) |
 | `send_message` | Kolejka lub steer z fallbackiem, watch zakończenia dla wysyłek w zakresie delegacji | P, z zachowaniem zgód na przekazywanie plików i wysyłkę do wątków **No project** |
 | `subscribe_thread` | Kolejne wyniki wskazanego lokalnego wątku wraz z wiadomościami właściciela | P, wyłącznie z prywatnego czatu właściciela |
 | `unsubscribe_thread` | Koniec obserwowania wskazanego wątku | P, wyłącznie z prywatnego czatu właściciela |
 | `rename_thread` | Jawny tytuł | P |
 | `set_thread_model` | Model i effort | A |
 | `interrupt_thread` | Przerwanie aktywnej tury przez outbox workera | P |
-| `archive_thread` | Archiwizacja lub przywrócenie (`archived=false`) z regułami kaskady UI | A, z wyjątkiem opisanym poniżej |
+| `archive_thread` | Archiwizacja lub przywrócenie (`archived=false`) wskazanego wątku wraz z jego wątkami bocznymi | A, z wyjątkiem opisanym poniżej |
 | `archive_threads` | Archiwizacja jawnej listy do 200 lokalnych wątków w jednej operacji | A |
-| `delete_thread` | Trwałe usunięcie wątku i dzieci oraz anulowanie ich pracy. Pliki workspace pozostają na dysku | A |
+| `delete_thread` | Trwałe usunięcie wątku i dzieci oraz anulowanie ich pracy. Pliki workspace pozostają na dysku | A z [wyjątkiem](#jednoznaczne-polecenie-właściciela) |
 | `fork_thread` | Fork od zakończonej widocznej tury, odziedziczone miejsce/instancja/ustawienia; opcjonalny prompt i watch | A |
 | `set_goal` | `set`, `pause`, `resume`, `clear`; budżet tylko dla Codexa | P |
 | `regenerate_title` | Generacja tytułu z historii i ustawień użytkownika | P |
@@ -2278,6 +3118,19 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `answer_interaction` | Odpowiedź na oczekujące pytanie lub zgodę danego wątku: dla pytań tablica `answers` (`choice` z dokładnymi etykietami, `text`, `skipped`; `read_thread` zwraca pytania i `answer_with`). Błędna odpowiedź wraca do bota z oczekiwanym kształtem jeszcze przed kartą; karta pokazuje pytanie i wybraną odpowiedź. Bot może jednorazowo zezwolić lub odmówić we własnej turze | A, [z wyjątkiem jednorazowej decyzji](#stałe-reguły-zgody) |
 | `list_background_tasks` | Zadania w tle z widocznej osi czasu, status i output | R |
 | `stop_background_task` | Stop działającego zadania po item id | A |
+
+Gdy zadanie wymaga konkretnego komputera, bot może podać łącznie `worker_id`
+i `required_agent_tool` (`desktop`, `browser` albo `device`). Gateway sprawdza
+[dostępność narzędzia](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze)
+na wskazanym workerze. Po wykonaniu bot dostaje raport z wątku.
+
+W prywatnym czacie można napisać np. „W otwartym oknie Teams na moim Macu
+znajdź w rozmowie z Anną dokumenty o rozliczeniach”. Dla wskazanego okna,
+aplikacji lub karty z bieżącym logowaniem bot dostaje instrukcję użycia
+Agent Desktop. Sama nazwa serwisu nie oznacza zgody na zaglądanie do prywatnych okien.
+Canopy Browser ma oddzielną sesję. Jeśli właściwe okno jest niedostępne, agent
+powinien zgłosić przeszkodę. Model wybiera narzędzie, a uprawnienia wątku
+i ustawienia komputera określają dostęp. [Szczegóły delegowania](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze).
 
 Do `start_thread` bot przekazuje `id` projektu i `id` wybranego workspace’u z `list_projects`.
 W systemowym projekcie **No project** można podać jego `id` lub `scratch` jako `project_id`.
@@ -2288,6 +3141,8 @@ Karta i reguły zgody odnoszą się do rzeczywistego projektu. Błędne identyfi
 Po zgodzie gateway ponownie sprawdza dostęp i miejsce uruchomienia. Pierwszą turę wykonuje
 worker po przyjęciu komendy.
 
+Narzędzia bota obejmują wskazane wątki i ich wątki boczne. Samodzielne wątki
+uruchomione przez `start_thread` wymagają osobnego wskazania.
 W `archive_thread` gateway pomija kartę archiwizacji, gdy normalna kontrola dostępu przepuszcza
 żądanie i zapis utworzenia potwierdza, że ten bot utworzył każdy wątek objęty
 kaskadą. Sprawdza pochodzenie ponownie w transakcji archiwizacji. Wątki
@@ -2312,6 +3167,61 @@ dziedziczyć `full_auto`, a odpowiedź może udzielić uprawnień. Odczyty cudzy
 workerów i projektów oraz ich mutacje zwracają brak zasobu. Błędne argumenty, modele,
 ścieżki i konflikty wersji wracają jako czytelny wynik narzędzia; diagnostyka SQL,
 transportu, sekrety i wewnętrzne adresy nie są przekazywane modelowi.
+
+#### Zadanie na tymczasowym workerze
+
+Bot może użyć `start_thread.pool_id` na bezpośrednie polecenie właściciela
+w Canopy lub w przebiegu rutyny utworzonej z takiej wiadomości. Wymagane są
+uprawnienia właściciela w tej turze. Gateway pomija wyzwalacze zdarzeń,
+wiadomości z komunikatorów i zlecenia z innych komputerów. Nadal obowiązują
+połączenie modułów Threads i Bots oraz bieżący zakres projektów bota.
+
+`list_projects` pokazuje w `worker_pools` tylko włączone pule dostępne dla
+tego bota i lokalnego projektu. Potrzebna jest zgoda na automatyzację
+(`allowAutomation`) w kreatorze lub [szablonie](worker-pool-templates.md).
+Właściciel może dopuścić wszystkie boty albo wybrać konkretne.
+`bot_approval` określa zasady dla nowych wywołań.
+
+| Wartość | Działanie |
+| --- | --- |
+| `ask` | Każde zlecenie wymaga osobnej zgody, także w Full access. |
+| `automatic` | Bot może uruchomić zadanie bez karty puli nawet przy ustawieniu `always`. Przekazywanie plików z rozmowy przez `attachment_ids` nadal wymaga karty poza Full access. |
+| `off` | Bot nie widzi puli i nie może jej użyć. |
+| `legacy` | Pula bez osobnej polityki automatyzacji kopiuje lokalny commit i wymaga zgody poza Full access. |
+
+Stałe reguły `start_thread` nie obejmują puli. Zmiana trybu nie rozstrzyga
+oczekującej karty ani nie cofa odmowy. Zgoda na pulę nie zmienia uprawnień
+nowego wątku. Gateway ustala je z ustawień właściciela.
+
+Bot wybiera lokalny `project_id` i źródłowy `workspace_id` na stałym workerze.
+Z wpisu puli przepisuje `pool_id`, `provider` i `provider_instance`.
+Pomija `model`, `effort`, `workspace_mode`, `base_ref` i `parent_thread_id`.
+Sposób przygotowania kodu wynika z pola `source`.
+
+- `copy` kopiuje zatwierdzony stan `HEAD` bez lokalnych zmian. Podanie `git_branch` jest błędem.
+- `ssh` pobiera kod z repozytorium zapisanego w projekcie. Opcjonalne
+  `git_branch` musi dokładnie odpowiadać nazwie z `branches`. Bez tego
+  argumentu gateway używa gałęzi zapisanej w projekcie, o ile znajduje się
+  na liście. Bot nie może podać adresu repozytorium, rewizji ani poświadczeń.
+
+Karta pokazuje źródło kodu, w tym gałąź dla SSH, stawkę godzinową
+(`hourly_usd`), czas uruchomienia (`ttl_minutes`), limit zadania
+(`max_task_usd`) i wspólny miesięczny limit puli (`monthly_usd`).
+Zero oznacza brak danego limitu. Szacowany koszt obejmuje przygotowanie
+workera i kolejne wznowienia. Na każde wznowienie musi wystarczyć środków
+na pełny okres pracy. [Koszty i cykl życia](worker-pools.md)
+
+Gateway wiąże operację z wersją uprawnień puli, a dla SSH również z wersją
+ustawień repozytorium i wybraną gałęzią. Zachowuje to powiązanie przy
+ponowieniu i po zatwierdzeniu zaparkowanej karty rutyny. Przed przydziałem
+oraz w transakcji zapisu wątku sprawdza aktualność zgody, pochodzenie
+zlecenia i dostęp bota. Po zmianie uprawnień puli stare wywołanie nie może
+skorzystać z nowej zgody. Przydział korzysta z ID operacji. Po przygotowaniu
+workera działa ten sam zapis wątku i obserwacja wyniku co w zwykłym `start_thread`.
+
+Przykładowa rutyna może zlecać sprawdzenie bieżącego commita i zebrać raport
+o błędach. W polu `new_thread` narzędzi `create_schedule` i `update_schedule`
+nie ma wyboru puli. [Delegowanie etapu planu przez wątek](agent-bus.md#etap-planu-na-tymczasowym-workerze)
 
 ### Harmonogramy, ustawienia i boty
 
@@ -2339,6 +3249,9 @@ z czytelnym komunikatem (etap 5). Opcje dostępne przez narzędzia i API, bez no
 | `propose_canopy_theme` | Zapisuje w prywatnym czacie propozycję kolorów Light lub Dark, zaokrąglenia i odstępów | Create theme w edytorze motywu |
 | `get_settings` | Domyślne ustawienia wątków i generacji tekstu, wersje użytkownika i projektów; bez wyglądu | R |
 | `update_settings` | Zastąpienie podanych sekcji, optimistic version; zagnieżdżone pola w protobuf JSON | P dla text generation; A dla thread defaults (mogą zmieniać permissions) |
+| `list_connectors` | Typy konektorów, metody logowania i stan kont dostępnych dla tego bota | R |
+| `add_connector` | [Nowe konto dla tego bota](connectors.md#konfiguracja-w-rozmowie-z-botem) na prośbę właściciela w prywatnym czacie | A z [wyjątkiem](#jednoznaczne-polecenie-właściciela) |
+| `request_connector_sign_in` | Ponowne wyświetlenie karty logowania dla dostępnego konta z błędem lub bez połączenia | P |
 | `list_bots` | Boty właściciela | R |
 | `create_bot_group` | Grupa wybranych istniejących botów na tym gatewayu, utworzona na prośbę właściciela w prywatnym czacie Canopy | A |
 | `create_bot` | Nowy bot na istniejącej instancji harnessu, bez sekretów/MCP | A |
@@ -2551,8 +3464,8 @@ Metody są częścią uwierzytelnionego `GatewayService` (ten sam interceptor us
 
 - `CreateBot`, `UpdateBot`, `ArchiveBot`, `UnarchiveBot`, `DeleteBot`, `ListBots`, `GetBot`, `SendBotMessage`.
 - `WatchBotConversation`: snapshot albo przyrost od kursora, następnie zmiany,
-  włącznie ze statusem i kartami. Odczyt PostgreSQL co 250 ms umożliwia odbiór zmian
-  także z innej instancji gateway; reconnect uzupełnia przerwę dziennikiem, z pełnym
+  włącznie ze statusem i kartami. Gateway sprawdza zmiany
+  w bazie co 250 ms. Reconnect uzupełnia przerwę dziennikiem, z pełnym
   stanem jako fallback. Starszy klient nadal dostaje pełne snapshoty.
 - `ReadBotExchange` (BFF `GET /api/bot-exchanges/{id}`), `AnswerBotApproval`, `InterruptBot`.
 - `RetryBot` (BFF `POST /api/bots/{id}/retry`): ponawia **ostatnią** turę, jeśli zakończyła
@@ -2629,7 +3542,23 @@ Nie ma mapowania nazw na modele API ani ograniczenia botów Groka do instancji p
 
 ### Zgody, pytania i edycja
 
-Karta zgody: „Needs approval ⌄” (menu polityki bota `safe`/`always`/`full_auto`/`full_access`, zapis przez `UpdateBot`, z potwierdzeniem dla `full_access`),
+[Kolejka decyzji](execution.md#kolejka-decyzji-właściciela) korzysta z tych samych
+formularzy pytań i zgód co prywatny czat. Pokazuje kontekst źródła karty bez
+pobierania wiadomości z rozmów zewnętrznych. Zgoda wątku widoczna także w czacie
+bota trafia na listę raz, z wątku. Dla kart bota klient ustawia `bot_approvals_only`
+w `AnswerBotApproval`. Powtórne rozstrzygnięcie zwraca zapisany wynik, bez ponownego
+wykonania akcji lub wznowienia pracy. **Open chat** przewija do wybranej karty.
+
+Na karcie [dostępu do pulpitu](#dostęp-bota-do-pulpitu) w **Decisions** można
+odmówić lub zezwolić na jedno zadanie. Zgodę na przyszłość można zapisać w czacie.
+
+Gdy wątek prosi o zgodę, **Allow once** i **Deny** w czacie bota dotyczą
+jednego żądania. Karta Agent Desktop pokazuje aplikację i czynność.
+Można też wybrać **Open thread**. W trybie **Full access** bota wątek
+nadal może pytać zgodnie z własnym ustawieniem **Threads started by this bot**.
+Zmiana tego ustawienia dotyczy kolejnych wątków.
+
+Karta zgody na działanie samego bota: „Needs approval ⌄” (menu polityki bota `safe`/`always`/`full_auto`/`full_access`, zapis przez `UpdateBot`, z potwierdzeniem dla `full_access`),
 cel akcji i pola z etykietami. Krótkie wartości są obok etykiety; wielowierszowe lub
 dłuższe niż 50 znaków zajmują pełną szerokość. Prompt korzysta z renderera markdown
 czatu, pokazuje pierwsze cztery linie i pozwala rozwinąć oraz skopiować całość.
@@ -2658,6 +3587,10 @@ Sama utrata łącza lub wiek prośby nie wygaszają zgody.
 ### Generowanie kształtu maskotki
 
 `GenerateBotMascot` przyjmuje opis do 400 znaków i opcjonalnie jeden obraz PNG, JPEG lub WebP do 5 MiB. Z obrazem opis może być pusty. Dla nowego bota klient przesyła wybór modelu ze szkicu, a dla istniejącego identyfikator bota. Gateway sprawdza właściciela i wybiera połączonego workera z włączoną instancją. Worker uruchamia jednorazowe `GenerateText` z wybraną instancją, modelem i poziomem rozumowania.
+
+Na iOS i Androidzie wybór obrazu wymaga obsługi `ClientCapabilities.bot_mascot_reference_image`.
+Dla bota na połączonym komputerze aplikacja sprawdza też `bot_mascot_reference_image_v1`
+na łączu z jego domem. Bez obsługi obrazu nadal można użyć opisu, jeśli dostępne jest generowanie tekstowe.
 
 Worker skaluje obraz, usuwa metadane i przekazuje go jako wejście wizualne do izolowanej sesji. Obsługa wymaga modelu przyjmującego obrazy. W Groku obraz jest dostępny dla instancji natywnej z CLI, które zgłasza obsługę obrazów przez ACP. Po skalowaniu potrzeba co najmniej 8 pikseli na każdym boku i 512 pikseli łącznie. Instancja Groka przez proxy przyjmuje opis. Canopy nie zapisuje obrazu w konfiguracji bota ani w jego rozmowie. Sesja działa bez narzędzi i bez treści rozmowy bota. Zużycie wchodzi do statystyk dostawcy.
 
@@ -2698,8 +3631,8 @@ Pełna lista i aktualizacja overview mogą ustawić lub usunąć oczekującą zg
 wykonania. Odpowiedź rozmowy, potwierdzenie odczytu i zapis konfiguracji aktualizują
 odpowiednie pola, zachowując te dwa wskaźniki.
 
-Instancje gatewaya ze wspólnym PostgreSQL odczytują potwierdzenie startu z dziennika
-workera i stan jego łącza. Po ponownym połączeniu czekają na zapis brakujących zdarzeń.
+Gateway odczytuje potwierdzenie startu z dziennika
+workera i stan jego łącza. Po ponownym połączeniu czeka na zapis brakujących zdarzeń.
 Łącze otwarte przed aktualizacją potwierdza obecność przy następnym połączeniu.
 Po awarii bez zamknięcia łącza potwierdzenie obecności wygasa najpóźniej 45 s od
 ostatniego sygnału workera, a wcześniej, jeśli wygaśnie lease tury. Lista pomija
@@ -2725,6 +3658,10 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   aby ponowne parsowanie markdown nie powodowało zwężania. Limit nadal reaguje na zmianę
   szerokości okna. Po zakończeniu odpowiedź dopasowuje się do treści; miejsce na akcje jest zarezerwowane.
   Akapity i listy markdown mają limit 78ch, tabele i kod korzystają z całej szerokości dymka.
+  W webie i Desktopie szerokie tabele przewijają się poziomo wewnątrz dymka.
+  Linki w odpowiedzi i odnośniki typu `web` pod nią domyślnie pokazują ikonę witryny.
+  Ustawienie **Website icons in messages** w **Appearance** dotyczy też wątków
+  na tym urządzeniu.
   Twoje wiadomości pozostają po prawej, do 36rem. Dymek pokazuje nazwę bota z awatarem
   tylko w zakresie zapisanej wzmianki, a bota rozpoznaje po jej ID. Nazwa wpisana
   w zwykłym tekście, także w odpowiedzi bota, zachowuje formatowanie autora. `CitationChip` pokazuje
@@ -2732,11 +3669,40 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   koloru tekstu dymku. Komentarz jest widoczny w dymku zaraz po znaczniku,
   a pełny cytowany fragment i źródło są w podglądzie. `MessageQuotes`
   zachowuje bloki starszych klientów bez zakresów nad treścią.
-  W webie i Desktopie pod zapisaną wiadomością widać datę i godzinę wysłania.
+  W webie i Desktopie pod wiadomością widać godzinę wysłania. W serii jednego
+  nadawcy wiadomości zapisane w tej samej minucie mają jedną godzinę pod ostatnią
+  z nich. Najechanie na godzinę pokazuje pełną datę. Czytnik ekranu ma dostęp do
+  daty i godziny każdej wiadomości.
   W prywatnym czacie mobilnym godzina pojawia się po prawej podczas przesuwania rozmowy w lewo.
+  Każda [publikacja w komunikatorze](#wspólna-rozmowa-i-adres-odpowiedzi)
+  pokazuje godzinę w swoim wierszu, również na telefonie.
   Czas jest lokalny i uwzględnia ustawienie **Time format**.
-- **Separatory czasu** tylko na początku, po zmianie dnia i po godzinie ciszy
-  („Today 11:46 AM”).
+- **Separatory czasu**. W webie i Desktopie na początku i po zmianie dnia
+  widać samą datę, np. „Today”. Po co najmniej godzinie ciszy tego samego dnia
+  wiadomości dzieli większy odstęp. Przy wpisach bez własnej godziny pokazuje ją
+  separator. Na telefonie separator pokazuje dzień, a po takiej przerwie samą godzinę.
+  Grupy publikacji mają datę w nagłówku i pomijają te separatory.
+- **Czytanie historii**. W webie i Desktopie po przewinięciu prywatnej rozmowy
+  w górę awatar i nazwa zajmują jeden wiersz. Powrót do najnowszych wiadomości
+  przywraca pełny nagłówek. Nowe wiadomości pojawiają się bez przesuwania czytanego
+  fragmentu. Przy włączonym ruchu nowy dymek stopniowo się pojawia. Potwierdzenie
+  wysyłki i zakończenie transmisji odpowiedzi nie powtarzają tego efektu.
+  W aplikacji mobilnej na Androidzie nagłówek ma zawsze jeden wiersz.
+  Na iOS zwija się razem z polem pisania podczas czytania historii.
+- **Załączniki**. Gdy wiadomość zawiera tylko plik, akcje
+  wiadomości są przy pliku. **Reply** cytuje jego nazwę i zachowuje odnośnik do
+  wiadomości. **Copy text** w webie i Desktopie oraz **Copy message** na
+  telefonie są dostępne tylko przy treści tekstowej.
+  [Podgląd i pobieranie](ui-api.md#szkice-i-załączniki-botów)
+- **Odpowiedzi**. W prywatnym czacie odpowiedź na
+  [zaparkowane pytanie](#parkowane-pytania-i-zgody) widać po prawej w miejscu
+  wpisu wznawiającego pracę bota. **Your answer** przewija rozmowę do pytania
+  i na chwilę je wyróżnia. Dymek pozostaje widoczny także między zwiniętymi
+  zdarzeniami. Potrzebne są pytanie, odpowiedź i potwierdzone przez gateway
+  [powiązanie wpisów](ui-api.md#szkice-i-załączniki-botów).
+  W pozostałych przypadkach odpowiedź zostaje przy pytaniu. Rozpoznane wznowienie
+  można rozwinąć przez **Question answered**. Zwykłe przypomnienia zachowują treść.
+  Czas utworzenia pytania nie służy jako godzina odpowiedzi.
 - **Zdarzenia w czacie**: co najmniej dwa kolejne wpisy, w tym przebieg
   rutyn i akcje zatwierdzone przez stałą regułę,
   są domyślnie zwinięte pod **Show N events**. Po rozwinięciu szczegóły i linki
@@ -2750,8 +3716,9 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   stan z rozmowy (`stateForStatus`, błąd, nowa wiadomość jako `event`).
   Lista boczna i przypięte kafle przekazują `working`, gdy bot wykonuje turę.
   Stany przechodzą płynnie, bo każdy kanał mimiki dąży do celu w każdej klatce
-  (`packages/ui/src/mascot-expression.ts`). W spoczynku maskotka oddycha, mruga, rozgląda się i przechyla
-  głowę za wzrokiem. Przy pracy ciało sprężyście zwija się w środkową kropkę
+  (`packages/ui/src/mascot-expression.ts`). W spoczynku maskotka mruga, rozgląda się i przechyla
+  głowę za wzrokiem. W webie i Desktopie pomiędzy gestami pozostaje nieruchoma.
+  Ciągły oddech w spoczynku zachowują podgląd wyglądu i aplikacja mobilna. Przy pracy ciało sprężyście zwija się w środkową kropkę
   trzykropkowego loadera w kształcie i kolorze bota, a fala przechodzi przez kropki.
   Przy pisaniu maskotka kiwa się i wodzi oczami wzdłuż linii, przy czekaniu patrzy
   na pole wiadomości i lekko się kołysze, a po błędzie przymyka oczy i opada.
@@ -2759,8 +3726,10 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   z podskokiem, sprężystym lądowaniem i zamkniętymi oczami ∩ ∩. Małe awatary,
   ograniczony ruch i wyłączone **Animated mascots** pokazują statyczny rysunek.
 - **Akcje wiadomości**: Reply i Copy pojawiają się obok dymka po
-  najechaniu lub fokusie; na dotyku długie przytrzymanie otwiera menu. Reakcje pominięto —
-  nie ma ich w API. Reply dodaje token z widocznym tekstem wiadomości w miejscu kursora,
+  najechaniu lub fokusie. Na ekranach dotykowych w webie i Desktopie ostatnia
+  wiadomość serii ma skrót do [reakcji](#reakcje-w-prywatnym-czacie).
+  Przytrzymanie dowolnej wiadomości otwiera menu dostępnych akcji, w tym **React**
+  dla zapisanych odpowiedzi bota. Reply dodaje token z widocznym tekstem wiadomości w miejscu kursora,
   bez znaczników markdown. Zaznaczenie fragmentu odpowiedzi pokazuje **Cite** (także
   Alt+Q); wspólne `CiteLayer` i `EditorCitations` pozwalają edytować fragment,
   dodać komentarz i usunąć cytat. Szkice botów mają osobne klucze `bot:<id>`.
@@ -2796,13 +3765,21 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   Przyciski załączania i wysyłania są wyśrodkowane w pionie w jednej linii, a po
   rozwinięciu pola są wyrównane do dołu.
   Markdown na żywo: pogrubienie, kursywa, kod inline i bloki kodu; wklejanie jako czysty tekst.
-  Pole „Message ‹Bot›” rośnie do `min(40dvh,16rem)`; dopiero po osiągnięciu limitu ma
+  Podpowiedź „Message” pomija nazwę bota w panelu węższym niż 480 px
+  lub gdy nazwa ma ponad 24 znaki.
+  Pole rośnie do `min(40dvh,16rem)`. Dopiero po osiągnięciu limitu ma
   stylowane przewijanie. Wiele linii lub cytaty zmieniają pigułkę w zaokrąglone pole,
   z przejściem promienia na tokenach ruchu i obsługą reduced motion. Przycisk wysyłki
   jest stale widoczny i uaktywnia się, gdy można wysłać tekst, cytat lub załącznik.
   Enter wysyła, Shift+Enter dodaje nową linię. Na klawiaturze dotykowej Enter dodaje
-  nową linię. Mikrofon pominięto (nic nie robi). Twoja wiadomość jest
-  widoczna od razu i przygaszona do potwierdzenia. Błąd wysyłki daje „Send again” z tym samym `client_request_id`.
+  nową linię. W webie, Desktopie i aplikacji mobilnej po użyciu „Send” wiadomość od razu widać
+  w rozmowie. Pod dymkiem widnieje „Sending…”. Pole jest
+  puste i chwilowo zablokowane podczas [zapisu i wysyłania szkicu](#szkice-i-załączniki-w-rozmowie).
+  Przy błędzie treść wraca do pola. Na telefonie ponowne wysłanie bez edycji
+  korzysta z tego samego identyfikatora żądania.
+  W webie i Desktopie po błędzie wysyłki „Send again” ponawia
+  wiadomość z tym samym `client_request_id`. Po zmianie szkicu niewysłaną
+  wersję widać w rozmowie jako „Not sent”.
 - **Autouzupełnianie**: tylko `@`, pozostałe boty użytkownika bez bieżącego: awatar,
   kolor, nazwa, model jako opis, filtr fuzzy. ↑↓ i Enter/Tab wybierają, Esc zamyka;
   dotknięcie wybiera bez utraty fokusu. Desktop ma popover, telefon/wskaźnik coarse panel
@@ -2824,21 +3801,24 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
 - **Dostępność**: `role=log` rozmowy (polite), `role=status` dla stanu bota, karty jako
   regiony nazwane pytaniem/akcją, litery opcji jako skróty, cele dotykowe 48 px
   (`TouchTarget`) na urządzeniach dotykowych.
-- **Tworzenie**: „Create bot” po prawej stronie wyszukiwarki sidebara otwiera `CreateBotWizard`;
-  `oncreate` zapisuje `CreateBot` i otwiera rozmowę. Adapter `botCreationInstances`
+- **Tworzenie**. **Create bot** otwiera `CreateBotWizard` z sześcioma rolami,
+  w tym **Custom assistant** do ręcznej konfiguracji. `oncreate` zapisuje
+  instrukcje właściciela przez `CreateBot` i otwiera rozmowę. Przykładowe zadanie
+  wypełnia pusty szkic i czeka na wysłanie. Adapter `botCreationInstances`
   (`features/bots/live.ts`) wybiera dostępność według
   katalogu harnessu (klucz `CLAUDE:id` / `CODEX:id` / `GROK:id`). Native i proxy
-  są dostępne; wykonanie wymaga workera. Formularz zaczyna się od maskotki i nazwy. Wybrany
-  model i worker są dostępne do zmiany przed utworzeniem bota. Otwarcie kreatora pobiera
-  definicje i katalogi ponownie; podczas pobierania pokazuje stan ładowania. Zmiany instancji,
+  są dostępne. Wykonanie wymaga workera. Przed zapisem można zmienić nazwę,
+  wygląd, model i workera. Otwarcie kreatora pobiera
+  definicje ponownie i pokazuje stan ładowania. Zmiany instancji,
   modeli i wersji konfiguracji odświeżają dane bez przechodzenia do Threads.
-  API komponentów: [bots-wizard.md](bots-wizard.md).
-- **Sidebar**: przypięte boty jako duże awatary z gwiazdką i nazwą, potem rozmowy (awatar,
-  nazwa, czas, podgląd przez `MarkdownSnippet`). Jedna wspólna lista (`bot-list.svelte.ts`,
-  odświeżanie co 5 s i po `bots-changed`) dla sidebara i czatu. Pusty stan ma akcję
-  „Create your first bot” (`/bots?create=1` otwiera ten sam wizard co akcja na stronie,
-  po czym zwykła nawigacja zastępuje URL). Shallow `replaceState` nie usuwało parametru
-  z reaktywnego `page.url` i tworzyło cykl efektu.
+  [API komponentów](bots-wizard.md#api)
+- **Sidebar**. Najpierw widać przypięte boty jako duże awatary z gwiazdką i nazwą,
+  potem rozmowy z awatarem, nazwą, czasem i podglądem przez `MarkdownSnippet`.
+  Sidebar i czat korzystają ze wspólnej listy (`bot-list.svelte.ts`).
+  Pusty stan ma akcję
+  **Create bot** (`/bots?create=1`). Strona Bots wyjaśnia, kiedy wybrać wątek,
+  a kiedy wrócić do stałej rozmowy z botem. Link z parametrem `create` pomija
+  przywracanie ostatniej rozmowy. Zamknięcie kreatora usuwa parametr z adresu.
   Tło zaznaczenia wskazuje tylko otwartą rozmowę i pozostaje widoczne na hoverze;
   praca bota nie dodaje tła. Fokus klawiatury ma osobny obrys.
 - **Ustawienia** (`settings/BotSettingsHost`, jeden host w głównym layoucie): **Edit bot** w profilu
@@ -2866,7 +3846,56 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
 
 ## 8. Weryfikacja i dalsza praca
 
-`tests/integration/bot-platform-tools.test.ts`: siedem testów gateway na PostgreSQL
+Testy z prawdziwym Codexem przez CLIProxyAPI uruchamiaj z katalogu głównego.
+Przekaż adres i klucz przez `CANOPY_LIVE_CLIPROXYAPI_URL` oraz
+`CANOPY_LIVE_CLIPROXYAPI_KEY` w prywatnym środowisku testowym.
+W `CANOPY_LIVE_CODEX_MODEL` wskaż model tekstowy dostępny w profilu.
+Model głosowy wybiera Codex. Poniższe testy korzystają z odrębnych
+gatewayów SQLite i danych przykładowych.
+
+- `CANOPY_LIVE=1 CANOPY_LIVE_BOT_AUTOMATION=1 bun test tests/integration/bot-browser-device.live.test.ts`
+  sprawdza obsługę lokalnego formularza w Chromium, wybór udostępnionego telefonu,
+  zapamiętanie zgody, odmowę dla innego celu, podgląd i zatrzymanie bez wątków.
+  Worker testowy uruchamia agent-browser 0.43.0 na stronie pod adresem pętli
+  zwrotnej i symuluje urządzenia. Ścieżki do programów można podać przez
+  `CANOPY_LIVE_BROWSER` i `AGENT_BROWSER_EXECUTABLE_PATH`. Na systemach Unix
+  wybierz krótki prywatny `TMPDIR`. Pełna ścieżka gniazda przeglądarki wraz
+  z nazwą sesji może mieć do 103 bajtów.
+- `CANOPY_LIVE=1 CANOPY_LIVE_BOT_DESKTOP=1 bun test tests/integration/bot-desktop.live.test.ts`
+  sprawdza wybór między Agent Desktop i Canopy Browser na tym samym komputerze,
+  izolację zwykłej strony, korektę numeru sprawy, zapamiętanie zgody przy pracy
+  w Teams i jej użycie w Excelu. Sprawdza odmowę przed pierwszą operacją,
+  wybór jednego z dwóch komputerów, zatrzymanie przy logowaniu w Brave
+  i wpisanie nazwy koloru widocznego wyłącznie na zrzucie okna.
+  Prywatne zadania Desktop przebiegają bez wątku, katalogu roboczego
+  i dostawcy modelu na komputerze docelowym. Test sprawdza ponowny wybór komputera, odrębną
+  zgodę na kolejne zadanie i brak dostępu do innych wątków.
+  Skryptowany worker gRPC symuluje Maca.
+  Test nie otwiera okien właściciela ani nie sprawdza uprawnień systemowych.
+- `CANOPY_LIVE=1 CANOPY_LIVE_BROWSER_HANDOFF=1 bun test tests/integration/thread-browser-handoff.live.test.ts`
+  sprawdza przekazanie kontroli i powrót do pracy na lokalnych stronach.
+  W scenariuszu koszyka sprawdza też, czy klient czatu otrzymuje obraz sklepu
+  z właściwej tury i czy źródło znika przed przejęciem przeglądarki.
+  Podaj bezwzględną ścieżkę do agent-browser w `CANOPY_LIVE_BROWSER`
+  i w razie potrzeby do Chrome w `CANOPY_LIVE_CHROME`.
+  W tym samym pliku `CANOPY_LIVE_BROWSER_VAULT=1` włącza testy logowania
+  z sejfu, w tym powrót do zadania po zmianie tematu i zgodzie właściciela.
+- `CANOPY_LIVE=1 CANOPY_LIVE_THREAD_SKILL=1 bun test tests/integration/thread-skill.live.test.ts`
+  sprawdza szkic skilla po korekcie i odwołaniu części procedury w tym samym
+  wątku, edycję i zapis w bibliotece bez przypisania do komputerów.
+- `CANOPY_LIVE=1 CANOPY_LIVE_BOT_CALL=1 bun test tests/integration/bot-call.live.test.ts`
+  podaje syntetyczną mowę klientowi WebRTC w Chromium i sprawdza, czy ostatnie
+  słowo po zakończeniu rozmowy występuje w transkrypcji dokładnie raz.
+  Wymaga Chrome lub Chromium, eSpeak albo FFmpeg z filtrem `flite` oraz
+  obsługi `POST /v1/live` i WebSocket `/v1/live/{call_id}` przez proxy.
+
+`CANOPY_LIVE=1 CANOPY_LIVE_BOT_THREAD_ANSWER=1 bun test tests/integration/bot-thread-answer.live.test.ts`
+sprawdza przekazanie decyzji z karty do zakończonego wątku. Bot działa z Codexem przez
+CLIProxyAPI. Testowy worker gRPC zadaje pytanie, kończy turę i odbiera odpowiedź po zgodzie.
+Test sprawdza też, czy ponowienie obu decyzji pozostawia tylko jedną turę z odpowiedzią.
+Nie łączy się z usługą CI.
+
+`tests/integration/bot-platform-tools.test.ts`: testy gatewaya na SQLite
 i skryptowanym workerze: projekt → workspace → wątek, ścieżki absolutne, wyszukiwanie,
 harmonogramy create/edit/conflict/pause/resume/cancel i new_thread round robin,
 fork/interrupt/goal, instancje bez env values, ustawienia i tworzenie bota, pytania/tło,
@@ -2877,7 +3906,7 @@ tego samego zapisanego wywołania przez nową instancję gateway przed i po comm
 naturalną prośbę o nowy projekt na `stack-worker` w istniejącym katalogu i wątek z `pwd`.
 Test potwierdza projekt, workspace, jeden wątek, wykonanie `pwd` w transkrypcie,
 wynik i odpowiedź bota po follow-upie.
-Izolowany PostgreSQL, gateway, prawdziwy worker oraz katalogi testowe; bez prywatnego stacka live
+Osobna baza SQLite, gateway, prawdziwy worker oraz katalogi testowe; bez prywatnego stacka live
 i portów istniejącego stosu. Sekrety ładowane wyłącznie z pliku poza repozytorium.
 
 - Jednostkowe: `apps/gateway/src/bots/policy.test.ts`; decyzje zgód,
@@ -2894,7 +3923,7 @@ i portów istniejącego stosu. Sekrety ładowane wyłącznie z pliku poza repozy
   obejmuje Stop wysłany z innego komputera do domu bota.
   `bot-adapters-stop.test.ts` sprawdza zamknięcie blokującego CLI przed zakończeniem
   adaptera oraz brak ponownego uruchomienia z już anulowanym sygnałem.
-- Integracyjne: `tests/integration/bots.test.ts`, prawdziwy PostgreSQL, skryptowany
+- Integracyjne: `tests/integration/bots.test.ts`, prawdziwy plik SQLite, skryptowany
   model i worker, lokalny serwer HTTP MCP wyłącznie w teście. Tworzenie i deduplikacja,
   wznowienie generacji, przerwane MCP bez powtórzenia, zgody/odrzucenie/pytania z opcjami,
   edycja zgody (`changes_requested`, nic nie wykonane), wymiana botów, powiadomienia workera

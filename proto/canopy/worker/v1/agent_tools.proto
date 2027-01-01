@@ -24,11 +24,13 @@ message BrowserSessionDefaults {
   optional uint32 viewport_width = 1;
   optional uint32 viewport_height = 2;
   string color_scheme = 3; // empty | light | dark | no-preference
+  // Owner opt-in to show the thread browser on the worker desktop.
+  bool show_window = 4;
 }
 
 message DesktopSessionDefaults {
   string app = 1;
-  // Owner opt-in for headed Agent Desktop MCP in subsequent turns.
+  // Effective grant for the target worker. Ignored in account settings.
   bool allow_physical_input = 2;
 }
 
@@ -109,6 +111,10 @@ message AgentToolInfo {
   bool stream = 10;
   AgentToolInstallStatus install = 11;
   DeviceInventory device_inventory = 12;
+  // The selected executable belongs to the worker's private npm prefix.
+  bool managed = 13;
+  // Exact version selected by this worker. Empty on older workers.
+  string active_version = 14;
 }
 
 message AgentToolsReport {
@@ -125,6 +131,8 @@ message InstallAgentTool {
   string install_id = 3;
   // agent-browser: also install Chrome for Testing after npm completes.
   bool install_runtime = 4;
+  // Refuse stale updates even when the target now matches the selected version.
+  bool upgrade_only = 5;
 }
 
 message AgentToolProgress {
@@ -137,7 +145,7 @@ message AgentToolProgress {
 // they are never assembled into a shell command.
 message RunAgentTool {
   AgentTool tool = 1;
-  string operation = 2; // open | snapshot | screenshot | click | fill | type | press | close
+  string operation = 2; // open | snapshot | screenshot | click | fill | type | press | close | catalog | mcp
   string target = 3;
   string value = 4;
   string platform = 5; // agent-device only: ios | android | web | ...
@@ -146,6 +154,20 @@ message RunAgentTool {
   string app = 7;
   string window_id = 8;
   string device_id = 9;
+  // Filled by the gateway from the owner’s Agent Browser session defaults.
+  bool show_browser_window = 10;
+  // Only for a direct, revision-bound Desktop session. The target gateway
+  // supplies the grants. No client or originating worker can set them.
+  RemoteDesktopCall desktop_mcp = 11;
+}
+
+message RemoteDesktopCall {
+  string name = 1;
+  string arguments_json = 2;
+  bool allow_physical_input = 3;
+  bool allow_locked_use = 4;
+  // Binds cached MCP processes and background evidence to this target grant.
+  string grant_revision = 5;
 }
 
 message AgentToolOutput {
@@ -154,6 +176,8 @@ message AgentToolOutput {
   string mime_type = 3;
   bytes data = 4;
   bool truncated = 5;
+  // Allowlisted guidance only. Never return the raw native error or screen data on failure.
+  string desktop_error = 6;
 }
 
 // Ephemeral, frame-acknowledged previews. These messages never enter a journal,
@@ -168,6 +192,8 @@ message AgentPreviewTarget {
   bool active = 7;
   string device_worker_id = 8;
   string device_lease_id = 9;
+  // Browser only. The worker accepts close-tab with this target's id in text.
+  bool can_close_tab = 10;
 }
 
 message StartAgentPreview {
@@ -180,6 +206,11 @@ message StartAgentPreview {
   bool follow_agent = 6;
   // Remote Device preview must stop when this reservation is lost.
   string device_lease_id = 7;
+  // Requires agent_browser_handoff_v3. Never silently downgrade to a shared preview.
+  string browser_handoff_id = 8;
+  // Only for an authorized takeover on a worker with agent_browser_masks_v1.
+  // Ephemeral delivery. Never log, journal or forward to the browser or client.
+  bytes browser_mask_key = 9;
 }
 
 message StopAgentPreview { string preview_id = 1; }
@@ -190,7 +221,7 @@ message AgentPreviewAck {
 
 message AgentPreviewInput {
   // pointer-move | pointer-down | pointer-up | wheel | key-down | key-up |
-  // text | navigate | back | forward | reload | home | release | resize | tab
+  // text | navigate | back | forward | reload | home | release | resize | tab | close-tab
   string kind = 1;
   // Coordinates are normalized to the rendered frame, excluding letterboxing.
   double x = 2;
@@ -267,4 +298,8 @@ message AgentPreviewEvent {
   bool agent_observation = 18;
   string device_worker_id = 19;
   string device_lease_id = 20;
+  // Confirmed by the worker after draining agent commands and taking the session lock.
+  string browser_handoff_id = 21;
+  // Only for the closed event after an explicit return-browser input.
+  bool browser_returned = 22;
 }

@@ -240,8 +240,10 @@ export class WorkspaceStore {
     const watch = api.watchFiles;
     this.api = {
       ...api,
-      read: (target, path, hash, signal) =>
-        this.guard(target.threadId, () => workspaceRead(reads, signal, () => api.read(target, path, hash, signal))),
+      read: (target, path, hash, signal, includeModelSource) =>
+        this.guard(target.threadId, () =>
+          workspaceRead(reads, signal, () => api.read(target, path, hash, signal, includeModelSource)),
+        ),
       ...(list && {
         listDirectory: (request, signal) =>
           this.guard(request.threadId ?? "", () => workspaceRead(reads, signal, () => list(request, signal))),

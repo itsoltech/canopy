@@ -1,4 +1,12 @@
 export {
+  browserTextOnly,
+  browserOnlySpec,
+  browserBusCall,
+  browserOnlyTools,
+  browserAutomation,
+} from "./browser-only.ts";
+
+export {
   agentBusToolsFor,
   authorizeBusCall,
   DEFAULT_BUS_LIMITS,
@@ -48,6 +56,7 @@ export {
 } from "./settings-guide.ts";
 
 export {
+  browserHandoffProblem,
   decodeUserAnswers,
   questionAnswerInput,
   questionResult,
@@ -59,6 +68,15 @@ export {
 export { BACKGROUND_TASK_TOOLS, isBackgroundTaskTool, type BackgroundTaskToolName } from "./background-tasks.ts";
 
 export { PR_CHECK_TOOLS, isPrCheckTool, type PrCheckToolName } from "./pr-checks.ts";
+
+export {
+  WATCHDOG_TOOLS,
+  createWatchdogProblem,
+  isWatchdogTool,
+  resolvedWatchdogTriggers,
+  type CreateWatchdogArgs,
+  type WatchdogToolName,
+} from "./watchdogs.ts";
 
 export {
   PROJECT_SECRET_LEASES,

@@ -56,9 +56,18 @@ export const terminalSnapshot = (snapshot: github.PullRequestSnapshot) =>
 
 export async function watchScope(prs: GitHubPullRequests, id: string) {
   const pr = await prs.accounts.run((s) => s.prOwned(prs.accounts.owner, id));
-  const snapshot = (await prs.cached(pr.repository_name, pr.number)) ?? (await prs.load(pr.repository_name, pr.number));
+  const cached = await prs.cachedSummary(pr.repository_name, pr.number);
+  const snapshot = cached?.snapshot ?? (await prs.load(pr.repository_name, pr.number));
 
-  return readScope(prs, create(github.PullRequestPageRequestSchema, { pullRequestId: id }), "watch", true, snapshot);
+  const scope = await readScope(
+    prs,
+    create(github.PullRequestPageRequestSchema, { pullRequestId: id }),
+    "watch",
+    true,
+    snapshot,
+  );
+
+  return { ...scope, version: cached?.version };
 }
 
 export function metadataRevision(snapshot: github.PullRequestSnapshot) {

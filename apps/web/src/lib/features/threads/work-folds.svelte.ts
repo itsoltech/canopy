@@ -95,7 +95,7 @@ export class WorkFolds {
       else if (this.open.has(fold.id)) closing.push(fold.id);
     }
 
-    if (reader) {
+    if (reader && closing.length > 0) {
       const reading = readWork(closing, reader.reading(), plan.workOf).entries().next().value;
 
       if (reading) reader.hold(`work:${reading[0]}`, reading[1]);

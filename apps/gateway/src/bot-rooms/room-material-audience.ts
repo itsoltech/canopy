@@ -3,7 +3,7 @@ import { botThreadConnection } from "../store/module-access.ts";
 import { textSet } from "../bots/storage.ts";
 import { availableConnector } from "../github/installed-repositories.ts";
 import { linkedMessengerActive } from "../messengers/linked-account.ts";
-import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
+import { SLACK_POST_ACTION, SLACK_EDIT_ACTION } from "../connectors/slack-post-action.ts";
 
 export interface RoomAudience {
   owner: string;
@@ -61,9 +61,10 @@ export function roomTurnOrigin(sql: SqlClient.SqlClient, target: RoomAudience) {
 export function roomReceiptAudience(sql: SqlClient.SqlClient, target: RoomAudience) {
   return sql`${roomTurnOrigin(sql, target)}
     AND (c.tool->>'source' IS NOT 'mcp' OR ${roomConnectorGrant(sql, target, sql`c.tool->>'serverId'`)})
-    AND (c.tool->>'remoteName' IS NOT ${SLACK_POST_ACTION} OR EXISTS (SELECT 1 FROM messenger_accounts ma
+    AND (coalesce(c.tool->>'remoteName','') NOT IN (${SLACK_POST_ACTION},${SLACK_EDIT_ACTION}) OR EXISTS (SELECT 1 FROM messenger_accounts ma
       WHERE ma.connector_account_id=c.tool->>'serverId' AND ${roomChannelGrant(sql, target, sql`ma.id`, sql`c.arguments->>'channel'`, false)}))
-    AND (coalesce(c.tool->>'name','') NOT IN ('post_slack_message','post_telegram_message','post_discord_message')
+    AND (coalesce(c.tool->>'name','') NOT IN ('post_slack_message','post_telegram_message','post_discord_message',
+        'edit_slack_message','edit_telegram_message','edit_discord_message')
       OR ${roomChannelGrant(sql, target, sql`c.arguments->>'account_id'`, sql`c.arguments->>'channel'`, false)})
     AND (coalesce(c.tool->>'name','') NOT IN ('send_attachment','read_attachment') OR ${target.files})
     AND (c.tool->>'name' IS NOT 'start_thread' OR ${roomProjectGrant(sql, target, sql`lower(c.arguments->>'project_id')`)}

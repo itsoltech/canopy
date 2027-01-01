@@ -6,7 +6,17 @@ import { STORAGE_CATEGORIES } from "./storage.ts";
 export const storageHelp =
   "Current file sizes do not depend on the time range. Measurements exclude project and worktree files.";
 
-export const storageTotalsHelp = "Component totals can overlap or refer to different computers.";
+export function storageTotalsHelp(computers: readonly ui.ComputerDiagnostics[]) {
+  const totals = "Component totals can overlap or refer to different computers.";
+
+  const scratch = computers.some((computer) =>
+    computer.links.some((link) => link.kind === "worker" && (link.storage?.scratchBytes ?? 0n) > 0n),
+  );
+
+  return scratch
+    ? `${totals} “No project” threads can share scratch folders. Check which threads use a folder before removing it. Back up your files first.`
+    : totals;
+}
 
 export const storageDatabaseHelp = "The file total excludes the database. The database may use another computer.";
 
@@ -107,10 +117,13 @@ export function storageDisplay(component: StorageComponent, now = Date.now()) {
       })
     : [];
 
+  if (measured && storage.scratchBytes !== undefined)
+    categories.push(["Scratch", `${partial ? "≥ " : ""}${storageBytes(storage.scratchBytes)}`]);
+
   const total = measured
     ? storage.categories
         .filter((row) => !gateway || row.category !== "database")
-        .reduce((sum, row) => sum + row.bytes, 0n)
+        .reduce((sum, row) => sum + row.bytes, storage.scratchBytes ?? 0n)
     : undefined;
 
   const database = measured && gateway ? storage.categories.find((row) => row.category === "database") : undefined;

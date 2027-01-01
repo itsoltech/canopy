@@ -7,8 +7,7 @@
   import CliUpdateButton from "./CliUpdateButton.svelte";
   import UpdateRowAction from "./UpdateRowAction.svelte";
   import CliProblem from "./CliProblem.svelte";
-  import ProviderIcon from "#lib/features/models/ProviderIcon.svelte";
-  import { providerKeyOf } from "#lib/features/threads/providers.ts";
+  import CliIcon from "./CliIcon.svelte";
   import {
     cliInstalled,
     cliInstallRequest,
@@ -34,7 +33,6 @@
   const actions = cliActions();
   const tool = $derived(item.tool!);
   const key = $derived(cliRowKey(worker.id, tool));
-  const provider = $derived(providerKeyOf(tool.provider));
   const installing = $derived(tool.install?.state === "running");
   const external = $derived(cliManagedExternally(item));
 
@@ -52,7 +50,7 @@
   <div class="flex items-start gap-3">
     <div class="min-w-0 flex-1">
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-        {#if provider}<ProviderIcon {provider} agentId={tool.agentId} />{/if}
+        <CliIcon {tool} />
         <p class="min-w-0 text-base/6 font-medium wrap-anywhere text-ink sm:text-sm/6">
           {cliLabel(tool.provider, tool.label)}
           <span class="font-mono font-normal text-zinc-500 tabular-nums dark:text-zinc-400"

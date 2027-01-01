@@ -1,3 +1,4 @@
+import type { Http2Session } from "node:http2";
 import * as tls from "node:tls";
 import {
   Code,
@@ -6,6 +7,7 @@ import {
   createContextKey,
   createContextValues,
   type ConnectRouter,
+  type HandlerContext,
   type Interceptor,
 } from "@connectrpc/connect";
 import { connectNodeAdapter, createGrpcTransport } from "@connectrpc/connect-node";
@@ -21,6 +23,16 @@ import {
 } from "./timing.ts";
 
 export const remoteCertificate = createContextKey("");
+const transportSession = createContextKey<Http2Session | undefined>(undefined);
+const roles = new WeakMap<Http2Session, "primary" | "preview">();
+
+export function claimTransport(context: HandlerContext, role: "primary" | "preview") {
+  const session = context.values.get(transportSession);
+
+  if (!session || (roles.has(session) && roles.get(session) !== role))
+    throw new ConnectError("Preview requires its own connection", Code.FailedPrecondition);
+  roles.set(session, role);
+}
 
 export type LinkIdentity = { certificate: string; privateKey: string };
 
@@ -134,7 +146,9 @@ export function linkHandler(routes: (router: ConnectRouter) => void, interceptor
       if (!(socket instanceof tls.TLSSocket)) throw new Error("Expected a TLS socket");
       const raw = socket.getPeerCertificate()?.raw;
 
-      return createContextValues().set(remoteCertificate, raw ? certificateIdentity(raw).certificate : "");
+      return createContextValues()
+        .set(transportSession, "stream" in request ? request.stream.session : undefined)
+        .set(remoteCertificate, raw ? certificateIdentity(raw).certificate : "");
     },
   });
 

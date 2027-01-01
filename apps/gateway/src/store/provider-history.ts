@@ -7,7 +7,7 @@ import { providerOf } from "@canopy/domain/harnesses";
 import { findModel } from "./models.ts";
 import type { AgentBusArgs } from "@canopy/domain";
 import { Effect, Option, Schema } from "effect";
-import type { SqlClient } from "effect/sql";
+import { SqlClient } from "effect/sql";
 import { Invalid } from "./errors.ts";
 import { scanHistory } from "./provider-history-scan.ts";
 import type { HistoryEntry } from "./provider-history-rows.ts";
@@ -36,9 +36,28 @@ export function providerHistoryContext(
   afterSeq?: bigint | string,
   budget = providerHistoryBudget(undefined, ""),
 ) {
+  return summarizeHistory(sql, threadId, "switch", budget, throughSeq, afterSeq);
+}
+
+/** Only the worker knows whether the native rollout is protected. Select the child's
+ * frozen ancestors even if the source has since been rewound or continued. */
+export function forkHistoryContext(threadId: string) {
+  return SqlClient.SqlClient.use((sql) =>
+    withReadSnapshot(sql, summarizeHistory(sql, threadId, "fork", 64 * 1024, 0n)),
+  );
+}
+
+function summarizeHistory(
+  sql: SqlClient.SqlClient,
+  threadId: string,
+  purpose: HistorySummary["purpose"],
+  budget: number,
+  throughSeq: bigint | string,
+  afterSeq?: bigint | string,
+) {
   return Effect.gen(function* () {
     if (budget <= 0) return "";
-    const summary = new HistorySummary(budget);
+    const summary = new HistorySummary(budget, purpose);
     yield* scanHistory(sql, {
       thread: threadId,
       through: String(throughSeq),
@@ -47,7 +66,7 @@ export function providerHistoryContext(
       filters: {},
       summary,
       visit: (_key, entry) => {
-        summary.add(entry);
+        if (summary.purpose === "switch" || ["user", "agent", "assistant"].includes(entry.role)) summary.add(entry);
 
         return true;
       },

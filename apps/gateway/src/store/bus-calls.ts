@@ -1,8 +1,11 @@
 import { rowLock, uuidSet } from "./storage-sql.ts";
 import { waitDeadline } from "./bus-messages.ts";
+import { LOCAL_START_SOURCE } from "./thread-starts.ts";
 import { jsonRows } from "../sql-values.ts";
 import { type JsonValue } from "@bufbuild/protobuf";
 import {
+  type AgentBusArgs,
+  type AgentBusToolName,
   type BusFacts,
   type InteractionFacts,
   type ScheduleFacts,
@@ -12,7 +15,6 @@ import {
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import { Invalid, type ThreadRow, type TurnRow } from "./store.ts";
-import type { AgentBusArgs } from "@canopy/domain";
 import { recordBusCall } from "./bus-call-record.ts";
 
 import { type BusCallRow, type CallSource, type Fx } from "./agent-bus-types.ts";
@@ -39,7 +41,7 @@ export interface BusCallStore {
   facts(input: {
     source: CallSource;
     targetIds: readonly string[];
-    matchAudience?: boolean;
+    tool?: AgentBusToolName;
     /** spawn_thread: where the new thread runs (resolveSpawnTarget), for the fork rule. */
     spawnTarget?: SpawnTarget;
     interactionId?: string;
@@ -100,7 +102,7 @@ export function busCallStore(sql: SqlClient.SqlClient): BusCallStore {
         : Effect.succeed(undefined),
     contextTurn: (threadId) => busContextTurn(sql, threadId),
 
-    facts: ({ source, targetIds, matchAudience, spawnTarget, interactionId, scheduleId, scheduleThreadId }) =>
+    facts: ({ source, targetIds, tool, spawnTarget, interactionId, scheduleId, scheduleThreadId }) =>
       Effect.gen(function* () {
         const caller = yield* thread(sql, source.threadId);
         const callerHops = yield* busHops(sql, source);
@@ -108,11 +110,16 @@ export function busCallStore(sql: SqlClient.SqlClient): BusCallStore {
 
         const ids = [...new Set(targetIds)].filter(isUuid);
 
+        const matchAudience =
+          tool && ["send_message", "wait_threads", "schedule_wakeup", "schedule_recurring"].includes(tool);
+
         const addressed = ids.length
-          ? yield* sql<ThreadNodeRow>`SELECT ${sql.literal(nodeColumns)} FROM threads WHERE id IN (${uuidSet(
-              sql,
-              ids.map((id) => id.toLowerCase()),
-            )})
+          ? yield* sql<ThreadNodeRow>`SELECT ${sql.literal(nodeColumns)}
+             ${tool === "wait_threads" ? sql`, (${sql.literal(LOCAL_START_SOURCE)}) AS started_by_thread_id` : sql``}
+             FROM threads t WHERE id IN (${uuidSet(
+               sql,
+               ids.map((id) => id.toLowerCase()),
+             )})
              AND deleted_at IS NULL AND owner_user_id=${caller.owner_user_id}
              ${caller.memory_audience || matchAudience ? sql`AND memory_audience=${caller.memory_audience ?? ""}` : sql``}`
           : [];

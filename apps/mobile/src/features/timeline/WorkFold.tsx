@@ -1,3 +1,5 @@
+import { thinkingDelay } from "@canopy/client-state/playful";
+import { useBriefLine } from "../playful/mode";
 import { Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { formatSpan } from "@canopy/domain/format";
@@ -21,11 +23,12 @@ import { WORK_HINT_SETTLE_MS } from "@canopy/client-state/work-summary";
 export type { WorkSummary } from "./turn-plan";
 
 /** The clock updates just the label, including its clipped highlight copies. */
-function WorkingTitle({ summary, starting }: { summary: WorkSummary; starting: boolean }) {
+function WorkingTitle({ summary, starting, locked }: { summary: WorkSummary; starting: boolean; locked: boolean }) {
   const viewport = useViewportVisibility();
-  const now = useLiveTime(viewport.visible && !starting && summary.startMs !== undefined);
+  const now = useLiveTime(viewport.visible && !locked && !starting && summary.startMs !== undefined);
   const span = summary.startMs === undefined ? undefined : Math.max(0, now - summary.startMs);
-  const title = starting ? "Starting" : span === undefined ? "Working" : `Working for ${formatSpan(span)}`;
+
+  const title = starting ? "Queued" : span === undefined ? "Working" : `Working for ${formatSpan(span)}`;
 
   return (
     <View
@@ -39,7 +42,7 @@ function WorkingTitle({ summary, starting }: { summary: WorkSummary; starting: b
         containerStyle={{ flexShrink: 0, maxWidth: "100%" }}
         style={[styles.body, { fontFamily: font.medium, fontVariant: ["tabular-nums"] }]}
       >
-        {title}
+        {locked ? "Working while locked" : title}
       </LiveText>
     </View>
   );
@@ -52,11 +55,13 @@ function WorkingTitle({ summary, starting }: { summary: WorkSummary; starting: b
 export function WorkFold({
   summary,
   starting,
+  locked,
   open,
   onToggle,
 }: {
   summary: WorkSummary;
   starting: boolean;
+  locked: boolean;
   open: boolean;
   onToggle: () => void;
 }) {
@@ -66,7 +71,7 @@ export function WorkFold({
   const span = summary.spanMs;
 
   const label = starting
-    ? "Starting"
+    ? "Queued"
     : summary.live
       ? span === undefined
         ? "Working"
@@ -80,6 +85,13 @@ export function WorkFold({
   const hint = useSettled(summary.hint, WORK_HINT_SETTLE_MS);
   const detail = summary.live && !starting ? hint : summary.counts;
 
+  const thinking = useBriefLine(
+    summary.live && !locked && !starting && summary.startMs !== undefined && detail === "Thinking…"
+      ? "thinking"
+      : undefined,
+    summary.startMs === undefined ? undefined : summary.startMs + thinkingDelay,
+  );
+
   const content = (
     <View style={[styles.row, { flex: 1, minWidth: 0, alignItems: "flex-start" }]}>
       <View style={{ width: 16, height: 24, justifyContent: "center" }}>
@@ -87,10 +99,10 @@ export function WorkFold({
       </View>
       {summary.live ? (
         <View style={{ flexDirection: "row", flexShrink: 1, minWidth: 0 }}>
-          <WorkingTitle summary={summary} starting={starting} />
-          {detail ? (
+          <WorkingTitle summary={summary} starting={starting} locked={locked} />
+          {!locked && detail ? (
             <Text numberOfLines={1} style={[styles.body, { flexShrink: 1, color: c.faint }]}>
-              {`  ${detail}`}
+              {`  ${thinking ?? detail}`}
             </Text>
           ) : null}
         </View>

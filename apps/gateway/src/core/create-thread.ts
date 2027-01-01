@@ -5,6 +5,7 @@ import { create, type JsonValue } from "@bufbuild/protobuf";
 import { MentionKind, ui, type SandboxProfileBinding } from "@canopy/contracts";
 import type { PreparedWorkspace } from "../worktrees/index.ts";
 import { DRAFT_SANDBOX_RESELECT, threadSandbox } from "../store/thread-sandbox.ts";
+import { linkFlowThread } from "../store/flow-links.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
 import { harnessOf, type ThreadRow } from "../store/index.ts";
 import { coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
@@ -32,6 +33,8 @@ import {
   reserveWorktreeThread,
   singleCreation,
 } from "./worktree-preparation.ts";
+import { ownerMessageInput } from "./owner-message-input.ts";
+import { withPlayfulHint } from "../store/playful-prompt.ts";
 
 interface CreationOptions {
   remoteParent: RemoteParent | undefined;
@@ -127,38 +130,42 @@ async function startPreparedThread(
           ),
         );
 
+    if (options.automated?.flowSource) {
+      const links = await actions.run(linkFlowThread(options.automated.flowSource, row.id));
+
+      if (!links.length) throw new InvalidError("Couldn’t link the new thread. Check its project.");
+    }
+
     if (options.remoteParent) await annotateRemoteParent(core, row, options.remoteParent);
 
     if (options.initialTurn) await options.initialTurn(row);
     else if (message?.goal === undefined && (message || (pending && request.initialMessage.trim()))) {
-      const input =
+      const { initialMessage, playfulMode } = request;
+
+      const composed =
         message &&
         (message.shell ??
           coreComposeInput(
             core,
             harnessOf(request.provider)!,
-            request.initialMessage,
+            initialMessage,
             message.mentions,
-            message.files?.input(row.id, request.initialMessage, message.mentions),
+            message.files?.input(row.id, initialMessage, message.mentions),
             message.quotes,
           ));
+
+      const input =
+        options.ownerInput && !options.automated
+          ? withPlayfulHint(ownerMessageInput(composed, initialMessage), initialMessage, playfulMode)
+          : composed;
 
       const turn = await coreRun(core, (s) =>
         s.enqueueTurn({
           threadId: row.id,
-          text: request.initialMessage,
+          text: initialMessage,
           userId,
           clientRequestId: request.clientRequestId,
-          ...(humanAuthored
-            ? {
-                input: {
-                  ...input,
-                  text: input?.text ?? request.initialMessage,
-                  message: request.initialMessage,
-                  humanAuthored,
-                },
-              }
-            : input && { input }),
+          ...(input && { input }),
         }),
       );
 

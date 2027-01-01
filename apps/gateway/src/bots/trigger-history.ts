@@ -1,3 +1,4 @@
+import { SSH_SHELL } from "../store/ssh-permission.ts";
 import { jsonObjectFunction, jsonRows, isSqlite, secondsFromNow } from "./storage.ts";
 import {
   eventType,
@@ -54,7 +55,8 @@ function history(
       return sql<Past>`SELECT r.created_at AS at, ${jsonObjectFunction(sql)}('scope', ${threadScope},
           'fields', ${jsonObjectFunction(sql)}('kind', r.kind, 'tool_name', r.tool_name)) AS facts
         FROM interaction_requests r JOIN threads th ON th.id = r.thread_id WHERE ${visible}
-          AND ${notOwn(sql, botId, filter.exclude_own, sql`r.turn_id`)} AND r.routed_to = 'human' AND r.created_at > ${secondsFromNow(sql, -7 * 86400)} LIMIT ${SAMPLE}`.pipe(
+          AND ${notOwn(sql, botId, filter.exclude_own, sql`r.turn_id`)} AND r.routed_to = 'human'
+          AND NOT (r.kind = 'permission' AND r.tool_name = ${SSH_SHELL}) AND r.created_at > ${secondsFromNow(sql, -7 * 86400)} LIMIT ${SAMPLE}`.pipe(
         jsonRows(sql, "facts"),
       );
     case "pr.checks":

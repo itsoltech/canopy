@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toBinary, toJson } from "@bufbuild/protobuf";
 import { CommandSchema, ItemSchema, ItemStatus, Provider, computerLink as link, ui } from "@canopy/contracts";
 import { qualifyId, REMOTE_THREADS, THREAD_MIRROR } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -12,7 +11,7 @@ import { linkedMessage } from "../../apps/gateway/src/computers/remote.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("incremental mirrors over two real gateway links", () => {
+describe("incremental mirrors over two real gateway links", () => {
   let a: TestGateway;
   let b: TestGateway;
   let sa: ComputerStore;
@@ -30,7 +29,7 @@ describe.skipIf(!dockerAvailable)("incremental mirrors over two real gateway lin
         async () => {
           const clock = (
             await sb.query<{ cursor: string }>(
-              "SELECT epoch::text || ':' || revision::text AS cursor FROM computer_thread_clock WHERE owner_user_id=$1::uuid",
+              "SELECT epoch || ':' || revision AS cursor FROM computer_thread_clock WHERE owner_user_id=$1",
               [b.userId],
             )
           )[0];
@@ -102,12 +101,13 @@ describe.skipIf(!dockerAvailable)("incremental mirrors over two real gateway lin
     });
 
     await sb.query(
-      `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-      SELECT $1::uuid,'item-' || n,'commandExecution','completed',
-      $2::jsonb || jsonb_build_object('itemId','item-' || n),n,n FROM generate_series(1,3000) n`,
+      `WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 3000)
+      INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+      SELECT $1,'item-' || n,'commandExecution','completed',
+      json_patch($2, json_object('itemId','item-' || n)),n,n FROM s`,
       [thread, JSON.stringify(toJson(ItemSchema, item))],
     );
-    await sb.query("UPDATE threads SET last_seq=3000 WHERE id=$1::uuid", [thread]);
+    await sb.query("UPDATE threads SET last_seq=3000 WHERE id=$1", [thread]);
     const watch = b.core.watchThread.bind(b.core);
     b.core.watchThread = async function* (id, signal, cursor, includeCursor) {
       let first = true;
@@ -273,10 +273,10 @@ describe.skipIf(!dockerAvailable)("incremental mirrors over two real gateway lin
   test("active publishing sends edits and tombstones instead of resending old output", async () => {
     frames.length = 0;
     await sb.query(
-      "UPDATE thread_items SET content=jsonb_set(content,'{commandExecution,output}','\"changed output\"') WHERE thread_id=$1::uuid AND item_id='item-3000'",
+      "UPDATE thread_items SET content=json_set(content,'$.commandExecution.output','changed output') WHERE thread_id=$1 AND item_id='item-3000'",
       [thread],
     );
-    await sb.query("DELETE FROM thread_items WHERE thread_id=$1::uuid AND item_id='item-2999'", [thread]);
+    await sb.query("DELETE FROM thread_items WHERE thread_id=$1 AND item_id='item-2999'", [thread]);
     await caughtUp();
     const mirror = (await la.mirror.snapshot(node, thread))!;
     expect(mirror.items.length).toBe(2999);
@@ -291,9 +291,9 @@ describe.skipIf(!dockerAvailable)("incremental mirrors over two real gateway lin
   test("stale open and reconnect recover changes without replacing the mirror generation", async () => {
     await lb.close();
     const state = (await la.mirror.state(node))!;
-    await sb.query("UPDATE threads SET title='After reconnect' WHERE id=$1::uuid", [thread]);
+    await sb.query("UPDATE threads SET title='After reconnect' WHERE id=$1", [thread]);
     await sb.query(
-      "UPDATE thread_items SET content=jsonb_set(content,'{commandExecution,output}','\"offline edit\"') WHERE thread_id=$1::uuid AND item_id='item-1'",
+      "UPDATE thread_items SET content=json_set(content,'$.commandExecution.output','offline edit') WHERE thread_id=$1 AND item_id='item-1'",
       [thread],
     );
     lb = home();
@@ -334,20 +334,20 @@ describe.skipIf(!dockerAvailable)("incremental mirrors over two real gateway lin
     const turn = crypto.randomUUID();
     const interaction = crypto.randomUUID();
     const goal = crypto.randomUUID();
-    await sb.query("UPDATE threads SET status='running' WHERE id=$1::uuid", [thread]);
+    await sb.query("UPDATE threads SET status='running' WHERE id=$1", [thread]);
     await sb.query(
       `INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input)
-      VALUES($1::uuid,$2::uuid,1,'queued','user',$3::uuid,'{"text":"queued while disconnected"}')`,
+      VALUES($1,$2,1,'queued','user',$3,'{"text":"queued while disconnected"}')`,
       [turn, thread, b.userId],
     );
     await sb.query(
       `INSERT INTO interaction_requests(id,thread_id,kind,request,routed_to)
-      VALUES($1::uuid,$2::uuid,'permission','{}','human')`,
+      VALUES($1,$2,'permission','{}','human')`,
       [interaction, thread],
     );
     await sb.query(
       `INSERT INTO goals(id,thread_id,objective,status,created_by,created_by_user_id)
-      VALUES($1::uuid,$2::uuid,'Keep metadata current','paused','user',$3::uuid)`,
+      VALUES($1,$2,'Keep metadata current','paused','user',$3)`,
       [goal, thread, b.userId],
     );
     lb = home();
@@ -385,7 +385,7 @@ describe.skipIf(!dockerAvailable)("incremental mirrors over two real gateway lin
     const command = crypto.randomUUID();
     await sb.query(
       `INSERT INTO worker_commands(id,worker_id,thread_id,turn_id,kind,payload,expires_at)
-      VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,'startTurn',$5,now()+interval '1 hour')`,
+      VALUES($1,$2,$3,$4,'startTurn',$5,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 hour'))`,
       [
         command,
         b.workerId,
@@ -402,27 +402,27 @@ describe.skipIf(!dockerAvailable)("incremental mirrors over two real gateway lin
     );
     await caughtUp();
     expect((await la.mirror.snapshot(node, thread))!.turns[0]?.dispatched).toBe(true);
-    await sb.query("UPDATE worker_commands SET status='failed' WHERE id=$1::uuid", [command]);
+    await sb.query("UPDATE worker_commands SET status='failed' WHERE id=$1", [command]);
     await caughtUp();
     expect((await la.mirror.snapshot(node, thread))!.turns[0]?.dispatched).toBe(false);
-    await sb.query("DELETE FROM worker_commands WHERE id=$1::uuid", [command]);
+    await sb.query("DELETE FROM worker_commands WHERE id=$1", [command]);
 
     // Source details can change without touching the turn: fall back instead of keeping a stale join.
-    await sb.query(
-      "UPDATE turns SET trigger='interaction',author_user_id=NULL,interaction_request_id=$2::uuid WHERE id=$1::uuid",
-      [turn, interaction],
-    );
+    await sb.query("UPDATE turns SET trigger='interaction',author_user_id=NULL,interaction_request_id=$2 WHERE id=$1", [
+      turn,
+      interaction,
+    ]);
     await caughtUp();
-    await sb.query("UPDATE interaction_requests SET tool_name='write_file' WHERE id=$1::uuid", [interaction]);
+    await sb.query("UPDATE interaction_requests SET tool_name='write_file' WHERE id=$1", [interaction]);
     await caughtUp();
     opens.length = 0;
     const sourced = (await open()).at(-1)!.change;
     expect(sourced.case === "snapshot" && sourced.value.turns[0]?.questionTool).toBe("write_file");
     expect(opens.some((u) => u.change.case === "snapshot" && u.change.value.items.length === 2999)).toBe(true);
-    await sb.query("DELETE FROM turns WHERE id=$1::uuid", [turn]);
-    await sb.query("DELETE FROM interaction_requests WHERE id=$1::uuid", [interaction]);
-    await sb.query("DELETE FROM goals WHERE id=$1::uuid", [goal]);
-    await sb.query("UPDATE threads SET status='idle' WHERE id=$1::uuid", [thread]);
+    await sb.query("DELETE FROM turns WHERE id=$1", [turn]);
+    await sb.query("DELETE FROM interaction_requests WHERE id=$1", [interaction]);
+    await sb.query("DELETE FROM goals WHERE id=$1", [goal]);
+    await sb.query("UPDATE threads SET status='idle' WHERE id=$1", [thread]);
     await caughtUp();
     const mirror = (await la.mirror.snapshot(node, thread))!;
     expect(mirror.turns).toEqual([]);
@@ -437,7 +437,7 @@ describe.skipIf(!dockerAvailable)("incremental mirrors over two real gateway lin
     a.core.computers = la;
     a.core.network = la.options.network;
     await sb.query(
-      "UPDATE thread_items SET content=jsonb_set(content,'{commandExecution,output}','\"restart edit\"') WHERE thread_id=$1::uuid AND item_id='item-2'",
+      "UPDATE thread_items SET content=json_set(content,'$.commandExecution.output','restart edit') WHERE thread_id=$1 AND item_id='item-2'",
       [thread],
     );
     const publish = lb.mirror.publish.bind(lb.mirror);
@@ -522,10 +522,7 @@ describe.skipIf(!dockerAvailable)("incremental mirrors over two real gateway lin
     await la.mirror.consume(node, partial(), () => {}, new AbortController().signal);
     expect((await la.mirror.snapshot(node, thread))?.thread?.title).toBe("After reconnect");
     expect((await la.mirror.state(node))!.cursor).toBe(state.cursor);
-    await sa.query("DELETE FROM computer_mirror_threads WHERE origin_node_id=$1 AND thread_id=$2::uuid", [
-      node,
-      thread,
-    ]);
+    await sa.query("DELETE FROM computer_mirror_threads WHERE origin_node_id=$1 AND thread_id=$2", [node, thread]);
 
     async function* missing() {
       yield* partial();
@@ -549,12 +546,13 @@ describe.skipIf(!dockerAvailable)("incremental mirrors over two real gateway lin
       const state = (await la.mirror.state(node))!;
 
       if (epoch)
-        await sb.query("UPDATE computer_thread_clock SET epoch=gen_random_uuid() WHERE owner_user_id=$1::uuid", [
+        await sb.query("UPDATE computer_thread_clock SET epoch=$2 WHERE owner_user_id=$1", [
           b.userId,
+          crypto.randomUUID(),
         ]);
       else {
-        await sb.query("UPDATE threads SET title='Journal gap' WHERE id=$1::uuid", [thread]);
-        await sb.query("DELETE FROM computer_thread_changes WHERE owner_user_id=$1::uuid", [b.userId]);
+        await sb.query("UPDATE threads SET title='Journal gap' WHERE id=$1", [thread]);
+        await sb.query("DELETE FROM computer_thread_changes WHERE owner_user_id=$1", [b.userId]);
       }
 
       lb = home();
@@ -609,7 +607,7 @@ describe.skipIf(!dockerAvailable)("incremental mirrors over two real gateway lin
     expect(opens.some((u) => u.change.case === "snapshot" && u.change.value.items.length === 2999)).toBe(true);
     expect(opens.some((u) => u.change.case === "delta")).toBe(false);
     const cursor = (await la.mirror.state(node))!.cursor;
-    await sb.query("UPDATE threads SET title='Legacy partner' WHERE id=$1::uuid", [thread]);
+    await sb.query("UPDATE threads SET title='Legacy partner' WHERE id=$1", [thread]);
     const abort = new AbortController();
 
     try {
@@ -709,7 +707,7 @@ describe.skipIf(!dockerAvailable)("incremental mirrors over two real gateway lin
     await la.start();
     await connect();
     legacy.length = 0;
-    await sb.query("UPDATE threads SET title='Older partner' WHERE id=$1::uuid", [thread]);
+    await sb.query("UPDATE threads SET title='Older partner' WHERE id=$1", [thread]);
     await caughtUp();
     expect(legacy.some((f) => f.snapshotStart)).toBe(true);
     expect(legacy.some((f) => f.deltaStart)).toBe(false);

@@ -88,7 +88,10 @@ export class ClaudeEventMapper {
   #messageId = "";
   readonly #open = new Map<number, OpenBlock>();
   /** Started tool items by tool_use id, completed by their tool_result. */
-  readonly #tools = new Map<string, { readonly parentItemId: string; readonly content: Content }>();
+  readonly #tools = new Map<
+    string,
+    { readonly name: string; readonly parentItemId: string; readonly content: Content }
+  >();
   #lastUuid: string | undefined;
   #interrupted = false;
   /** Last top-level text of the streamed message, re-completed as the answer when the message ends the turn. */
@@ -379,8 +382,9 @@ export class ClaudeEventMapper {
             this.#background.recordCall(id, String(input["command"] ?? ""), String(input["description"] ?? ""));
           }
 
-          const content = toolContent(String(block["name"]), block["input"]);
-          this.#tools.set(id, { parentItemId, content });
+          const name = String(block["name"]);
+          const content = toolContent(name, block["input"]);
+          this.#tools.set(id, { name, parentItemId, content });
 
           return [
             {
@@ -422,7 +426,7 @@ export class ClaudeEventMapper {
       const item: ItemInit = {
         itemId: id,
         parentItemId: started.parentItemId,
-        ...completeToolResult(started.content, output, failed, plan),
+        ...completeToolResult(started.content, output, failed, { name: started.name, plan }),
       };
 
       return [{ case: "itemCompleted", value: { item } }];

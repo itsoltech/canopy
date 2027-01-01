@@ -32,7 +32,9 @@ export function openThreadPageConnection({ threadId, seed, overview, workspace }
 
   const view = $derived(memory.view);
 
-  $effect(() => {
+  // Start the watch before mounting the timeline. Sync can overlap layout, and the composer
+  // still waits for the live checkpoint of this thread before it accepts input.
+  $effect.pre(() => {
     const id = threadId();
     const current = memory.view;
     const hide = threadViews.show(id);
@@ -50,6 +52,23 @@ export function openThreadPageConnection({ threadId, seed, overview, workspace }
   const thread = $derived(view.thread);
 
   workspace.bindCheckout(() => thread);
+
+  const hiddenTurns = $derived(
+    new Set(view.ownTurns.filter((turn) => turn.withdrawn || turn.rewindId).map((turn) => turn.id)),
+  );
+
+  $effect(() => {
+    const panel = workspace.models;
+    const creative = workspace.creative;
+
+    if (!view.loaded || view.thread?.id !== panel.threadId) return;
+    const entries = view.ownEntries;
+    const hidden = hiddenTurns;
+    untrack(() => {
+      panel.sync(entries, hidden);
+      creative.sync(entries, hidden);
+    });
+  });
 
   const preparationRequestId = $derived(thread?.preparationRequestId);
   const readHandoff = threadCreationHandoff(() => ({ threadId: threadId(), requestId: preparationRequestId }));
@@ -78,7 +97,7 @@ export function openThreadPageConnection({ threadId, seed, overview, workspace }
   $effect(() => {
     if (thread?.deletedAt) void goto("/threads/new");
 
-    if (away || worktreeRemoved || placement.worker?.online === false) view.previewActivity.clear();
+    if (away || worktreeRemoved || placement.worker?.online === false) view.clearLiveActivity();
   });
 
   return {

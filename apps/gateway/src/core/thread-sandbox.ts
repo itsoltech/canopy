@@ -1,3 +1,4 @@
+import { browserSessionSupported } from "./browser-only.ts";
 import { sandboxCommandPlacement, sandboxWorkerVersion } from "../store/thread-sandbox-admission.ts";
 import { create } from "@bufbuild/protobuf";
 import {
@@ -7,6 +8,7 @@ import {
   type Provider,
   type SandboxProfileBinding,
 } from "@canopy/contracts";
+import { browserOnlySpec, browserTextOnly } from "@canopy/domain";
 import { THREAD_PROVIDER_SWITCH_CAPABILITY, THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { SANDBOX_PROFILES_CAPABILITY, sandboxBinding, sandboxSupportProblem } from "@canopy/domain/sandbox-profiles";
 import { providerOf } from "../store/instance-config.ts";
@@ -135,6 +137,33 @@ export async function threadCommandCheck(core: GatewayCore, connection: WorkerCo
 
   const refusal = (message: string, errorCode = "SANDBOX_PROFILE_UNAVAILABLE") =>
     create(CommandResultSchema, { commandId: command.commandId, errorCode, errorMessage: message });
+
+  if (row.settings.browserOnly || placement?.browserOnly) {
+    if (
+      !row.settings.browserOnly ||
+      row.worker_id !== connection.workerId ||
+      row.provider !== "codex" ||
+      binding ||
+      profiled ||
+      !browserSessionSupported(connection.hello.capabilities) ||
+      (kind.case !== "steerTurn" &&
+        (!spec ||
+          !browserOnlySpec(spec) ||
+          spec.model !== row.settings.model ||
+          (spec.providerProfileId || "native") !== (row.provider_profile_id || "native"))) ||
+      (kind.case === "createThread" && kind.value.fork) ||
+      (kind.case === "startTurn" &&
+        (kind.value.advisorReviewItemId ||
+          kind.value.advisorReviewDelivery?.review ||
+          (kind.value.model && kind.value.model !== spec?.model))) ||
+      ((kind.case === "startTurn" || kind.case === "steerTurn") &&
+        (!kind.value.input || !browserTextOnly(kind.value.input)))
+    )
+      return refusal(
+        "This task requires a browser-only Codex worker, an available Browser and text input only.",
+        "BROWSER_ONLY_UNAVAILABLE",
+      );
+  }
 
   if (row.provider_switched)
     return refusal("Update this thread's worker to resume the selected agent.", "PROVIDER_SWITCH_UNSUPPORTED");

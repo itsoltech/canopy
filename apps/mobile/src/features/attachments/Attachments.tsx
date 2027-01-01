@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as Clipboard from "expo-clipboard";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
+import { Pressable } from "react-native-gesture-handler";
 import { AnchoredOverlay } from "../../ui/AnchoredOverlay";
 import { AnchoredMorphSurface } from "../../ui/AnchoredMorphSurface";
 import { Icon } from "../../ui/Icon";
@@ -18,7 +19,12 @@ type Source = "photos" | "files" | "paste" | "references";
 function sources(imagesOnly: boolean, references: boolean, image: boolean) {
   const options: PickerOption<Source>[] = [
     { value: "photos", label: imagesOnly ? "Photos" : "Photos and videos", icon: "photo" },
-    { value: "files", label: "Files", icon: "document-text" },
+    {
+      value: "files",
+      label: "Files",
+      description: imagesOnly ? undefined : "Audio and documents",
+      icon: "document-text",
+    },
   ];
 
   if (references)

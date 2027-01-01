@@ -67,12 +67,17 @@ export class GitHubDiscovery {
     const mapped = [];
 
     for (const name of bases) {
-      if (!name || !(await this.prs.repositories.get(name)).accountId) continue;
-      mapped.push(await this.prs.repositories.selected(name));
+      if (!name) continue;
+      const selected = await this.prs.repositories.selectedIfAvailable(name);
+
+      if (selected) mapped.push(selected);
     }
 
     if (!mapped.length) return;
-    const { row: account } = await this.prs.repositories.selected(head.name);
+
+    const { row: account } =
+      mapped.find(({ mapping }) => mapping.repository_name.toLowerCase() === head.name) ??
+      (await this.prs.repositories.selected(head.name));
 
     const identity = await this.prs.client.read(account.id, {
       key: `repository:${head.name}:identity`,
@@ -88,11 +93,11 @@ export class GitHubDiscovery {
     if (repository.parent) {
       const name = repositoryName(repository.parent.full_name).toLowerCase();
 
-      if (
-        !mapped.some((m) => m.mapping.repository_id === String(repository.parent!.id)) &&
-        (await this.prs.repositories.get(name)).accountId
-      )
-        mapped.push(await this.prs.repositories.selected(name));
+      if (!mapped.some((m) => m.mapping.repository_id === String(repository.parent!.id))) {
+        const selected = await this.prs.repositories.selectedIfAvailable(name);
+
+        if (selected) mapped.push(selected);
+      }
     }
 
     return { head: { ...head, id: String(repository.id) }, bases: mapped };

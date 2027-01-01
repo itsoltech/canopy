@@ -37,7 +37,9 @@ export function recordAgentStart(
       provider: `${row.provider}/${row.provider_profile_id ?? "native"}`,
       model: row.settings.model ?? "",
       permission_mode: busPermissionMode(row.settings.permissionMode),
-      note: notify ? "You will receive a report when the first turn finishes." : "Follow the thread with get_thread.",
+      note: notify
+        ? "The first turn reports back automatically. Continue other work or use wait_threads if blocked."
+        : "Automatic reports are off. Use wait_threads when you need the result.",
     };
 
     yield* sql`UPDATE agent_bus_calls SET target_thread_id = ${row.id}, target_turn_id = ${turn.id},

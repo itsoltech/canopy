@@ -192,7 +192,7 @@ function gatewayTransport(connection: Connection, token: string): Transport {
   if (connection.desktop) return connection.desktop.transport;
   const local = connection.target?.mode === "local" ? connection.target : undefined;
 
-  return isolatedGatewayTransport(() =>
+  return isolatedGatewayTransport((interceptors) =>
     createGrpcClientTransport({
       baseUrl: connection.url,
       ...(local && { ca: local.certificate, fingerprint: local.fingerprint }),
@@ -201,6 +201,7 @@ function gatewayTransport(connection: Connection, token: string): Transport {
       pingIntervalMs: 10_000,
       pingTimeoutMs: 3000,
       interceptors: [
+        ...interceptors,
         (next) => (request) => {
           request.header.set("authorization", `Bearer ${token}`);
           request.header.set(WEB_VERSION_HEADER, CANOPY_VERSION);

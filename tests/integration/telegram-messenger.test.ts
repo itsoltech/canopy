@@ -193,6 +193,7 @@ describe("Telegram messenger adapter", () => {
       kind: "message",
       authorId: "-100200",
       authorName: "Team news",
+      channelName: "Team news",
       channelId: "-100200",
       mention: false,
       direct: false,

@@ -1,7 +1,7 @@
+import { PickerPopover, usePickerTrigger, type PickerAnchor } from "./PickerPopover";
 import { useState, type ComponentRef, type ReactNode, type RefObject } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
-import { TextInput } from "./TextInput";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SearchField } from "./SearchField";
 import type { IconName } from "@canopy/ui/icons";
 import { Icon } from "./Icon";
 import { Overlay } from "./Overlay";
@@ -10,7 +10,6 @@ import { font, styles, useColors, useTypography, weightedFont, type Colors } fro
 import { Skeleton } from "./Skeleton";
 import { StatusDot } from "./Badge";
 import { useMinimumTouchTarget, useSettingsDensity } from "./density";
-import { useKeyboardFrame } from "./KeyboardWindow";
 
 export interface PickerOption<T> {
   value: T;
@@ -22,6 +21,8 @@ export interface PickerOption<T> {
   /** Local typography choices preview in their own face. */
   fontFamily?: string;
   description?: string;
+  /** Reserve space for live status text that can wrap while this menu is open. */
+  descriptionMinHeight?: number;
   icon?: IconName;
   /** Replaces the icon (provider logo, project mark). */
   leading?: ReactNode;
@@ -48,31 +49,8 @@ export interface PickerSection<T> {
   options: PickerOption<T>[];
 }
 
-/**
- * One picker for every choice in the app: a compact sheet (centered card on wide windows) with optional
- * search, section headers and a check on the current value. Choosing closes it. Without `value` it is an
- * action menu. With `selected` it is a checklist: rows toggle and the sheet stays open; `header` sits above
- * the search (an "All" switch).
- */
-export function PickerSheet<T>({
-  title,
-  visible,
-  onClose,
-  onDismiss,
-  sections,
-  value,
-  selected,
-  onSelect,
-  search,
-  note,
-  header,
-  belowSearch,
-  footer,
-  focusOnSearchResults = false,
-  query: controlledQuery,
-  onQueryChange,
-  closeOnSelect = true,
-}: {
+interface PickerSheetProps<T> {
+  anchor?: PickerAnchor;
   title: string;
   visible: boolean;
   onClose: () => void;
@@ -85,20 +63,118 @@ export function PickerSheet<T>({
   onSelect: (value: T) => void;
   /** Placeholder of the search field; without it there is no search. */
   search?: string;
+  searchAction?: ReactNode;
   note?: string;
   header?: ReactNode;
   belowSearch?: ReactNode;
   footer?: ReactNode;
-  /** While the software keyboard is up, give the list the space used by secondary controls. */
-  focusOnSearchResults?: boolean;
   query?: string;
   /** Observe search text when the caller needs to expand the search scope. */
   onQueryChange?: (query: string) => void;
   closeOnSelect?: boolean;
-}) {
+}
+
+/** Single-choice and action menus close on selection. Checklists stay open. */
+export function PickerSheet<T>(props: PickerSheetProps<T>) {
+  const anchor = usePickerTrigger(props.anchor);
+
+  const {
+    title,
+    visible,
+    onClose,
+    onDismiss,
+    search,
+    searchAction,
+    header,
+    belowSearch,
+    footer,
+    query: controlledQuery,
+    onQueryChange,
+  } = props;
+
   const c = useColors();
   const [localQuery, setQuery] = useState("");
   const query = controlledQuery ?? localQuery;
+
+  function changeQuery(next: string) {
+    if (controlledQuery === undefined) setQuery(next);
+    onQueryChange?.(next);
+  }
+
+  function close() {
+    changeQuery("");
+    onClose();
+  }
+
+  const searchField = search && (
+    <SearchField
+      value={query}
+      onChange={changeQuery}
+      label={search}
+      action={searchAction}
+      bare
+      style={{ marginHorizontal: 12, marginVertical: 8, paddingLeft: 10, minHeight: 44, backgroundColor: c.inset }}
+    />
+  );
+
+  const rows = <PickerRows {...props} query={query} onClose={close} />;
+
+  const searchInTitle = belowSearch && !header;
+
+  if (anchor)
+    return (
+      <PickerPopover
+        anchor={anchor}
+        title={title}
+        visible={visible}
+        onClose={close}
+        onDismiss={onDismiss}
+        titleField={searchInTitle && searchField}
+        width={search || footer || header ? 376 : 312}
+        footer={footer}
+      >
+        <View style={{ marginHorizontal: -8 }}>
+          {header}
+          {!searchInTitle && searchField}
+          {belowSearch}
+        </View>
+        {rows}
+      </PickerPopover>
+    );
+
+  return (
+    <Overlay visible={visible} onClose={close} onDismiss={onDismiss} label={title}>
+      <SheetDragArea style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }}>
+        <Text accessibilityRole="header" style={[styles.overlayHeading, { color: c.muted }]}>
+          {title}
+        </Text>
+      </SheetDragArea>
+      {header}
+      {searchField}
+      {belowSearch}
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingHorizontal: 8, paddingVertical: 4 }}
+        style={{ flexGrow: 0 }}
+      >
+        {rows}
+      </ScrollView>
+      {footer}
+    </Overlay>
+  );
+}
+
+function PickerRows<T>({
+  sections,
+  value,
+  selected,
+  query,
+  onSelect,
+  onClose: close,
+  closeOnSelect = true,
+  note,
+}: PickerSheetProps<T> & { query: string }) {
+  const c = useColors();
   const words = query.trim().toLowerCase();
 
   const shown = sections
@@ -114,81 +190,46 @@ export function PickerSheet<T>({
     }))
     .filter((section) => section.options.length > 0);
 
-  function changeQuery(next: string) {
-    if (controlledQuery === undefined) setQuery(next);
-    onQueryChange?.(next);
-  }
-
-  function close() {
-    changeQuery("");
-    onClose();
-  }
-
   return (
-    <Overlay visible={visible} onClose={close} onDismiss={onDismiss} label={title}>
-      <SheetDragArea style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }}>
-        <Text accessibilityRole="header" style={[styles.overlayHeading, { color: c.muted }]}>
-          {title}
+    <>
+      {shown.map((section, index) => (
+        <View key={section.id ?? section.title ?? index} accessibilityRole="list">
+          {index > 0 && section.separator && (
+            <View style={{ height: 1, marginVertical: 4, marginHorizontal: 8, backgroundColor: c.rule }} />
+          )}
+          {section.title ? (
+            <Text
+              accessibilityRole="header"
+              numberOfLines={section.wrapTitle ? undefined : 1}
+              style={[styles.overlayHeading, { color: c.muted, paddingHorizontal: 8, paddingTop: 6, paddingBottom: 2 }]}
+            >
+              {section.title}
+            </Text>
+          ) : index > 0 ? (
+            <View style={{ height: 1, marginVertical: 4, marginHorizontal: 8, backgroundColor: c.rule }} />
+          ) : null}
+          {section.options.map((option) => (
+            <PickerRow
+              key={String(option.value)}
+              option={option}
+              selected={selected ? selected.includes(option.value) : value !== undefined && option.value === value}
+              checkable={selected ? "checkbox" : value !== undefined ? "radio" : false}
+              onPress={() => {
+                if (!selected && closeOnSelect) close();
+                onSelect(option.value);
+              }}
+            />
+          ))}
+        </View>
+      ))}
+      {!shown.length && (
+        <Text style={[styles.overlayMeta, { color: c.muted, padding: 12 }]}>
+          {words ? `Nothing matches “${query.trim()}”.` : "Nothing to choose yet."}
         </Text>
-      </SheetDragArea>
-      {header}
-      {search && <SearchField value={query} onChange={changeQuery} placeholder={search} />}
-      {focusOnSearchResults && belowSearch ? <HideWithKeyboard>{belowSearch}</HideWithKeyboard> : belowSearch}
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 8, paddingVertical: 4 }}
-        style={{ flexGrow: 0 }}
-      >
-        {shown.map((section, index) => (
-          <View key={section.id ?? section.title ?? index} accessibilityRole="list">
-            {index > 0 && section.separator && (
-              <View style={{ height: 1, marginVertical: 4, marginHorizontal: 8, backgroundColor: c.rule }} />
-            )}
-            {section.title ? (
-              <Text
-                accessibilityRole="header"
-                numberOfLines={section.wrapTitle ? undefined : 1}
-                style={[
-                  styles.overlayHeading,
-                  { color: c.muted, paddingHorizontal: 8, paddingTop: 6, paddingBottom: 2 },
-                ]}
-              >
-                {section.title}
-              </Text>
-            ) : index > 0 ? (
-              <View style={{ height: 1, marginVertical: 4, marginHorizontal: 8, backgroundColor: c.rule }} />
-            ) : null}
-            {section.options.map((option) => (
-              <PickerRow
-                key={String(option.value)}
-                option={option}
-                selected={selected ? selected.includes(option.value) : value !== undefined && option.value === value}
-                checkable={selected ? "checkbox" : value !== undefined ? "radio" : false}
-                onPress={() => {
-                  if (!selected && closeOnSelect) close();
-                  onSelect(option.value);
-                }}
-              />
-            ))}
-          </View>
-        ))}
-        {!shown.length && (
-          <Text style={[styles.overlayMeta, { color: c.muted, padding: 12 }]}>
-            {words ? `Nothing matches “${query.trim()}”.` : "Nothing to choose yet."}
-          </Text>
-        )}
-        {note ? <Text style={[styles.overlayMeta, { color: c.muted, padding: 12 }]}>{note}</Text> : null}
-      </ScrollView>
-      {focusOnSearchResults && footer ? <HideWithKeyboard>{footer}</HideWithKeyboard> : footer}
-    </Overlay>
+      )}
+      {note ? <Text style={[styles.overlayMeta, { color: c.muted, padding: 12 }]}>{note}</Text> : null}
+    </>
   );
-}
-
-function HideWithKeyboard({ children }: { children: ReactNode }) {
-  const keyboard = useKeyboardFrame();
-  const style = useAnimatedStyle(() => ({ display: keyboard.height.get() < -60 ? "none" : "flex" }));
-
-  return <Animated.View style={style}>{children}</Animated.View>;
 }
 
 function toneColor(c: Colors, tone: PickerOption<unknown>["tone"]) {
@@ -232,7 +273,7 @@ export function PickerRow<T>({
           alignItems: "center",
           gap: 8,
           paddingHorizontal: 8,
-          paddingVertical: 8,
+          paddingVertical: option.descriptionMinHeight ? 4 : 8,
           borderRadius: 8,
           backgroundColor: pressed ? c.pressed : "transparent",
           opacity: option.disabled || option.muted ? 0.4 : 1,
@@ -267,7 +308,10 @@ export function PickerRow<T>({
             ) : null}
           </View>
           {option.description ? (
-            <Text numberOfLines={2} style={[styles.overlayMeta, { color: c.muted }]}>
+            <Text
+              numberOfLines={2}
+              style={[styles.overlayMeta, { color: c.muted, minHeight: option.descriptionMinHeight }]}
+            >
               {option.description}
             </Text>
           ) : null}
@@ -279,56 +323,9 @@ export function PickerRow<T>({
   );
 }
 
-function SearchField({
-  value,
-  onChange,
-  placeholder,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-}) {
-  const c = useColors();
-
-  return (
-    <View
-      style={[
-        styles.row,
-        { marginHorizontal: 16, marginVertical: 8, paddingLeft: 12, borderRadius: 10, backgroundColor: c.inset },
-      ]}
-    >
-      <Icon name="magnifying-glass" color={c.faint} />
-      <TextInput
-        accessibilityLabel={placeholder}
-        value={value}
-        onChangeText={onChange}
-        placeholder={placeholder}
-        placeholderTextColor={c.faint}
-        autoCorrect={false}
-        autoCapitalize="none"
-        returnKeyType="search"
-        // Fields people type in stay at 16 on phones (docs/ui-scale.md).
-        style={[styles.body, { flex: 1, minHeight: 44, color: c.text }]}
-      />
-      {value ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Clear search"
-          onPress={() => onChange("")}
-          hitSlop={4}
-          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-        >
-          <Icon name="x-circle" color={c.faint} />
-        </Pressable>
-      ) : (
-        <View style={{ width: 12 }} />
-      )}
-    </View>
-  );
-}
-
 /** Form trigger of a picker: the label above, the current value in a field-sized row with a chevron. */
 export function SelectField({
+  ref,
   label,
   value,
   leading,
@@ -336,9 +333,11 @@ export function SelectField({
   disabled,
   tone,
   hideLabel = false,
+  inline = false,
   expanded,
   compact = false,
 }: {
+  ref?: PickerAnchor;
   label: string;
   value: string;
   leading?: ReactNode;
@@ -346,6 +345,7 @@ export function SelectField({
   disabled?: boolean;
   tone?: PickerOption<unknown>["tone"];
   hideLabel?: boolean;
+  inline?: boolean;
   expanded?: boolean;
   compact?: boolean;
 }) {
@@ -356,7 +356,7 @@ export function SelectField({
 
   return (
     <View style={{ gap: 6 }}>
-      {!hideLabel && (
+      {!hideLabel && !inline && (
         <Text
           style={[
             settings ? type.chrome : type.body,
@@ -369,6 +369,7 @@ export function SelectField({
       )}
       <Skeleton>
         <Pressable
+          ref={ref}
           accessibilityRole="button"
           accessibilityLabel={`${label}: ${value}`}
           accessibilityState={{ disabled, expanded }}
@@ -390,14 +391,29 @@ export function SelectField({
                   borderColor: c.line,
                   backgroundColor: disabled ? c.sidebar : pressed ? c.inset : c.surface,
                 },
+                inline && {
+                  minHeight: 48,
+                  paddingHorizontal: 0,
+                  borderWidth: 0,
+                  borderRadius: 0,
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  backgroundColor: pressed ? c.pressed : "transparent",
+                },
               ]}
             >
+              {inline && <Text style={[type.small, { color: c.muted, maxWidth: "38%" }]}>{label}</Text>}
+              {inline && <View style={styles.fill} />}
               {leading}
               <Text
-                numberOfLines={compact ? 2 : 1}
+                numberOfLines={compact || inline ? 2 : 1}
                 style={[
-                  compact ? type.small : type.body,
-                  { flexGrow: 1, flexShrink: 1, color: disabled ? c.muted : (toneColor(c, tone) ?? c.text) },
+                  compact || inline ? type.small : type.body,
+                  {
+                    flexGrow: inline ? 0 : 1,
+                    flexShrink: 1,
+                    color: disabled ? c.muted : (toneColor(c, tone) ?? c.text),
+                  },
+                  inline && { textAlign: "right" },
                 ]}
               >
                 {value}

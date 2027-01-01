@@ -1,6 +1,6 @@
 import { json } from "@sveltejs/kit";
 import { Schema } from "effect";
-import { ui } from "@canopy/contracts";
+import { Provider, ui } from "@canopy/contracts";
 import { readBody } from "#lib/server/body.ts";
 import { bffSession } from "#lib/server/bff-session.ts";
 import { call } from "#lib/server/gateway.ts";
@@ -25,13 +25,27 @@ export const GET: RequestHandler = async ({ url }) => {
     encode(
       ui.ListModelsResponseSchema,
       await call((api) =>
-        bffSession().reads.read(key, ui.ListModelsResponseSchema, () => api.listModels({ workerId, unfiltered })),
+        bffSession().reads.read(key, ui.ListModelsResponseSchema, (signal) =>
+          api.listModels({ workerId, unfiltered }, { signal }),
+        ),
       ),
     ),
   );
 };
 
-const Refresh = Schema.Struct({ workerId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)) });
+const Refresh = Schema.Struct({
+  workerId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  unfiltered: Schema.optionalKey(Schema.Boolean),
+  provider: Schema.optionalKey(
+    Schema.Literals([Provider.CLAUDE, Provider.CODEX, Provider.GROK, Provider.ANTIGRAVITY, Provider.ACP]),
+  ),
+  profileId: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
+}).check(
+  Schema.makeFilter(
+    ({ provider, profileId }) =>
+      (provider === undefined) === (profileId === undefined) || "Provide both provider and profileId.",
+  ),
+);
 
 /** Lists the worker's models again (it must be online; 503 otherwise). */
 export const POST: RequestHandler = async ({ request }) => {
@@ -39,7 +53,7 @@ export const POST: RequestHandler = async ({ request }) => {
 
   const value = await call(async (api) => {
     const session = bffSession();
-    const models = await api.listModels({ workerId: body.workerId, refresh: true }, { timeoutMs: 100_000 });
+    const models = await api.listModels({ ...body, refresh: true }, { timeoutMs: 100_000 });
 
     for (const workerId of ["", body.workerId])
       for (const unfiltered of [false, true]) session.reads.invalidate(modelKey(workerId, unfiltered));

@@ -1,44 +1,40 @@
-# Installed automatically by canopy-server from the selected gateway image.
-# Read once by the launcher for installations which supplied only the owner DSN in .env.
-x-canopy-sqlite-source: "${CANOPY_DATABASE_URL:-}"
+# Override applied by canopy-server from the selected gateway image on top of docker-compose.yml. It pins the image
+# and binds the gateway to its installation. It also works with the docker-compose.yml and canopy-server of earlier
+# releases, which still declare a postgres service: keep the service names and both placeholders.
 services:
-  postgres:
-    image: ${CANOPY_SERVER_POSTGRES_IMAGE:-postgres:17}
-    profiles: [postgres-import]
-    restart: "no"
-    networks: !override [sqlite-import]
-    ports: !reset []
-    healthcheck:
-      disable: true
-    environment: !override
-      PGDATA: /var/lib/postgresql/data
-    # Never initialize an empty or accidentally replaced source volume.
-    entrypoint:
-      - /bin/sh
-      - -ec
-      - |
-        test -s "$$PGDATA/PG_VERSION" || { echo 'Missing legacy PostgreSQL cluster.' >&2; exit 1; }
-        exec docker-entrypoint.sh "$$@"
-      - --
+  postgres: !reset null
 
   migrate:
     image: ${CANOPY_SERVER_GATEWAY_IMAGE}
     restart: "no"
     healthcheck:
       disable: true
+    # canopy-server from an earlier release would stop the running services and only then learn that this image
+    # cannot import PostgreSQL. Refuse during its status check, before it stops anything.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ -n "$$CANOPY_LEGACY_POSTGRES" ]; then
+          code=0
+          canopy-gateway migrate --sqlite-status >/dev/null || code=$$?
+          if [ "$$code" = 3 ]; then
+            echo 'This installation still uses PostgreSQL, and this release cannot import it.' >&2
+            echo 'Upgrade with the deployment files and image of Canopy 0.14.0 first, then update again.' >&2
+            exit 78
+          fi
+        fi
+        exec canopy-gateway "$$@"
+      - --
     command: ["migrate", "--sqlite-status"]
     depends_on: !reset {}
-    networks: !override [sqlite-import]
+    networks: !reset null
+    network_mode: none
     volumes:
       - gateway-data:/home/canopy/.local/share/canopy/database
     environment: !override
       CANOPY_SQLITE_PATH: /home/canopy/.local/share/canopy/database/gateway.sqlite
-
-  external-import:
-    extends:
-      service: migrate
-    profiles: [postgres-import]
-    networks: !override [control] # previous gateway networks
+      CANOPY_LEGACY_POSTGRES: ${POSTGRES_PASSWORD:+1}${CANOPY_DATABASE_URL:+1}
 
   gateway:
     image: ${CANOPY_SERVER_GATEWAY_IMAGE}
@@ -58,8 +54,6 @@ services:
 
 networks:
   control: {}
-  sqlite-import:
-    internal: true
 
 volumes:
   gateway-data:

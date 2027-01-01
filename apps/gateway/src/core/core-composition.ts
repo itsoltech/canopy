@@ -34,6 +34,7 @@ import type { GatewayCore } from "./core.ts";
 import type { WorktreeHost } from "../worktrees/index.ts";
 import { deliverBotSteer } from "./bot-steer.ts";
 import { publishThreadVisual } from "./visual-publication.ts";
+import { transferMessageFiles } from "./thread-file-transfer.ts";
 import { publishThreadMedia } from "./image-publication.ts";
 import { publishThreadPluginProposal } from "./thread-plugin-proposal.ts";
 import { importImageReply } from "./image-markdown.ts";
@@ -59,6 +60,7 @@ export function createCoreMessengers(core: GatewayCore, options: GatewayCoreOpti
     instanceId: options.instanceId,
     runtime: options.runtime,
     transport: options.messengerTransport,
+    joinDiscord: (accountId, presence, input) => core.voice.discord.invite(accountId, presence, input),
     log: options.log,
     now: () => options.botClock?.() ?? new Date(),
     readAttachment: async (sha256) =>
@@ -93,7 +95,7 @@ export function createCoreMessengers(core: GatewayCore, options: GatewayCoreOpti
 /** The connectors service's host. Its turn fence is the core's own, keyed by the same runtime (docs/architecture.md). */
 export function coreConnectorHost(
   core: GatewayCore,
-  options: Pick<GatewayCoreOptions, "runtime" | "userId" | "log" | "messengerTransport">,
+  options: Pick<GatewayCoreOptions, "runtime" | "userId" | "log" | "messengerTransport" | "connectorTestTimeoutMs">,
 ): ConnectorHost {
   const { runtime } = options;
 
@@ -103,7 +105,8 @@ export function coreConnectorHost(
     github: core.github.accounts,
     messengerTransport: options.messengerTransport,
     log: options.log,
-    attachmentLimits: () => core.attachmentLimits,
+    ...(options.connectorTestTimeoutMs !== undefined && { testTimeoutMs: options.connectorTestTimeoutMs }),
+    attachmentLimits: () => core.publicationLimits,
     interaction: (interaction) =>
       corePublishInteraction(core, interaction).then(() => allowFullAccessPermission(core, interaction)),
     withTurnPermissionMutation: (threadId, perform) => withTurnPermissionMutation(runtime, threadId, perform),
@@ -169,6 +172,8 @@ export function createCoreBus(core: GatewayCore): AgentBus {
       return result;
     },
     requestSecret: (source, args, connection) => core.secrets.request(source, args, connection),
+    transferMessageFiles: (source, caller, paths, hash, commit) =>
+      transferMessageFiles(core, source, caller, paths, hash, commit),
     publishMedia: (source, caller, request) => publishThreadMedia(core, source, caller, request),
     proposePlugin: (source, caller, args, connection) =>
       publishThreadPluginProposal(core, source, caller, args, connection),
@@ -197,6 +202,7 @@ export function createCoreBus(core: GatewayCore): AgentBus {
     spawnInstances: (thread) => coreSpawnInstances(core, thread.worker_id),
     backgroundTask: (call, callerId) => core.backgroundTasks.tool(call, callerId),
     prChecks: (call, source, caller, hops) => core.github.checkWatches.tool(call, source, caller, hops),
+    watchdog: (call, source, caller, hops) => core.watchdogs.tool(call, source, caller, hops),
     fallbackSteer: async (steerId) => {
       await coreQueueSteer(core, steerId, "the notification could not join its turn");
       await core.pump((await coreSteers(core, (s) => s.steer(steerId))).thread_id);
@@ -225,7 +231,7 @@ export function createCoreBackgroundTasks(core: GatewayCore, options: GatewayCor
 
 export function coreGitHubHost(core: GatewayCore): GitHubHost {
   return {
-    publishThreads: (ids) => core.threadsChanged(ids),
+    publishThreads: (ids) => core.threadsChanged(ids, "github"),
     archiveMergedThread: (id) => coreArchiveThread(core, id, true, "merge"),
     reportDetectionFailure: coreBackgroundFailure(core, "GitHub pull request detection failed"),
     scheduleDetectionRepair: (id) => threadRepairs(core).schedule(id, { ...emptyRepairPlan(), detect: true }),
@@ -331,9 +337,13 @@ export function createCoreUpdates(core: GatewayCore, options: GatewayCoreOptions
 }
 
 /** The worktrees service's host: narrow gateway operations, never the core itself (docs/architecture.md). */
-export function coreWorktreeHost(core: GatewayCore, options: Pick<GatewayCoreOptions, "userId">): WorktreeHost {
+export function coreWorktreeHost(
+  core: GatewayCore,
+  options: Pick<GatewayCoreOptions, "userId" | "worktreeRefsTimeoutMs">,
+): WorktreeHost {
   return {
     userId: options.userId,
+    ...(options.worktreeRefsTimeoutMs !== undefined && { refsTimeoutMs: options.worktreeRefsTimeoutMs }),
     get actions() {
       return core[coreState].actions;
     },
@@ -348,7 +358,7 @@ export function coreWorktreeHost(core: GatewayCore, options: Pick<GatewayCoreOpt
     broadcastTurn: (threadId, turnId) => coreBroadcastTurn(core, threadId, turnId),
     publishThread: (threadId, update) => core.hub.publishThread(threadId, update),
     pump: (threadId) => core.pump(threadId),
-    detectGitHub: (threadId) => core.github.detection.request(threadId),
+    detectGitHub: (threadId) => core.github.detection.request(threadId, true, true),
     uiThread: (row) => coreUiThread(core, row),
     generateText: (thread, prompt) => coreGenerateText(core, thread, prompt),
     withGenerationVersion: (version, use) => withGenerationVersion(core, version, use),

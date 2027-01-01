@@ -25,7 +25,7 @@ export function ownerModule(sql: SqlClient.SqlClient, owner: string | Statement.
   return ownerModules(sql, owner, [module]);
 }
 
-export function botThreadConnection(sql: SqlClient.SqlClient, owner: string) {
+export function botThreadConnection(sql: SqlClient.SqlClient, owner: string | Statement.Fragment) {
   return ownerModules(sql, owner, ["threads", "bots"]);
 }
 

@@ -1,3 +1,5 @@
+import { poolGitStore } from "./pool-git.ts";
+import { poolCredentialsStore } from "./pool-credentials.ts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { threadLifecycle, type ThreadLifecycle } from "./thread-lifecycle.ts";
@@ -31,17 +33,9 @@ import { StoreHooks } from "./hooks.ts";
 
 export { Invalid, NotFound } from "./errors.ts";
 
-export type { InteractionResponse, InteractionRow, OutboxRow, ThreadRow, TurnRow } from "./rows.ts";
+export type { InteractionResponse, InteractionRow, OutboxRow, SenderColumns, ThreadRow, TurnRow } from "./rows.ts";
 
-export {
-  permissionModeName,
-  permissionModeOf,
-  toInteraction,
-  toUiSender,
-  toUiThread,
-  toUiTurn,
-  type SenderColumns,
-} from "./ui-mappers.ts";
+export { permissionModeName, permissionModeOf, toInteraction, toUiSender, toUiThread, toUiTurn } from "./ui-mappers.ts";
 
 export class GatewayStore extends Context.Service<
   GatewayStore,
@@ -49,6 +43,8 @@ export class GatewayStore extends Context.Service<
     ReturnType<typeof projectSecretsStore> &
     ReturnType<typeof projectSecretLeasesStore> &
     ReturnType<typeof projectLoginLeasesStore> &
+    ReturnType<typeof poolCredentialsStore> &
+    ReturnType<typeof poolGitStore> &
     WorkerStore &
     WorkerConfigStore &
     ProjectStore &
@@ -83,6 +79,8 @@ export class GatewayStore extends Context.Service<
             "threads.lifecycle",
             threadLifecycle(sql, hooks, (input) => store.enqueueCommand(input)),
           ),
+          ...queryMethods("secrets.store", poolCredentialsStore(sql, secretsKey)),
+          ...queryMethods("secrets.store", poolGitStore(sql, secretsKey)),
           ...queryMethods("workers.store", workerStore(sql)),
           ...queryMethods("settings.store", workerConfigStore(sql, secretsKey)),
           ...queryMethods("projects.store", projectStore(sql, hooks.config)),

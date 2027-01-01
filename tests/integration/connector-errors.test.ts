@@ -1,15 +1,25 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { GatewayStore } from "@canopy/gateway/store";
-import { toJson } from "@bufbuild/protobuf";
-import { connectors } from "@canopy/contracts";
+import { create, toJson } from "@bufbuild/protobuf";
+import { connectors, ConnectorToolSchema, NoticeLevel, PermissionMode, Provider } from "@canopy/contracts";
+import type { JsonValue } from "@canopy/domain";
+import { connectorSessionCatalog } from "@canopy/domain/connector-session";
 import { fakeConnector } from "./support/connector.ts";
 import { oauthRedirectUrl } from "../../apps/gateway/src/connectors/catalog.ts";
-import { startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { selectScopedConnectorTools } from "../../apps/gateway/src/connectors/catalog-limits.ts";
+import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("connector test diagnostics at the gateway boundary", () => {
+const decodeError = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.StructWithRest(Schema.Struct({ kind: Schema.String, message: Schema.String, detail: Schema.String }), [
+      Schema.Record(Schema.String, Schema.Json),
+    ]),
+  ),
+);
+
+describe("connector test diagnostics at the gateway boundary", () => {
   let gw: TestGateway;
   let fake: ReturnType<typeof fakeConnector>;
   let app: { clientId: string; clientSecret: string };
@@ -18,6 +28,7 @@ describe.skipIf(!dockerAvailable)("connector test diagnostics at the gateway bou
     method: string,
     id: number | undefined,
     request: Request,
+    params?: { cursor?: string; name?: string; arguments?: JsonValue },
   ) => Response | undefined | Promise<Response | undefined>;
 
   const privateHeader = `private-header-${crypto.randomUUID()}`;
@@ -25,7 +36,7 @@ describe.skipIf(!dockerAvailable)("connector test diagnostics at the gateway bou
   beforeAll(async () => {
     reply = () => undefined;
     fake = fakeConnector({ response: (...args) => reply(...args) });
-    gw = await startTestGateway();
+    gw = await startTestGateway({ connectorTestTimeoutMs: 800 });
     app = fake.registeredApp(oauthRedirectUrl());
     await gw.api.saveConnectorOAuthApp({ connectorType: "slack", ...app, issuer: fake.issuer });
   }, 60_000);
@@ -40,9 +51,9 @@ describe.skipIf(!dockerAvailable)("connector test diagnostics at the gateway bou
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return (yield* sql<{
-          error: { kind: string; message: string; detail: string } | null;
-        }>`SELECT error FROM connector_accounts WHERE id=${id}::uuid`)[0]!.error;
+        const [row] = yield* sql<{ error: string | null }>`SELECT error FROM connector_accounts WHERE id=${id}`;
+
+        return row!.error === null ? null : decodeError(row!.error);
       }),
     );
 
@@ -438,5 +449,304 @@ describe.skipIf(!dockerAvailable)("connector test diagnostics at the gateway bou
     } finally {
       await slack.close();
     }
+  });
+
+  test("paginated 292-tool catalogs succeed without starving later accounts and track signatures beyond index 255", async () => {
+    const pageSizes = [72, 60, 80, 23, 57];
+    let lastDescription = "Final tool description v1";
+
+    const pages = () => {
+      let offset = 0;
+
+      return pageSizes.map((size, pageIndex) => {
+        const start = offset;
+        offset += size;
+
+        return {
+          cursor: pageIndex === 0 ? undefined : `page-${pageIndex}`,
+          nextCursor: pageIndex < pageSizes.length - 1 ? `page-${pageIndex + 1}` : undefined,
+          tools: Array.from({ length: size }, (_, i) => {
+            const index = start + i;
+
+            return {
+              name: `remote_tool_${index}`,
+              description: index === 291 ? lastDescription : `Paginated tool ${index}`,
+              inputSchema: {
+                type: "object",
+                properties: { marker: { type: "string" } },
+                required: ["marker"],
+                additionalProperties: false,
+              },
+              annotations: { readOnlyHint: true },
+            };
+          }),
+        };
+      });
+    };
+
+    const project = (await gw.api.createProject({ name: "Large catalog parity" })).project!;
+
+    const workspace = (
+      await gw.api.createWorkspace({ projectId: project.id, workerId: gw.workerId, rootPath: "/repo/large-catalog" })
+    ).workspace!;
+
+    const large = (
+      await gw.api.saveConnectorAccount({
+        connectorType: "custom",
+        name: "elevenlabs",
+        url: fake.url,
+        token: fake.secret,
+      })
+    ).account!;
+
+    // Sorted after `custom`: must not be starved by a 292-tool custom server.
+    const later = fakeConnector();
+    let activeTurn: { threadId: string; turnId: string } | undefined;
+
+    try {
+      const linear = (
+        await gw.api.saveConnectorAccount({
+          connectorType: "linear",
+          name: "workspace",
+          url: later.url,
+          authKind: "headers",
+          token: later.secret,
+        })
+      ).account!;
+
+      await gw.api.setConnectorAccess({
+        accountId: large.id,
+        expectedRevision: large.revision,
+        projectIds: [project.id],
+      });
+      await gw.api.setConnectorAccess({
+        accountId: linear.id,
+        expectedRevision: linear.revision,
+        projectIds: [project.id],
+      });
+
+      reply = (method, id, _request, params) => {
+        if (method !== "tools/list") return undefined;
+        const page = pages().find((entry) => entry.cursor === params?.cursor);
+
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          result: { tools: page?.tools ?? [], ...(page?.nextCursor && { nextCursor: page.nextCursor }) },
+        });
+      };
+
+      const tested = await gw.api.testConnector({ accountId: large.id });
+      expect(tested.account?.status).toBe("connected");
+      expect(tested.tools).toHaveLength(292);
+      const lastTool = tested.tools[291]!;
+      expect(lastTool.remoteName).toBe("remote_tool_291");
+
+      const linearTested = await gw.api.testConnector({ accountId: linear.id });
+      expect(linearTested.account?.status).toBe("connected");
+      expect(linearTested.tools).toHaveLength(2);
+
+      const scoped = await gw.core.connectors.tools(gw.userId, { projectId: project.id, workerId: gw.workerId });
+      expect(scoped).toHaveLength(294);
+      expect(scoped.some((tool) => tool.accountId === large.id && tool.remoteName === "remote_tool_291")).toBe(true);
+      expect(scoped.filter((tool) => tool.accountId === linear.id)).toHaveLength(2);
+
+      gw.worker.holdTurns = true;
+
+      const thread = (
+        await gw.api.createThread({
+          projectId: project.id,
+          workspaceId: workspace.id,
+          provider: Provider.CODEX,
+          permissionMode: PermissionMode.FULL_AUTO,
+          title: "Large catalog parity",
+          initialMessage: "Use large catalog",
+        })
+      ).thread!;
+
+      const turns = await eventually(
+        () =>
+          gw.runtime.runPromise(
+            Effect.gen(function* () {
+              const sql = yield* SqlClient.SqlClient;
+
+              return yield* sql<{ id: string; status: string }>`
+                SELECT id, status FROM turns WHERE thread_id=${thread.id}`;
+            }),
+          ),
+        (rows) => rows[0]?.status === "running",
+      );
+
+      activeTurn = { threadId: thread.id, turnId: turns[0]!.id };
+
+      // Tool #292 (> index 255) executes through the gateway proxy.
+      const callResult = await gw.worker.callTool({
+        threadId: activeTurn.threadId,
+        turnId: activeTurn.turnId,
+        connectorAccountId: large.id,
+        tool: lastTool.name,
+        args: { marker: "TOOL_292_OK" },
+      });
+
+      expect(callResult.isError).toBe(false);
+      expect(callResult.content).toContain("TOOL_292_OK");
+
+      // Record a worker session report for all 294 tools, then mutate tool #292 (> index 255).
+      gw.worker.emit(activeTurn.threadId, activeTurn.turnId, {
+        case: "notice",
+        value: {
+          code: "connectors_applied",
+          level: NoticeLevel.INFO,
+          message: "",
+          dataJson: JSON.stringify(connectorSessionCatalog(scoped)),
+        },
+      });
+
+      const beforePanel = await eventually(
+        () => gw.api.getThreadPanel({ threadId: thread.id }),
+        (panel) => panel.connectors.find((entry) => entry.accountId === large.id)?.sessionState === "available",
+      );
+
+      expect(beforePanel.connectors.find((entry) => entry.accountId === linear.id)?.sessionState).toBe("available");
+
+      lastDescription = "Final tool description v2";
+      expect((await gw.api.testConnector({ accountId: large.id })).tools[291]?.description).toContain("v2");
+
+      const afterPanel = await gw.api.getThreadPanel({ threadId: thread.id });
+      expect(afterPanel.connectors.find((entry) => entry.accountId === large.id)?.sessionState).toBe("pending");
+      expect(afterPanel.connectors.find((entry) => entry.accountId === linear.id)?.sessionState).toBe("available");
+    } finally {
+      if (activeTurn) {
+        gw.worker.finish(activeTurn.threadId, activeTurn.turnId);
+        await eventually(
+          () => gw.api.getThread({ threadId: activeTurn!.threadId }),
+          (r) => r.thread?.status === "idle",
+        );
+      }
+
+      gw.worker.holdTurns = false;
+      reply = () => undefined;
+      await later.close();
+    }
+  });
+
+  test("remote catalog count, byte and cursor-loop guards return actionable diagnostics", async () => {
+    const account = (
+      await gw.api.saveConnectorAccount({
+        connectorType: "custom",
+        name: "bounds",
+        url: fake.url,
+        token: fake.secret,
+      })
+    ).account!;
+
+    const warnings = spyOn(console, "warn").mockImplementation(() => undefined);
+
+    try {
+      // 1. Count limit: 513 tools (> 512) -> catalog_too_large with actionable copy.
+      reply = (method, id) =>
+        method === "tools/list"
+          ? Response.json({
+              jsonrpc: "2.0",
+              id,
+              result: {
+                tools: Array.from({ length: 513 }, (_, index) => ({
+                  name: `tool_${index}`,
+                  description: `Tool ${index}`,
+                  inputSchema: { type: "object", properties: {} },
+                })),
+              },
+            })
+          : undefined;
+
+      const tooMany = await gw.api.testConnector({ accountId: account.id });
+      expect(tooMany.account?.status).toBe("error");
+      expect(tooMany.account?.error?.message).toBe(
+        "This server lists more tools than Canopy can load. Use a narrower endpoint, then reconnect.",
+      );
+      expect(tooMany.account?.error?.detail).toContain("Phase: tools/list; Class: protocol; Code: catalog_too_large");
+
+      // 2. Cumulative byte limit (> 4 MiB across pages) -> aborted while streaming as catalog_too_large.
+      const bigDescription = "x".repeat(6000);
+      let streamedPages = 0;
+
+      reply = (method, id, _request, params) => {
+        if (method !== "tools/list") return undefined;
+        streamedPages += 1;
+        const pageIndex = params?.cursor ? Number(params.cursor) : 0;
+
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            tools: Array.from({ length: 180 }, (_, index) => ({
+              name: `big_${pageIndex}_${index}`,
+              description: bigDescription,
+              inputSchema: { type: "object", properties: {} },
+            })),
+            nextCursor: pageIndex < 4 ? String(pageIndex + 1) : undefined,
+          },
+        });
+      };
+
+      const tooBig = await gw.api.testConnector({ accountId: account.id });
+      expect(tooBig.account?.status).toBe("error");
+      expect(tooBig.account?.error?.kind).toBe("protocol");
+      expect(tooBig.account?.error?.detail).toContain("Code: catalog_too_large");
+      expect(streamedPages).toBeLessThanOrEqual(4);
+
+      // 3. Repeated pagination cursor -> fails fast as invalid_pagination (distinct from catalog_too_large).
+      let loopCalls = 0;
+
+      reply = (method, id) => {
+        if (method !== "tools/list") return undefined;
+        loopCalls += 1;
+
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            tools: [{ name: `loop_${loopCalls}`, description: "Loop", inputSchema: { type: "object" } }],
+            nextCursor: "stuck-cursor",
+          },
+        });
+      };
+
+      const looped = await gw.api.testConnector({ accountId: account.id });
+      expect(looped.account?.status).toBe("error");
+      expect(looped.account?.error?.detail).toContain("Phase: tools/list; Class: protocol; Code: invalid_pagination");
+      expect(loopCalls).toBe(2);
+    } finally {
+      reply = () => undefined;
+      warnings.mockRestore();
+    }
+  });
+
+  test("scoped catalog selection balances across accounts under count and byte limits", () => {
+    const make = (accountId: string, count: number, schemaBytes = 32) =>
+      Array.from({ length: count }, (_, index) =>
+        create(ConnectorToolSchema, {
+          accountId,
+          connectorType: "custom",
+          accountName: accountId,
+          name: `${accountId}__tool_${index}`,
+          remoteName: `tool_${index}`,
+          description: `Tool ${index}`,
+          inputSchemaJson: JSON.stringify({ type: "object", note: "a".repeat(schemaBytes) }),
+        }),
+      );
+
+    // Count ceiling: 3 accounts x 500 = 1500 tools capped at 1024 without starving the 3rd account.
+    const balanced = selectScopedConnectorTools([...make("a", 500), ...make("b", 500), ...make("c", 500)]);
+    expect(balanced).toHaveLength(1024);
+    expect(balanced.filter((tool) => tool.accountId === "a")).toHaveLength(342);
+    expect(balanced.filter((tool) => tool.accountId === "b")).toHaveLength(341);
+    expect(balanced.filter((tool) => tool.accountId === "c")).toHaveLength(341);
+
+    // Byte ceiling: oversized tool in account A does not prevent smaller tools from account B.
+    const byteBounded = selectScopedConnectorTools([...make("a", 2, 10_000), ...make("b", 3, 200)], 10, 2000);
+
+    expect(byteBounded.every((tool) => tool.accountId === "b")).toBe(true);
+    expect(byteBounded).toHaveLength(3);
   });
 });

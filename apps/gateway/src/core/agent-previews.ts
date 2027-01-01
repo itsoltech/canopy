@@ -1,8 +1,10 @@
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
-import { ui, AgentTool, type AgentPreviewEvent } from "@canopy/contracts";
+import { ui, AgentPreviewEventSchema, AgentTool, type AgentPreviewEvent } from "@canopy/contracts";
 import { AGENT_PREVIEW_FOLLOW_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { BROWSER_MASKS_LOST, MAX_PREVIEW_FPS } from "@canopy/domain/agent-tool-settings";
+import { BrowserHandoff } from "./browser-handoff.ts";
 import { coreSettings } from "./core-settings.ts";
 import { coreState } from "./core-context.ts";
 import { AGENT_WORKER_ID } from "./agent-tools-validation.ts";
@@ -19,6 +21,7 @@ import {
 
 interface Preview extends PreviewRoute {
   readonly id: string;
+  readonly handoff?: BrowserHandoff;
   readonly threadId: string;
   readonly tool: AgentTool;
   readonly mailbox: AgentPreviewMailbox;
@@ -57,6 +60,8 @@ export class AgentPreviews {
   async #authorize(preview: Preview) {
     await authorizePreviewRoute(this.core, preview.threadId, preview.tool, preview);
 
+    if (preview.handoff) await preview.handoff.authorize(this.core);
+
     if (preview.stopped || this.#sessions.get(preview.id) !== preview)
       throw new ConnectError("Preview unavailable. Reopen it to continue.", Code.NotFound);
   }
@@ -83,6 +88,12 @@ export class AgentPreviews {
 
     if (request.followAgent && !worker.hello.capabilities.includes(AGENT_PREVIEW_FOLLOW_CAPABILITY))
       throw new ConnectError("Update this worker to follow the agent's window", Code.Unimplemented);
+
+    const handoff = request.browserHandoffId
+      ? new BrowserHandoff(request.browserHandoffId, request.threadId, worker.hello.capabilities)
+      : undefined;
+
+    if (handoff) await handoff.authorize(this.core);
     const settings = await coreSettings(this.core, (s) => s.user(this.core[coreState].options.userId));
     await authorizePreviewRoute(this.core, request.threadId, scope.tool, route);
 
@@ -102,6 +113,7 @@ export class AgentPreviews {
       threadId: request.threadId,
       tool: scope.tool,
       ...route,
+      ...(handoff && { handoff }),
       signal,
       mailbox: new AgentPreviewMailbox(),
       abort: () => this.#stop(preview),
@@ -117,12 +129,14 @@ export class AgentPreviews {
       inputTime: Date.now(),
     };
 
+    if (handoff) this.core.hub.previewSources.clear(request.threadId, AgentTool.BROWSER, true);
     this.#sessions.set(id, preview);
     worker.previewWatches.set(id, (event) => this.#receive(preview, event));
     signal.addEventListener("abort", preview.abort, { once: true });
     preview.timer = detachDatabaseScope(() => setInterval(() => void this.#heartbeat(preview), 1000));
 
     try {
+      const browserMaskKey = handoff?.maskKey(this.core, worker.workerId);
       worker.send({
         case: "agentPreview",
         value: {
@@ -132,8 +146,13 @@ export class AgentPreviews {
               previewId: id,
               threadId: request.threadId,
               scope,
+              browserHandoffId: request.browserHandoffId,
+              ...(browserMaskKey && { browserMaskKey }),
               deviceLeaseId: device?.leaseId ?? "",
-              maxFps: request.maxFps || 12,
+              maxFps: Math.min(
+                request.maxFps || (request.clientAck ? MAX_PREVIEW_FPS : 12),
+                request.clientAck && worker.previewWatches.streamId ? MAX_PREVIEW_FPS : 20,
+              ),
               followAgent: request.followAgent,
               agentToolDefaults: settings.agentToolDefaults,
             },
@@ -179,7 +198,9 @@ export class AgentPreviews {
     if (preview.stopped || preview.terminal) return;
 
     if (
+      event.previewId !== preview.id ||
       !validPreviewEvent(event, preview.tool) ||
+      (preview.handoff ? !preview.handoff.accept(event) : event.browserReturned || !!event.browserHandoffId) ||
       (event.state === "frame" &&
         (event.frameId <= preview.seen || (event.followingAgent || event.agentObservation) !== preview.followAgent))
     ) {
@@ -198,10 +219,43 @@ export class AgentPreviews {
 
     if (event.state === "frame") preview.seen = event.frameId;
     preview.terminal = event.state === "error" || event.state === "closed";
+
+    if (event.browserReturned && preview.handoff) {
+      clearInterval(preview.timer);
+      const returned = event;
+      void detachDatabaseScope(() => this.#returned(preview, returned));
+
+      return;
+    }
+
+    // A worker's diagnostic can include private page content. Expose only fixed recovery instructions.
+    if (event.state === "return-blocked")
+      event = create(AgentPreviewEventSchema, {
+        state: "return-blocked",
+        previewId: preview.id,
+        browserHandoffId: event.browserHandoffId,
+        detail:
+          event.detail === BROWSER_MASKS_LOST
+            ? BROWSER_MASKS_LOST
+            : "Canopy couldn’t verify that private fields are clear. Finish or clear private forms in every tab, then try again.",
+      });
+
     const discarded = preview.mailbox.push(event);
 
     // Release the worker's slot for a superseded target without treating the frame as delivered to the client.
     if (discarded) this.#ack(preview, discarded);
+  }
+
+  async #returned(preview: Preview, event: AgentPreviewEvent): Promise<void> {
+    try {
+      // Only a confirmed release on the original authenticated link may resume the thread.
+      await authorizePreviewRoute(this.core, preview.threadId, preview.tool, preview);
+      await preview.handoff?.authorize(this.core);
+      await preview.handoff?.resume(this.core);
+      preview.mailbox.push(event);
+    } catch (cause) {
+      this.#stop(preview, ConnectError.from(cause));
+    }
   }
 
   async input(request: ui.SendAgentPreviewInputRequest): Promise<ui.WorkerOperationResponse> {
@@ -218,6 +272,9 @@ export class AgentPreviews {
 
     if (preview.followAgent)
       throw new ConnectError("Open the window in interactive Preview to send input", Code.FailedPrecondition);
+
+    if (preview.tool !== AgentTool.BROWSER && request.inputs.some((input) => input.kind === "close-tab"))
+      throw new ConnectError("Open Browser Preview to close a tab.", Code.InvalidArgument);
     const now = Date.now();
     preview.inputTokens = Math.min(256, preview.inputTokens + (now - preview.inputTime) * 0.256);
     preview.inputTime = now;
@@ -234,6 +291,13 @@ export class AgentPreviews {
 
     if (preview.stopped || preview.terminal || this.#sessions.get(preview.id) !== preview)
       throw new ConnectError("Preview unavailable; reopen it", Code.NotFound);
+
+    if (!preview.handoff && inputs.some((input) => input.kind === "return-browser"))
+      throw new ConnectError("Take control before returning the browser.", Code.FailedPrecondition);
+
+    if (inputs[0]?.kind === "return-browser" && preview.mailbox.blockedReturnPending)
+      throw new ConnectError("Wait for the browser to confirm control.", Code.FailedPrecondition);
+    preview.handoff?.input(inputs);
     preview.worker.send({
       case: "agentPreview",
       value: {
@@ -290,15 +354,15 @@ export class AgentPreviews {
   }
 
   async #heartbeat(preview: Preview): Promise<void> {
-    if (preview.checking || preview.stopped) return;
+    if (preview.checking || preview.stopped || preview.terminal) return;
     preview.checking = true;
 
     try {
       await this.#authorize(preview);
 
-      if (!preview.stopped) this.#ack(preview);
+      if (!preview.stopped && !preview.terminal) this.#ack(preview);
     } catch (cause) {
-      this.#stop(preview, ConnectError.from(cause));
+      if (!preview.terminal) this.#stop(preview, ConnectError.from(cause));
     } finally {
       preview.checking = false;
     }

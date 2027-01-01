@@ -24,6 +24,8 @@ export interface RetainedThreadOptions {
   readonly idle: (task: () => void) => () => void;
   /** Encoded size if the snapshot cache still holds this exact revision. */
   readonly cachedBytes?: (snapshot: ui.ThreadSnapshot) => number | undefined;
+  /** Reuse already encoded parts when accounting a newer revision of a large view. */
+  readonly encode?: (snapshot: ui.ThreadSnapshot) => Uint8Array;
   /** A thread left or refreshed off screen. Freshly encoded bytes can also be used for its disk write. */
   readonly settled?: (snapshot: ui.ThreadSnapshot, bytes: number, encoded?: Uint8Array) => void;
 }
@@ -106,11 +108,11 @@ export class RetainedThreads<T extends RetainedThread> {
     return true;
   }
 
-  /** A reset or removed thread; a shown one keeps its state (its screen reloads it). */
-  forget(id: string): void {
+  /** A reset keeps the active reader. Deletion also detaches it so a later leave cannot save it again. */
+  forget(id: string, includingShown = false): void {
     const entry = this.#entries.get(id);
 
-    if (!entry || entry.shown) return;
+    if (!entry || (entry.shown && !includingShown)) return;
     entry.cancel();
     this.#entries.delete(id);
   }
@@ -127,19 +129,20 @@ export class RetainedThreads<T extends RetainedThread> {
 
       if (entry.shown || this.#entries.get(id) !== entry) return;
 
-      if (snapshot?.thread && snapshot.cursor) {
+      // A reset clears the cursor before it replaces the visible history. That history still occupies memory.
+      if (snapshot?.thread) {
         let bytes = this.options.cachedBytes?.(snapshot);
         let encoded: Uint8Array | undefined;
 
         if (bytes === undefined) {
-          encoded = toBinary(ui.ThreadSnapshotSchema, snapshot);
+          encoded = this.options.encode?.(snapshot) ?? toBinary(ui.ThreadSnapshotSchema, snapshot);
           bytes = encoded.byteLength;
         }
 
         entry.bytes = bytes;
 
         // An idle leave may finish after a warm fallback; never roll that cache copy back to this old cursor.
-        if (!entry.behind) this.options.settled?.(snapshot, bytes, encoded);
+        if (snapshot.cursor && !entry.behind) this.options.settled?.(snapshot, bytes, encoded);
       }
 
       this.#trim();

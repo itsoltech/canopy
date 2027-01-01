@@ -16,6 +16,35 @@ import {
   sqliteV15,
   sqliteV16,
   sqliteV17,
+  sqliteV18,
+  sqliteV19,
+  sqliteV20,
+  sqliteV21,
+  sqliteV22,
+  storageTableDefinitions,
+  sqliteV23,
+  sqliteV24,
+  sqliteV25,
+  sqliteV26,
+  sqliteV27,
+  sqliteV28,
+  sqliteV29,
+  sqliteV30,
+  sqliteV31,
+  sqliteV32,
+  sqliteV33,
+  sqliteV34,
+  sqliteV35,
+  sqliteV36,
+  sqliteV37,
+  sqliteV38,
+  sqliteV39,
+  sqliteV40,
+  sqliteV41,
+  sqliteV42,
+  sqliteV43,
+  sqliteV44,
+  sqliteV45,
   SQLITE_SCHEMA_VERSION,
   sqliteV2Base,
   sqliteV2Derived,
@@ -25,12 +54,45 @@ import {
 import backfillV2 from "./v2-backfill.sql" with { type: "text" };
 import backfillV7 from "./v7-activity-backfill.sql" with { type: "text" };
 import backfillV9 from "./v9-advisor-usage-backfill.sql" with { type: "text" };
+import storageObjects from "./v22-storage.sql" with { type: "text" };
+import { prepareReadExtension } from "../sqlite-client/worker/resources.ts";
 
 export { sqliteArchiveVersion };
+
+export async function upgradeSqliteFile(db: Database) {
+  const storage = db.query("SELECT 1 FROM pragma_user_version WHERE user_version < 22").get();
+  const library = storage ? await prepareReadExtension(AbortSignal.timeout(60_000)) : undefined;
+
+  migrateSchema(db, library);
+}
+
+// ALTER ADD runs quick_check for each STRICT column, including every historical JSON payload.
+// These five trailing fields are nullable with no default. SQLite reads them as NULL in old records.
+// Use the exact ALTER result, then reparse and validate the full schema before committing.
+function addStorageColumns(db: Database, library: string) {
+  db.exec("CREATE TEMP TABLE canopy_v22(name TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL) STRICT");
+  const insert = db.query("INSERT INTO temp.canopy_v22 VALUES(?,?,?)");
+
+  for (const { name, source, target } of storageTableDefinitions()) insert.run(name, source, target);
+
+  const cookie = () =>
+    db.query<{ schema_version: number }, []>("PRAGMA main.schema_version").safeIntegers(false).get()!.schema_version;
+
+  const previous = cookie();
+  db.loadExtension(library, "sqlite3_canopy_v22_init");
+  db.exec("DROP TABLE temp.canopy_v22");
+  db.exec(storageObjects);
+
+  if (cookie() === previous) throw new Error("SQLite storage migration did not invalidate the schema cache");
+}
 
 /** Upgrade an offline authoritative database or a private restore image. SQLite rolls DDL, data,
  * journal changes, and the final version header back together after failure or process death. */
 export function upgradeSqliteSchema(db: Database) {
+  migrateSchema(db);
+}
+
+function migrateSchema(db: Database, library?: string) {
   db.exec("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL");
   db.transaction(() => {
     const version = sqliteArchiveVersion(db);
@@ -88,7 +150,65 @@ export function upgradeSqliteSchema(db: Database) {
 
     if (version < 16) db.exec(sqliteV16);
 
-    db.exec(sqliteV17);
+    if (version < 17) db.exec(sqliteV17);
+
+    if (version < 18) db.exec(sqliteV18);
+
+    if (version < 19) db.exec(sqliteV19);
+
+    if (version < 20) db.exec(sqliteV20);
+
+    if (version < 21) db.exec(sqliteV21);
+
+    if (version < 22) {
+      if (library) addStorageColumns(db, library);
+      else db.exec(sqliteV22);
+    }
+
+    if (version < 23) db.exec(sqliteV23);
+
+    if (version < 24) db.exec(sqliteV24);
+
+    if (version < 25) db.exec(sqliteV25);
+
+    if (version < 26) db.exec(sqliteV26);
+
+    if (version < 27) db.exec(sqliteV27);
+
+    if (version < 28) db.exec(sqliteV28);
+
+    if (version < 29) db.exec(sqliteV29);
+
+    if (version < 30) db.exec(sqliteV30);
+
+    if (version < 31) db.exec(sqliteV31);
+
+    if (version < 32) db.exec(sqliteV32);
+
+    if (version < 33) db.exec(sqliteV33);
+
+    if (version < 34) db.exec(sqliteV34);
+
+    if (version < 35) db.exec(sqliteV35);
+
+    if (version < 36) db.exec(sqliteV36);
+
+    if (version < 37) db.exec(sqliteV37);
+
+    if (version < 38) db.exec(sqliteV38);
+
+    if (version < 39) db.exec(sqliteV39);
+
+    if (version < 40) db.exec(sqliteV40);
+
+    if (version < 41) db.exec(sqliteV41);
+
+    if (version < 42) db.exec(sqliteV42);
+
+    if (version < 43) db.exec(sqliteV43);
+
+    if (version < 44) db.exec(sqliteV44);
+    db.exec(sqliteV45);
     db.exec(`PRAGMA user_version=${SQLITE_SCHEMA_VERSION}`);
     assertSqliteSchema(db);
 

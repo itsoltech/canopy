@@ -17,6 +17,7 @@ import { AppIcon, mobileApp } from "../../ui/AppIcon";
 import { styles, useColors } from "../../ui/theme";
 import { useScannerBack } from "./useScannerBack";
 import { UsagePingSettings } from "../settings/UsagePingSettings";
+import { PairExamples } from "../explore/Welcome";
 
 function usePairing() {
   const { session, ready, pair, error: sessionError } = useSession();
@@ -216,7 +217,8 @@ export default function PairScreen() {
             ) : (
               <Button variant="primary" title="Scan pairing QR code" onPress={() => void scan()} disabled={busy} />
             )}
-            <Text style={[styles.body, { color: c.muted, textAlign: "center" }]}>or enter the details</Text>
+            {!scanning && <PairExamples />}
+            <Text style={[styles.label, { color: c.text }]}>Enter pairing details manually</Text>
             <Field
               label="Gateway HTTPS address"
               value={gatewayUrl}

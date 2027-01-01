@@ -1,7 +1,11 @@
 <script lang="ts">
   import { InteractionKind, type InteractionPrompt, type ItemStatus } from "@canopy/contracts";
   import { parseObject } from "#lib/shared/json.ts";
-  import { humanizeToolName } from "@canopy/domain/humanize";
+  import {
+    desktopInputAttribution,
+    desktopPermission,
+    permissionSubject,
+  } from "@canopy/client-state/permission-request";
   import { isEmptyNode, structureJson } from "#lib/shared/structure.ts";
   import StatusBadge from "#lib/shared/ui/StatusBadge.svelte";
   import PermissionRequest from "../interactions/PermissionRequest.svelte";
@@ -29,17 +33,11 @@
         : "Form",
   );
 
+  const desktop = $derived(desktopPermission(prompt));
+
   // A question says itself in the body; a permission names what it is about.
   const subject = $derived(
-    prompt.kind !== InteractionKind.PERMISSION
-      ? ""
-      : prompt.toolName === "shell"
-        ? "Run a command"
-        : prompt.toolName === "apply_patch"
-          ? "Apply a change"
-          : prompt.toolName === "permissions"
-            ? "Extra permissions"
-            : humanizeToolName(prompt.toolName),
+    prompt.kind === InteractionKind.PERMISSION ? permissionSubject(prompt.toolName, desktop) : "",
   );
 
   const questions = $derived(prompt.kind === InteractionKind.QUESTION ? parseQuestions(prompt.requestJson) : []);
@@ -69,7 +67,7 @@
         <span class="shrink-0">answered by</span>
         <ThreadLink threadId={prompt.answeredByThreadId} fallback="Parent agent" />
       {:else if prompt.answeredByUserId}
-        answered by you
+        {desktopInputAttribution(prompt) ?? "answered by you"}
       {:else}
         <span class="text-violet-700 dark:text-violet-400">for the parent agent</span>
       {/if}
@@ -104,7 +102,7 @@
   {/snippet}
   {@render attribution("flex text-sm/5 @lg/item:hidden")}
   {#if prompt.kind === InteractionKind.PERMISSION}
-    <PermissionRequest toolName={prompt.toolName} requestJson={prompt.requestJson} related={undefined} />
+    <PermissionRequest toolName={prompt.toolName} requestJson={prompt.requestJson} related={undefined} {desktop} />
   {:else if questions.length > 0}
     <dl class="grid gap-2 text-base/6 wrap-anywhere sm:text-sm/6">
       {#each questions as question (question.id)}

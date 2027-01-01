@@ -1,9 +1,12 @@
+import { AgentTool } from "@canopy/contracts";
 import { LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/sdk/types.js";
 import { REMOTE_DEVICE_TRANSFER_MS } from "@canopy/domain/remote-device-tools";
 import { AutomationStdio, type LocalAutomationServer } from "./stdio.ts";
+import { elevatedTools, type ElevatedInput } from "./elevated-input.ts";
 import { bindAutomationCall } from "./policy.ts";
-import { MAX_ROUTED_DEVICE_RESULT_BYTES, type RoutedDeviceMcp } from "./remote-device.ts";
-import type { AutomationContext, AutomationScope } from "./session-policy.ts";
+import { BACKGROUND, LOCKED_USE_OFF, desktopBackgroundRead } from "./desktop-background.ts";
+import { MAX_ROUTED_DEVICE_RESULT_BYTES, type RoutedAutomationMcp } from "./remote-device.ts";
+import type { AutomationCall, AutomationContext, AutomationScope } from "./session-policy.ts";
 import {
   abortable,
   Cancellation,
@@ -24,7 +27,9 @@ export type McpToolsListed = (server: string, tools: readonly { name: string }[]
 
 export interface LocalAutomationMcpOptions {
   servers: readonly LocalAutomationServer[];
-  routedDevice?: RoutedDeviceMcp;
+  routedDesktop?: RoutedAutomationMcp;
+  routedDevice?: RoutedAutomationMcp;
+  elevatedInput?: ElevatedInput | undefined;
   env: Record<string, string>;
   toolsListed?: McpToolsListed;
   /**
@@ -44,13 +49,14 @@ export interface LocalAutomationMcpOptions {
 
 export interface LocalAutomationMcp {
   servers: { name: string; url: string; headers: Record<string, string>; timeoutMs?: number }[];
+  releaseIdle(): void;
   close(): Promise<void>;
 }
 
 interface Endpoint {
   name: string;
   token: string;
-  backend: { stdio: AutomationStdio; scope: AutomationScope | undefined } | { routed: RoutedDeviceMcp };
+  backend: { stdio: AutomationStdio; scope: AutomationScope | undefined } | { routed: RoutedAutomationMcp };
   pending: Map<RpcId, AbortController>;
 }
 
@@ -66,6 +72,8 @@ export function createLocalAutomationMcp(options: LocalAutomationMcpOptions): Lo
 
   for (const descriptor of options.servers)
     register(descriptor.name, { scope: descriptor.scope, stdio: new AutomationStdio(descriptor, options.env) });
+
+  if (options.routedDesktop) register("agent_remote_desktop", { routed: options.routedDesktop });
 
   if (options.routedDevice) register("agent_device", { routed: options.routedDevice });
 
@@ -117,10 +125,19 @@ export function createLocalAutomationMcp(options: LocalAutomationMcpOptions): Lo
       name: endpoint.name,
       url: `http://127.0.0.1:${server.port}${path}`,
       headers: { Authorization: `Bearer ${endpoint.token}` },
-      ...("routed" in endpoint.backend && { timeoutMs: REMOTE_DEVICE_TRANSFER_MS }),
+      ...("routed" in endpoint.backend && {
+        timeoutMs: endpoint.name === "agent_remote_desktop" ? 305_000 : REMOTE_DEVICE_TRANSFER_MS,
+      }),
+      ...(endpoint.name === "agent_desktop" && options.elevatedInput && { timeoutMs: 305_000 }),
     })),
+    releaseIdle() {
+      for (const { backend } of endpoints.values()) {
+        if ("stdio" in backend) backend.stdio.releaseIdle();
+      }
+    },
     close() {
       stopped.abort();
+      options.elevatedInput?.close();
       closing ??= Promise.all([
         server.stop(true),
         ...[...endpoints.values()].flatMap(({ backend }) => ("stdio" in backend ? [backend.stdio.close()] : [])),
@@ -131,6 +148,33 @@ export function createLocalAutomationMcp(options: LocalAutomationMcpOptions): Lo
   };
 }
 
+function authorizationInput(name: string, stdio: AutomationStdio, call: AutomationCall) {
+  if (call.name !== BACKGROUND) return { input: call.arguments };
+
+  if (name !== "agent_desktop" || !stdio.backgroundRequest) throw new Error("Background Desktop is unavailable");
+
+  return stdio.backgroundRequest(call);
+}
+
+function lockedDesktopRoute(
+  name: string,
+  scope: AutomationScope | undefined,
+  stdio: AutomationStdio,
+  call: AutomationCall,
+) {
+  if (name !== "agent_desktop" || scope?.tool !== AgentTool.DESKTOP || !scope.session || !stdio.backgroundRequest)
+    return;
+
+  const background = desktopBackgroundRead(call);
+
+  if (!background) return;
+
+  // Use the same lock sample and redacted request for route selection and authorization.
+  const request = stdio.backgroundRequest(background);
+
+  return "input" in request && request.input.locked ? { call: background, request } : undefined;
+}
+
 async function handle(
   endpoint: Endpoint,
   options: LocalAutomationMcpOptions,
@@ -138,7 +182,9 @@ async function handle(
   requestSignal: AbortSignal,
 ): Promise<Response> {
   if (rpc.id === undefined) {
-    if (rpc.method === "notifications/initialized") return new Response(null, { status: 202 });
+    // Automation uses the worker's fixed scope. Rejecting a roots update disconnects ACP clients.
+    if (rpc.method === "notifications/initialized" || rpc.method === "notifications/roots/list_changed")
+      return new Response(null, { status: 202 });
 
     if (rpc.method !== "notifications/cancelled") return new Response(null, { status: 400 });
     const cancellation = Cancellation.safeParse(rpc.params);
@@ -181,6 +227,11 @@ async function handle(
           ? await endpoint.backend.stdio.list(signal)
           : { tools: endpoint.backend.routed.tools };
 
+      if (endpoint.name === "agent_desktop" && options.elevatedInput) {
+        catalog.tools = catalog.tools.filter((item) => !elevatedTools.some((tool) => tool.name === item.name));
+        catalog.tools.push(...elevatedTools);
+      }
+
       options.toolsListed?.(endpoint.name, catalog.tools);
 
       return reply(rpc.id, catalog);
@@ -198,20 +249,33 @@ async function handle(
 
     const { stdio, scope } = endpoint.backend;
     const authorization = Bun.randomUUIDv7();
-    let effective: ReturnType<typeof bindAutomationCall>;
+    let effective: AutomationCall;
+    let route: ReturnType<typeof lockedDesktopRoute>;
 
     try {
       effective = bindAutomationCall(params.data, scope);
-      effective = await stdio.bindDefaults(effective, signal);
+
+      if (endpoint.name === "agent_desktop" && elevatedTools.some((tool) => tool.name === effective.name)) {
+        if (!options.elevatedInput) return failure(rpc.id, -32601, "Elevated input unavailable");
+
+        return reply(rpc.id, await options.elevatedInput.call(effective, signal));
+      }
+
+      route = lockedDesktopRoute(endpoint.name, scope, stdio, params.data);
+      effective = route?.call ?? (await stdio.bindDefaults(effective, signal));
     } catch (error) {
       return failure(rpc.id, -32602, error instanceof Error ? error.message : "Invalid automation arguments");
     }
 
     try {
+      const request = route?.request ?? authorizationInput(endpoint.name, stdio, effective);
+
+      if ("refusal" in request) return reply(rpc.id, request.refusal);
+
       const grant = options.authorize(
         endpoint.name,
         effective.name,
-        JSON.stringify(effective.arguments),
+        JSON.stringify(request.input),
         signal,
         authorization,
       );
@@ -227,11 +291,35 @@ async function handle(
         signal,
       );
       signal.throwIfAborted();
-    } catch {
-      return failure(rpc.id, -32001, signal.aborted ? "Local automation request cancelled" : "Local automation denied");
+    } catch (error) {
+      if (signal.aborted) return failure(rpc.id, -32001, "Local automation request cancelled");
+
+      if (
+        endpoint.name === "agent_desktop" &&
+        effective.name === BACKGROUND &&
+        error instanceof Error &&
+        error.message === LOCKED_USE_OFF
+      )
+        return failure(rpc.id, -32001, LOCKED_USE_OFF + " Tell the owner and do not retry.");
+
+      return failure(rpc.id, -32001, "Local automation denied");
     }
 
     const result = await stdio.call(effective, signal, options.context?.(authorization));
+
+    if (
+      endpoint.name === "agent_desktop" &&
+      options.elevatedInput &&
+      result?.isError &&
+      result.content.some(
+        (block) => block.type === "text" && block.text.includes("UIPI") && block.text.includes("PERM_DENIED"),
+      )
+    ) {
+      result.content.push({
+        type: "text",
+        text: "For this elevated Windows app, use desktop_request_elevated_input with its window_id to request access. Never retry a denial.",
+      });
+    }
 
     return result ? reply(rpc.id, result) : failure(rpc.id, -32601, "Unknown tool");
   } catch {

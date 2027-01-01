@@ -1,8 +1,16 @@
 const { existsSync, readFileSync, readdirSync, writeFileSync } = require("node:fs");
-const { join } = require("node:path");
+const { join, sep } = require("node:path");
 const { listPackage } = require("@electron/asar");
 const { Arch } = require("electron-builder");
 const { packageMetrics } = require("./package-metrics.cjs");
+
+// osx-sign would request a separate timestamp for each binary-looking asset.
+// The enclosing app or framework signature seals these files as resources.
+const sealedResources = [
+  /\/Contents\/Resources\/runtime\/web\/.*\.(?:br|gz|woff2?|ttf|png|ico|icns)$/,
+  // osx-sign follows both framework symlinks as well as the versioned directory.
+  /\/Contents\/Frameworks\/Electron Framework\.framework\/(?:Versions\/[^/]+\/)?Resources\/.*\.pak$/,
+];
 
 function verifySidebarIcons(preparedRuntime, runtime) {
   const channels = "web/client/channels";
@@ -49,15 +57,8 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
 
   if (existsSync(archive + ".unpacked"))
     throw new Error("Unexpected app.asar.unpacked: the shell must be fully bundled");
-  const { target, databaseBootstrap } = JSON.parse(readFileSync(join(runtime, "target.json"), "utf8"));
+  const { target } = JSON.parse(readFileSync(join(runtime, "target.json"), "utf8"));
   const preparedRuntime = join(packager.projectDir, "build/runtime");
-  const metadata = join(preparedRuntime, "target.json");
-
-  if (existsSync(metadata) && JSON.parse(readFileSync(metadata, "utf8")).databaseBootstrap !== databaseBootstrap)
-    throw new Error("Packaged database bootstrap differs from the built runtime");
-
-  if (databaseBootstrap !== undefined && !["postgres", "sqlite-v1"].includes(databaseBootstrap))
-    throw new Error("Unsupported packaged database bootstrap");
   const architecture = Arch[arch];
   const expectedTarget = `${electronPlatformName}-${architecture}`;
 
@@ -70,16 +71,11 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
     if (!existsSync(join(runtime, `canopy-${name}.js`))) throw new Error(`Packaged sidecar missing: ${name}`);
   }
 
-  if (existsSync(join(runtime, "postgres")))
-    throw new Error("Keep the PostgreSQL upgrade runtime out of the application package");
-  const pin = JSON.parse(readFileSync(join(runtime, "postgres.json"), "utf8"));
-
-  if (
-    pin.target !== target ||
-    pin.packageName !== `@embedded-postgres/${target.replace("win32", "windows")}` ||
-    !/^sha512-[A-Za-z0-9+/]{86}==$/.test(pin.integrity)
-  )
-    throw new Error("Invalid packaged PostgreSQL pin");
+  // Bun emits DAVE next to the gateway. Recovery builds can predate the voice addon.
+  for (const file of readdirSync(preparedRuntime)) {
+    if (file.endsWith(".node") && !existsSync(join(runtime, file)))
+      throw new Error(`Packaged sidecar addon missing: ${file}`);
+  }
 
   const allowed = new Set([
     "@anthropic-ai/claude-agent-sdk",
@@ -133,12 +129,20 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
       binaries.push(addon);
     }
 
-    for (const binary of machOFiles(application))
+    for (const binary of machOFiles(application)) {
+      const path = binary.split(sep).join("/");
+
+      if (sealedResources.some((pattern) => pattern.test(path)))
+        throw new Error(`Mach-O requires an individual signature: ${binary}`);
+
       if (machOArchitectures(binary).join() !== architecture)
         throw new Error(`Packaged Mach-O must be ${architecture} only: ${binary}`);
+    }
+
     const { prepareMacPresentation } = require("./macos-presentation.cjs");
     prepareMacPresentation(resources, packager.platformSpecificBuildOptions.extendInfo.CFBundleIconFile);
     packager.platformSpecificBuildOptions.binaries = binaries;
+    packager.platformSpecificBuildOptions.signIgnore = sealedResources.map((pattern) => pattern.source);
     console.info(`Signing ${binaries.length} runtime Mach-O files with inherited JIT entitlements`);
   }
 

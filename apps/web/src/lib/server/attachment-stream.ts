@@ -5,7 +5,7 @@ import { MAX_ATTACHMENT_FILE_BYTES, attachmentRange } from "@canopy/domain";
 
 const CHUNK_BYTES = 256 * 1024;
 
-/** Backpressure reaches PostgreSQL: at most one bounded RPC is in flight, including for linked homes. */
+/** Backpressure reaches SQLite: at most one bounded RPC is in flight, including for linked homes. */
 export async function attachmentStream(
   api: Pick<Client<typeof ui.GatewayService>, "getAttachment">,
   attachmentId: string,

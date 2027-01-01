@@ -19,7 +19,7 @@ export function receiveStorage(value: ui.ComputerDiagnostics, receivedAt = Date.
   return value;
 }
 
-/** Advance only current storage ages, using the receiver's monotonic cache residence time. */
+/** Advance resource ages, using the receiver's monotonic cache residence time. */
 export function advanceStorage(value: ui.ComputerDiagnostics, elapsed: number) {
   const age = (storage: ui.DiagnosticsStorage | undefined) =>
     storage &&
@@ -31,6 +31,16 @@ export function advanceStorage(value: ui.ComputerDiagnostics, elapsed: number) {
   return create(ui.ComputerDiagnosticsSchema, {
     ...value,
     storage: age(value.storage),
-    links: value.links.map((link) => create(ui.DiagnosticsLinkSchema, { ...link, storage: age(link.storage) })),
+    links: value.links.map((link) => {
+      const host = link.hostResources;
+      const sampleAgeMs = (host?.sampleAgeMs ?? 0) + Math.max(0, elapsed);
+
+      return create(ui.DiagnosticsLinkSchema, {
+        ...link,
+        storage: age(link.storage),
+        hostResources:
+          host && sampleAgeMs <= 90_000 ? create(ui.WorkerHostResourcesSchema, { ...host, sampleAgeMs }) : undefined,
+      });
+    }),
   });
 }

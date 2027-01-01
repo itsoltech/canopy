@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
 import { configComputer, editInstance, instanceOf, pairConfig, type ConfigComputer } from "./support/config-sync.ts";
 import { eventually } from "./support/gateway.ts";
@@ -31,7 +30,7 @@ async function throughProxy(computers: ConfigComputer[], proxyId: string) {
   }
 }
 
-describe.skipIf(!dockerAvailable)("an instance connection changed on two computers", () => {
+describe("an instance connection changed on two computers", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
   let proxyId = "";
@@ -81,7 +80,7 @@ describe.skipIf(!dockerAvailable)("an instance connection changed on two compute
     await wait(async () => !(await profile(a))?.baseUrl);
 
     const [record] = await a.store.query<{ proxy: string }>(
-      "SELECT fields->'proxy'->>'value' AS proxy FROM config_items WHERE owner_user_id=$1::uuid AND kind='proxy' AND local_id=$2",
+      "SELECT fields->'proxy'->>'value' AS proxy FROM config_items WHERE owner_user_id=$1 AND kind='proxy' AND local_id=$2",
       [a.gateway.userId, proxyId],
     );
 
@@ -89,9 +88,9 @@ describe.skipIf(!dockerAvailable)("an instance connection changed on two compute
     const lose = (hlc: string) =>
       a.store.query(
         `INSERT INTO config_history(owner_user_id,kind,global_id,field,value,hlc,node_id,notice_node_id,reason)
-          VALUES ($1::uuid,'instance','grok:native','kind','"endpoint"'::jsonb,$2,$3,$4,'merged'),
-            ($1::uuid,'instance','grok:native','proxy',to_jsonb($5::text),$2,$3,$4,'merged')`,
-        [a.gateway.userId, hlc, a.node, b.node, record?.proxy ?? proxyId],
+          VALUES ($1,'instance','grok:native','kind','"endpoint"',$2,$3,$4,'merged'),
+            ($1,'instance','grok:native','proxy',$5,$2,$3,$4,'merged')`,
+        [a.gateway.userId, hlc, a.node, b.node, JSON.stringify(record?.proxy ?? proxyId)],
       );
 
     await lose(`${Date.now() - 60_000}.0.${a.node}`);

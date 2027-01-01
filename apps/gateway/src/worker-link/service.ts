@@ -191,6 +191,16 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
     routes: (router) =>
       router.service(WorkerLinkService, {
         connect,
+        async *preview(events, ctx) {
+          const credential = bearerToken(ctx.requestHeader.get("authorization"));
+          const workerId = credential && (await options.authenticate(credential));
+
+          if (!workerId) throw new ConnectError("invalid worker credential", Code.Unauthenticated);
+          const connection = connections.get(workerId);
+
+          if (!connection?.isOpen || shuttingDown) throw new ConnectError("Worker link unavailable", Code.Unavailable);
+          yield* connection.previewWatches.serve(events, ctx);
+        },
         async probeNetworkRoute(request: ProbeNetworkRouteRequest, ctx: HandlerContext) {
           const credential = bearerToken(ctx.requestHeader.get("authorization"));
           const workerId = credential && (await options.authenticate(credential));
@@ -282,8 +292,11 @@ async function handshake(
   }
 
   const outbound = new WorkerLinkChannel(gatewayFrameBytes);
-  outbound.push(gatewayMessage({ case: "welcome", value: await welcomeMessage(options, workerId, hello) }));
   const connection = new WorkerConnection(workerId, hello, outbound, options.observeCommand);
+  const welcome = await welcomeMessage(options, workerId, hello);
+  outbound.push(
+    gatewayMessage({ case: "welcome", value: { ...welcome, previewStreamId: connection.previewWatches.streamId } }),
+  );
 
   return { connection, inbound, outbound, config: await options.config?.(workerId) };
 }
@@ -330,6 +343,7 @@ async function welcomeMessage(options: WorkerLinkOptions, workerId: string, hell
     threadVisualsV1: true,
     threadHtmlV1: true,
     threadVideoRepliesV1: true,
+    sshOwnerApprovalV1: true,
     threadStorageCleanupV1: true,
   };
 }

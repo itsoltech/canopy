@@ -7,6 +7,7 @@ import { jobStep, type LiveWork } from "@canopy/client-state/room-activity";
 import { entryExcerpt } from "@canopy/client-state/room-view";
 import { IconButton } from "../../ui/Button";
 import { PickerSheet, type PickerSection } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { styles, useColors } from "../../ui/theme";
 import { MascotAvatar } from "../bots/BotAvatar";
 import { BotStatusLine } from "../bots/BotStatusLine";
@@ -49,6 +50,7 @@ export function RoomActivity({
   const c = useColors();
   const clock = useClock();
   const [menu, setMenu] = useState(false);
+  const anchor = usePickerAnchor();
   const discussion = work.discussion;
   const workspaceThreadBotId = work.workspaceThreadBotId;
   const collecting = discussion.status === "collecting";
@@ -129,6 +131,7 @@ export function RoomActivity({
         </View>
         {showActions && (
           <IconButton
+            ref={anchor}
             icon="ellipsis-horizontal"
             size="sm"
             label="Reply actions"
@@ -138,6 +141,7 @@ export function RoomActivity({
         )}
       </View>
       <PickerSheet
+        anchor={anchor}
         title="Reply actions"
         visible={showActions && menu}
         onClose={() => setMenu(false)}

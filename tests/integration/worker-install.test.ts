@@ -5,11 +5,19 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:net";
 import type { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { installResponse } from "../../apps/web/src/lib/server/worker-install.ts";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-let gw: TestGateway;
+const dockerAvailable = (() => {
+  try {
+    return Bun.spawnSync(["docker", "info"], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+  } catch {
+    return false;
+  }
+})();
+
+let gw: ScriptedTestGateway;
 let directory = "";
 let server: ReturnType<typeof Bun.serve>;
 let sha = "";
@@ -20,11 +28,11 @@ const binary = resolve("dist/release/canopy-worker-linux-x64");
 const realBinary = process.env["CANOPY_INSTALL_BINARY_TEST"] === "1";
 const sshContainer = process.env["CANOPY_SSH_CONTAINER_TEST"] === "1";
 
-describe.skipIf(!dockerAvailable)("worker installer and BFF mirror boundary", () => {
+describe("worker installer and BFF mirror boundary", () => {
   beforeAll(async () => {
     directory = mkdtempSync(join(tmpdir(), "canopy-install-test-"));
     const version = realBinary ? Bun.spawnSync([binary, "--version"]).stdout.toString().trim() : "2.0.0";
-    gw = await startTestGateway({ updates: { cacheDir: join(directory, "mirror"), version } });
+    gw = await startScriptedSqliteTestGateway({ updates: { cacheDir: join(directory, "mirror"), version } });
     const bytes = realBinary ? readFileSync(binary) : Buffer.from("verified release bytes");
     sha = createHash("sha256").update(bytes).digest("hex");
     const mirror = gw.core.updates.service.options.mirror;
@@ -237,7 +245,7 @@ describe.skipIf(!dockerAvailable)("worker installer and BFF mirror boundary", ()
     60_000,
   );
 
-  test.skipIf(!realBinary || !sshContainer)(
+  test.skipIf(!realBinary || !sshContainer || !dockerAvailable)(
     "real sshd: confirmed host, wrong key, service dry-run, worker connects, changed host rejected",
     async () => {
       const name = `canopy-ssh-install-${Bun.randomUUIDv7().slice(-12)}`;

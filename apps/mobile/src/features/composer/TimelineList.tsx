@@ -26,13 +26,10 @@ const android = Platform.OS === "android";
 // threads can measure actual cells without creating a new component class on every timeline mount.
 const BaseAnimatedFlatList = Animated.createAnimatedComponent(FlatList);
 
-function animatedTimelineList<Item>() {
-  // SAFETY: Animated.createAnimatedComponent(FlatList) preserves FlatList's generic Item parameter at runtime.
-  return BaseAnimatedFlatList as ComponentType<AnimatedProps<FlatListProps<Item>> & { ref?: Ref<FlatList<Item>> }>;
-}
+type AnimatedList<Item> = ComponentType<AnimatedProps<FlatListProps<Item>> & { ref?: Ref<FlatList<Item>> }>;
 
 /** Keep the newest row beside the composer throughout IME motion. Both use the current keyboard frame. */
-function AndroidThreadReserve({ bottom, composerInset }: { bottom: number; composerInset: SharedValue<number> }) {
+function ThreadReserve({ bottom, composerInset }: { bottom: number; composerInset: SharedValue<number> }) {
   const keyboard = useKeyboardFrame();
   const style = useAnimatedStyle(() => ({ height: bottom + keyboardLift(keyboard, bottom) + composerInset.get() }));
 
@@ -59,6 +56,7 @@ export function TimelineList<Item>({
   onLayout,
   onContentSizeChange,
   composerInset,
+  reserveInList = false,
   followingEnd,
   shouldFollow,
   disclosureAddsRows = false,
@@ -70,7 +68,9 @@ export function TimelineList<Item>({
   onLayout?: FlatListProps<Item>["onLayout"];
   onContentSizeChange?: FlatListProps<Item>["onContentSizeChange"];
   composerInset?: SharedValue<number>;
-  /** A following Android thread keeps offset zero as its keyboard reserve grows and shrinks. */
+  /** Reserve space in the layout so a short first turn can fill the space below it before it scrolls. */
+  reserveInList?: boolean;
+  /** A following thread with a reserve row keeps offset zero as the row grows and shrinks. */
   followingEnd?: boolean;
   /** Whether layout changes should keep the newest message in view. Read on the UI thread. */
   shouldFollow: () => boolean;
@@ -82,14 +82,15 @@ export function TimelineList<Item>({
   const insets = useContentStyleInsets();
   // Android inverts the scroller on both axes. Cells flip back, but their container padding still swaps sides.
   const mirrorPadding = android && props.inverted;
-  const AnimatedTimelineList = animatedTimelineList<Item>();
+  // SAFETY: Animated.createAnimatedComponent(FlatList) preserves FlatList's generic Item parameter at runtime.
+  const AnimatedTimelineList = BaseAnimatedFlatList as AnimatedList<Item>;
   const manualAnchor = useManualFeedAnchor();
   // Android also shifts its first visible row when an inverted list prepends entries. Let the tapped
   // header own that scroll until expansion settles; ordinary arrivals still use native anchoring.
   const manualPosition = android && disclosureAddsRows ? undefined : { minIndexForVisible: 0 };
   // FlatList skips the header when picking its anchor. Pinning the first message would counteract
   // the growing reserve and leave the message behind the composer until the next scroll correction.
-  const readingPosition = android && followingEnd ? undefined : props.maintainVisibleContentPosition;
+  const readingPosition = reserveInList && followingEnd ? undefined : props.maintainVisibleContentPosition;
 
   const { viewport, scroll } = useViewportScroll(onScroll, manualAnchor);
   const refresh = viewport.refresh;
@@ -113,11 +114,11 @@ export function TimelineList<Item>({
         updateCellsBatchingPeriod={32}
         {...props}
         ListHeaderComponent={
-          android ? (
+          reserveInList || android ? (
             <>
               {ListHeaderComponent}
               {composerInset ? (
-                <AndroidThreadReserve bottom={insets.bottom} composerInset={composerInset} />
+                <ThreadReserve bottom={insets.bottom} composerInset={composerInset} />
               ) : (
                 <View style={{ height: insets.bottom }} />
               )}
@@ -141,7 +142,7 @@ export function TimelineList<Item>({
 
           if (!manualAnchor) refresh();
         }}
-        renderScrollComponent={android && composerInset ? undefined : renderChatScroll}
+        renderScrollComponent={reserveInList ? undefined : renderChatScroll}
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}

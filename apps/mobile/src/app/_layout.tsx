@@ -33,6 +33,7 @@ import { WhatsNewProvider } from "../features/updates/whats-new";
 import { WhatsNewNotice, WhatsNewSheet } from "../features/updates/WhatsNew";
 import { KeyboardWindow } from "../ui/KeyboardWindow";
 import { ScreenActivity } from "../ui/ScreenActivity";
+import { DiscoveryProvider } from "../features/explore/DiscoveryProvider";
 import {
   useFonts,
   Inter_400Regular,
@@ -58,7 +59,7 @@ function Navigation() {
   const c = useColors();
   const reduced = useReducedMotion();
   const { session, ready } = useSession();
-  const { modulesReady } = useAppearance();
+  const { modulesReady, threadsEnabled } = useAppearance();
   const statusBarStyle = c.dark ? "light" : "dark";
 
   if (!ready || (session && !modulesReady)) {
@@ -80,6 +81,11 @@ function Navigation() {
       >
         <Stack.Protected guard={Boolean(session)}>
           <Stack.Screen name="(main)" options={{ animation: "none" }} />
+          <Stack.Protected guard={threadsEnabled}>
+            <Stack.Screen name="automations" options={{ animation: reduced ? "none" : "default" }} />
+            <Stack.Screen name="autoresearch" options={{ animation: reduced ? "none" : "default" }} />
+            <Stack.Screen name="workflow" options={{ animation: reduced ? "none" : "default" }} />
+          </Stack.Protected>
           <Stack.Screen name="usage" options={{ animation: reduced ? "none" : "default" }} />
           <Stack.Screen name="activity" options={{ animation: reduced ? "none" : "default" }} />
           <Stack.Screen
@@ -120,17 +126,19 @@ function SessionUI() {
   return (
     <OverviewBusProvider>
       <AppearanceProvider key={session?.deviceId ?? "unpaired"}>
-        <ServerMigrationGate>
-          <OverviewProvider>
-            <UpdatesProvider key={session?.deviceId ?? "unpaired"}>
-              <LayoutProvider>
-                <BotListSync />
-                {Platform.OS === "ios" && <AppIconBadge />}
-                <Navigation />
-              </LayoutProvider>
-            </UpdatesProvider>
-          </OverviewProvider>
-        </ServerMigrationGate>
+        <DiscoveryProvider>
+          <ServerMigrationGate>
+            <OverviewProvider>
+              <UpdatesProvider key={session?.deviceId ?? "unpaired"}>
+                <LayoutProvider>
+                  <BotListSync />
+                  {Platform.OS === "ios" && <AppIconBadge />}
+                  <Navigation />
+                </LayoutProvider>
+              </UpdatesProvider>
+            </OverviewProvider>
+          </ServerMigrationGate>
+        </DiscoveryProvider>
       </AppearanceProvider>
     </OverviewBusProvider>
   );

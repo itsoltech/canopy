@@ -132,15 +132,30 @@ export class CodexEventMapper {
 
   /** The platform asked to stop this process: its end is reported as stopped by the user. Undefined if not running. */
   markStopping(taskId: string): string | undefined {
-    for (const command of this.#commands.values()) {
-      if (command.background && command.processId === taskId) {
-        command.background.stopping = true;
+    const command = [...this.#commands.values()].find((c) => c.background && c.processId === taskId);
 
-        return command.processId;
-      }
-    }
+    if (!command?.background) return;
+    command.background.stopping = true;
 
-    return undefined;
+    return command.processId;
+  }
+
+  beginTurn(id: string, rawJson: string): ThreadEventInit {
+    this.#latestTurn = id;
+    this.#usage.beginTurn(id);
+    const turnId = this.#ctx.startTurn(id);
+
+    return {
+      turnId,
+      rawJson,
+      body: {
+        case: "turnStarted",
+        value: {
+          providerTurnRef: id,
+          origin: this.#ctx.isCommandTurn(id) ? TurnOrigin.COMMAND : TurnOrigin.PROVIDER,
+        },
+      },
+    };
   }
 
   map(notification: ServerNotification, recordedCompaction?: { postTokens?: bigint }): ThreadEventInit[] {
@@ -154,26 +169,8 @@ export class CodexEventMapper {
     };
 
     switch (notification.method) {
-      case "turn/started": {
-        const { turn } = notification.params;
-        this.#latestTurn = turn.id;
-        this.#usage.beginTurn(turn.id);
-        const turnId = this.#ctx.startTurn(turn.id);
-
-        return [
-          {
-            turnId,
-            rawJson,
-            body: {
-              case: "turnStarted",
-              value: {
-                providerTurnRef: turn.id,
-                origin: this.#ctx.isCommandTurn(turn.id) ? TurnOrigin.COMMAND : TurnOrigin.PROVIDER,
-              },
-            },
-          },
-        ];
-      }
+      case "turn/started":
+        return [this.beginTurn(notification.params.turn.id, rawJson)];
 
       case "turn/completed": {
         const { turn } = notification.params;
@@ -182,7 +179,7 @@ export class CodexEventMapper {
 
         return [
           ...this.#unreportedShellCalls(event, turn.id),
-          ...this.#toBackground(turn.id, rawJson),
+          ...this.toBackground(turn.id, rawJson),
           event(turn.id, {
             case: "turnFinished",
             value: {
@@ -364,12 +361,18 @@ export class CodexEventMapper {
   }
 
   /** Processes of a turn that keep running after it: each gets its background item before turn_finished. */
-  #toBackground(codexTurnId: string, rawJson: string): ThreadEventInit[] {
+  toBackground(codexTurnId: string, rawJson: string, completed?: ReadonlySet<string>): ThreadEventInit[] {
     const turnId = this.#ctx.turnId(codexTurnId) ?? "";
     const started: ThreadEventInit[] = [];
 
     for (const [itemId, command] of this.#commands) {
       if (command.codexTurnId !== codexTurnId || command.background) continue;
+
+      if (completed?.has(itemId)) {
+        this.#commands.delete(itemId);
+        continue;
+      }
+
       command.background = { itemId: `bg:${itemId}`, stopping: false };
       started.push({
         rawJson,

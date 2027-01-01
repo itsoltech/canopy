@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { projectHref } from "#lib/features/projects/project-list.ts";
   import type { AdvisorConfig, ui } from "@canopy/contracts";
   import type { ProjectChoice } from "@canopy/domain/projects";
@@ -9,8 +10,9 @@
   import AdvisorPicker from "#lib/features/models/AdvisorPicker.svelte";
   import ModelControls from "#lib/features/models/ModelControls.svelte";
   import type { NewThreadModelChoice } from "#lib/features/models/new-thread-model-choice.svelte.ts";
-  import type { NewThreadPermissions } from "../new-thread-permissions.svelte.ts";
-  import NewThreadPermissionPicker from "./NewThreadPermissionPicker.svelte";
+  import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
+  import PillButton from "#lib/shared/ui/PillButton.svelte";
+  import Popover from "#lib/shared/ui/Popover.svelte";
 
   /** The agent of a new thread in its composer: role, model, effort, speed and advisor. */
   let {
@@ -23,7 +25,6 @@
     draft,
     advisorDefault,
     disabled,
-    permissions: permissionState,
     modelOpen = $bindable(),
   }: {
     project: ProjectChoice;
@@ -36,9 +37,10 @@
     /** The advisor the defaults give the thread until one is chosen here. */
     advisorDefault: AdvisorConfig | undefined;
     disabled: boolean;
-    permissions: NewThreadPermissions;
     modelOpen: boolean;
   } = $props();
+
+  const settings = useSettings();
 
   // The choice stays with the new-thread draft and goes with its content (`composerContent.advisor`).
   const pickAdvisor = (advisor: AdvisorConfig | undefined) => {
@@ -59,13 +61,15 @@
   onselect={(next) => role.select(next)}
   onreset={() => role.reset()}
   onchoosemodel={choice.selected && role.problem?.chooseModel ? () => (modelOpen = true) : undefined}
-  class="max-w-40"
+  class="max-w-[min(100%,10rem)]"
 />
 {#if hasWorkspace && choice.selected}
   <ModelControls
-    adaptive
-    unified
-    permissionMode={permissionState.mode}
+    unified={settings.tipsEnabled}
+    adaptive={!settings.tipsEnabled}
+    advanced={settings.tipsEnabled ? advanced : undefined}
+    after={settings.tipsEnabled ? undefined : advisor}
+    {disabled}
     options={choice.options}
     bind:modelOpen
     bind:option={
@@ -89,21 +93,39 @@
     preferFavorites
     {workerId}
     class="flex-1 justify-end"
-  >
-    {#snippet permissions()}<NewThreadPermissionPicker permissions={permissionState} {disabled} compact />{/snippet}
-    {#snippet after()}
-      <AdvisorPicker
-        variant="pill"
-        adaptive
-        options={choice.options}
-        value={draft.choices.advisor}
-        inherited={advisorDefault}
-        inheritLabel={advisorCopy.inherit}
-        {workerId}
-        {worker}
-        {disabled}
-        onchange={pickAdvisor}
-      />
-    {/snippet}
-  </ModelControls>
+  />
+  {#snippet advisor()}
+    <AdvisorPicker
+      variant="pill"
+      adaptive={!settings.tipsEnabled}
+      options={choice.options}
+      value={draft.choices.advisor}
+      inherited={advisorDefault}
+      inheritLabel={advisorCopy.inherit}
+      {workerId}
+      {worker}
+      {disabled}
+      onchange={pickAdvisor}
+    />
+  {/snippet}
+  {#snippet advanced(controls: Snippet)}
+    <Popover label="Advanced options" placement="top-end" sheet class="w-[min(22rem,calc(100vw-1rem))]">
+      {#snippet trigger(props)}
+        <div class="flex max-w-[max(7rem,calc(100%-var(--composer-send-width)-0.5rem))] items-center">
+          <PillButton {...props} {disabled} chevronClass="@max-[22rem]/composer:hidden">
+            <span class="text-start @max-[22rem]/composer:text-xs/4">Advanced options</span>
+          </PillButton>
+        </div>
+      {/snippet}
+      <fieldset {disabled} class="min-w-0 divide-y divide-divider">
+        {@render controls()}
+        <div class="flex min-w-0 items-center justify-end gap-2 px-2.5 py-1.5">
+          {#if (draft.choices.advisor ?? advisorDefault)?.model}
+            <span class="mr-auto text-sm/5 font-medium text-ink">Advisor</span>
+          {/if}
+          {@render advisor()}
+        </div>
+      </fieldset>
+    </Popover>
+  {/snippet}
 {/if}

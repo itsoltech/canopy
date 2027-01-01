@@ -12,7 +12,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
     request,
     (signal) =>
       gateway().watchComposerDrafts(
-        { afterRevision: /^\d+$/.test(revision) ? BigInt(revision) : 0n },
+        { afterRevision: /^\d+$/.test(revision) ? BigInt(revision) : 0n, includeInitial: true },
         { signal, timeoutMs: 0 },
       ),
     (value) => encode(ui.ComposerDraftChangeSchema, value),

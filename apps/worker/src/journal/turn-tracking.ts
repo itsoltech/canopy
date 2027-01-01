@@ -1,8 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { fromBinary, toBinary } from "@bufbuild/protobuf";
-import { ItemSchema, ItemStatus, type ThreadEvent } from "@canopy/contracts";
+import { ItemSchema, ItemStatus, TurnOrigin, TurnOutcome, type ThreadEvent } from "@canopy/contracts";
 import { Effect } from "effect";
-import type { JournalError, OpenTurn, TurnHarness } from "./journal.ts";
+import type { JournalError, OpenTurn, ThreadEventInit, TurnHarness } from "./journal.ts";
 import { projectSecretHistory } from "./project-secret-history.ts";
 
 interface HarnessRow {
@@ -35,6 +35,47 @@ function prepareServiceInvocation(db: Database, serviceInvocation: string) {
     db.query("UPDATE open_turns SET service_invocation = '' WHERE service_invocation = ?").run(serviceInvocation);
 }
 
+function harnessWriter(db: Database) {
+  const upsertHarness = db.query(
+    `INSERT INTO turn_harness (thread_id, turn_id, harness, transcript, session_id, start_offset, provider_turn)
+     VALUES ($thread, $turn, $harness, $transcript, $session, $offset, $provider_turn)
+     ON CONFLICT (thread_id, turn_id) DO UPDATE SET harness = excluded.harness, transcript = excluded.transcript,
+       session_id = excluded.session_id, start_offset = min(turn_harness.start_offset, excluded.start_offset),
+       provider_turn = CASE WHEN excluded.provider_turn <> '' THEN excluded.provider_turn ELSE turn_harness.provider_turn END`,
+  );
+
+  return function saveHarness(threadId: string, turnId: string, harness: TurnHarness) {
+    upsertHarness.run({
+      thread: threadId,
+      turn: turnId,
+      harness: harness.harness,
+      transcript: harness.transcript,
+      session: harness.sessionId,
+      offset: harness.offset,
+      provider_turn: harness.providerTurn,
+    });
+  };
+}
+
+function voiceTurnEvents(turnId: string, text: string, overlapping: boolean): ThreadEventInit[] {
+  const events: ThreadEventInit[] = [];
+
+  // Gateway supersedes a running turn on turnStarted. An overlapping input can
+  // finish directly from queued, leaving the delegated work and its tools alone.
+  if (!overlapping) events.push({ turnId, body: { case: "turnStarted", value: { origin: TurnOrigin.COMMAND } } });
+
+  const item = {
+    itemId: Bun.randomUUIDv7(),
+    status: ItemStatus.COMPLETED,
+    content: { case: "userMessage" as const, value: { text, clientId: turnId } },
+  };
+
+  events.push({ turnId, body: { case: "itemCompleted", value: { item } } });
+  events.push({ turnId, body: { case: "turnFinished", value: { outcome: TurnOutcome.COMPLETED } } });
+
+  return events;
+}
+
 export function turnTracking(
   db: Database,
   attempt: <A>(operation: string, run: () => A) => Effect.Effect<A, JournalError>,
@@ -49,6 +90,7 @@ export function turnTracking(
 
   const insertStarted = db.query("INSERT OR IGNORE INTO started_turns (thread_id, turn_id) VALUES ($thread, $turn)");
   const selectStarted = db.query("SELECT 1 FROM started_turns WHERE thread_id = $thread AND turn_id = $turn");
+  const active = db.query("SELECT 1 FROM open_turns WHERE thread_id = ? LIMIT 1");
 
   // The shell can start the current turn before its session opens. Only settled admissions prove prior use.
   const settled = db.query(`SELECT 1 FROM started_turns AS s WHERE s.thread_id=?
@@ -120,16 +162,37 @@ export function turnTracking(
     "SELECT item, done FROM turn_items WHERE thread_id = $thread AND turn_id = $turn ORDER BY rowid",
   );
 
-  const upsertHarness = db.query(
-    `INSERT INTO turn_harness (thread_id, turn_id, harness, transcript, session_id, start_offset, provider_turn)
-     VALUES ($thread, $turn, $harness, $transcript, $session, $offset, $provider_turn)
-     ON CONFLICT (thread_id, turn_id) DO UPDATE SET harness = excluded.harness, transcript = excluded.transcript,
-       session_id = excluded.session_id, start_offset = min(turn_harness.start_offset, excluded.start_offset),
-       provider_turn = CASE WHEN excluded.provider_turn <> '' THEN excluded.provider_turn ELSE turn_harness.provider_turn END`,
+  const saveHarness = harnessWriter(db);
+
+  // The RPC can be the last frame before a process restart. Record the admission before
+  // releasing buffered notifications, without inventing a turnStarted event.
+  const admit = db.transaction((thread: string, turn: string, harness?: TurnHarness) => {
+    if (!insertStarted.run({ thread, turn }).changes) return;
+    insertTurn.run({ thread, turn, invocation: serviceInvocation });
+
+    if (harness) saveHarness(thread, turn, harness);
+  });
+
+  // appendText has no native turn or userMessage echo. Commit the receipt and complete
+  // lifecycle together, including the case where a delegation started during the RPC.
+  const voiceInput = db.transaction(
+    (
+      threadId: string,
+      turnId: string,
+      text: string,
+      append: (threadId: string, event: ThreadEventInit) => ThreadEvent,
+    ) => {
+      const key = { thread: threadId, turn: turnId };
+
+      if (selectInterrupt.get(key)?.n || !insertStarted.run(key).changes) return [];
+
+      return voiceTurnEvents(turnId, text, !!active.get(threadId)).map((event) => append(threadId, event));
+    },
   );
 
   return {
     trackTurn,
+    voiceInput,
     ...projectSecrets,
     wasInterrupted: (threadId: string, turnId: string) =>
       attempt("wasInterrupted", () => (selectInterrupt.get({ thread: threadId, turn: turnId })?.n ?? 0) > 0),
@@ -159,18 +222,10 @@ export function turnTracking(
         insertInterrupt.run({ thread: threadId, turn: turnId });
       }),
     ),
+    admitTurn: (threadId: string, turnId: string, harness?: TurnHarness) =>
+      attempt("admitTurn", () => admit(threadId, turnId, harness)),
     noteHarness: Effect.fn("Journal.noteHarness")((threadId: string, turnId: string, harness: TurnHarness) =>
-      attempt("noteHarness", () => {
-        upsertHarness.run({
-          thread: threadId,
-          turn: turnId,
-          harness: harness.harness,
-          transcript: harness.transcript,
-          session: harness.sessionId,
-          offset: harness.offset,
-          provider_turn: harness.providerTurn,
-        });
-      }),
+      attempt("noteHarness", () => saveHarness(threadId, turnId, harness)),
     ),
   };
 }

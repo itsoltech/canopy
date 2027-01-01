@@ -4,8 +4,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, type ConnectRouter } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
+import { mobileRoutesFromNetwork } from "@canopy/domain/mobile-routes";
 import type { CoreRuntime } from "./core.ts";
-import type { NetworkAccess } from "../network/network.ts";
 import { revokeMobileEntry } from "../push/device-revocation.ts";
 import {
   createMobilePairing,
@@ -72,7 +72,7 @@ export class MobileDevices {
     readonly options: {
       runtime: CoreRuntime;
       userId: string;
-      network: () => Pick<NetworkAccess, "origins" | "fingerprint"> | undefined;
+      networkStatus: () => ui.NetworkAccess | undefined;
       publish: (update: ui.OverviewUpdate) => void;
       /** Clock for the pairing budget and the authentication cache. */
       now?: () => number;
@@ -83,12 +83,9 @@ export class MobileDevices {
   }
 
   networkRoutes() {
-    const network = this.options.network();
+    const status = this.options.networkStatus();
 
-    return create(ui.MobileRoutesSchema, {
-      fingerprint: network?.fingerprint ?? "",
-      addresses: network?.origins() ?? [],
-    });
+    return status ? mobileRoutesFromNetwork(status) : create(ui.MobileRoutesSchema);
   }
 
   routes = (router: ConnectRouter) => {

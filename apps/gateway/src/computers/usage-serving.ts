@@ -22,7 +22,7 @@ export async function serveUsageBuckets(
     !host.hello().capabilities.includes(USAGE_STATS) ||
     !connection.capabilities?.has(USAGE_STATS) ||
     host.relay.entries.has(node) ||
-    !(await host.store.peer(node))
+    !(await host.store.hasPeer(node))
   )
     throw new ConnectError("Usage statistics require a linked computer with support", Code.PermissionDenied);
 

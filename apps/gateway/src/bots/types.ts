@@ -3,13 +3,15 @@ import type { bots } from "@canopy/contracts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
 import type { ConversationContext } from "../messengers/types.ts";
 import type { BotConversationAccess } from "./conversation-access-key.ts";
-import type { PreparedAttachment } from "../attachments/prepare.ts";
-import type { ImageLease, ImagePublication } from "../store/image-publications.ts";
 
 /** Stored on the call and returned to the model as JSON; `JSON.stringify` drops undefined members. */
 export type ToolResult = JsonValue | undefined | readonly ToolResult[] | { readonly [key: string]: ToolResult };
 
 export interface ToolSpec {
+  /** Legacy marker on saved calls from before direct Desktop. Used to verify existing thread reports. */
+  desktopShortcut?: boolean;
+  /** Gateway snapshot of a deletion's actual targets and dependent work, never supplied by the model. */
+  deletionScope?: string;
   /** Persisted by the gateway when a call uses owner permissions beyond a direct owner input. */
   ownerAccessRequired?: boolean;
   name: string;
@@ -19,6 +21,8 @@ export interface ToolSpec {
   serverId?: string;
   /** Account binding at admission, used to authorize later operation reads. */
   connectorAccessRevision?: string;
+  /** Bound by the gateway when planning a pool call. Parked continuations retain it. */
+  poolGrant?: { id: string; branch?: string; gitRevision?: string };
   /** Native GitHub approvals are bound to the grant and account revisions offered to the bot. */
   repositoryAccessRevision?: string;
   serverName?: string;
@@ -78,6 +82,7 @@ export interface ModelReply {
 }
 
 export interface ModelInput {
+  voiceSessionId?: string;
   ownerAccess?: boolean;
   turn?: BotTurn;
   memoryContext?: string;
@@ -85,6 +90,7 @@ export interface ModelInput {
   slackContextKey?: string;
   isolatedInput?: boolean;
   sharedConversation?: boolean;
+  browserReport?: boolean;
   historyGeneration?: string;
   conversationAccess?: BotConversationAccess;
   conversation?: ConversationContext;
@@ -93,6 +99,8 @@ export interface ModelInput {
   instructions: string;
   messages: ModelMessage[];
   tools: ToolSpec[];
+  withheldTools?: ToolSpec[];
+  loginGrantId?: string;
   signal: AbortSignal;
 }
 
@@ -155,6 +163,8 @@ export interface BotTurn {
 }
 
 export interface StoredCall {
+  /** Local dispatch lifetime only. Never persisted with the descriptor or arguments. */
+  signal?: AbortSignal;
   id: string;
   turn_id: string;
   call_key: string;
@@ -167,6 +177,8 @@ export interface StoredCall {
 }
 
 export interface PreparedBotTool {
+  /** Actual scope needs an owner decision even under full access. */
+  needsOwnerDecision?: boolean;
   prompt?: string;
   statusPhrase?: string;
   /** Resolved target IDs for approval rules. Keep the saved model arguments for replay. */
@@ -175,6 +187,8 @@ export interface PreparedBotTool {
   requireApproval?: boolean;
   /** Gateway-verified exception for this call; an existing card still governs the decision. */
   approvalExempt?: boolean;
+  /** An explicit pool decision applies even to Full access. */
+  poolApproval?: "ask" | "automatic";
   restrictedThreadId?: string;
 }
 
@@ -188,10 +202,4 @@ export interface McpConnection {
   headers: Record<string, string>;
 }
 
-/** Files read from a thread's worker for a bot message; the message commits their reservation. */
-export interface ThreadFileTransfer {
-  input: ImagePublication;
-  lease: ImageLease;
-  files: readonly PreparedAttachment[];
-  chargedBytes: number;
-}
+export type { ThreadFileTransfer } from "../store/image-publications.ts";

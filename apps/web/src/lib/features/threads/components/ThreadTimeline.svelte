@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { dev } from "$app/env";
   import { provideThreadFindings } from "#lib/features/bot-rooms/finish-findings.svelte.ts";
   import { ItemStatus, type Item, type ui } from "@canopy/contracts";
+  import { guideTimeline } from "#lib/features/explore/guide-targets.ts";
   import AgentPreviewMini from "#lib/features/preview/AgentPreviewMini.svelte";
   import { AutomaticPreview } from "#lib/features/preview/automatic-preview.svelte.ts";
   import { devicePreferences as device } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -24,15 +26,19 @@
   import type { ThreadWorkspace } from "#lib/features/workspace/thread-workspace.svelte.ts";
   import GrowIn from "#lib/shared/ui/GrowIn.svelte";
   import Skeleton from "#lib/shared/ui/Skeleton.svelte";
-  import type { FeedViewport } from "#lib/shared/ui/virtual/viewport.ts";
+  import { provideFeedViewportHeight, type FeedViewport } from "#lib/shared/ui/virtual/viewport.ts";
   import VirtualFeed from "#lib/shared/ui/virtual/VirtualFeed.svelte";
+  import { feedRowKey } from "#lib/shared/ui/virtual/feed-keys.ts";
+  import { provideModelPreviews } from "./items/message-models.ts";
   import BackgroundTasksChip from "./BackgroundTasksChip.svelte";
+  import WatchdogsChip from "./WatchdogsChip.svelte";
   import type { ComposerFold } from "./composer-fold.svelte.ts";
   import FeedRowView from "./FeedRowView.svelte";
   import ThreadFeedFooter from "./ThreadFeedFooter.svelte";
   import ThreadFeedTop from "./ThreadFeedTop.svelte";
   import ThreadPanel from "./ThreadPanel.svelte";
   import TimelineSkeleton from "./TimelineSkeleton.svelte";
+  import { provideTurnFollowUps } from "../turn-follow-ups.svelte.ts";
 
   /**
    * A thread's timeline tab: its summary with Thread details (and the agent's Preview), the turn rail, and the
@@ -121,11 +127,34 @@
   provideThreadFindings(() => (thread && !thread.nodeId && !thread.archivedAt ? thread.projectId : undefined));
 
   const fileTab = $derived(workspaceState.current);
+
+  // The feed already leaves room for its fade. Keep more of the reply visible above a tall composer.
+  const footerMargin = $derived((summary.areaSize[0]?.blockSize ?? 0) < 46 * summary.space.rem ? 8 : 40);
+
+  const previews = $state({
+    active: "",
+    reveal(element: HTMLElement) {
+      const key = feedRowKey(element);
+
+      if (!key) return;
+      element.scrollIntoView({ block: "nearest", behavior: "instant" });
+      feed?.keep(key);
+    },
+  });
+
+  provideModelPreviews(previews);
+
+  $effect(() => {
+    if (fileTab || workspaceState.models.opened) previews.active = "";
+  });
+
   const automaticPreview = new AutomaticPreview(() => view);
 
   const previewOpen = $derived(
     (workspaceState.panelMode === "preview" && workspaceState.panelOpen) || workspaceState.previewTabActive,
   );
+
+  provideTurnFollowUps(() => ({ view, worker, workspace: workspaceState, actions, previewOpen }));
 
   const showMiniPreview = $derived(
     Boolean(automaticPreview.selection) &&
@@ -137,7 +166,14 @@
   );
 
   const turnsOnRail = $derived(railTurns(rows));
+
+  const cardSpace = $derived(
+    summary.docked && !summary.card && !showMiniPreview ? `calc(${summary.pillWidth}px + 2rem)` : undefined,
+  );
+
   let feedViewport = $state<FeedViewport>({ start: 0, end: 0, height: 0 });
+
+  provideFeedViewportHeight(() => feedViewport.height);
 
   const runningBackgroundTasks = $derived(
     backgroundTasks.filter((entry) => entry.item.status === ItemStatus.IN_PROGRESS),
@@ -149,6 +185,19 @@
   function keepToggled(rowKey: string) {
     feed?.keep(rowKey, { unfold: true });
   }
+
+  // The first history snapshot invalidates the artifact index. Give it a head start on a cold open,
+  // but leave the independent index available if the watch stalls or fails.
+  let timeoutThread = $state("");
+  const waitForHistory = $derived(!view.loaded && view.connection === "connecting" && timeoutThread !== threadId);
+
+  $effect(() => {
+    if (!waitForHistory) return;
+    const id = threadId;
+    const timer = setTimeout(() => (timeoutThread = id), 250);
+
+    return () => clearTimeout(timer);
+  });
 </script>
 
 <div
@@ -160,8 +209,9 @@
   inert={Boolean(fileTab)}
   bind:this={region}
   bind:borderBoxSize={summary.areaSize}
-  style:--sidebar-width={workspaceState.sidebarWidth}
-  style:--chat-pill-space={summary.docked ? `calc(${summary.pillWidth}px + 2rem)` : undefined}
+  data-guide-timeline
+  data-probe-thread={dev ? threadId : undefined}
+  {@attach guideTimeline(() => feed?.jumpToLatest())}
   data-chat-placement
   data-chat-card={summary.card || (summary.docked && showMiniPreview) || undefined}
   data-chat-pill-only={(device.view.threadPanelCollapsed && !showMiniPreview) || undefined}
@@ -173,7 +223,7 @@
     bind:borderBoxSize={summary.railSize}
   ></span>
   <div class="grid min-w-0 justify-items-end">
-    {#if thread}<ThreadSummary
+    {#if thread && !window.canopyConversation}<ThreadSummary
         {thread}
         {tree}
         floating={summary.floating}
@@ -198,10 +248,13 @@
     {#if device.viewLoaded}<VirtualFeed
         bind:this={feed}
         bind:atEnd
-        footerFit={{ fold: composer.footer, margin: 40 }}
+        {cardSpace}
+        sidebarWidth={workspaceState.sidebarWidth}
+        footerFit={{ fold: composer.footer, margin: footerMargin }}
         {rows}
         {scrollMemory}
         sizes={memory.sizes}
+        hidden={Boolean(fileTab)}
         loading={!view.loaded || preparing}
         ready={scrollMemory.prepared}
         key={(row: FeedRow) => row.key}
@@ -213,7 +266,9 @@
         busy={working}
         onreaderscroll={(scroll) => composer.scroll(scroll)}
         onreaderscrollend={() => composer.rest()}
-        onlatest={() => composer.expand()}
+        onlatest={() => {
+          if (!window.canopyConversation) composer.expand();
+        }}
         onviewport={(viewport) => {
           feedViewport = viewport;
         }}
@@ -231,6 +286,7 @@
               feed?.keep(row.key);
               void workHistory.show(row.key);
             }}
+            lockedTurnId={view.lockedTurnId}
             historyLoading={view.history.loading}
             historyError={view.history.error}
             ontoggle={ontogglehistory}
@@ -245,10 +301,23 @@
           />
         {/snippet}
         {#snippet footerAccessory()}
-          {#if runningBackgroundTasks.length > 0}
-            <GrowIn overlay>
-              <BackgroundTasksChip tasks={runningBackgroundTasks} onjump={(task) => openOutput(task.id)} />
-            </GrowIn>
+          {#if runningBackgroundTasks.length > 0 || view.activeWatchdogs.length > 0}
+            <div class="flex flex-wrap items-center gap-1.5">
+              {#if runningBackgroundTasks.length > 0}
+                <GrowIn overlay>
+                  <BackgroundTasksChip tasks={runningBackgroundTasks} onjump={(task) => openOutput(task.id)} />
+                </GrowIn>
+              {/if}
+              {#if view.activeWatchdogs.length > 0}
+                <GrowIn overlay>
+                  <WatchdogsChip
+                    {threadId}
+                    watchdogs={view.activeWatchdogs}
+                    onupdate={(watchdog) => view.upsertWatchdog(watchdog)}
+                  />
+                </GrowIn>
+              {/if}
+            </div>
           {/if}
         {/snippet}
         {#snippet footer()}
@@ -314,12 +383,16 @@
       schedules={view.upcomingSchedules}
       syncStatus={view.syncStatus}
       {backgroundTasks}
+      watchdogs={view.watchdogs}
+      onwatchdogchange={(watchdog) => view.upsertWatchdog(watchdog)}
       {items}
       onbackground={openOutput}
-      onshowartifact={(item) => {
-        closeOverlay();
-        void showArtifact(item);
-      }}
+      onshowartifact={waitForHistory
+        ? undefined
+        : (item) => {
+            closeOverlay();
+            void showArtifact(item);
+          }}
       onschedule={actions.canSchedule ? actions.openSchedule : undefined}
       onschedulechange={(schedule) => view.upsertSchedule(schedule)}
       secrets={view.secrets}

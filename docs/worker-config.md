@@ -1,5 +1,60 @@
 # Konfiguracja workerów
 
+Status (2026-12-28, kod źródłowy). Podkomenda [`creative-preview`](creative.md)
+używa pakietów Remotion projektu i uprawnień powłoki. Działa bez rejestracji
+nowego workera. Pierwsze uruchomienie może pobrać przeglądarkę. Opcja
+`--browser` wskazuje lokalną instalację. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-26, kod źródłowy). [Pomiary Autoresearch](autoresearch.md#umowa-z-workerem)
+wymagają Git i interpretera na hoście lub w wybranym obrazie Linux.
+Przy wyłączonym `full_access` worker pomija `autoresearch_v1`, `autoresearch_v2`,
+`autoresearch_files_v1` i `autoresearch_cleanup_v1`. Odrzuca polecenia pomiaru, transferu i sprzątania. Skrypt bez kontenera działa z uprawnieniami
+konta systemowego workera. [Zmiany kodu](autoresearch.md#zmiany-kodu) wymagają
+lokalnego Dockera i gotowego obrazu. Tryb **Ask first** dotyczy wątków agenta.
+
+Przy [wybranych wejściach i wyjściach](autoresearch.md#dane-i-artefakty) worker
+przechowuje wersje plików w `autoresearch-files-v1/<UUID projektu>` pod swoim
+katalogiem danych. Zarezerwuj miejsce na pliki, niedokończone transfery i osobne
+kopie do pomiarów. [Usunięcie badania](autoresearch.md#usuwanie-badania) zleca
+sprzątanie nieużywanych kopii. Magazyn nie stosuje limitu wieku. Zadbaj o kopie zapasowe
+stałego głównego workera. Sama baza gatewaya nie wystarcza do odtworzenia danych.
+Przy Dockerze zapisuj zadeklarowane wyjścia bezpośrednio do przygotowanych plików.
+
+Opcjonalna zmienna środowiskowa procesu workera `CANOPY_RESEARCH_RUNNER`
+wskazuje bezwzględną ścieżkę do zaufanego programu obsługującego
+[scenariusze v2](autoresearch.md#scenariusz-v2). W Windows wymagany jest plik
+`.exe`. Zainstaluj program poza projektem i zrestartuj workera. Zmienna jest
+potrzebna wyłącznie dla **Scenario file**. Program otrzymuje katalog domowy
+i ograniczone środowisko procesu. Może korzystać z lokalnego logowania i sieci.
+Konfiguracje zadań i pełne wyniki pozostają w podkatalogu `autoresearch`
+katalogu danych workera. Uwzględnij go przy planowaniu miejsca i kopii zapasowych.
+Gdy usuniesz badanie, worker sprawdzi powiązanie katalogu z zadaniem,
+workspace’em i skrótem konfiguracji. Odmówi usunięcia, jeżeli proces może
+nadal działać lub nie można potwierdzić tożsamości katalogu.
+Zachowa mały plik potwierdzenia, który blokuje spóźnione uruchomienie.
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-26, kod źródłowy). [Stała powłoka wątku](execution.md#stała-powłoka-wątku)
+w trybach z sandboxem wymaga lokalnego Codex CLI na Linuksie lub macOS.
+[Stała sesja SSH](execution.md#stała-sesja-ssh) wymaga systemowego OpenSSH,
+znanego klucza hosta i logowania kluczem publicznym. Worker pomija pliki
+konfiguracji SSH i wyłącza przekazywanie agenta, portów i X11.
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). [Fizyczne sterowanie w Agent Desktop](automation-tools.md#grant-workera-i-uprawnienia-tury)
+wymaga osobnej zgody na każdym workerze.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). W izolowanym wątku przeglądarkowym bota worker może [ponownie zalogować się przez sejf](#odzyskiwanie-logowania-w-agent-browser) do tej samej witryny po utracie Chrome, restarcie workera lub wygaśnięciu sesji witryny. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-14, kod źródłowy). Dla [workerów z pul korzystających z Tailscale](worker-pools.md#tailscale-dla-pul) rejestracja z opcją `enroll --fixed-route` zapisuje `fixed_route: true` w prywatnej konfiguracji workera. Worker pomija `network_route_migration` i zachowuje połączenie TLS przez lokalny port przekazujący ruch do gatewaya również po restarcie. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-13, kod źródłowy). [Pule workerów na żądanie](worker-pools.md) korzystają z jednorazowej rejestracji i [wydzielonej konfiguracji profilu](worker-pool-isolation.md). Stały worker właściciela może pełnić rolę [hosta Dockera](worker-pool-drivers.md#docker). Przed jego archiwizacją zakończ wszystkie przydziały na tym hoście. Gateway obsługuje pule z kreatora i szablony operatora. Próbny worker sprawdza profil bez kopiowania projektu. [Klonowanie przez SSH](worker-pools.md#clone-via-ssh) wymaga obrazu z obsługą `pool_clone_finish` i korzysta z osobnego klucza projektu.
+
+Status (2026-12-12, kod źródłowy). Odczyt fragmentów filmów i dźwięku wymaga programów `ffmpeg` i `ffprobe` w `PATH` procesu workera. Dotyczy też lokalnego workera Desktop. Po instalacji pakietu FFmpeg uruchom ponownie workera lub Desktop, jeśli zmieniła się ścieżka. Bez tych programów nadal działają obrazy i bezpośrednie przekazywanie małych nagrań do zgodnych modeli. [Narzędzia i limity](agent-bus.md#odczyt-nagrań)
+
+Status gałęzi rozwojowej (2026-12-11). W ustawieniach dostawcy można ponownie pobrać modele wybranej instancji na workerach online. [Modele w pickerach](#93-modele-w-pickerach)
+
 Aktualizacja (2026-12-05, kod źródłowy). Worker rozwija tyldę w katalogu logowania Claude i sprawdza ten sam magazyn poświadczeń, którego używa CLI. [Konfiguracja użytkownika Claude](#konfiguracja-użytkownika-claude)
 
 Aktualizacja (2026-12-04, kod źródłowy). Gdy `sharp` zgłasza brak dekodera HEVC, worker odczytuje HEIC przez `libheif-js` w osobnym wątku. Wątek sprawdza limit pikseli przed alokacją bufora RGBA i zwalnia uchwyty dekodera po odczycie.
@@ -53,7 +108,7 @@ Aktualizacja (2026-11-17): zarządzanie narzędziami automatyzacji jest w osobne
 zakładce Settings → Agent tools, z grantami per worker, zbiorczym stanem mieszanym
 i automatycznym startem potrzebnej instalacji przy włączaniu dostępu.
 Wspólne ustawienia użytkownika określają początkowy viewport i wygląd Browsera,
-domyślną aplikację i zgodę na fizyczne sterowanie Desktop oraz platformę, start
+domyślną aplikację Desktop oraz platformę, start
 emulatorów i oczekiwanie Device.
 Polityka konfiguracji użytkownika Claude i oddzielny
 wybór katalogów logowania, konfiguracji, sesji oraz prywatnych plików platformy
@@ -119,7 +174,7 @@ Status: **zaimplementowana** (2026-11-16; obejmuje ochronę źródłowego katalo
 - worker: `apps/worker/src/config` (konfiguracja lokalna i zastosowanie zdalnej),
 - gateway: `WorkerLinkOptions.config`, `WorkerLink.pushConfig`,
 - schemat: migracja `0002_worker_config`,
-- testy jednostkowe, integracyjne (gRPC) i na PostgreSQL.
+- testy jednostkowe, integracyjne (gRPC) i na SQLite.
 
 Gateway przechowuje konfigurację w `worker_configs`; lokalny plik zawiera tylko połączenie.
 
@@ -413,7 +468,7 @@ sequenceDiagram
     autonumber
     participant W as Worker
     participant GW as Gateway
-    participant DB as PostgreSQL
+    participant DB as SQLite
     participant UI
 
     W->>GW: Hello(config_version = wersja w pamięci, 0 po starcie)
@@ -453,6 +508,16 @@ Konto należy do właściciela wątku. Granty botów są niezależne od grantów
 Aktualny katalog jest dołączany także do każdej kolejnej tury istniejącego wątku;
 adapter stosuje zmianę między turami i raportuje ją do panelu. Nie wymaga to
 przesyłania poświadczeń konektora ani przerywania bieżącej pracy.
+
+### Odzyskiwanie logowania w Agent Browser
+
+Po udanym logowaniu worker zapisuje w prywatnym znaczniku sesji skrót identyfikatora wątku, zgody i pierwotnego adresu HTTPS. Znacznik nie zawiera danych logowania, ciasteczek ani treści strony. Przy zamykaniu i uruchamianiu worker sprząta przeglądarki z danymi logowania. Sam start workera nie uruchamia logowania.
+
+Gdy agent wywoła `agent_browser_vault_restore`, gateway ponownie sprawdza uprawnienia do tego samego loginu, wątku i workera. Odzyskiwanie wymaga pierwotnego adresu HTTPS bez parametrów zapytania i fragmentu. Worker sprawdza zgodność znacznika i potwierdza utratę sesji. Jeśli Chrome nadal działa i od logowania nie było restartu workera, w tej samej karcie pod pierwotnym adresem musi być widoczny pusty formularz logowania. Błąd odczytu strony nie wystarcza.
+
+Worker zużywa znacznik przed próbą, sprawdza zamknięcie starej przeglądarki, otwiera czysty profil tymczasowy i wysyła formularz najwyżej raz. Agent zachowuje swoją sesję modelu i sprawdza stan witryny przez nowy filtrowany `agent_browser_snapshot`. Koszyk i szkice mogą zniknąć wraz z profilem. Odzyskiwanie nie odtwarza kliknięć, nie składa zamówienia i nie potwierdza płatności.
+
+Przejęcie przez właściciela, wypełnienie profilu do ręcznego sprawdzenia, niepewny wynik akcji lub nieudana próba logowania blokują odzyskiwanie także po restarcie. Samo **Return control** nie przywraca tej możliwości. Potrzebne jest kolejne pomyślnie zweryfikowane logowanie z sejfu.
 
 ## 5. Bezpieczeństwo
 
@@ -594,7 +659,7 @@ Aplikacje renderują ten sam kontur wektorowy w kolorze dopasowanym do motywu. �
 sequenceDiagram
     participant UI
     participant GW as Gateway
-    participant DB as PostgreSQL
+    participant DB as SQLite
     participant W as Worker
     UI->>GW: SaveProviderInstance / SetInstanceWorkers / SetInstanceWorker
     GW->>DB: provider_instances, provider_instance_workers (sekrety zaszyfrowane)
@@ -612,6 +677,8 @@ sequenceDiagram
 - Instancji, której używają wątki, nie da się usunąć (`FailedPrecondition`); można ją wyłączyć albo zmienić jej połączenie, z zachowaniem id i katalogu sesji.
 
 ### 9.3. Modele w pickerach
+
+W webie i Desktopie akcja **Refresh models** w **Settings → Providers → wybrana instancja → Models** pobiera katalog na wybranym workerze. W zakresie **All workers** odpytuje każdy połączony worker, na którym instancja jest włączona. Wybory widoczności i ulubione nadal obowiązują po aktualizacji katalogu.
 
 Wybór modeli jest globalny dla instancji i nie zmienia wersji konfiguracji: model jest widoczny, gdy jest w `shown_models` albo dostawca go nie ukrywa i nie ma go w `hidden_models`; `custom_models` dochodzą do listy (bez danych o wysiłku, walidacja je przyjmuje); ulubione idą pierwsze, w kolejności użytkownika (`applyInstanceModels`). Gateway oznacza modele jako `hidden`, nie usuwa ich (wątek na ukrytym modelu działa dalej). `ListModelsRequest.unfiltered` daje pełny katalog (ekran ustawień). Gwiazdka w pickerze zmienia ulubione instancji (`SetInstanceModelsRequest.favorites_only`); dotychczasowe ulubione z ustawień użytkownika (`UserSettings.model_favorites`) przeniosła migracja.
 

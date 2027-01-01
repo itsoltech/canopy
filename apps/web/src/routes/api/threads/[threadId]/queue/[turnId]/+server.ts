@@ -14,6 +14,7 @@ const Body = Schema.Union([
   Schema.Struct({
     action: Schema.Literal("edit"),
     text: Schema.String.check(Schema.isMaxLength(100_000)),
+    playfulMode: Schema.optionalKey(Schema.Boolean),
     expectedRevision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
     // Mentions in the new text (protobuf JSON Mention; the gateway checks them).
     mentions: Schema.optionalKey(Schema.Array(Schema.Json).check(Schema.isMaxLength(150))),
@@ -53,6 +54,7 @@ export const POST: RequestHandler = async ({ request, params }) => {
       const edit = create(ui.EditQueuedTurnRequestSchema, {
         turnId,
         text,
+        playfulMode: body.playfulMode ?? false,
         expectedRevision,
         mentions,
         mentionsComplete,

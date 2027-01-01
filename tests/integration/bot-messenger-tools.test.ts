@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, fromBinary } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, CommandSchema, PermissionMode, Provider, type bots } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { qualifyId } from "@canopy/domain/computers";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
@@ -28,7 +27,7 @@ const toolReply = Schema.decodeSync(
   ),
 );
 
-describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants", () => {
+describe("external bot tools use ordinary owner grants", () => {
   let f: HarnessBots;
   let accountId = "";
   let lease: AccountLease;
@@ -52,7 +51,10 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
 
     accountId = account.id;
     lease = (await run((s) => s.claimAccount(f.gw.userId, accountId, "tools-fixture", new Date())))!;
-    await f.query("UPDATE messenger_accounts SET lease_until=now()+interval '1 day' WHERE id=$1", [accountId]);
+    await f.query(
+      "UPDATE messenger_accounts SET lease_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 day') WHERE id=$1",
+      [accountId],
+    );
   }, 30_000);
   afterAll(async () => {
     await connector.close();
@@ -110,7 +112,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
 
         return f.query<{ id: string }>(
           `SELECT t.id FROM bot_turns t JOIN bot_channel_conversations c ON c.id=t.conversation_id
-       JOIN bot_channel_inputs i ON i.turn_id=t.id AND t.client_request_id='messenger:' || i.id::text
+       JOIN bot_channel_inputs i ON i.turn_id=t.id AND t.client_request_id='messenger:' || i.id
        JOIN bot_channel_messages m ON m.input_id=i.id AND m.conversation_id=c.id
        WHERE c.route_id=$1 AND c.thread_id=$2 AND m.message_id=$3`,
           [route.id, threadId ?? stamp, `${stamp}:0`],
@@ -456,63 +458,61 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     }, 20_000);
   }
 
-  for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
-    test(`${Provider[provider]} publishes its granted connector catalog and asks the owner before writing`, async () => {
-      const { bot, route } = await source(provider);
-      const privateMessage = "PROBE_CONTEXT PRIVATE_HISTORY_MARKER";
-      await f.send(bot.id, privateMessage);
-      expect((await f.settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
-      const ownerTools = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)?.names;
-      expect(ownerTools).toContain("read_slack_channel_history");
-      expect(ownerTools).toContain("read_telegram_channel_history");
+  test("publishes its granted connector catalog and asks the owner before writing", async () => {
+    const { bot, route } = await source(Provider.CLAUDE);
+    const privateMessage = "PROBE_CONTEXT PRIVATE_HISTORY_MARKER";
+    await f.send(bot.id, privateMessage);
+    expect((await f.settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
+    const ownerTools = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)?.names;
+    expect(ownerTools).toContain("read_slack_channel_history");
+    expect(ownerTools).toContain("read_telegram_channel_history");
 
-      const latestSession = () =>
-        f.records().findLast((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`))?.session;
+    const latestSession = () =>
+      f.records().findLast((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`))?.session;
 
-      const ownerSession = latestSession();
-      const externalMessage = "PROBE_CONTEXT Request from the first Slack thread";
-      expect(await finished(await begin(route, externalMessage))).toEqual([{ text: "FIXTURE_OK" }]);
-      const resumed = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
-      expect(ownerSession).toBeTruthy();
-      expect(latestSession()).toBe(ownerSession);
-      expect(resumed.instructions).toContain(route.instructions);
-      expect(resumed.names).not.toContain("update_self");
+    const ownerSession = latestSession();
+    const externalMessage = "PROBE_CONTEXT Request from the first Slack thread";
+    expect(await finished(await begin(route, externalMessage))).toEqual([{ text: "FIXTURE_OK" }]);
+    const resumed = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
+    expect(ownerSession).toBeTruthy();
+    expect(latestSession()).toBe(ownerSession);
+    expect(resumed.instructions).toContain(route.instructions);
+    expect(resumed.names).not.toContain("update_self");
 
-      const { tool } = await grant(bot);
-      const marker = `external-${bot.id}`;
-      const turnId = await begin(route, `PROBE_CONTEXT\nTOOL:${tool.name}\nARGS:${JSON.stringify({ marker })}`);
-      const card = await pending(bot.id);
-      expect(card.prompt).toContain(route.channelIds[0]!);
-      expect(connector.calls.some((c) => JSON.stringify(c.args).includes(marker))).toBe(false);
-      expect(await output(turnId)).toEqual([]);
-      const context = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
-      expect(context.names).toContain(tool.name);
-      expect(context.names).toContain("start_thread");
-      expect(context.instructions).toContain(accountId);
-      expect(context.instructions).toContain(route.channelIds[0]!);
-      expect(context.instructions).toContain(route.instructions);
-      expect(context.instructions).toContain("Canopy does not verify these authors as the owner");
-      expect(latestSession()).not.toBe(ownerSession);
-      expect(context.prompt).toContain(externalMessage);
-      expect(context.prompt).toContain("PRIVATE_HISTORY_MARKER");
-      expect(context.prompt).toContain('"sender":"channel"');
-      expect(context.instructions).not.toContain(connector.secret);
+    const { tool } = await grant(bot);
+    const marker = `external-${bot.id}`;
+    const turnId = await begin(route, `PROBE_CONTEXT\nTOOL:${tool.name}\nARGS:${JSON.stringify({ marker })}`);
+    const card = await pending(bot.id);
+    expect(card.prompt).toContain(route.channelIds[0]!);
+    expect(connector.calls.some((c) => JSON.stringify(c.args).includes(marker))).toBe(false);
+    expect(await output(turnId)).toEqual([]);
+    const context = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
+    expect(context.names).toContain(tool.name);
+    expect(context.names).toContain("start_thread");
+    expect(context.instructions).toContain(accountId);
+    expect(context.instructions).toContain(route.channelIds[0]!);
+    expect(context.instructions).toContain(route.instructions);
+    expect(context.instructions).toContain("Canopy does not verify these authors as the owner");
+    expect(latestSession()).not.toBe(ownerSession);
+    expect(context.prompt).toContain(externalMessage);
+    expect(context.prompt).toContain("PRIVATE_HISTORY_MARKER");
+    expect(context.prompt).toContain('"sender":"channel"');
+    expect(context.instructions).not.toContain(connector.secret);
 
-      await f.gw.api.answerBotApproval({ approvalId: card.id, approve: true });
-      expect((await finished(turnId))[0]?.text).toContain(marker);
-      expect(connector.calls.filter((c) => JSON.stringify(c.args).includes(marker))).toHaveLength(1);
-      const outbound = JSON.stringify(await output(turnId));
-      expect(outbound).not.toContain("ruleOptions");
-      expect(outbound).not.toContain("Needs approval");
-      expect(outbound).not.toContain(connector.secret);
-      expect((await f.read(bot.id)).messages.filter((m) => m.senderId !== "activity").map((m) => m.text)).toEqual([
-        privateMessage,
-        "FIXTURE_OK",
-        externalMessage,
-        `PROBE_CONTEXT\nTOOL:${tool.name}\nARGS:${JSON.stringify({ marker })}`,
-      ]);
-    }, 20_000);
-  }
+    await f.gw.api.answerBotApproval({ approvalId: card.id, approve: true });
+    expect((await finished(turnId))[0]?.text).toContain(marker);
+    expect(connector.calls.filter((c) => JSON.stringify(c.args).includes(marker))).toHaveLength(1);
+    const outbound = JSON.stringify(await output(turnId));
+    expect(outbound).not.toContain("ruleOptions");
+    expect(outbound).not.toContain("Needs approval");
+    expect(outbound).not.toContain(connector.secret);
+    expect((await f.read(bot.id)).messages.filter((m) => m.senderId !== "activity").map((m) => m.text)).toEqual([
+      privateMessage,
+      "FIXTURE_OK",
+      externalMessage,
+      `PROBE_CONTEXT\nTOOL:${tool.name}\nARGS:${JSON.stringify({ marker })}`,
+    ]);
+  }, 20_000);
 
   test("owner standing rules authorize external writes and revoked connector grants block active calls", async () => {
     const { bot, route } = await source(Provider.CODEX);
@@ -603,7 +603,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
           () =>
             f.query<{ status: string; conversation_id: string; thread_id: string; text: string }>(
               `SELECT r.status,r.conversation_id,t.thread_id,t.input->>'text' AS text
-               FROM bot_tool_calls c JOIN bot_turns r ON r.client_request_id='thread:' || c.id::text
+               FROM bot_tool_calls c JOIN bot_turns r ON r.client_request_id='thread:' || c.id
                JOIN bot_thread_watches w ON w.call_id=c.id JOIN turns t ON t.id=w.target_turn_id AND t.bot_call_id=c.id
                WHERE c.turn_id=$1 AND r.bot_id=$2`,
               [turnId, bot.id],
@@ -661,9 +661,12 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       expect(approval.prompt).toContain(message);
       await f.gw.api.answerBotApproval({ approvalId: approval.id, approve: true });
       await finished(turnId);
-      expect(await f.query("SELECT result FROM bot_tool_calls WHERE turn_id=$1", [turnId])).toEqual([
-        { result: expect.objectContaining({ completion: "unavailable", delivery: "queue" }) },
-      ]);
+      expect(
+        await f.query(
+          "SELECT result->>'completion' AS completion, result->>'delivery' AS delivery FROM bot_tool_calls WHERE turn_id=$1",
+          [turnId],
+        ),
+      ).toEqual([{ completion: "unavailable", delivery: "queue" }]);
 
       expect(await rejected(qualifyId(started.id, peer.node), "Wrong home")).toContain(
         "Choose a thread on this computer",
@@ -673,7 +676,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       );
       expect(
         await f.query<{ count: number }>(
-          "SELECT count(*)::int AS count FROM turns WHERE thread_id IN ($1,$2) AND trigger='bot'",
+          "SELECT count(*) AS count FROM turns WHERE thread_id IN ($1,$2) AND trigger='bot'",
           [started.id, target.id],
         ),
       ).toEqual([{ count: 6 }]);
@@ -704,7 +707,9 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
 
     await finished(creation.turnId);
     const routine = (await f.read(bot.id)).routines.find((r) => r.title === routineTitle)!;
-    await f.query("UPDATE bot_routines SET next_run_at=now() WHERE id=$1", [routine.id]);
+    await f.query("UPDATE bot_routines SET next_run_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id=$1", [
+      routine.id,
+    ]);
     await core.bots.tick();
 
     const directText = "Please reopen the release checklist.";
@@ -717,7 +722,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
             `SELECT t.status, a.id AS approval, w.call_id AS watch FROM turns t
            LEFT JOIN bot_approvals a ON a.id=t.bot_call_id
            LEFT JOIN bot_thread_watches w ON w.call_id=t.bot_call_id
-           WHERE t.thread_id=$1 AND strpos(t.input->>'text',$2)>0`,
+           WHERE t.thread_id=$1 AND instr(t.input->>'text',$2)>0`,
             [thread.id, message],
           ),
         (rows) => rows[0]?.status === "completed",

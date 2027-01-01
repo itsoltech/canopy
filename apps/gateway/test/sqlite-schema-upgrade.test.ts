@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
 import {
@@ -45,7 +45,7 @@ async function priorInstallation(path: string, createSchema = createSqliteSchema
   return installationId;
 }
 
-test("Compose status identifies v1 while its gateway serves, then the replacement upgrades with automatic PG migration disabled", async () => {
+test("Compose status identifies v1 while its gateway serves, then the replacement upgrades with automatic migration disabled", async () => {
   const path = join(directory("canopy-v1-status-"), "gateway.sqlite");
   const id = await priorInstallation(path);
 
@@ -71,9 +71,7 @@ test("Compose status identifies v1 while its gateway serves, then the replacemen
 
     expect(await status.exited).toBe(0);
     expect(await new Response(status.stdout).text()).toBe(id + "\n");
-    expect(await migrateSqliteCli(["--sqlite-status"], { ...env, CANOPY_SQLITE_EXPECTED_ID: randomUUID() }, path)).toBe(
-      1,
-    );
+    expect(await migrateSqliteCli(["--sqlite-status"], { ...env, CANOPY_SQLITE_EXPECTED_ID: randomUUID() })).toBe(1);
     await expect(preparePublishedGatewaySqlite(env, path)).rejects.toThrow("Stop the serving gateway");
     expect(readFileSync(path).equals(original)).toBe(true);
     expect(readFileSync(path + ".authority").equals(authority)).toBe(true);
@@ -84,10 +82,7 @@ test("Compose status identifies v1 while its gateway serves, then the replacemen
     preparePublishedGatewaySqlite({ ...env, CANOPY_SQLITE_EXPECTED_ID: randomUUID() }, path),
   ).rejects.toThrow("another installation");
   expect(sqliteStatus(path)).toBe("upgrade");
-  expect(await Promise.all([preparePublishedGatewaySqlite(env, path), migrateSqliteCli([], env, path)])).toEqual([
-    id,
-    0,
-  ]);
+  expect(await Promise.all([preparePublishedGatewaySqlite(env, path), migrateSqliteCli([], env)])).toEqual([id, 0]);
   expect(sqliteStatus(path, id)).toBe("ready");
   using db = new Database(path, { readonly: true });
   expect(db.query("SELECT display_name FROM users").values()).toEqual([["Original user"]]);
@@ -178,3 +173,76 @@ test("retry confirms and upgrades a drained v1 destination already published by 
   expect(await readRestoreReceipt(destination, runId)).toEqual(expectedReceipt);
   expect(await readFence(destination)).toEqual({ operationId: runId, state: "drained" });
 });
+
+test("leftover PostgreSQL settings block a gateway without SQLite data and are ignored once that data exists", async () => {
+  const root = directory("canopy-legacy-postgres-");
+  const path = join(root, "database", "gateway.sqlite");
+
+  const gateway = (args: readonly string[], overrides: Record<string, string> = {}) =>
+    Bun.spawn([process.execPath, "apps/gateway/src/main.ts", ...args], {
+      env: {
+        PATH: process.env["PATH"],
+        HOME: root,
+        CANOPY_LOG_DIR: join(root, "logs"),
+        CANOPY_SQLITE_PATH: path,
+        CANOPY_DATABASE_URL: " postgres://operator:fixture-password@127.0.0.1:1/canopy ",
+        CANOPY_SECRETS_KEY: randomBytes(32).toString("base64"),
+        CANOPY_UI_SERVICE_TOKEN: randomBytes(32).toString("hex"),
+        CANOPY_PORT: "0",
+        ...overrides,
+      },
+      cwd: join(import.meta.dir, "../../.."),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+  for (const { args, overrides, code } of [
+    { args: [], overrides: {}, code: 1 },
+    { args: [], overrides: { CANOPY_MIGRATE: "0" }, code: 1 },
+    { args: ["migrate"], overrides: {}, code: 78 },
+  ]) {
+    const blocked = gateway(args, overrides);
+    const errors = await new Response(blocked.stderr).text();
+    expect(await blocked.exited).toBe(code);
+    expect(errors).toContain("This Canopy release cannot import PostgreSQL");
+    expect(errors).not.toContain("fixture-password");
+    expect(existsSync(path)).toBe(false);
+    expect(existsSync(path + ".authority")).toBe(false);
+  }
+
+  // Launchers read 3 as "supports SQLite, no database yet"; any other failure would block their update.
+  expect(await gateway(["migrate", "--sqlite-status"]).exited).toBe(3);
+
+  await bootstrapSqlite({ sqlitePath: path });
+  // An import interrupted in an older release leaves an intent record and must not become an empty database.
+  const interrupted = join(root, "interrupted", "gateway.sqlite");
+  await bootstrapSqlite({ sqlitePath: interrupted });
+  {
+    using authority = new Database(interrupted + ".authority", { readwrite: true });
+    authority.exec("UPDATE authority SET source='postgres',ready=0");
+  }
+
+  rmSync(interrupted);
+  const unfinished = gateway(["migrate"], { CANOPY_SQLITE_PATH: interrupted });
+  expect(await new Response(unfinished.stderr).text()).toContain("The PostgreSQL migration is incomplete");
+  expect(await unfinished.exited).toBe(78);
+  expect(existsSync(interrupted)).toBe(false);
+
+  const serving = gateway([]);
+  let output = "";
+
+  try {
+    const decoder = new TextDecoder();
+
+    for await (const chunk of serving.stdout) {
+      output += decoder.decode(chunk, { stream: true });
+
+      if (output.includes("listening on")) break;
+    }
+
+    expect(output).toContain("listening on");
+  } finally {
+    serving.kill();
+    await serving.exited;
+  }
+}, 60_000);

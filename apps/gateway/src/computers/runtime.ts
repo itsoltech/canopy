@@ -29,6 +29,7 @@ import {
   type Connection,
   type Options,
 } from "./runtime-context.ts";
+import { acceptPreview } from "./preview-link.ts";
 import { computersAccept } from "./runtime-frames.ts";
 import {
   computersEmit,
@@ -61,6 +62,7 @@ export class LinkedComputers {
   declare manage: ComputersPresenceMethods["manage"];
   declare subscribe: ComputersMirrorsMethods["subscribe"];
   declare capabilities: ComputersRemoteMethods["capabilities"];
+  declare supportsDesktopMcp: ComputersRemoteMethods["supportsDesktopMcp"];
   declare reachable: ComputersRemoteMethods["reachable"];
   declare canCall: ComputersRemoteMethods["canCall"];
   declare computer: ComputersRemoteMethods["computer"];
@@ -121,7 +123,7 @@ export class LinkedComputers {
       options.store.actions = options.gateway.actions;
     }
 
-    this.reads = new PeerReads(options.backoffNow);
+    this.reads = new PeerReads(options.backoffNow, options.readTiming);
     this[computersState].routes = new Routes(options.store);
     const interceptors = options.gateway ? [options.gateway.diagnostics.interceptor] : [];
 
@@ -231,6 +233,7 @@ export class LinkedComputers {
           });
         }),
       connect: (request, context) => computersAccept(this, request, context),
+      connectPreview: (request, context) => acceptPreview(this, request, context),
     });
 }
 

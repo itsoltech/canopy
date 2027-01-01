@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
+import { tempDir } from "@canopy/testing";
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import {
@@ -10,7 +13,6 @@ import {
   TurnOutcome,
   ui,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { botEvent, botSeen } from "@canopy/domain/bot-chat";
 import { uiRoutes } from "@canopy/gateway/api";
 import { GatewayCore } from "@canopy/gateway/core";
@@ -21,11 +23,12 @@ import { createGrpcTransport } from "@connectrpc/connect-node";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { deliverBotSteer } from "../../apps/gateway/src/core/bot-steer.ts";
-import { eventually, startTestGateway, type ScriptedWorker, type TestGateway } from "./support/gateway.ts";
+import { startSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { eventually, failure, startTestGateway, type ScriptedWorker, type TestGateway } from "./support/gateway.ts";
 
 const capabilities = ["bot_harness_v1", "bot_web_v1", "bot_workspace_v1", "bot_steer_v1"];
 
-describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
+describe("bot execution summaries over gRPC", () => {
   let gw: TestGateway;
   let worker: ScriptedWorker;
 
@@ -120,7 +123,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
   async function expectCommandAcknowledged(turnId: string) {
     expect(
       await eventually(
-        () => query<{ status: string }>("SELECT status FROM worker_commands WHERE id=$1::uuid", [turnId]),
+        () => query<{ status: string }>("SELECT status FROM worker_commands WHERE id=$1", [turnId]),
         ([command]) => command?.status === "completed",
       ),
     ).toEqual([{ status: "completed" }]);
@@ -143,7 +146,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       })
     ).thread!;
 
-    await query("INSERT INTO bot_started_threads(thread_id,bot_id) VALUES($1::uuid,$2::uuid)", [thread.id, botId]);
+    await query("INSERT INTO bot_started_threads(thread_id,bot_id) VALUES($1,$2)", [thread.id, botId]);
     worker.holdTurns = true;
 
     const beforeStart = stream.updates.length;
@@ -152,7 +155,9 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       .turn!;
 
     expect(await eventually(async () => worker.started.has(turn.id), Boolean)).toBe(true);
+    const state = async () => (await gw.api.listBotDelegatedThreads({ botId })).threads;
     await stream.expectDelegated(1, 0, beforeStart);
+    expect(await state()).toMatchObject([{ threadId: thread.id, state: "working" }]);
     const beforeWait = stream.updates.length;
     const seen = botSeen(undefined, (await listed(botId))!);
     const requestId = crypto.randomUUID();
@@ -173,10 +178,12 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
     expect(summary).toMatchObject({ executing: true, pendingApproval: { id: requestId, threadId: thread.id } });
     expect(botEvent(seen, summary!, Date.now())).toMatchObject({ kind: "approval", approval: { id: requestId } });
     await stream.expectDelegated(0, 0, beforeWait);
+    expect(await state()).toMatchObject([{ threadId: thread.id, state: "waiting" }]);
     await gw.api.answerInteraction({ requestId, allow: false });
     const beforeFinish = stream.updates.length;
     worker.finish(thread.id, turn.id);
     await stream.expectDelegated(0, 1, beforeFinish);
+    expect(await state()).toMatchObject([{ threadId: thread.id, state: "finished" }]);
     worker.holdTurns = false;
   }
 
@@ -199,7 +206,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       await stream.expectSummary(false);
       await disconnect();
       const turnId = await gw.core.bots.run((s) => s.enqueue(gw.userId, id, "Controlled work", crypto.randomUUID()));
-      expect(await query("SELECT status FROM bot_turns WHERE id=$1::uuid", [turnId])).toEqual([{ status: "queued" }]);
+      expect(await query("SELECT status FROM bot_turns WHERE id=$1", [turnId])).toEqual([{ status: "queued" }]);
       expect(await listed(id)).toMatchObject({ executing: false });
       await gw.core.bots.tick();
 
@@ -239,7 +246,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       );
 
       expect(approval).toMatchObject({ executing: false, pendingApproval: { turnId, kind: "approval" } });
-      expect(await query("SELECT status FROM bot_turns WHERE id=$1::uuid", [turnId])).toEqual([{ status: "running" }]);
+      expect(await query("SELECT status FROM bot_turns WHERE id=$1", [turnId])).toEqual([{ status: "running" }]);
       await stream.expectSummary(false, beforeApproval);
 
       const beforeAnswer = stream.updates.length;
@@ -297,7 +304,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
 
       const beforeResume = stream.updates.length;
       // A pre-upgrade start already exists in the event journal, but has no projection yet.
-      await query("UPDATE bot_harness_turns SET started_journal_id=NULL WHERE turn_id=$1::uuid", [turnId]);
+      await query("UPDATE bot_harness_turns SET started_journal_id=NULL WHERE turn_id=$1", [turnId]);
       await connect();
       expect(await listed(id, api)).toMatchObject({ executing: false });
       worker.link.send({ case: "threadEvent", value: started });
@@ -309,7 +316,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       // The disconnected worker had written a finish. The next Hello advertises its unacknowledged event.
       await connect([{ threadId: id, lastSeq: 2n }]);
       expect(await listed(id, api)).toMatchObject({ executing: false });
-      expect(await query("SELECT status FROM bot_turns WHERE id=$1::uuid", [turnId])).toEqual([{ status: "running" }]);
+      expect(await query("SELECT status FROM bot_turns WHERE id=$1", [turnId])).toEqual([{ status: "running" }]);
       worker.link.send({ case: "threadEvent", value: started });
       worker.link.send({
         case: "threadEvent",
@@ -343,24 +350,20 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
     await disconnect();
     const { turnId } = await gw.api.sendBotMessage({ botId: id, text: "Wait", clientRequestId: crypto.randomUUID() });
     await eventually(
-      () => query<{ status: string }>("SELECT status FROM worker_commands WHERE id=$1::uuid", [turnId]),
+      () => query<{ status: string }>("SELECT status FROM worker_commands WHERE id=$1", [turnId]),
       ([command]) => command?.status === "pending",
     );
 
     await gw.api.deleteBot({ botId: id });
 
     const [stop] = await query<{ id: string; status: string }>(
-      "SELECT id,status FROM worker_commands WHERE worker_id=$1::uuid AND kind='interruptBotTurn' AND status='pending'",
+      "SELECT id,status FROM worker_commands WHERE worker_id=$1 AND kind='interruptBotTurn' AND status='pending'",
       [gw.workerId],
     );
 
     expect(stop).toBeDefined();
-    expect(await query("SELECT status FROM worker_commands WHERE id=$1::uuid", [turnId])).toEqual([
-      { status: "expired" },
-    ]);
-    expect(await query("SELECT status FROM bot_turns WHERE id=$1::uuid", [turnId])).toEqual([
-      { status: "interrupted" },
-    ]);
+    expect(await query("SELECT status FROM worker_commands WHERE id=$1", [turnId])).toEqual([{ status: "expired" }]);
+    expect(await query("SELECT status FROM bot_turns WHERE id=$1", [turnId])).toEqual([{ status: "interrupted" }]);
     await connect();
     await expectCommandAcknowledged(stop!.id);
     expect(worker.commands).toContainEqual({ case: "interruptBotTurn", value: expect.objectContaining({ turnId }) });
@@ -379,10 +382,10 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
     worker.emit(id, turnId, { case: "turnStarted", value: {} });
     worker.emit(id, turnId, { case: "turnFinished", value: { outcome: TurnOutcome.COMPLETED } });
     await eventually(
-      () => query<{ seq: number }>("SELECT last_seq::int AS seq FROM bot_harness_cursors WHERE bot_id=$1::uuid", [id]),
+      () => query<{ seq: number }>("SELECT last_seq AS seq FROM bot_harness_cursors WHERE bot_id=$1", [id]),
       ([cursor]) => cursor?.seq === 2,
     );
-    expect(await query("SELECT outcome FROM bot_harness_turns WHERE turn_id=$1::uuid", [turnId])).toEqual([
+    expect(await query("SELECT outcome FROM bot_harness_turns WHERE turn_id=$1", [turnId])).toEqual([
       { outcome: TurnOutcome.INTERRUPTED },
     ]);
     expect(await listed(id)).toBeUndefined();
@@ -430,7 +433,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       ).toBe("Scheduled");
       await core.bots.run((s) => s.deliverRoutines(userId, timestampDate(routine.nextRunAt!)));
 
-      const turns = await query<{ id: string }>("SELECT id FROM bot_turns WHERE routine_id=$1::uuid", [routine.id]);
+      const turns = await query<{ id: string }>("SELECT id FROM bot_turns WHERE routine_id=$1", [routine.id]);
 
       expect(turns).toHaveLength(1);
       const turnId = turns[0]!.id;
@@ -452,4 +455,99 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       await stream.close();
     }
   }, 15_000);
+});
+
+test("SQLite bot details prioritize active direct starts and bound the owner's visible history", async () => {
+  const gw = await startSqliteTestGateway(join(tempDir("canopy-bot-threads-"), "gateway.sqlite"), randomBytes(32));
+  const owner = gw.userId;
+  const other = crypto.randomUUID();
+  const botId = crypto.randomUUID();
+  const foreignBot = crypto.randomUUID();
+  const waiting = crypto.randomUUID();
+  const working = crypto.randomUUID();
+  const queued = crypto.randomUUID();
+  const background = crypto.randomUUID();
+  const finished = crypto.randomUUID();
+  const idle = Array.from({ length: 16 }, () => crypto.randomUUID());
+  const list = () => gw.api.listBotDelegatedThreads({ botId });
+
+  try {
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO users(id,email,display_name,role) VALUES(${other},'other@example.test','Other','user')`;
+
+            for (const [user, id] of [
+              [owner, botId],
+              [other, foreignBot],
+            ] as const) {
+              yield* sql`INSERT INTO projects(id,owner_user_id,name,slug) VALUES(${user},${user},'Project','project')`;
+              yield* sql`INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance)
+                VALUES(${id},${user},'bot','{}','codex','native')`;
+            }
+
+            const thread = (id: string, status: string, second: number, user = owner) =>
+              sql`INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,status,updated_at)
+                VALUES(${id},${id},${user},${user},'main','gateway','anthropic',${status},
+                  ${`2026-03-01T10:00:${String(second).padStart(2, "0")}.000000Z`})`;
+
+            yield* thread(waiting, "waiting_input", 0);
+            yield* thread(working, "creating", 1);
+            yield* thread(queued, "idle", 2);
+            yield* thread(background, "idle", 3);
+            yield* thread(finished, "interrupted", 30);
+
+            for (const [index, id] of idle.entries()) yield* thread(id, "idle", 20 - index);
+            yield* sql`INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input)
+              VALUES(${crypto.randomUUID()},${queued},1,'user',${owner},'{}')`;
+            yield* sql`INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+              VALUES(${background},'task','background_task','in_progress','{}',1,1)`;
+
+            const archived = crypto.randomUUID();
+            const deleted = crypto.randomUUID();
+            yield* thread(archived, "archived", 40);
+            yield* thread(deleted, "idle", 41);
+            yield* thread(crypto.randomUUID(), "waiting_input", 42, other);
+            yield* sql`UPDATE threads SET archived_at=created_at WHERE id=${archived}`;
+            yield* sql`UPDATE threads SET deleted_at=created_at WHERE id=${deleted}`;
+            yield* sql`INSERT INTO bot_started_threads(thread_id,bot_id) SELECT id,${botId} FROM threads`;
+            yield* thread(crypto.randomUUID(), "waiting_input", 43);
+          }),
+        ),
+      ),
+    );
+    expect(await failure(gw.api.listBotDelegatedThreads({ botId: foreignBot }))).toContain("bot not found");
+    const page = await list();
+    expect(page.hasMore).toBe(true);
+    expect(page.threads.map(({ threadId, state }) => [threadId, state])).toEqual([
+      [waiting, "waiting"],
+      [working, "working"],
+      [background, "background"],
+      [queued, "queued"],
+      [finished, "finished"],
+      ...idle.slice(0, 15).map((id) => [id, "idle"]),
+    ]);
+    expect((await gw.api.listBots({})).bots.find((b) => b.id === botId)?.delegatedThreads).toMatchObject({
+      working: 1,
+      finished: 1,
+    });
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) => sql`UPDATE threads SET archived_at=created_at WHERE id=${finished}`),
+    );
+    const remaining = await list();
+    expect(remaining.hasMore).toBe(false);
+    expect(remaining.threads.at(-1)?.threadId).toBe(idle.at(-1));
+    // Hide the project without changing the archive state of the individual threads.
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) => sql`UPDATE projects SET archived_at=created_at WHERE id=${owner}`),
+    );
+    expect(await list()).toMatchObject({ threads: [], hasMore: false });
+    expect((await gw.api.listBots({})).bots.find((b) => b.id === botId)?.delegatedThreads).toMatchObject({
+      working: 0,
+      finished: 0,
+    });
+  } finally {
+    await gw.close();
+  }
 });

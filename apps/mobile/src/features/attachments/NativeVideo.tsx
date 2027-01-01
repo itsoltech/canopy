@@ -1,33 +1,39 @@
 import { useCallback, useEffect, useState } from "react";
-import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 import { Button } from "../../ui/Button";
 import { styles, useColors } from "../../ui/theme";
 import { VideoPoster } from "./VideoPoster";
 import { VideoSurface } from "./VideoSurface";
+import { videoFrame } from "./video-frame";
 import { openVideoStream } from "./video-stream";
 
 export function NativeVideo({
   file,
+  audio,
+  autoPlay = false,
   expanded,
   onExpandedChange,
 }: {
   file: ui.Attachment;
+  audio: boolean;
+  autoPlay?: boolean;
   expanded: boolean;
-  onExpandedChange: (expanded: boolean) => void;
+  onExpandedChange?: ((expanded: boolean) => void) | undefined;
 }) {
   const { client } = useSession();
   const c = useColors();
-  const { height } = useWindowDimensions();
-  const frame = expanded ? layout.expanded : [layout.frame, { maxHeight: Math.max(164, height - 216) }];
+  const [bounds, setBounds] = useState({ width: 0, height: 0 });
+  const [posterRatio, setPosterRatio] = useState<number>();
+
   const [uri, setUri] = useState("");
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
 
   const failed = useCallback(() => {
     setError(true);
-    onExpandedChange(false);
+    onExpandedChange?.(false);
   }, [onExpandedChange]);
 
   useEffect(() => {
@@ -50,30 +56,40 @@ export function NativeVideo({
   }, [client, failed, file.id, retry]);
 
   return (
-    <View style={[layout.container, expanded && layout.expanded]}>
-      <View style={frame}>
+    <View style={[layout.container, !audio && layout.fill]}>
+      <View
+        style={audio ? layout.rounded : layout.stage}
+        onLayout={audio ? undefined : ({ nativeEvent: { layout } }) => setBounds(layout)}
+      >
         {uri && !error ? (
           <VideoSurface
             key={uri}
             uri={uri}
             file={file}
+            audio={audio}
+            autoPlay={autoPlay}
             expanded={expanded}
+            bounds={bounds}
+            posterRatio={posterRatio}
+            onPosterRatio={setPosterRatio}
             onExpandedChange={onExpandedChange}
             onError={failed}
           />
-        ) : (
-          <VideoPoster file={file} showPlay={false} />
+        ) : audio ? null : (
+          <View style={[layout.rounded, videoFrame(bounds, undefined, posterRatio)]}>
+            <VideoPoster file={file} showPlay={false} onRatio={setPosterRatio} />
+          </View>
         )}
       </View>
       {error ? (
         <>
           <Text accessibilityRole="alert" style={[styles.body, { color: c.danger }]}>
-            Could not play this video. Retry or save the file to open it in another app.
+            Could not play this {audio ? "audio" : "video"}. Retry or open the file in another app.
           </Text>
           <Button title="Retry" onPress={() => setRetry((value) => value + 1)} />
         </>
       ) : !uri ? (
-        <Text style={[styles.body, { color: c.muted }]}>Loading video…</Text>
+        <Text style={[styles.body, { color: c.muted }]}>Loading {audio ? "audio" : "video"}…</Text>
       ) : null}
     </View>
   );
@@ -81,6 +97,7 @@ export function NativeVideo({
 
 const layout = StyleSheet.create({
   container: { gap: 12 },
-  expanded: { flex: 1 },
-  frame: { aspectRatio: 16 / 9, minHeight: 164, borderRadius: 8, overflow: "hidden" },
+  fill: { flex: 1 },
+  stage: { flex: 1, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  rounded: { borderRadius: 8, overflow: "hidden" },
 });

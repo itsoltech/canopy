@@ -191,7 +191,9 @@ export async function fileTransferOutput(
   if (command.kind.case === "workspaceCopy") {
     const action = command.kind.value.action;
 
-    if (action.case === "scan") ctx.ops.checkCwd(action.value.rootPath);
+    if (action.case === "scan" || action.case === "poolSnapshot") ctx.ops.checkCwd(action.value.rootPath);
+
+    if (action.case === "poolSnapshot") ctx.state.creativeRenders.checkTransfer(action.value.rootPath);
 
     return { workspaceCopy: await copies.execute(command.kind.value) };
   }
@@ -201,6 +203,9 @@ export async function fileTransferOutput(
 
     if (path !== undefined) ctx.ops.checkCwd(path);
     const action = command.kind.value.action;
+
+    if (action.case === "export" || action.case === "verify" || action.case === "apply")
+      ctx.state.creativeRenders.checkTransfer(action.value.cwd);
 
     if (action.case === "inspect" || action.case === "export")
       for (const session of action.value.sessions)

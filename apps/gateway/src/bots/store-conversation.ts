@@ -1,18 +1,24 @@
+import { SLACK_EDIT_ACTION, SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
+import { namedMessengerMessages } from "../messengers/display-names.ts";
+import { uuidPart } from "../messengers/shared-origin.ts";
 import { approvalRows, messageRows, isSqlite, uuidSet } from "./storage.ts";
+import { withReadSnapshot } from "@canopy/db/sqlite-client";
 import { create } from "@bufbuild/protobuf";
 import { triggerStore } from "./triggers.ts";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots, connectors } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { previewTurns } from "./preview-turns.ts";
 import { conversationActivity } from "./conversation-activity.ts";
-import { chatActivity } from "./chat-activity.ts";
+import { chatActivity, privateChatTurn } from "./chat-activity.ts";
 import { lockModuleAdmission } from "../store/module-access.ts";
 import { Invalid } from "../store/store.ts";
 import { botHistory } from "./history.ts";
 import { nextHop } from "./policy.ts";
 import type { BotTurn, McpConnection, StoredCall } from "./types.ts";
 import {
+  approvalDeadline,
   approvalView,
   botConfiguration,
   botView,
@@ -30,15 +36,65 @@ import type { BotCore } from "./store-queue.ts";
 import { botThreadApprovals } from "./thread-approvals.ts";
 import { botChatProjectionScope, botViewCursor } from "./view-cursor.ts";
 
+function scheduledRoutineActivity(sql: SqlClient.SqlClient) {
+  // Soft deletion ends scheduling. It must not put past lifecycle events back in the conversation.
+  return sql`CASE WHEN m.sender_id='activity' AND m.kind='event' AND m.recipient_id='user'
+    AND m.message_key IN ('activity:routine-started','activity:routine-completed',
+      'activity:routine-failed','activity:routine-interrupted')
+    THEN EXISTS(SELECT 1 FROM bot_routines r WHERE r.id=t.routine_id AND r.kind='routine'
+      AND r.bot_id=t.bot_id AND t.bot_id=m.bot_id) ELSE false END`;
+}
+
+/** A harness retry moves the same input event to a new turn. Follow only failed attempts of this private chat. */
+function answeredQuestionId(sql: SqlClient.SqlClient) {
+  const id = uuidPart(sql, sql`attempt.request_key`, 2);
+
+  return sql`CASE WHEN m.message_key='input' AND m.sender_id='system' AND m.kind='event'
+    AND m.bot_id=t.bot_id AND m.recipient_id=CAST(t.bot_id AS TEXT) AND m.exchange_id IS NULL
+    AND m.messenger_label IS NULL AND t.hops=0 AND t.resume_approval_id IS NULL AND ${privateChatTurn(sql)}
+    THEN (WITH RECURSIVE attempts(request_key) AS (
+      SELECT t.client_request_id UNION SELECT old.client_request_id FROM attempts attempt
+      JOIN bot_turns old ON old.id=${id} AND attempt.request_key='retry:'||old.id
+      JOIN bot_harness_turns h ON h.turn_id=old.id AND h.bot_id=old.bot_id
+      WHERE old.bot_id=t.bot_id AND old.status='failed' AND old.hops=0 AND ${privateChatTurn(sql, sql`old`)}
+    ) SELECT a.id FROM attempts attempt
+      JOIN bot_approvals a ON a.id=${id} AND attempt.request_key='parked:'||a.id
+      JOIN bot_turns src ON src.id=a.turn_id AND src.bot_id=a.bot_id
+      WHERE a.bot_id=t.bot_id AND a.kind='question' AND a.parked AND a.status='approved'
+        AND src.hops=0 AND ${privateChatTurn(sql, sql`src`)})
+    END`;
+}
+
+type ChatPage = Partial<Pick<bots.WatchBotConversationRequest, "pageSize" | "beforeSeq" | "omitRoutineActivity">> & {
+  linked?: bots.ListThreadApprovalsResponse | undefined;
+};
+
+function pendingReminders(sql: SqlClient.SqlClient, id: string) {
+  return sql<{
+    id: string;
+    prompt: string;
+    run_at: Date;
+  }>`SELECT id, prompt, run_at FROM bot_wakeups WHERE bot_id = ${id} AND NOT delivered AND NOT cancelled ORDER BY run_at`.pipe(
+    Effect.map((rows) =>
+      rows.map((r) =>
+        create(bots.BotReminderSchema, { id: r.id, prompt: r.prompt, runAt: timestampFromDate(new Date(r.run_at)) }),
+      ),
+    ),
+  );
+}
+
 /** Conversations: messages, reads, exchanges and bot-to-bot sends. */
 export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
   const { owned, changed, active, enqueue, routines } = core;
 
   return {
     markRead: (user: string, id: string, throughSeq: bigint) => markBotRead(sql, core, user, id, throughSeq),
-    conversation: (user: string, id: string, cursor?: string, pageSize = 0, beforeSeq = 0n) =>
+    botWithPendingApprovals: (user: string, id: string) => botWithPendingApprovals(sql, core, user, id),
+    conversation: (user: string, id: string, cursor?: string, page: ChatPage = {}) =>
       sql.withTransaction(
         Effect.gen(function* () {
+          const { pageSize = 0, beforeSeq = 0n, omitRoutineActivity = false, linked } = page;
+
           if (cursor !== undefined && !isSqlite(sql))
             yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
           // Legacy callers may already be inside a writable bot action. UI checkpoints use one MVCC snapshot.
@@ -49,7 +105,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
               ? yield* botViewCursor(
                   sql,
                   bot.owner_user_id,
-                  botChatProjectionScope(bot.id, bot.history_generation),
+                  botChatProjectionScope(bot.id, bot.history_generation, omitRoutineActivity),
                   cursor,
                   bot.id,
                 )
@@ -60,25 +116,31 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
           const selection = beforeSeq > 0n ? undefined : checkpoint?.selection;
           const limit = !selection && pageSize ? Math.min(pageSize, 100) : 0;
 
+          const activityEvent = scheduledRoutineActivity(sql);
+
           const rows =
             yield* sql<MessageRow>`SELECT * FROM (SELECT m.*, CAST(m.seq AS TEXT) AS message_seq, t.status AS turn_status,
-          c.result -> 'changes' AS setting_changes, ${pluginProposalFile(sql)},
+          c.result -> 'changes' AS setting_changes, ${pluginProposalFile(sql)}, ${omitRoutineActivity ? sql`false` : activityEvent} AS routine_activity,
+          ${answeredQuestionId(sql)} AS answered_question_id,
           CASE WHEN m.message_key='input' AND m.kind='event' AND m.sender_id NOT IN ('user','system','activity')
             AND m.recipient_id=CAST(t.bot_id AS TEXT) AND m.exchange_id IS NULL AND m.messenger_label IS NULL
             AND t.conversation_id IS NULL AND t.routine_id IS NULL
             AND (t.client_request_id LIKE 'thread:%' OR t.client_request_id LIKE 'report:%')
           THEN substr(t.input,1,8192) END AS thread_report
         FROM bot_messages m JOIN bot_turns t ON t.id = m.turn_id LEFT JOIN bot_tool_calls c ON ${selfCall(sql)}
-        WHERE m.bot_id = ${id} AND (m.sender_id='activity' OR ${chatPreview(sql)}) AND (${!selection} OR m.id IN (${uuidSet(sql, selection?.ids ?? [])})
+        WHERE m.bot_id = ${id} AND (m.sender_id='activity' OR ${chatPreview(sql)})
+          ${omitRoutineActivity ? sql`AND NOT (${activityEvent})` : sql``}
+          AND (${!selection} OR m.id IN (${uuidSet(sql, selection?.ids ?? [])})
           OR m.turn_id IN (${uuidSet(sql, selection?.turns ?? [])}))
           AND (${before === 0n} OR m.seq<${before}) ORDER BY m.seq DESC ${limit ? sql`LIMIT ${limit + 1}` : sql``}) recent ORDER BY seq`.pipe(
               messageRows(sql),
             );
 
           const hasMore = !!limit && rows.length > limit;
-          const messages = hasMore ? rows.slice(1) : rows;
+          const messages = yield* namedMessengerMessages(sql, user, id, hasMore ? rows.slice(1) : rows);
 
-          const tail = messages.at(-1);
+          // The preview participates in the controls digest. Keep it identical to lastChatMessage on a delta.
+          const tail = rows.at(-1);
 
           const latest =
             selection || before > 0n || (tail?.sender_id === "activity" && !tail.messenger_label)
@@ -93,12 +155,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
           const approvals = yield* ownerApprovals(sql, id);
 
           const activity = yield* conversationActivity(sql, bot);
-
-          const reminders = yield* sql<{
-            id: string;
-            prompt: string;
-            run_at: Date;
-          }>`SELECT id, prompt, run_at FROM bot_wakeups WHERE bot_id = ${id} AND NOT delivered AND NOT cancelled ORDER BY run_at`;
+          const previews = beforeSeq === 0n ? yield* previewTurns(sql, bot, linked?.previewTurns ?? []) : [];
 
           return create(bots.BotConversationSchema, {
             bot: create(bots.BotSchema, {
@@ -110,9 +167,11 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
             approvals: [
               ...approvals.map(ownerApprovalView),
               ...(yield* botThreadApprovals(sql).threadApprovals(user, id)),
+              ...(linked?.approvals ?? []),
             ],
             ...activity,
-            chatActivity: yield* chatActivity(sql, bot),
+            chatActivity: yield* chatActivity(sql, bot, previews),
+            previewTurns: previews,
             revision: BigInt(bot.revision),
             cursor: checkpoint?.cursor ?? "",
             historyBeforeSeq: BigInt(messages[0]?.message_seq ?? messages[0]?.seq ?? 0),
@@ -123,13 +182,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
             removedMessageIds: selection?.ids ?? [],
             routines: yield* routines.routines(user, id),
             triggers: yield* triggerStore(sql, core).triggers(user, id),
-            reminders: reminders.map((r) =>
-              create(bots.BotReminderSchema, {
-                id: r.id,
-                prompt: r.prompt,
-                runAt: timestampFromDate(new Date(r.run_at)),
-              }),
-            ),
+            reminders: yield* pendingReminders(sql, id),
           });
         }),
       ),
@@ -260,7 +313,7 @@ export function botMcp(sql: SqlClient.SqlClient, core: BotCore) {
           yield* sql`UPDATE bots SET configuration = ${
             isSqlite(sql)
               ? sql`json_set(configuration,'$.mcpServerIds',
-              (SELECT json_group_array(value) FROM json_each(configuration,'$.mcpServerIds') WHERE value<>${id}))`
+              json(COALESCE((SELECT json_group_array(value ORDER BY key) FROM json_each(configuration,'$.mcpServerIds') WHERE value<>${id}), '[]')))`
               : sql`jsonb_set(configuration, '{mcpServerIds}', coalesce((SELECT jsonb_agg(v) FROM jsonb_array_elements_text(coalesce(configuration -> 'mcpServerIds', '[]')) v WHERE v <> ${id}), '[]'))`
           }, revision = revision + 1 WHERE owner_user_id = ${user}`;
         }),
@@ -276,11 +329,40 @@ function ownerApprovalView(a: ApprovalRow & { source_context: string | null }) {
   return approvalView({ ...a, prompt: a.source_context ? `${a.source_context}${separator}${prompt}` : a.prompt });
 }
 
-function ownerApprovals(sql: SqlClient.SqlClient, id: string) {
+function botWithPendingApprovals(sql: SqlClient.SqlClient, core: BotCore, user: string, id: string) {
+  return withReadSnapshot(
+    sql,
+    Effect.gen(function* () {
+      if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+      yield* core.requireEnabled(user);
+      const bot = yield* core.active(user, id);
+      const cards = yield* ownerApprovals(sql, bot.id, true);
+      // AnswerBotApproval checks the deadline even before the expiry sweep.
+      const now = Date.now();
+      const approvals = cards.filter((card) => (approvalDeadline(card)?.getTime() ?? Infinity) > now);
+
+      return create(bots.GetBotResponseSchema, {
+        bot: botView(bot),
+        pendingApprovals: { approvals: approvals.map(ownerApprovalView) },
+      });
+    }),
+  );
+}
+
+function ownerApprovals(sql: SqlClient.SqlClient, id: string, pendingOnly = false) {
   // Cards deliberately reach the owner; external messages and streaming remain conversation scoped.
   return sql<ApprovalRow & { source_context: string | null }>`SELECT a.*, c.arguments,
-              CASE WHEN c.tool ->> 'source' = 'platform' THEN CASE c.tool ->> 'name'
+              CASE WHEN c.tool->>'remoteName'=${SLACK_EDIT_ACTION} THEN 'Updated message'
+                WHEN c.tool->>'remoteName'=${SLACK_POST_ACTION} AND c.arguments->'tasks' IS NOT NULL THEN 'Progress'
+                WHEN c.tool->>'source' <> 'platform' THEN NULL
+                WHEN c.tool->>'name' IN ('edit_slack_message','edit_telegram_message','edit_discord_message') THEN 'Updated message'
+                WHEN c.tool->>'name' IN ('post_slack_message','post_telegram_message','post_discord_message') AND c.arguments->'tasks' IS NOT NULL THEN 'Progress'
+                ELSE CASE c.tool ->> 'name'
+                WHEN 'add_connector' THEN 'Connection'
+                WHEN 'run_connector_batch' THEN 'Scope' WHEN 'resume_connector_batch' THEN 'Scope'
+                WHEN 'delete_thread' THEN 'Deletion'
                 WHEN 'answer_interaction' THEN 'Proposed answer' WHEN 'set_canopy_preference' THEN 'Effect'
+                WHEN 'start_thread' THEN CASE WHEN c.arguments->>'pool_id' IS NOT NULL THEN 'Temporary worker' END
                 WHEN 'archive_threads' THEN 'Threads' WHEN 'create_bot_group' THEN 'Members' END END AS prompt_field,
               t.routine_title, rk.kind AS routine_kind,
               CASE WHEN a.kind = 'question' THEN c.arguments -> 'options' END AS options,
@@ -292,5 +374,6 @@ function ownerApprovals(sql: SqlClient.SqlClient, id: string) {
         LEFT JOIN bot_routines rk ON rk.id = t.routine_id
         LEFT JOIN bot_channel_conversations x ON x.id=t.conversation_id
         LEFT JOIN bot_channel_routes r ON r.id=x.route_id LEFT JOIN messenger_accounts ma ON ma.id=r.account_id
-        WHERE a.bot_id = ${id} ORDER BY a.created_at, a.id`.pipe(approvalRows(sql));
+        WHERE a.bot_id = ${id} ${pendingOnly ? sql`AND a.status = 'pending'` : sql``}
+        ORDER BY a.created_at, a.id`.pipe(approvalRows(sql));
 }

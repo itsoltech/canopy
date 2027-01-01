@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { gt, prerelease, rcompare, valid } from "semver";
-import { generateReleaseNotes } from "./generate-release-notes.mjs";
+import { generateReleaseNotes, releaseNotesRange } from "./generate-release-notes.mjs";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).trim();
 const channelFor = (branch) => ({ dev: "nightly", next: "beta", main: null })[branch];
@@ -17,7 +17,16 @@ const matches = (tag, branch) => {
 };
 
 /** A matching tag on this exact commit reserves the version even if the draft POST was lost. */
-export async function recoverRelease({ sha, branch, dryRun, releases, keepReservation, createDraft, repositoryUrl }) {
+export async function recoverRelease({
+  sha,
+  branch,
+  dryRun,
+  releases,
+  keepReservation,
+  notesBaseTag,
+  createDraft,
+  repositoryUrl,
+}) {
   const candidates = git("tag", "--points-at", sha)
     .split("\n")
     .filter((tag) => matches(tag, branch) && keepReservation(tag));
@@ -57,21 +66,13 @@ export async function recoverRelease({ sha, branch, dryRun, releases, keepReserv
 
   if (!previous || !merged.includes(previous))
     throw new Error("Recovery requires a previous release tag in this history");
-  const records = git("log", `${previous}..${sha}`, "--format=%H%x00%s").split("\n").filter(Boolean);
-
-  const commits = records.map((record) => {
-    const [hash, message] = record.split("\0");
-
-    return { hash, message };
-  });
 
   const nextRelease = { version, gitTag, gitHead: sha, channel };
   nextRelease.notes = await generateReleaseNotes(
     { preset: "angular" },
     {
       cwd: process.cwd(),
-      commits,
-      lastRelease: { gitTag: previous },
+      ...releaseNotesRange(notesBaseTag ?? previous, sha),
       nextRelease,
       options: { repositoryUrl },
     },

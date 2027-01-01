@@ -9,7 +9,7 @@ import { useDevicePreferences } from "../settings/device-preferences";
 
 export interface InAppAlert {
   id: string;
-  kind: "thread" | "bot";
+  kind: "thread" | "bot" | "autoresearch";
   title: string;
   status: string;
   threadId?: string;

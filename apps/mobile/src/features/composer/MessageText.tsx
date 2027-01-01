@@ -1,11 +1,14 @@
-import { createContext, useContext } from "react";
+import { useContext, type ReactNode } from "react";
+import { BubbleMentionColor } from "./bubble-color";
 import { Linking, Text, type TextStyle } from "react-native";
 import { router } from "expo-router";
+import { messageRanges, type MessageShortcut } from "@canopy/client-state/message-ranges";
 import { MentionKind, type Mention, type ui } from "@canopy/contracts";
 import { citationTokenLabel, issueTrackerName, parseIssueUrl } from "@canopy/domain";
 import type { InlineElements } from "../../ui/markdown";
 import { font, useColors } from "../../ui/theme";
-import { rangesOf, segmentsOf, type MessageValue } from "./message-value";
+import { segmentsOf, type MessageValue, type Segment } from "./message-value";
+import { SentShortcut, type ShortcutActions } from "../playful/prompt-renderer";
 import { InlineCitation } from "../quotes/InlineCitation";
 
 function issueLabel(mention: Mention) {
@@ -26,23 +29,24 @@ function issueLabel(mention: Mention) {
 
 export type BadgeTone = "uploading" | "failed" | undefined;
 
-/** Foreground of an inverted message bubble, shared by plain text and markdown mentions. */
-export const BubbleMentionColor = createContext<string | undefined>(undefined);
-
 /**
  * A message's text with each mention drawn as a badge in place ("[photo.png]" on a tinted ground). Children of a
  * TextInput (the composer, the queue editor) or of a Text (a sent message): the characters stay the plain text.
  */
 export function MessageSpans({
   value,
+  from,
   tone,
   onQuote,
+  renderText,
 }: {
   value: MessageValue;
+  from?: number;
   tone?: (mention: Mention) => BadgeTone;
   onQuote?: (quote: ui.Quote) => void;
+  renderText?: ((segment: Segment) => ReactNode) | undefined;
 }) {
-  return segmentsOf(value).map((segment, index) =>
+  return segmentsOf(value, from).map((segment, index) =>
     segment.quote ? (
       onQuote ? (
         <MentionBadge
@@ -62,7 +66,7 @@ export function MessageSpans({
         label={issueLabel(segment.mention)}
       />
     ) : (
-      <Text key={index}>{segment.text}</Text>
+      <Text key={index}>{renderText?.(segment) ?? segment.text}</Text>
     ),
   );
 }
@@ -102,14 +106,15 @@ export function MentionBadge({
   );
 }
 
-/** A sent message's mentions as badges inside its markdown (`Markdown` `elements`). */
+/** Mentions, citations and Playful shortcuts inside a sent message's Markdown. */
 export function mentionElements(
   text: string,
   mentions: readonly Mention[],
   onAttachment?: (id: string) => void,
   quotes: readonly ui.Quote[] = [],
+  playful?: ShortcutActions & { shortcuts: readonly MessageShortcut[] },
 ): InlineElements | undefined {
-  const ranges = rangesOf({ text, mentions, quotes });
+  const ranges = messageRanges(text, { mentions, quotes }, playful?.shortcuts);
 
   if (ranges.length === 0) return undefined;
 
@@ -118,8 +123,12 @@ export function mentionElements(
     render: (index) => {
       const element = ranges[index];
 
-      if (element?.quote) return <InlineCitation quote={element.quote} />;
-      const mention = element?.mention;
+      if (!element) return null;
+
+      if ("kind" in element) return playful && <SentShortcut text={text} shortcut={element} {...playful} />;
+
+      if (element.quote) return <InlineCitation quote={element.quote} />;
+      const mention = element.mention;
 
       if (!mention) return null;
       const marker = text.slice(mention.start, mention.end);

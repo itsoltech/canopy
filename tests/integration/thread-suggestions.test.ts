@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { MentionSchema, Provider, type connectors, type Mention, type ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { issueMention, mentionPlaceholder } from "@canopy/domain";
 import { objectOf } from "@canopy/domain/json";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -10,11 +9,12 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import * as mcp from "../../apps/gateway/src/bots/mcp.ts";
 import { verifyLinearSuggestionProject } from "../../apps/gateway/src/connectors/thread-suggestion-providers.ts";
 import { fakeConnector } from "./support/connector.ts";
-import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { connectGitHub } from "./support/github-pr.ts";
 import { readFixture } from "./support/github-read.ts";
 
-describe.skipIf(!dockerAvailable)("new thread suggestions", () => {
+describe("new thread suggestions", () => {
   const externalProject = "62c8e019-2584-4be8-9eb1-7e4d875ec07d";
   const githubUrl = "https://github.com/itsoltech/canopy/issues/29";
   const linearUrl = "https://linear.app/work/issue/LIN-42";
@@ -107,7 +107,7 @@ describe.skipIf(!dockerAvailable)("new thread suggestions", () => {
   });
 
   const unrelated = fakeConnector();
-  let gw: TestGateway;
+  let gw: ScriptedTestGateway;
   let projectId: string;
   let workspaceId: string;
   let account: connectors.ConnectorAccount;
@@ -160,7 +160,10 @@ describe.skipIf(!dockerAvailable)("new thread suggestions", () => {
   }
 
   beforeAll(async () => {
-    gw = await startTestGateway({ github: github.options, worker: { hello: { capabilities: ["workspace_origin"] } } });
+    gw = await startScriptedSqliteTestGateway({
+      github: github.options,
+      worker: { hello: { capabilities: ["workspace_origin"] } },
+    });
     gw.worker.handlers.set("readWorkspaceOrigin", (_request, reply) =>
       reply(true, { workspaceOrigin: "github.com/itsoltech/canopy" }),
     );

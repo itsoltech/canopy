@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
@@ -16,7 +15,7 @@ const models = [
   },
 ];
 
-describe.skipIf(!dockerAvailable)("speed capability with mixed worker versions", () => {
+describe("speed capability with mixed worker versions", () => {
   let gw: TestGateway;
   let legacy: ScriptedWorker;
   let modern: ScriptedWorker;
@@ -90,7 +89,7 @@ describe.skipIf(!dockerAvailable)("speed capability with mixed worker versions",
         const sql = yield* SqlClient.SqlClient;
 
         return yield* sql<{ id: string; status: string; error_code: string | null }>`
-          SELECT id,status,error_code FROM turns WHERE thread_id=${threadId}::uuid ORDER BY ordinal`;
+          SELECT id,status,error_code FROM turns WHERE thread_id=${threadId} ORDER BY ordinal`;
       }),
     );
 

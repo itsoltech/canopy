@@ -1,6 +1,8 @@
+import AVFoundation
 import ExpoModulesCore
 import Foundation
 import Network
+import UIKit
 
 /// AVPlayer never receives a device token or a remote address. JS reads through the existing pinned client.
 public class CanopyMediaStreamModule: Module {
@@ -18,6 +20,15 @@ public class CanopyMediaStreamModule: Module {
           self.servers[server.id] = server
           server.start(promise)
         } catch { promise.reject("media_open", "Could not open video stream") }
+      }
+    }
+    AsyncFunction("poster") { (serverId: String, timeMs: Int, promise: Promise) in
+      self.queue.async {
+        guard let server = self.servers[serverId] else {
+          promise.reject("media_closed", "Video stream closed")
+          return
+        }
+        server.poster(timeMs, promise)
       }
     }
     AsyncFunction("write") { (serverId: String, requestId: String, status: Int, headers: [String: String], data: Data, end: Bool, promise: Promise) in
@@ -43,6 +54,8 @@ private final class MediaListener {
   private var connections: [String: NWConnection] = [:]
   private var reading = Set<String>()
   private var lastActivity = Date()
+  private var generator: AVAssetImageGenerator?
+  private var url: URL?
 
   init(queue: DispatchQueue, emit: @escaping ([String: Any]) -> Void) throws {
     self.queue = queue
@@ -59,7 +72,14 @@ private final class MediaListener {
       switch state {
       case .ready:
         resolved = true
-        promise.resolve(["id": self.id, "url": "http://127.0.0.1:\(self.listener.port!.rawValue)\(self.path)"])
+        guard let port = self.listener.port,
+              let url = URL(string: "http://127.0.0.1:\(port.rawValue)\(self.path)") else {
+          promise.reject("media_open", "Could not open video stream")
+          self.close()
+          return
+        }
+        self.url = url
+        promise.resolve(["id": self.id, "url": url.absoluteString])
       case .failed:
         resolved = true
         promise.reject("media_open", "Could not open video stream")
@@ -70,6 +90,30 @@ private final class MediaListener {
     listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
     listener.start(queue: queue)
     expireWhenIdle()
+  }
+
+  func poster(_ timeMs: Int, _ promise: Promise) {
+    guard let url else {
+      promise.reject("media_closed", "Video stream closed")
+      return
+    }
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: 640, height: 640)
+    generator.requestedTimeToleranceBefore = .zero
+    generator.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 10)
+    self.generator = generator
+    Task {
+      for time in timeMs > 0 ? [timeMs, 0] : [0] {
+        let at = CMTime(value: Int64(time), timescale: 1000)
+        if let frame = try? await generator.image(at: at),
+           let data = UIImage(cgImage: frame.image).jpegData(compressionQuality: 0.82) {
+          promise.resolve(data)
+          return
+        }
+      }
+      promise.reject("media_poster", "Could not read the video frame")
+    }
   }
 
   private func expireWhenIdle() {
@@ -140,6 +184,7 @@ private final class MediaListener {
   }
 
   func close() {
+    generator?.cancelAllCGImageGeneration()
     listener.cancel()
     connections.values.forEach { $0.cancel() }
     connections.removeAll()

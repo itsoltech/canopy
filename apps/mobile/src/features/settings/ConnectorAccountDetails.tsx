@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { connectors } from "@canopy/contracts";
+import { accountProblem, retryTest } from "@canopy/client-state/discovery/connection-recovery";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { connectorStatus } from "@canopy/domain/format";
 import { Button, Field, Notice, Sheet } from "../../ui/components";
@@ -8,6 +9,8 @@ import { SettingsValue } from "./SettingsValue";
 import { ResourceState, confirmAction, useSettingsAction } from "./resource";
 import { useDevicePreferences } from "./device-preferences";
 import { ConnectorAccess } from "./ConnectorAccess";
+import { ConnectionError } from "../connectors/Connectors";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 
 export function ConnectorAccountDetails({
   account,
@@ -24,10 +27,12 @@ export function ConnectorAccountDetails({
   onChanged: () => Promise<void>;
   onReconnect: () => void;
 }) {
-  const resource = useSettingsAction({ reload: onChanged, error: "" });
   const [view, setView] = useState<"actions" | "access" | "rename">(initialView);
+  const resource = useSettingsAction({ reload: onChanged, error: "" }, accountProblem("rename"));
   const [tools, setTools] = useState<connectors.TestConnectorResponse>();
   const { values } = useDevicePreferences();
+  const reconnect = account.status === "disconnected" || account.status === "needs_reconnect";
+  const retry = !reconnect && account.error && retryTest(account.error);
 
   const lastUsed = account.lastUsedAt
     ? timestampDate(account.lastUsedAt).toLocaleString("en", {
@@ -62,6 +67,18 @@ export function ConnectorAccountDetails({
         ) : (
           <>
             <SettingsValue title={type.name} value={`${connectorStatus(account.status)} · This computer`} />
+            {account.error ? (
+              <ConnectionError error={account.error} />
+            ) : reconnect ? (
+              <Notice>Agents can’t use this account until you reconnect it.</Notice>
+            ) : null}
+            {view === "access" &&
+              (reconnect || account.error) &&
+              (retry ? (
+                <ConnectorTest account={account} resource={resource} onTools={setTools} />
+              ) : (
+                <Button title="Reconnect" onPress={onReconnect} />
+              ))}
             <SettingsValue title="Last used" value={lastUsed} />
             {view === "actions" ? (
               <ConnectorActions
@@ -75,19 +92,65 @@ export function ConnectorAccountDetails({
               />
             ) : (
               <>
+                {account.status === "connected" && (
+                  <DiscoveryHint
+                    stage={1}
+                    text="Review project access. Close this account and use the back button to return to your task."
+                  />
+                )}
                 <ConnectorAccess account={account} onChanged={onChanged} />
                 <SettingsValue title="Endpoint" value={`${account.transport} · ${account.url}`} />
                 {!!account.headerNames.length && (
                   <SettingsValue title="Secret headers" value={account.headerNames.join(", ")} />
                 )}
-                <Button title="Show actions" onPress={() => setView("actions")} />
+                <Button title="Show actions" disabled={resource.busy} onPress={() => setView("actions")} />
               </>
             )}
-            <ConnectorFeedback error={account.error} tools={account.status === "connected" ? tools : undefined} />
+            {!account.error && !tools?.account?.error && account.status === "connected" && tools && (
+              <ConnectorFeedback tools={tools} />
+            )}
           </>
         )}
       </ResourceState>
     </Sheet>
+  );
+}
+
+type TestProps = {
+  account: connectors.ConnectorAccount;
+  resource: ReturnType<typeof useSettingsAction>;
+  onTools: (tools: connectors.TestConnectorResponse | undefined) => void;
+};
+
+function ConnectorTest({ account, resource, onTools }: TestProps) {
+  const [testing, setTesting] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  function test() {
+    setProblem("");
+    setTesting(true);
+    onTools(undefined);
+    void resource
+      .run(
+        (api) => api.testConnector({ accountId: account.id }),
+        "",
+        () => setProblem(accountProblem("test")),
+      )
+      .then(onTools)
+      .finally(() => setTesting(false));
+  }
+
+  return (
+    <>
+      {!!problem && <Notice error>{problem}</Notice>}
+      <Button
+        title={testing ? "Testing…" : account.error && retryTest(account.error) ? "Test again" : "Test"}
+        variant="ghost"
+        busy={testing}
+        disabled={resource.busy || account.status === "disconnected" || account.status === "needs_reconnect"}
+        onPress={test}
+      />
+    </>
   );
 }
 
@@ -99,35 +162,18 @@ function ConnectorActions({
   onAccess,
   onTools,
   onClose,
-}: {
-  account: connectors.ConnectorAccount;
-  resource: ReturnType<typeof useSettingsAction>;
+}: TestProps & {
   onReconnect: () => void;
   onRename: () => void;
   onAccess: () => void;
-  onTools: (tools: connectors.TestConnectorResponse | undefined) => void;
   onClose: () => void;
 }) {
-  const [testing, setTesting] = useState(false);
-
-  function test() {
-    setTesting(true);
-    onTools(undefined);
-    void resource
-      .run((api) => api.testConnector({ accountId: account.id }))
-      .then(onTools)
-      .finally(() => setTesting(false));
-  }
+  const [problem, setProblem] = useState("");
 
   return (
     <SettingsGroup>
-      <Button
-        title={testing ? "Testing…" : "Test"}
-        variant="ghost"
-        busy={testing}
-        disabled={resource.busy || account.status === "disconnected" || account.status === "needs_reconnect"}
-        onPress={test}
-      />
+      {!!problem && <Notice error>{problem}</Notice>}
+      <ConnectorTest account={account} resource={resource} onTools={onTools} />
       <Button title="Reconnect" variant="ghost" disabled={resource.busy} onPress={onReconnect} />
       <Button title="Rename…" variant="ghost" disabled={resource.busy} onPress={onRename} />
       <Button title="Edit access" variant="ghost" disabled={resource.busy} onPress={onAccess} />
@@ -139,7 +185,14 @@ function ConnectorActions({
           confirmAction(
             "Disconnect account",
             "Computers sharing configuration lose access to this account. You can reconnect it later.",
-            () => void resource.run((api) => api.disconnectConnector({ accountId: account.id })),
+            () => {
+              setProblem("");
+              void resource.run(
+                (api) => api.disconnectConnector({ accountId: account.id }),
+                "",
+                () => setProblem(accountProblem("disconnect")),
+              );
+            },
           )
         }
       />
@@ -151,12 +204,18 @@ function ConnectorActions({
           confirmAction(
             "Delete account",
             "This removes the account from computers sharing configuration. Threads and bots lose access. A linked computer can restore it for 90 days.",
-            () =>
+            () => {
+              setProblem("");
               void resource
-                .run((api) => api.deleteConnectorAccount({ accountId: account.id }))
+                .run(
+                  (api) => api.deleteConnectorAccount({ accountId: account.id }),
+                  "",
+                  () => setProblem(accountProblem("delete")),
+                )
                 .then((result) => {
                   if (result) onClose();
-                }),
+                });
+            },
           )
         }
       />
@@ -192,39 +251,17 @@ function ConnectorRename({
   );
 }
 
-function ConnectorFeedback({
-  error,
-  tools,
-}: {
-  error?: connectors.ConnectorError;
-  tools?: connectors.TestConnectorResponse;
-}) {
+function ConnectorFeedback({ tools }: { tools: connectors.TestConnectorResponse }) {
   const [details, setDetails] = useState(false);
 
   return (
     <>
-      {error ? (
-        <>
-          <Notice error>{error.message}</Notice>
-          {!!error.detail && (
-            <Button title={details ? "Hide details" : "Show details"} onPress={() => setDetails(!details)} />
-          )}
-          {details && <SettingsValue title="Connection details" value={error.detail} />}
-        </>
-      ) : (
-        tools && (
-          <>
-            <Notice>
-              Connection verified · {tools.tools.length} {tools.tools.length === 1 ? "tool" : "tools"}
-            </Notice>
-            <Button title={details ? "Hide tools" : "Show tools"} onPress={() => setDetails(!details)} />
-            {details &&
-              tools.tools.map((tool) => (
-                <SettingsValue key={tool.name} title={tool.remoteName} value={tool.description} />
-              ))}
-          </>
-        )
-      )}
+      <Notice>
+        Connection verified · {tools.tools.length} {tools.tools.length === 1 ? "tool" : "tools"}
+      </Notice>
+      <Button title={details ? "Hide tools" : "Show tools"} onPress={() => setDetails(!details)} />
+      {details &&
+        tools.tools.map((tool) => <SettingsValue key={tool.name} title={tool.remoteName} value={tool.description} />)}
     </>
   );
 }

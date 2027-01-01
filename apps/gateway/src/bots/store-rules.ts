@@ -1,3 +1,11 @@
+import { automationKind, automationOption, currentAutomationGrant } from "./automation-approval.ts";
+import {
+  desktopTask,
+  desktopOption,
+  desktopIncludesFiles,
+  desktopRuleKey,
+  desktopRuleVersion,
+} from "./desktop-approval.ts";
 import { databaseNow } from "./storage.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -43,7 +51,7 @@ export function botRules(sql: SqlClient.SqlClient, core: BotCore) {
       const rows = yield* sql<RuleRow>`SELECT * FROM bot_approval_rules
       WHERE owner_user_id = ${user} AND bot_id = ${botId} AND revoked_at IS NULL ORDER BY created_at, id`;
 
-      return rows.map(ruleView);
+      return rows.filter((row) => row.kind !== "desktop" || row.tool_name.startsWith(desktopRuleVersion)).map(ruleView);
     });
 
   return {
@@ -55,20 +63,31 @@ export function botRules(sql: SqlClient.SqlClient, core: BotCore) {
             return yield* Effect.fail(new Invalid("Choose a valid bot and approval rule."));
           yield* core.owned(user, botId, true);
 
-          const changed =
-            yield* sql`UPDATE bot_approval_rules SET revoked_at = coalesce(revoked_at, ${databaseNow(sql)})
-        WHERE id = ${ruleId} AND bot_id = ${botId} AND owner_user_id = ${user} RETURNING id`;
+          const [removed] = yield* sql<
+            Pick<RuleRow, "id" | "bot_id" | "kind">
+          >`UPDATE bot_approval_rules SET revoked_at = coalesce(revoked_at, ${databaseNow(sql)})
+        WHERE id = ${ruleId} AND bot_id = ${botId} AND owner_user_id = ${user} RETURNING id, bot_id, kind`;
 
-          if (!changed.length) return yield* Effect.fail(new NotFound("approval rule not found"));
+          if (!removed) return yield* Effect.fail(new NotFound("approval rule not found"));
           yield* core.changed(botId);
+
+          return removed.kind === "desktop" ? { botId: removed.bot_id, ruleId: removed.id } : undefined;
         }),
       ),
     matchingRule: (user: string, botId: string, call: StoredCall, phrase: string) =>
       Effect.gen(function* () {
-        const options = ruleOptions(call.tool, call.arguments, phrase);
+        const kind = call.tool.source === "platform" ? automationKind(call.tool.name) : undefined;
+
+        const options = kind
+          ? [yield* automationOption(sql, user, botId, call, kind)]
+          : desktopTask(call) || (call.tool.source === "platform" && call.tool.name === "use_desktop")
+            ? [yield* desktopOption(sql, user, botId, call)]
+            : ruleOptions(call.tool, call.arguments, phrase);
+
         const bot = yield* core.owned(user, botId);
 
-        if (!options.length || bot.archived_at || bot.moved_to) return { options, matched: undefined };
+        if (!options.length || bot.archived_at || bot.moved_to || desktopIncludesFiles(call))
+          return { options, matched: undefined };
         const rules = yield* list(user, botId);
 
         return { options, matched: rules.find((r) => options.some((o) => matchesRule(r, o))) };
@@ -78,6 +97,12 @@ export function botRules(sql: SqlClient.SqlClient, core: BotCore) {
         const option = decodedRules(options).find((o) => o.id === optionId);
 
         if (!option) return yield* Effect.fail(new Invalid("Choose an allowed action shown on this request."));
+
+        if (option.kind === "browser" || option.kind === "device")
+          yield* currentAutomationGrant(sql, user, option.kind, option.targetId, option.automationRevision);
+
+        if (option.kind === "desktop" && (yield* desktopRuleKey(sql, user, option.targetId)) !== option.toolName)
+          return yield* Effect.fail(new Invalid("Desktop access changed. Request access again."));
         yield* sql`INSERT INTO bot_approval_rules(id, owner_user_id, bot_id, kind, target_id, tool_name, label, source)
         VALUES (${option.id}, ${user}, ${botId}, ${option.kind}, ${option.targetId}, ${option.toolName}, ${option.label}, 'approval_card')
         ON CONFLICT(bot_id, kind, target_id, tool_name) WHERE revoked_at IS NULL DO NOTHING`;

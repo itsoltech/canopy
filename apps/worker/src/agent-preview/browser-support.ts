@@ -1,5 +1,7 @@
+import { CLOSE_TAB_FAILED } from "@canopy/domain/agent-tool-settings";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
+import type { BrowserHandoff } from "../agent-tools/browser-handoff.ts";
 import type { AgentPreviewInput } from "@canopy/contracts";
 import type { JsonValue, PreviewRuntime } from "./runtime.ts";
 import { MAX_IMAGE_BYTES } from "./types.ts";
@@ -49,6 +51,22 @@ export const tabsMessage = z.object({
 });
 
 export const urlMessage = z.object({ url: z.string() });
+
+const openTabs = z.object({ tabs: z.array(z.object({ tabId: z.string() })) });
+
+export async function closeBrowserTab(runtime: PreviewRuntime, id: string): Promise<void> {
+  // The stream can lag behind a popup closing itself or another queued close.
+  // Never fall back to a positional index or the active tab.
+  try {
+    const { tabs } = openTabs.parse(await runtime.command(["tab", "list"]));
+
+    if (tabs.length < 2 || !tabs.some((tab) => tab.tabId === id)) return;
+    await runtime.command(["tab", "close", id]);
+  } catch {
+    throw new Error(CLOSE_TAB_FAILED);
+  }
+}
+
 export const errorMessage = z.object({ message: z.string() });
 export const MAX_STREAM_MESSAGE = Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 32 * 1024;
 
@@ -123,6 +141,7 @@ interface HeldInput {
 export interface BrowserLease {
   readonly port: number;
   readonly owned: boolean;
+  readonly exclusive: boolean;
   readonly held: Map<string, HeldInput>;
   users: number;
 }
@@ -148,17 +167,25 @@ async function changeSession<T>(session: string, run: () => Promise<T>): Promise
   }
 }
 
-export function acquireBrowserStream(runtime: PreviewRuntime): Promise<BrowserLease> {
+export function acquireBrowserStream(runtime: PreviewRuntime, handoff?: BrowserHandoff): Promise<BrowserLease> {
   return changeSession(runtime.scope.session, async () => {
     const existing = leases.get(runtime.scope.session);
 
     if (existing) {
+      if (handoff || existing.exclusive) throw new Error("A browser takeover requires a separate stream.");
       existing.users++;
 
       return existing;
     }
 
     let status = streamStatus.parse(await runtime.command(["stream", "status"]));
+
+    if (handoff && !status.connected)
+      throw new Error(
+        handoff.needsResetIfDisconnected()
+          ? "The browser disconnected. Choose Reset browser to start a new session in this thread."
+          : "Open a page in the thread browser before taking control.",
+      );
     let owned = false;
 
     if (!status.enabled) {
@@ -167,7 +194,7 @@ export function acquireBrowserStream(runtime: PreviewRuntime): Promise<BrowserLe
     }
 
     if (!status.port) throw new Error("Browser stream did not report its port");
-    const lease: BrowserLease = { port: status.port, owned, held: new Map(), users: 1 };
+    const lease: BrowserLease = { port: status.port, owned, exclusive: Boolean(handoff), held: new Map(), users: 1 };
     leases.set(runtime.scope.session, lease);
 
     return lease;

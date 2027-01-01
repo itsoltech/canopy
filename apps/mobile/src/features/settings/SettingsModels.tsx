@@ -6,12 +6,26 @@ import { ModelPickerSheet, EffortPickerSheet } from "../models/ModelPicker";
 import { modelSections, providerName, profileValue, type ModelSection, type ModelChoice } from "../models/catalog";
 import { ProviderIcon } from "../../ui/ProviderIcon";
 import { SelectField } from "../../ui/Picker";
+import { PickerAnchorContext, usePickerAnchor } from "../../ui/PickerPopover";
 import { ResourceState, useSettingsResource } from "./resource";
 import { SettingChoice, SettingsRowScope } from "./SettingsGroup";
 import { useColors, useTypography } from "../../ui/theme";
 import { useEffortLabel } from "./display";
 import { SettingsInput } from "./SettingsInput";
 import { ResetSetting } from "./ResetSetting";
+
+interface SettingsModelProps {
+  value: { provider: Provider; profileId: string; model: string; effort?: string };
+  onChange: (v: ModelChoice, effort: string) => void;
+  provider?: Provider;
+  workerId?: string;
+  effort?: boolean;
+  hideLabel?: boolean;
+  disabled?: boolean;
+  resetEffort?: () => void;
+  localWorkersOnly?: boolean;
+  allowProvider?: (provider: Provider) => boolean;
+}
 
 export function SettingsModel({
   value,
@@ -24,18 +38,7 @@ export function SettingsModel({
   resetEffort,
   localWorkersOnly = false,
   allowProvider,
-}: {
-  value: { provider: Provider; profileId: string; model: string; effort?: string };
-  onChange: (v: ModelChoice, effort: string) => void;
-  provider?: Provider;
-  workerId?: string;
-  effort?: boolean;
-  hideLabel?: boolean;
-  disabled?: boolean;
-  resetEffort?: () => void;
-  localWorkersOnly?: boolean;
-  allowProvider?: (provider: Provider) => boolean;
-}) {
+}: SettingsModelProps) {
   const { workers } = useOverview();
   const c = useColors();
   const type = useTypography();
@@ -46,6 +49,8 @@ export function SettingsModel({
   );
 
   const [picker, setPicker] = useState<"model" | "effort">();
+  const modelAnchor = usePickerAnchor();
+  const effortAnchor = usePickerAnchor();
 
   const available = workers.filter((worker) =>
     workerId ? worker.id === workerId : !localWorkersOnly || !worker.nodeId,
@@ -90,6 +95,8 @@ export function SettingsModel({
   return (
     <ResourceState resource={resource} gap={12}>
       <SelectField
+        ref={modelAnchor}
+        expanded={picker === "model"}
         label="Model"
         hideLabel={hideLabel}
         leading={group && <ProviderIcon provider={group.provider} agentId={group.agentId} />}
@@ -109,6 +116,8 @@ export function SettingsModel({
           )}
           <View style={{ flex: 1, minWidth: 0 }}>
             <SelectField
+              ref={effortAnchor}
+              expanded={picker === "effort"}
               label="Reasoning effort"
               value={effortLabel(value.effort || choice?.defaultEffort || "")}
               disabled={disabled || !choice?.efforts.length}
@@ -122,22 +131,26 @@ export function SettingsModel({
           {providerName(value.provider)} · {instance?.label || profileValue(value.profileId) || "Device login"}
         </Text>
       )}
-      <ModelPickerSheet
-        visible={picker === "model"}
-        onClose={() => setPicker(undefined)}
-        sections={[...sections.values()]}
-        value={choice?.key}
-        onSelect={(c) => onChange(c, c.efforts.includes("low") ? "low" : "")}
-      />
-      <EffortPickerSheet
-        visible={picker === "effort"}
-        onClose={() => setPicker(undefined)}
-        choice={choice}
-        value={value.effort ?? ""}
-        onSelect={(e) => {
-          if (choice) onChange(choice, e);
-        }}
-      />
+      <PickerAnchorContext value={modelAnchor}>
+        <ModelPickerSheet
+          visible={picker === "model"}
+          onClose={() => setPicker(undefined)}
+          sections={[...sections.values()]}
+          value={choice?.key}
+          onSelect={(c) => onChange(c, c.efforts.includes("low") ? "low" : "")}
+        />
+      </PickerAnchorContext>
+      <PickerAnchorContext value={effortAnchor}>
+        <EffortPickerSheet
+          visible={picker === "effort"}
+          onClose={() => setPicker(undefined)}
+          choice={choice}
+          value={value.effort ?? ""}
+          onSelect={(e) => {
+            if (choice) onChange(choice, e);
+          }}
+        />
+      </PickerAnchorContext>
     </ResourceState>
   );
 }

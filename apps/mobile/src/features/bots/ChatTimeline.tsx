@@ -1,101 +1,22 @@
 import { FinishFinding } from "../bot-rooms/FinishFinding";
 import { Button } from "../../ui/components";
 import { useColors, useTypography } from "../../ui/theme";
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo } from "react";
 import { Text, View } from "react-native";
 import type { bots, ui } from "@canopy/contracts";
 import {
-  ChatEventGroups,
-  visibleChatRows,
-  botEntries,
-  botParticipant,
-  entryId,
-  layoutChat,
+  privateQuestionReply,
   type ChatRow,
   type ChatMessageView,
   type ParticipantView,
 } from "@canopy/domain/bot-chat";
-import { streamingText } from "@canopy/ui/streaming";
+import { MessageSwipe } from "../../ui/MessageSwipe";
+import { useClock } from "../settings/display";
+import { AnsweredQuestion, AnswerBubble, QuestionContinuation } from "./ChatAnswer";
 import { ApprovalCard } from "./ApprovalCard";
 import type { SetMessageReaction } from "./ChatMessageActions";
 import { ChatBubble } from "./ChatBubble";
 import { ChatDateLine, ChatErrorLine, ChatEventLine, ExchangeLine } from "./ChatRows";
-
-const ME: ParticipantView = { id: "me", kind: "user", name: "You" };
-
-/**
- * A bot chat's rows, laid out like the web (web: ChatTimeline, shared `layoutChat`): date lines, runs of bubbles,
- * bot ⇄ bot markers, events, failures and cards in time order. `approvals`: the cards shown (pending, or expired
- * while open). `known`: your other bots, for names and avatars in exchange lines.
- */
-export function useChatRows(
-  conversation: bots.BotConversation | undefined,
-  approvals: readonly bots.BotApproval[],
-  known: readonly bots.Bot[],
-) {
-  const [groups] = useState(() => new ChatEventGroups());
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
-
-  const bot = conversation?.bot;
-
-  const entries = useMemo(() => {
-    if (!conversation) return [];
-    const visible = streamingText(conversation.streamingText, true);
-
-    return botEntries({ ...conversation, approvals: [...approvals], streamingText: visible.trim() ? visible : "" });
-  }, [conversation, approvals]);
-
-  const latestMessage = useMemo(
-    () =>
-      entries.findLast((entry) => entry.kind === "message" || (entry.kind === "event" && entry.event.changes?.length)),
-    [entries],
-  );
-
-  const participants = useMemo(() => {
-    const directory = new Map<string, ParticipantView>([
-      [ME.id, ME],
-      ...known.map((b) => [b.id, botParticipant(b)] as const),
-    ]);
-
-    if (bot) directory.set(bot.id, botParticipant(bot));
-
-    return directory;
-  }, [known, bot]);
-
-  const grouped = useMemo(() => {
-    if (!bot) return [];
-
-    return groups.layout(
-      layoutChat({
-        entries,
-        participants,
-        me: ME.id,
-        kind: "direct",
-      }),
-    );
-  }, [bot, entries, participants, groups]);
-
-  const latestFirst = useMemo(() => visibleChatRows(grouped, open).reverse(), [grouped, open]);
-
-  const toggle = useCallback((id: string) => {
-    setOpen((previous) => {
-      const next = new Set(previous);
-
-      if (!next.delete(id)) next.add(id);
-
-      return next;
-    });
-  }, []);
-
-  return {
-    latestFirst,
-    open,
-    toggle,
-    participants,
-    last: entries.at(-1),
-    messageEvent: latestMessage && entryId(latestMessage),
-  };
-}
 
 interface ChatRowViewProps {
   row: ChatRow;
@@ -105,6 +26,10 @@ interface ChatRowViewProps {
   findings?: ui.BotFinishFinding[];
   onJump?: (id: string) => void;
   swipeMessages?: boolean;
+  linked?: boolean;
+  highlighted?: boolean;
+  answer?: { questionId: string; text: string } | undefined;
+  fileLabels?: ReadonlyMap<ui.Attachment, string> | undefined;
   gutter?: boolean;
   readOnly?: boolean;
   onAnswer?: (request: bots.AnswerBotApprovalRequest) => Promise<bots.AnswerBotApprovalResponse>;
@@ -132,6 +57,22 @@ function sameList<T>(a: readonly T[] | undefined, b: readonly T[] | undefined): 
   return true;
 }
 
+function samePublication(a: ChatMessageView["publication"], b: ChatMessageView["publication"]): boolean {
+  if (a === b) return true;
+
+  if (!a || !b) return false;
+
+  return (
+    a.first === b.first &&
+    a.last === b.last &&
+    a.provider === b.provider &&
+    a.accountName === b.accountName &&
+    a.preview === b.preview &&
+    a.rule?.id === b.rule?.id &&
+    a.rule?.label === b.rule?.label
+  );
+}
+
 function sameChatMessage(a: ChatMessageView, b: ChatMessageView): boolean {
   if (a === b) return true;
 
@@ -142,6 +83,7 @@ function sameChatMessage(a: ChatMessageView, b: ChatMessageView): boolean {
     a.delivery === b.delivery &&
     a.messengerLabel === b.messengerLabel &&
     a.messengerDirection === b.messengerDirection &&
+    samePublication(a.publication, b.publication) &&
     a.at?.getTime() === b.at?.getTime() &&
     a.replyTo?.senderId === b.replyTo?.senderId &&
     a.replyTo?.excerpt === b.replyTo?.excerpt &&
@@ -158,6 +100,11 @@ function sameChatRow(a: ChatRowViewProps, b: ChatRowViewProps): boolean {
     a.firstRow !== b.firstRow ||
     a.swipeMessages !== b.swipeMessages ||
     a.gutter !== b.gutter ||
+    a.linked !== b.linked ||
+    a.highlighted !== b.highlighted ||
+    a.answer !== b.answer ||
+    (a.row.kind === "message" &&
+      a.row.message.attachments?.some((file) => a.fileLabels?.get(file) !== b.fileLabels?.get(file))) ||
     a.readOnly !== b.readOnly ||
     a.onAnswer !== b.onAnswer ||
     a.onReply !== b.onReply ||
@@ -174,7 +121,8 @@ function sameChatRow(a: ChatRowViewProps, b: ChatRowViewProps): boolean {
 
   if (left.kind !== right.kind || left.id !== right.id) return false;
 
-  if (left.kind === "date" && right.kind === "date") return left.at.getTime() === right.at.getTime();
+  if (left.kind === "date" && right.kind === "date")
+    return left.at.getTime() === right.at.getTime() && left.afterPause === right.afterPause;
 
   if (left.kind === "unread") return true;
 
@@ -197,7 +145,39 @@ function sameChatRow(a: ChatRowViewProps, b: ChatRowViewProps): boolean {
   return false;
 }
 
-/** One laid-out row; spacing follows the web's (`pt-3` before a run or card, `pt-0.5` inside a run, dates `pt-6`). */
+function EventRow({
+  row,
+  answer,
+  onJump,
+  direct,
+}: {
+  row: Extract<ChatRow, { kind: "event" }>;
+  answer: ChatRowViewProps["answer"];
+  onJump: ChatRowViewProps["onJump"];
+  direct: boolean;
+}) {
+  const clock = useClock();
+
+  if (answer && onJump)
+    return (
+      <View style={{ paddingTop: 12 }}>
+        <MessageSwipe time={clock.time(row.event.at)}>
+          <AnswerBubble answer={answer} onJump={onJump} />
+        </MessageSwipe>
+      </View>
+    );
+  const continuation = direct && privateQuestionReply(row.event);
+
+  if (continuation) return <QuestionContinuation {...continuation} />;
+
+  return (
+    <View style={{ paddingVertical: 8 }}>
+      <ChatEventLine event={row.event} />
+    </View>
+  );
+}
+
+/** Adjacent publications share one outline across virtual cells. Ordinary bubbles keep a gap within a run. */
 export const ChatRowView = memo(function ChatRowView({
   row,
   approvals,
@@ -206,6 +186,10 @@ export const ChatRowView = memo(function ChatRowView({
   findings,
   onJump,
   swipeMessages = false,
+  linked = false,
+  highlighted = false,
+  answer,
+  fileLabels,
   gutter = false,
   readOnly = false,
   onAnswer,
@@ -214,22 +198,27 @@ export const ChatRowView = memo(function ChatRowView({
 }: ChatRowViewProps) {
   const c = useColors();
   const t = useTypography();
+  const clock = useClock();
 
   switch (row.kind) {
     case "date":
       return (
         <View style={{ paddingTop: firstRow ? 0 : 24, paddingBottom: 8 }}>
-          <ChatDateLine at={row.at} />
+          {swipeMessages ? (
+            <Text style={[t.meta, { color: c.muted, textAlign: "center" }]}>
+              {row.afterPause ? clock.time(row.at) : clock.day(row.at)}
+            </Text>
+          ) : (
+            <ChatDateLine at={row.at} />
+          )}
         </View>
       );
     case "unread":
       return null;
-    case "event":
-      return (
-        <View style={{ paddingVertical: 8 }}>
-          <ChatEventLine event={row.event} />
-        </View>
-      );
+    case "event": {
+      return <EventRow row={row} answer={answer} onJump={onJump} direct={swipeMessages} />;
+    }
+
     case "exchanges":
       return (
         // Exchange and failure lines start past the avatar gutter (web: pl-9), also in a 1:1 chat.
@@ -245,6 +234,12 @@ export const ChatRowView = memo(function ChatRowView({
       );
     case "question":
     case "approval": {
+      if (swipeMessages && row.kind === "question" && row.question.answer?.text && !row.question.answer.skipped)
+        return (
+          <View style={{ paddingTop: 12 }}>
+            <AnsweredQuestion question={row.question} linked={linked} highlighted={highlighted} />
+          </View>
+        );
       const approval = approvals.find((a) => a.id === row.id);
 
       return approval ? (
@@ -256,9 +251,10 @@ export const ChatRowView = memo(function ChatRowView({
 
     default: {
       const correction = findings?.find((f) => f.correctionEntryId === row.message.id);
+      const paddingTop = row.message.publication ? (row.first && !firstRow ? 24 : 0) : row.first ? 12 : 2;
 
       return (
-        <View style={{ paddingTop: row.first ? 12 : 2 }}>
+        <View style={{ paddingTop }}>
           {correction && (
             <View style={{ gap: 4 }}>
               <Text style={[t.small, { color: c.muted }]}>Correction</Text>
@@ -275,6 +271,7 @@ export const ChatRowView = memo(function ChatRowView({
           <ChatBubble
             message={row.message}
             swipe={swipeMessages}
+            fileLabels={fileLabels}
             sender={row.sender}
             side={row.side}
             mine={row.mine}

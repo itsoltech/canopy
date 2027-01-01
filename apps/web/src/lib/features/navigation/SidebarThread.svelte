@@ -19,6 +19,7 @@
   import SidebarThreadBranch from "./SidebarThreadBranch.svelte";
   import SidebarThreadPullRequests from "./SidebarThreadPullRequests.svelte";
   import SwapText from "#lib/shared/ui/SwapText.svelte";
+  import ThreadOrigin from "#lib/features/threads/components/ThreadOrigin.svelte";
   import ScheduleOrigin from "#lib/features/schedules/ScheduleOrigin.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { awayReason } from "#lib/features/computers/computers.ts";
@@ -29,10 +30,10 @@
   import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
 
   /**
-   * One thread in the inbox: project and status, title, then where it runs (computer, place, branch),
+   * One thread in the inbox: project and status, title, then where it runs (branch, computer, place),
    * its marks (task list progress, goal, side threads, started by an agent, linked pull requests) and provider.
    * Project headings supply project identity. Worktree headings also supply the directory and branch;
-   * local-only worktree cards keep the title, status, marks and provider on one line.
+   * local-only worktree cards keep the title, status and provider together, with marks below.
    * `sides` = number of side threads under it.
    * What it does leads the row (ThreadActivityMark in the avatar's place, background tasks with their count);
    * working rows keep their text contrast, finished unseen ones and those that need you stand out. Hover,
@@ -84,17 +85,25 @@
   const inlineProvider = $derived(groupedWorktree && !showWorker);
   const draft = threadDraftPresence(() => thread.id);
 
+  const tasks = $derived(unfinishedThreadTasks(thread));
+  const tasksByTitle = $derived(Boolean(branch && !groupedProject && tasks));
+  const compactWorker = $derived(Boolean(branch && showWorker));
+
+  const locationLabel = $derived(
+    [showWorker ? (worker?.name ?? "Unknown worker") : "", place].filter(Boolean).join(" · "),
+  );
+
   const hasMarks = $derived(
-    draft.current ||
-      Boolean(
-        thread.goalStatus ||
-        unfinishedThreadTasks(thread) ||
-        thread.scheduleId ||
-        thread.spawnedByAgent ||
-        thread.pullRequestCount ||
-        thread.newestPullRequest ||
-        sides,
-      ),
+    Boolean(
+      thread.goalStatus ||
+      (!tasksByTitle && tasks) ||
+      thread.scheduleId ||
+      thread.startedByThreadId ||
+      thread.spawnedByAgent ||
+      thread.pullRequestCount ||
+      thread.newestPullRequest ||
+      sides,
+    ),
   );
 
   const acpAgent = $derived(threadAcpAgent(thread, worker));
@@ -125,10 +134,10 @@
 {/snippet}
 
 {#snippet marks()}
-  {#if groupedProject && (!inlineProvider || draft.current)}<DraftMarker threadId={thread.id} />{/if}
-  <ThreadTasksMark {thread} />
+  {#if !tasksByTitle}<ThreadTasksMark {thread} />{/if}
   <ThreadGoalMark {thread} />
   <ScheduleOrigin {thread} compact />
+  {#if thread.startedByThreadId}<ThreadOrigin sourceId={thread.startedByThreadId} compact />{/if}
   {#if sides > 0}<span class="flex items-center gap-0.5" title="{sides} side {sides === 1 ? 'thread' : 'threads'}"
       ><Icon name="arrows-right-left" class="size-3.5" />{sides}</span
     >{/if}
@@ -218,34 +227,61 @@
             : `${formatCount(subagentsNeedingInput.length)} subagents need input`
           : undefined}
       />
-      {#if inlineProvider && hasMarks}<span
-          class="flex shrink-0 items-center gap-1.5 text-sm text-zinc-500 sm:text-xs dark:text-zinc-400"
-          >{@render marks()}</span
-        >{/if}
       {#if inlineProvider}{@render providerMark()}{/if}
     </span>
     {#if !groupedProject}<div
         class="flex min-w-0 items-center gap-1 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400"
       >
         {@render title()}
-        <DraftMarker threadId={thread.id} />
+        {#if tasksByTitle}<ThreadTasksMark {thread} />{/if}
+        {#if !tasksByTitle || draft.current}<DraftMarker threadId={thread.id} />{/if}
       </div>{/if}
-    {#if !inlineProvider}
-      <span class="flex min-w-0 items-center gap-2 text-sm/5 text-zinc-500 sm:text-xs/4.5 dark:text-zinc-400">
-        {#if showWorker}<Icon
-            name="computer-desktop"
-            class="size-3.5 {worker?.online ? 'fill-zinc-400 dark:fill-zinc-500' : 'fill-zinc-300 dark:fill-zinc-700'}"
-          />{/if}
-        {#if showWorker || place}<span class={["min-w-0 truncate", branch ? "max-w-2/5" : "flex-1"]}
-            >{#if showWorker}{worker?.name ?? "Unknown worker"}{#if place}<span class="text-zinc-400 dark:text-zinc-600"
-                  >{" · "}</span
-                >{/if}{/if}{place}</span
-          >{/if}
-        {#if branch}<SidebarThreadBranch {branch} label={row.branchLabel} class="flex-1" />{/if}
-        <span class="ml-auto flex shrink-0 items-center gap-2">
-          {@render marks()}
-          {@render providerMark()}
+    {#if !inlineProvider || hasMarks || draft.current}
+      <span class="flex min-w-0 items-start gap-2 text-sm/5 text-zinc-500 sm:text-xs/4.5 dark:text-zinc-400">
+        <span
+          class={["flex min-w-0 flex-1 items-center gap-y-0.5", groupedProject ? "flex-wrap gap-x-2" : "gap-x-1.5"]}
+        >
+          <!-- Size the branch first. The worker label uses only the space remaining beside it. -->
+          {#if locationLabel || branch}
+            <span
+              class={[
+                "flex min-w-0 items-center gap-1",
+                groupedProject ? compactWorker && "flex-auto" : "@container/checkout flex-1",
+              ]}
+            >
+              {#if branch}<SidebarThreadBranch {branch} label={row.branchLabel} />{/if}
+              {#if locationLabel}
+                <span
+                  class={[
+                    "flex items-center gap-1",
+                    compactWorker ? "@container/worker min-w-3.5 flex-1" : "min-w-0",
+                    branch && !showWorker && "max-w-2/5",
+                  ]}
+                  title={locationLabel}
+                >
+                  {#if showWorker}<Icon
+                      name="computer-desktop"
+                      class="size-3.5 {worker?.online
+                        ? 'fill-zinc-400 dark:fill-zinc-500'
+                        : 'fill-zinc-300 dark:fill-zinc-700'}"
+                    />{/if}
+                  <span class={["truncate", compactWorker && "@max-[3.5rem]/worker:sr-only"]}>{locationLabel}</span>
+                </span>
+              {/if}
+            </span>
+          {/if}
+          {#if hasMarks}
+            <span
+              class={groupedProject
+                ? "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"
+                : "ml-auto flex shrink-0 items-center gap-2"}
+            >
+              {@render marks()}
+            </span>
+          {/if}
+          {#if groupedProject && draft.current}<DraftMarker threadId={thread.id} />{/if}
         </span>
+        {#if !inlineProvider}<span class="flex h-5 items-center sm:h-4.5">{@render providerMark()}</span>{/if}
       </span>
     {/if}
   </SidebarThreadLink>

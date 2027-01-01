@@ -90,6 +90,11 @@
       {file}
       attachment={stored}
       anchor={selected.anchor}
+      onretry={file && draft?.canRetry(file) && editor?.root?.isContentEditable
+        ? () => {
+            if (editor?.root?.isContentEditable && selected) draft?.retry(selected.key);
+          }
+        : undefined}
       onremove={file
         ? () => editor?.removeChips((m) => m.kind === MentionKind.ATTACHMENT && m.name === selected?.key)
         : undefined}

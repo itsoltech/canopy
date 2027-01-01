@@ -7,6 +7,7 @@ import { Effect, ManagedRuntime, Result } from "effect";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { configureWorkloadMemory } from "@canopy/process-governor";
 import { WorkerState } from "@canopy/contracts";
+import { WORKER_COLD_START } from "@canopy/domain/release/protocol";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { workerCapabilities } from "./capabilities.ts";
 import { defaultConfigPath, defaultDataDir, loadLocalConfig } from "@canopy/domain/worker-local-config";
@@ -16,6 +17,7 @@ import { journalHello, openGatewayLink, type GatewayLink } from "./gateway-link/
 import { Journal } from "./journal/index.ts";
 import { workerServiceInvocation } from "./runtime/service-invocation.ts";
 import { serveLink, WorkerHost } from "./runtime/index.ts";
+import type { WorkerStop } from "./runtime/update-shutdown.ts";
 import { workerCommand, workerServiceSnippet } from "./worker-command.ts";
 import { enrollFromCli } from "./enrollment-cli.ts";
 import { desktopDrain, desktopStatus } from "./desktop-status.ts";
@@ -63,12 +65,13 @@ try {
       config: { type: "string" },
       "data-dir": { type: "string" },
       force: { type: "boolean" },
+      "fixed-route": { type: "boolean" },
       help: { type: "boolean" },
     },
   }).values;
 } catch {
   console.error(
-    "Usage: canopy-worker enroll --gateway URL [--fingerprint SHA256] [--config PATH] [--data-dir DIR] [--force]\n       canopy-worker [--config PATH]\n       canopy-worker service [--config PATH]",
+    "Usage: canopy-worker enroll --gateway URL [--fingerprint SHA256] [--fixed-route] [--config PATH] [--data-dir DIR] [--force]\n       canopy-worker [--config PATH]\n       canopy-worker service [--config PATH]",
   );
   process.exit(64);
 }
@@ -80,7 +83,7 @@ const self = workerCommand().length === 1 ? process.execPath : "bun apps/worker/
 
 if (cli.help) {
   console.info(
-    `Canopy worker ${CANOPY_VERSION}\nEnroll: ${self} enroll --gateway URL [--fingerprint SHA256] [--config PATH] [--data-dir DIR] [--force]\nEnter the enrollment token at the prompt or supply it on stdin.\nStart: ${self} [--config PATH]\nService: ${self} service [--config PATH]\nVersion: ${self} --version`,
+    `Canopy worker ${CANOPY_VERSION}\nEnroll: ${self} enroll --gateway URL [--fingerprint SHA256] [--fixed-route] [--config PATH] [--data-dir DIR] [--force]\nEnter the enrollment token at the prompt or supply it on stdin.\nStart: ${self} [--config PATH]\nService: ${self} service [--config PATH]\nInspect scratch folders: ${self} scratch --data-dir ABSOLUTE_PATH\nRender a Remotion preview: ${self} creative-preview --help\nVersion: ${self} --version`,
   );
   process.exit(0);
 }
@@ -99,6 +102,7 @@ if (command === "enroll") {
         ...(cli.fingerprint && { fingerprint: cli.fingerprint }),
         ...(cli["data-dir"] && { dataDir: cli["data-dir"] }),
         ...(cli.force && { force: true }),
+        ...(cli["fixed-route"] && { fixedRoute: true }),
       },
       self,
     ),
@@ -184,6 +188,7 @@ const localWorker = Bun.env["CANOPY_LOCAL_WORKER"] === "1";
 const host = new WorkerHost({
   runtime,
   dataDir,
+  configPath: resolve(configPath),
   clientVersion: WORKER_VERSION,
   worktreeRoots,
   log: (m) => console.info(m),
@@ -248,7 +253,8 @@ let currentLink: GatewayLink | undefined;
 let gracefulStop: Promise<void> | undefined;
 let restartExitCode: number | undefined;
 
-function stopWorker(updating = false, gracefulBackground = false): Promise<void> {
+function stopWorker(mode: WorkerStop = "shutdown"): Promise<void> {
+  const updating = mode !== "shutdown";
   stopping.abort();
   desktopStatus("offline");
 
@@ -261,7 +267,7 @@ function stopWorker(updating = false, gracefulBackground = false): Promise<void>
 
     try {
       // An update's task completions replay on the replacement worker's link.
-      tasks = await host.shutdown(updating, gracefulBackground, updating ? () => currentLink?.close() : undefined);
+      tasks = await host.shutdown(mode, updating ? () => currentLink?.close() : undefined);
     } catch (cause) {
       console.warn(`shutdown: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
@@ -286,6 +292,11 @@ function stopWorker(updating = false, gracefulBackground = false): Promise<void>
 
 desktopDrain({
   idle: () => host.updateIdle(),
+  install: () => {
+    if (stopping.signal.aborted) return;
+    host.setUpdateDraining(true);
+    void stopWorker("desktop-update");
+  },
   online: () => !!currentLink,
   drain: (value) => {
     host.setUpdateDraining(value);
@@ -306,7 +317,7 @@ const updates = new WorkerUpdates({
   signal: stopping.signal,
   activeWork: () => host.updateWork(),
   drain: (value) => {
-    host.setUpdateDraining(value, true);
+    host.setUpdateDraining(value);
 
     if (value)
       currentLink?.send({
@@ -320,7 +331,11 @@ const updates = new WorkerUpdates({
   restart: (exitCode = UPDATE_RESTART_EXIT_CODE, gracefulBackground = false) => {
     restartExitCode = exitCode;
 
-    return gracefulStop ?? stopWorker(exitCode === UPDATE_RESTART_EXIT_CODE, gracefulBackground);
+    if (gracefulStop) return gracefulStop;
+
+    if (exitCode !== UPDATE_RESTART_EXIT_CODE) return stopWorker();
+
+    return stopWorker(gracefulBackground ? "binary-update" : "forced-update");
   },
 });
 
@@ -356,6 +371,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 // Reconnect loop: exponential backoff with jitter, 1 s -> 60 s (docs/protocol.md).
 // A Drain from the gateway replaces the backoff with the delay it asks for.
 let backoffMs = 1_000;
+let coldStart = true;
 
 while (!stopping.signal.aborted) {
   workerDiagnostics.record(110, 1);
@@ -376,21 +392,28 @@ while (!stopping.signal.aborted) {
         networkRouteStatus: networkRoute.status(),
         host: { hostname: hostname(), os: process.platform, arch: process.arch, workerVersion: WORKER_VERSION },
         state: host.updateDraining ? WorkerState.DRAINING : WorkerState.ACTIVE,
-        capabilities: workerCapabilities({
-          localWorker,
-          fullAccess: local.full_access !== false,
-        }),
+        capabilities: [
+          ...workerCapabilities({
+            localWorker,
+            fixedRoute: !!local.fixed_route,
+            fullAccess: local.full_access !== false,
+          }),
+          ...(coldStart ? [WORKER_COLD_START] : []),
+        ],
         worktreesRoot: host.worktreesRoot,
         attachmentsRoot: host.attachmentsRoot,
         scratchRoot: join(dataDir, "scratch"),
         homeDirectory: homedir(),
         environmentKind: installKind() === "desktop" ? "desktop" : "server",
         runningTurns: host.runningTurns(),
+        activeWatchdogIds: host.activeWatchdogIds(),
         memoryPressure: host.memoryPressure,
         configVersion: host.config?.version ?? 0n,
         ...(await runtime.runPromise(journalHello())),
       },
     });
+
+    coldStart = false;
 
     if (startup) await startup.confirm(stopping.signal);
 

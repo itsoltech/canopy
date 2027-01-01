@@ -32,6 +32,14 @@ export type MobilePushOptions = PushRelayOptions & { secretsKey: Buffer };
 
 type ActiveRelay = DismissalRelay;
 
+const destination = {
+  turn: "threadId",
+  interaction: "threadId",
+  message: "botId",
+  approval: "botId",
+  autoresearch: "autoresearchId",
+} as const;
+
 export class MobilePush {
   #timer: ReturnType<typeof setInterval> | undefined;
   #running: Promise<void> | undefined;
@@ -194,7 +202,7 @@ export class MobilePush {
 
     return create(ui.ResolveMobilePushResponseSchema, {
       destination: {
-        case: job.event_kind === "turn" || job.event_kind === "interaction" ? "threadId" : "botId",
+        case: destination[job.event_kind],
         value: job.destination_id,
       },
     });

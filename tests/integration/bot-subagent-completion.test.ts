@@ -284,6 +284,21 @@ describe.each(botTestDatabases)("bot reports after side-thread input on %s", (da
         delivery: ui.MessageDelivery.STEER,
       });
       await waitForSteers(parent.turnId, 2);
+      const current = await suite.gw.api.getThread({ threadId: parent.threadId });
+      expect(current.thread).toMatchObject({ startedAutomatically: true, startedByBotId: bot.id });
+
+      // Threads created before the marker still have the original bot delegation.
+      await query(
+        database === "sqlite"
+          ? "UPDATE threads SET settings=json_remove(settings,'$.startedAutomatically') WHERE id=$1"
+          : "UPDATE threads SET settings=settings-'startedAutomatically' WHERE id=$1",
+        [parent.threadId],
+      );
+      const { threads } = await suite.gw.api.listThreads({ projectId: suite.projectId });
+      expect(threads.find((thread) => thread.id === parent.threadId)).toMatchObject({
+        startedAutomatically: true,
+        startedByBotId: bot.id,
+      });
       worker.finish(parent.threadId, parent.turnId, result);
       await expectWatchDelivered(parent.turnId);
 
@@ -532,6 +547,11 @@ describe.each(botTestDatabases)("bot reports after side-thread input on %s", (da
           await send(bot.id, request);
           threadId = initial.threadId;
           turnId = await running(threadId);
+          const listed = await suite.current.listThreads(suite.projectId);
+          expect(listed.find((thread) => thread.id === threadId)).toMatchObject({
+            startedAutomatically: false,
+            startedByBotId: "",
+          });
 
           const delegated = await eventually(
             () => read(bot.id),

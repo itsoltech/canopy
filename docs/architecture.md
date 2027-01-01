@@ -2,23 +2,28 @@
 
 ## Status
 
-Stan kodu źródłowego na 2026-12-07. Dokument opisuje zaimplementowane zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem do beta i stable ([release.md](release.md)), a zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
+Stan kodu źródłowego na 2027-01-01. Dostępność funkcji w kanałach nightly, beta i stable zależy od [wydania](release.md). Zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
 
+- **[Creative](creative.md) (2026-12-28).** Polecenie w powłoce workera renderuje projekt Remotion i zapisuje wersje obok siebie. Web, Desktop i aplikacja Expo na iOS i Androida czytają pliki przez istniejący transport wątku. Agent może wskazać fragment przez `show_timeline`. Gateway przechowuje żądanie, a pliki pozostają w katalogu projektu.
+
+- **[Autoresearch](autoresearch.md) (2026-12-26).** Web, Desktop i aplikacje na iOS i Androida obsługują rozmowę o planie, edycję, walidację i osobne uruchomienie. Gateway prowadzi badania w wątkach Canopy i zapisuje szablony, próby, cache oraz limity. Oddzielny wątek recenzuje hipotezy oparte na źródłach. Gateway może dobrać drugiego agenta, rozdzielić [pomiary](autoresearch.md#badanie-rozproszone) na maksymalnie osiem workerów i zamówić maszyny z puli. Workery mierzą propozycje na ustalonym commicie. Zmiany kodu wymagają kontenera. Gateway przekazuje porcje danych między workerami i przechowuje metadane wersji. Pliki pozostają na workerach. Gotowe scenariusze v2 może prowadzić program zainstalowany na workerze. Klienci pobierają zmiany i grupują gałęzie dużych badań. Lista wątków ma osobny filtr badań. Gateway archiwizuje wątki wykonawcze i [usuwa badania](autoresearch.md#usuwanie-badania) na żądanie właściciela. Trwałe kolejki sprzątania działają także po restarcie.
+- **[Workery na żądanie](worker-pools.md) (2026-12-27).** Gateway w Desktopie i na serwerze ma wbudowane sterowniki dla wszystkich ośmiu środowisk z kreatora. [EC2 i Hetzner](worker-pool-cloud.md) domyślnie korzystają z automatycznej instalacji na Ubuntu oraz tunelu SSH do wydzielonego API workerów. W [Boat](worker-pool-drivers.md#boat) gateway może przygotować i zatrzymać prywatną maszynę wzorcową, a następnie tworzyć kopie przez `fork`. Gateway zarządza kolejką, kosztami i cyklem życia środowisk. Przy zleceniach botów i agentów sprawdza uprawnienia puli, dozwolone gałęzie i budżet zadania. Pule zapisane przez właściciela w kreatorze na komputerze lub [sparowanym telefonie](mobile.md#zarządzanie-pulami-na-telefonie) korzystają z SQLite i zaszyfrowanych poświadczeń. Dla [Dockera](worker-pool-drivers.md#docker) gateway obsługuje własny kontekst CLI, przekazuje operacje stałemu workerowi albo korzysta z SSH lub obustronnego TLS. Nowe przydziały zachowują identyfikator silnika w postaci skrótu. Dostępny jest też katalog szablonów operatora. Stały worker przygotowuje migawkę workspace’u lub gateway pobiera wybraną gałąź przez SSH z użyciem osobnego klucza projektu. Po pracy gateway może przenieść wątki i zmiany na pierwotnego workera.
 - **Baza danych (2026-12-03).** Gateway wykonuje wybrane kosztowne odczyty pliku WAL w osobnym wątku Bun. Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop domyślnie używają SQLite od wydania `0.13.0-nightly.11`. [Stan migracji i weryfikacji](migracja-sqlite.md)
-- **Komponenty (2026-11-18).** Działają gateway, workery, web BFF, Canopy Desktop (tryb lokalny i zdalny, sesja dostępu do BFF, połączone komputery) oraz aplikacja mobilna z ręcznym Preview Browser/Desktop/Device. Wątek ma interaktywny i automatyczny mini podgląd automatyzacji.
-- **Nawigacja web/desktop (2026-12-07, gałąź rozwojowa).** Szyna nawigacji ma sześć widoków: Threads, Bots, Connectors, Issues, Pull requests i Projects. Projects i Connectors (z GitHub i MCP server) wyszły z Settings; iOS i Android zachowują Projects, Connectors i GitHub w Settings. Widoki Pull requests i Issues pokazują listy z lokalnego gatewaya i maksymalnie czterech dostępnych połączonych komputerów obsługujących daną listę. [Nawigacja web/desktop](#nawigacja-webdesktop)
-- **Odczyt w BFF.** BFF materializuje stan odczytu ze wspólnego gRPC overview i współdzieli go między oknami. Dogrzewanie historii odbywa się w BFF. Ustawienia Appearance są preferencjami klienta. [Współdzielone odczyty](ui-api.md#współdzielone-odczyty)
+- **Komponenty (2026-12-20).** Działają gateway, workery, web BFF, Canopy Desktop (tryb lokalny i zdalny, sesja dostępu do BFF, połączone komputery) oraz aplikacja mobilna. Na wszystkich platformach wątek ma interaktywny Preview Browser/Desktop/Device. Automatyczny mini podgląd wznawia się po powrocie do wątku lub prywatnej rozmowy z botem. [Obraz w wątkach i zleceniach botów](protocol.md#interaktywny-podgląd-wątku) ma własny strumień do klienta. Worker, połączone gatewaye, BFF i aplikacje mobilne wydzielają na podgląd osobne sesje sieciowe.
+- **Nawigacja web/desktop (2026-12-26, kod źródłowy).** Szyna może wyświetlać nazwy widoków. Przycisk do ich pokazywania i ukrywania jest opcjonalny. Gdy skrót [Today](threads.md#przegląd-dnia) jest widoczny, zajmuje pierwsze miejsce w szynie i szufladzie, nad Threads. Listę zamyka [Explore Canopy](onboarding.md) z przykładami, pomocą i prowadzeniem przez pierwsze zadanie. Na iOS i Androidzie [Automations](mobile.md#automations) otwiera się przez **Tools → Open automations**. Projects, Connectors, GitHub i Agent environment pozostały w Settings. Widoki Pull requests i Issues pokazują listy z lokalnego gatewaya i maksymalnie czterech dostępnych połączonych komputerów obsługujących daną listę. [Nawigacja web/desktop](#nawigacja-webdesktop)
+- **Odczyt w BFF.** BFF materializuje stan odczytu ze wspólnego gRPC overview i współdzieli go między oknami. Dogrzewanie historii odbywa się w BFF. Ustawienia wyglądu są lokalne. Przełącznik [Tips and examples](onboarding.md#wskazówki-i-przykłady) w Appearance korzysta z ustawień konta w gatewayu. [Współdzielone odczyty](ui-api.md#współdzielone-odczyty)
 - **Pluginy (2026-12-02).** Web i Desktop obsługują lokalne pluginy, które rozszerzają widoki interfejsu przez publiczne, wersjonowane API. Zatwierdzony kod działa w interpreterze JS w dedykowanym workerze przeglądarki. Ustawienia i zgody należą do lokalnego profilu, a gateway i workery agentów nie uruchamiają kodu pluginu. [Plugins](plugins.md)
 - **Grupy botów i kontrola zakończenia (2026-12-07).** Właściciel dobiera do wspólnej rozmowy boty z niezależnymi uprawnieniami do projektów. Gateway zbiera odpowiedzi uczestników, planuje ograniczone budżetem kolejne odpowiedzi między botami w grupie (`request_room_reply`), utrwala zestaw do syntezy i sprawdza zakres danych. Worker prowadzi osobne sesje pokojowe i wykonuje oceny kompletności. [Grupy botów](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
 - **Boty (2026-12-06).** Prywatne zadania właściciela w tle mają te same uprawnienia bota co jego wiadomość w Canopy. Bot prowadzi jedną rozmowę w Canopy oraz przez Slack, Telegram i Discord. Gateway zapisuje źródło wiadomości, sprawdza adresata wysyłki i udostępnia botowi dozwolone potwierdzenia po odbudowie natywnej sesji. Kanały Slack działają przez Socket Mode z trwałym buforem wiadomości i aktualizacjami aktywnej tury, a nasłuchiwanie konfiguruje się w prywatnej rozmowie z botem. [Wątki i boty](#4-wątki-i-boty)
 - **Agenci ACP (2026-11-29).** OpenCode, GitHub Copilot CLI, Pi, Oh My Pi, Vercel fx i inne programy ACP mogą prowadzić wątki na workerach właściciela. Własne profile negocjują ACP v2 Preview lub v1. Worker instaluje wersjonowane dystrybucje i na żądanie właściciela przełącza dany profil na nowe wydanie. Grok i Antigravity używają dedykowanych adapterów v1. [Profile ACP](configured-acp.md) · [Aktualizacje CLI](provider-cli.md)
 - **Zmiana dostawcy (2026-11-28).** Wątek może kontynuować pracę na innym profilu lub u innego dostawcy z zachowaniem kontekstu zadania. [Zmiana dostawcy](thread-provider-switching.md)
+- **[Agent Desktop na innym komputerze](automation-tools.md#agent-desktop-na-innym-komputerze) (2027-01-01).** Po zgodzie właściciela agent wątku i bot w prywatnej rozmowie mogą korzystać z katalogu MCP na docelowym workerze. Ten sam mechanizm co w lokalnym wątku obsługuje okna, kontrolki i dozwolone wejście fizyczne. Działa to także przez bezpośrednie połączenie gatewayów z obustronnym udostępnianiem konfiguracji.
 - **Urządzenia innego workera (2026-11-29).** Wątek może testować aplikację na urządzeniu innego workera podłączonego do jego gatewaya. Gateway autoryzuje oba końce operacji i przekazuje build oraz wyniki między workerami. [Udostępnianie urządzeń](automation-tools.md#urządzenia-innego-workera)
-- **Szyna agentów (2026-11-26).** Szyna uruchamia także samodzielne wątki w wybranych projektach i na wybranych workerach. Od 2026-11-24 wątki projektowe Codexa i Claude mogą przez nią zmieniać worktree. [Szyna agentów](agent-bus.md)
+- **Szyna agentów (2026-12-21).** Agent może poczekać na samodzielny wątek uruchomiony przez siebie na dowolnym workerze tego samego gatewaya. Codex, Claude, Grok, Antigravity i konfigurowalni agenci ACP mogą [zmieniać worktree oraz projekt](worktrees.md#zmiana-worktree-przez-agenta) na tym samym workerze. [Szyna agentów](agent-bus.md)
 - **Konektory (2026-11-23).** Dostęp wątków do konektorów wynika z grantów projektów (2026-11-22). Wątki poza projektami korzystają z osobnego grantu No project. [Konektory](connectors.md)
 - **Serwer MCP (2026-12-03).** Gateway z SQLite może przyjmować połączenia z zewnętrznych agentów przez osobny nasłuch MCP z OAuth. Właściciel zarządza nasłuchem i zgodami w webie lub Desktopie. Gateway może sam obsługiwać Tailscale Serve. [Serwer MCP gatewaya](external-mcp.md)
 - **Zużycie.** Statystyki tokenów i zgłoszonych kosztów są trwałe i zawierają szacunki według stawek API OpenAI, xAI, Google i Anthropic. [Zużycie](usage.md)
-- **Granice pakietów (2026-12-03).** Domena, gateway, worker i pakiety współdzielone nie zależą od `@canopy/ui` ani `@canopy/client-state`. Czyste dane projektowe leżą w `@canopy/domain/design/*`, a stan UI i prezentacja wspólne dla web, desktopu i mobile w `@canopy/client-state`. [Zasady zależności](#zasady-zależności)
+- **Granice pakietów (2026-12-30).** [Wtyczka Stream Deck](desktop.md#stream-deck) korzysta z ikon i kontraktu komunikacji z Desktopem w `@canopy/ui`. Domena, gateway, worker i pakiety współdzielone nie zależą od `@canopy/ui` ani `@canopy/client-state`. Czyste dane projektowe leżą w `@canopy/domain/design/*`, a stan UI i prezentacja wspólne dla web, desktopu i mobile w `@canopy/client-state`. [Zasady zależności](#zasady-zależności)
 - **Usługi domenowe gatewaya (2026-12-04).** Osiem usług domenowych działa poza `GatewayCore`. Linter sprawdza kierunek importów między domenami, a test architektury wykrywa nowe cykliczne zależności między plikami i wskazuje, które z nich przekraczają granice katalogów. `database-runner.ts` i połączenie workera korzystają ze wspólnego modułu transakcji poza `core/`. [Zasady zależności](#zasady-zależności)
 - **Repozytoria gatewaya (2026-12-03).** Kod w `api/` i `core/` korzysta z repozytoriów w `store/` i modułach domen. Zewnętrzną granicę transakcji dla powiązanych operacji wyznacza `ActionContext`; repozytorium może wewnątrz niej otworzyć zagnieżdżony savepoint przez `withSqlTransaction`. [Zasady zależności](#zasady-zależności)
 - **Usługi domenowe UI (2026-12-04).** Obok `GatewayService` gateway podaje `BotService`, `GitHubService`, `DiagnosticsService`, `ComputerService`, `ConnectorService` i `ThreadService`. Mają te same handlery, uwierzytelnienie, politykę aktora, trasowanie i diagnostykę. Web BFF wywołuje je przez klienty domenowe, także w trasach `/api/*` opartych na `rpc-route.ts`. Mobile udostępnia typowane klienty domenowe obok klienta `GatewayService`. Gateway, który nie wymienia usługi w `ClientCapabilities.domain_ui_services`, dostaje wywołanie jako metodę `GatewayService`. [Usługi domenowe](ui-api.md#usługi-domenowe)
@@ -99,7 +104,7 @@ Zmiana celu zamyka strumienie i usuwa prywatny stan. Szczegóły: [ui-api.md](ui
 
 Jedną bazę na lokalnym dysku obsługuje jeden proces gatewaya. Gateway ma jedno połączenie do zapisu i domyślnie cztery do szybkich odczytów. Przy pierwszym kosztownym odczycie otwiera dodatkowe połączenie w osobnym wątku Bun. Migawki tylko do odczytu mogą zarezerwować ten wątek na całą stronę historii, łącznie ze sprawdzeniem właściciela. Transakcje zapisu, savepointy i jawne rezerwacje korzystają z pisarza. Worker łączy się z gatewayem przez WorkerLink i prowadzi własny dziennik SQLite. Połączone komputery mają osobne bazy i synchronizują dane przez protokół Canopy. [Widoczność zmian i zamykanie puli](durability.md#połączenia-sqlite-gatewaya)
 
-Nowy desktop tworzy plik w profilu użytkownika. Przy aktualizacji profilu z PostgreSQL kontroler może uruchomić dotychczasowy klaster na czas importu. Starsze wdrożenia Compose z wolumenem poświadczeń tylko do odczytu aktualizuje instalator uruchamiany na hoście. Dobiera on konfigurację obrazu i trwały wolumen zapisywalny przez gateway. [Uruchamianie bazy desktopu](../apps/desktop/src/runtime/local-database.ts) · [Wdrożenie serwerowe](deploy.md#sqlite-w-compose-i-systemd)
+Nowy desktop tworzy plik w profilu użytkownika. Wdrożenia Compose instaluje i aktualizuje skrypt uruchamiany na hoście, który wiąże gateway z trwałym wolumenem bazy. SQLite jest jedynym obsługiwanym silnikiem. Desktop i serwer z nieprzeniesioną bazą PostgreSQL odmawiają startu. [Aktualizacja takiej instalacji](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql) [Uruchamianie bazy desktopu](../apps/desktop/src/runtime/local-database.ts) · [Wdrożenie serwerowe](deploy.md#sqlite-w-compose-i-systemd)
 
 Lokalne narzędzia automatyzacji są wykonywane wyłącznie przez worker. Gateway
 wykrywa gotowość, przechowuje grant per worker i właściciel oraz autoryzuje
@@ -170,21 +175,27 @@ snapshotu drzewa ani historii. Szczegóły: [workspace.md](workspace.md),
 
 ### Nawigacja web/desktop
 
+Status (2026-12-26, kod źródłowy). W **Settings → Appearance → Navigation**
+użytkownik wybiera widoczność Decisions, Activity i skrótów do dziewięciu widoków w szynie
+i szufladzie. Osobno wybiera widoczność nazw w szynie, przycisku do ich przełączania
+i przykładowych zadań pod kompozytorem. Widoczność priorytetów nad listą wątków ustawia w **Settings → Threads → Thread list → Sidebar → Today priorities**.
+[Ustawienia widoczności](ui-api.md#widoczność-narzędzi-i-widoków)
+
 Status gałęzi rozwojowej (2026-12-09). Compact zmniejsza szynę i domyślną
 szerokość sidebara w układzie kolumnowym. [Skala interfejsu](ui-scale.md)
 
-Status gałęzi rozwojowej (2026-12-07): zaimplementowane w webie i Desktopie;
-dostępność w kanałach według [release.md](release.md).
-
-Web i Desktop mają szynę nawigacji z siedmioma widokami. Szerokość od `lg`
-wynosi 48 px w Standard lub 40 px w Compact przy obsłudze bez dotyku. Widoki to
+W webie i Desktopie szyna nawigacji obsługuje jedenaście widoków. Przy samych ikonach od `lg`
+ma 48 px w Standard lub 40 px w Compact przy obsłudze bez dotyku. Widoki z numerami to
 **Threads**, **Bots**, **Connectors**, **Issues**, **Pull requests**,
-**Projects** i **Skills** (Mod+1…7). Każdy widok poza Connectors i Skills ma
-własny sidebar; od `lg` Mod+B i `SidebarToggle` zwijają go (w Connectors
-i Skills przełącznika nie ma, a Mod+B od `lg` nic nie robi), natomiast poniżej
-`lg` Mod+B otwiera szufladę nawigacji także w tych widokach. Dolna część
-szyny ma skróty Provider usage, Workers, Updates, Activity, Usage i Settings
-oraz kropkę stanu połączenia. Najechanie na Provider usage, Workers, Updates
+**Projects**, **Skills**, **Automations** i **Autoresearch** (Mod+1…9). **Today** i **Explore Canopy** pozostają bez numeru.
+**Show labels** rozszerza szynę proporcjonalnie do rozmiaru interfejsu. **Hide labels** przywraca ikony.
+Tryb automatyczny pokazuje nazwy przy `offerOnboarding`, gęstości Standard i szerokości od 80 rem. Od `lg` Mod+B i
+`SidebarToggle` zwijają lub rozwijają sidebar. Connectors, Skills, Automations, Autoresearch, Today i Explore Canopy
+nie mają sidebara, więc w tych widokach nie ma przełącznika, a Mod+B od `lg`
+nic nie robi. Poniżej `lg` Mod+B otwiera szufladę nawigacji w każdym widoku. Dolna część
+szyny ma skróty Provider usage, Workers, Updates, Usage i Settings, opcjonalne Decisions i Activity
+oraz kropkę stanu połączenia. [Decisions](execution.md#kolejka-decyzji-właściciela)
+zbiera pytania i zgody dla właściciela. Najechanie na Provider usage, Workers, Updates
 lub Usage pokazuje podsumowanie w popoverze, a Settings otwiera się
 w nakładce nad bieżącym widokiem. Poniżej `lg` szyna i sidebar widoku są
 w szufladzie. Mobile zachowuje zakładki modułów i stopkę sidebara.
@@ -196,6 +207,18 @@ widokami szyny, a Settings ich nie zawiera. Stare adresy `/settings/projects…`
 `/settings/agent-environment` prowadzą do nowych stron z zachowaniem zapytania
 i kotwicy. Na iOS i Androidzie Projects, Connectors, GitHub i Agent environment
 zostają w katalogu Settings.
+
+Widok [Autoresearch](autoresearch.md) (`/autoresearch`, Mod+9) udostępnia badania
+i raporty na gatewayu z metodą `Autoresearch`. Wymaga włączonego modułu Threads.
+Na [telefonie](mobile.md#autoresearch) widok otwiera się z menu **Tools**. Aplikacja
+łączy się bezpośrednio ze sparowanym gatewayem przez Connect. Wszystkie klienty
+korzystają ze wspólnych funkcji synchronizacji, indeksowania hipotez, grupowania
+gałęzi, porównywania prób i eksportu Markdown w `@canopy/ui`.
+
+Widok **Automations** (`/automations`, Mod+8) łączy edytor przepływów z listą
+zaplanowanych zadań dostępną także w **Settings → Scheduled tasks**
+(`/settings/schedules`). Po wyłączeniu modułu Threads skrót Automations
+prowadzi do **Settings → General**, gdzie można ponownie włączyć wątki.
 
 Widok **Pull requests** łączy pull requesty projektów z GitHuba
 (konto natywne lub GitHub MCP z grantem projektu), pogrupowane po
@@ -343,7 +366,7 @@ gateway, z którym są sparowane ([linked-computers.md](linked-computers.md)).
 | Desktop remote (lokalny BFF) → Gateway | gRPC (HTTP/2) przez przypięty TLS, port Network access | kontroler desktopu | Odwoływalny token rodzaju `desktop` z parowania (kod + pin), pełny zakres UI właściciela; bez tokenu usługi ([desktop-remote-frontend.md](desktop-remote-frontend.md)). |
 | Mobile → Gateway | HTTPS Connect, przypięty certyfikat | aplikacja | Unary i server streaming przez natywny transport TLS. Jeden listener Network access, automatyczne trasy i osobny odwoływalny token urządzenia; administracja urządzeniami tylko przez BFF. |
 | Gateway ⇄ połączony komputer | gRPC HTTP/2, wzajemny przypięty TLS 1.3, port [dostępu sieciowego](network-access.md) | oba | Settings → Network access włącza listener i określa dozwolone sieci. Gateway wykrywa adresy i ogłasza je łączem ([linked-computers.md](linked-computers.md)). |
-| Worker ↔ Gateway | gRPC, jeden strumień dwukierunkowy, HTTP/2 + TLS | **Worker** | Nowe zdalne workery używają Network access i pinu z enrollmentu. Istniejące zachowują port serwera; automatycznie przechodzą na osiągalny przypięty adres i zachowują fallback. Lokalny worker desktopu używa loopback. Szczegóły: [protocol.md](protocol.md). |
+| Worker ↔ Gateway | gRPC, główny strumień dwukierunkowy i osobna sesja HTTP/2 dla podglądu po negocjacji, TLS | **Worker** | Nowe zdalne workery używają Network access i pinu z enrollmentu. Istniejące zachowują port serwera; automatycznie przechodzą na osiągalny przypięty adres i zachowują fallback. Lokalny worker desktopu używa loopback. Szczegóły: [protocol.md](protocol.md). |
 | Worker → Gateway (aktualizacje) | osobny gRPC `canopy.update.v1.UpdateService`, ten sam port HTTP/2 | **Worker** | Zamrożony kontrakt działa także po odmowie WorkerLink. Werdykt, polecenia, postęp, mirror binarki; [updates.md](updates.md). |
 | Gateway → lokalny plik SQLite | `bun:sqlite` przez Effect SQL | gateway | WAL, `synchronous=FULL`, transakcje zapisu z `BEGIN IMMEDIATE`. |
 | Gateway → push relay → Expo Push Service | HTTPS; do relaya TLS 1.3 z weryfikacją certyfikatu | gateway | Poświadczenie bearer instalacji: ręcznie wydany token albo poświadczenie relaya Canopy z atestacji telefonu. Relay przekazuje zaszyfrowany podgląd do Expo, które dostarcza push przez APNs albo FCM ([notifications.md](notifications.md#prywatność-transportu-i-podglądu)). |
@@ -529,7 +552,8 @@ Delegowanie i harmonogramy w wątkach udostępnia **szyna agentów** platformy: 
 - `spawn_thread` i `send_message` nie blokują; wynik przychodzi jako powiadomienie (steer do trwającej tury, inaczej nowa tura) albo przez ograniczone w czasie `wait_threads`. Wiadomość dziecka do pracującego rodzica domyślnie dołącza do jego tury; gdy rodzic czeka na dziecko, kończy oczekiwanie z treścią wiadomości. Odczytane wejścia oczekujące są wycofywane transakcyjnie.
 - `start_thread` wybiera workspace po nazwie albo ID projektu i workera. Wątek
   główny pojawia się w wybranym projekcie, a pierwsza tura może odesłać raport źródłu.
-- Domena komunikacji to drzewo wątków; sterowanie tylko nad potomkami; limity liczby wątków, harmonogramów i przeskoków (`hops`) bez udziału człowieka.
+  Na tym samym gatewayu źródło może też poczekać przez `wait_threads` na wiadomość lub wynik z tego wątku.
+- Sterowanie obejmuje tylko potomków. Szyna ogranicza liczbę wątków, harmonogramów i przeskoków (`hops`) bez udziału człowieka.
 - Narzędzia trafiają do Claude jako serwer MCP w procesie workera, do Codexa jako `dynamicTools`, a do agentów ACP przez serwer MCP przypisany do sesji. Wykonuje je gateway.
 
 Szczegóły, diagram przepływu i reguły: [agent-bus.md](agent-bus.md).
@@ -626,13 +650,14 @@ canopy/
 │   ├── worker/           # klient WorkerLink, adaptery Claude / Codex / ACP, journal, pliki wątków
 │   ├── web/              # SvelteKit: SPA + BFF
 │   ├── desktop/          # Electron + kontroler Bun (tryb lokalny i zdalny)
+│   ├── stream-deck/      # wtyczka do sterowania Desktopem i wyświetlania liczników na klawiszach
 │   ├── mobile/           # Expo, iOS/Android
 │   └── push-relay/       # relay HTTPS powiadomień push do Expo Push Service, aktywacja przez atestację
 ├── packages/
 │   ├── contracts/        # kod TS wygenerowany z /proto (protoc-gen-es), strict
 │   ├── transport/        # serwer/klient HTTP/2 (Connect/gRPC), AsyncChannel
 │   ├── consolidation/   # projekcja danych źródłowych i katalog tabel dla migracji między gatewayami
-│   ├── db/               # schemat i klient SQLite, import z PostgreSQL
+│   ├── db/               # schemat, klient i aktualizacje SQLite
 │   ├── domain/           # typy domenowe i reguły wspólne dla aplikacji
 │   ├── client-state/     # stan UI i prezentacja wspólne dla web, desktopu i mobile
 │   ├── codex-protocol/   # typy app-server generowane z przypiętej wersji Codexa
@@ -653,7 +678,7 @@ canopy/
 Zasady zależności:
 
 - `apps/*` → `packages/*`. W kodzie `apps/<aplikacja>/src` reguła `canopy/no-cross-app-imports` sprawdza importy względne i nazwy pakietów innych aplikacji. Kontroler, gateway i worker korzystają ze wspólnych punktów wejścia w `packages/*`. Gateway i desktop uruchamiają gotowy build `apps/web`.
-- `@canopy/ui` jest pakietem klientów UI: zależą od niego tylko `apps/web`, `apps/mobile` i `apps/desktop`. `packages/domain`, gateway, worker, `apps/push-relay` i pozostałe pakiety nie importują go ani nie zależą od niego, także pośrednio przez inny pakiet. Czyste dane projektowe potrzebne poza UI leżą w `@canopy/domain/design/*`: kolory i ich normalizacja, paleta, motywy i schemat kreatora motywów, katalog ustawień, składnia skrótów, geometria kursora agenta i nazwy ikon (`IconName`). Bez zależności od DOM, Svelte ani React Native. `@canopy/ui` reeksportuje je pod dotychczasowymi ścieżkami, a geometria ikon zostaje w `@canopy/ui/icons` i musi definiować dokładnie nazwy z `IconName`. Importy pilnuje reguła `canopy/no-ui-imports`, a zależności w `package.json` test `tools/workspace-dependencies.test.ts`.
+- Z `@canopy/ui` korzystają tylko klienci interfejsu użytkownika (`apps/web`, `apps/mobile`, `apps/desktop` i `apps/stream-deck`). `packages/domain`, gateway, worker, `apps/push-relay` i pozostałe pakiety nie importują go ani nie zależą od niego, także pośrednio przez inny pakiet. Czyste dane projektowe potrzebne poza UI leżą w `@canopy/domain/design/*`: kolory i ich normalizacja, paleta, motywy i schemat kreatora motywów, katalog ustawień, składnia skrótów, geometria kursora agenta i nazwy ikon (`IconName`). Bez zależności od DOM, Svelte ani React Native. `@canopy/ui` reeksportuje je pod dotychczasowymi ścieżkami, a geometria ikon zostaje w `@canopy/ui/icons` i musi definiować dokładnie nazwy z `IconName`. Importy pilnuje reguła `canopy/no-ui-imports`, a zależności w `package.json` test `tools/workspace-dependencies.test.ts`.
 - `@canopy/client-state` zawiera czysty stan UI i prezentację wspólne dla klientów: listy i drzewo wątków w sidebarze, przewijanie i dogrzewanie wątków, cache historii, wątków i botów, ponawianie połączenia, szkice i stan kompozytora, wybory dostępu i pull requestów oraz teksty ekranów harmonogramów, CI, błędów i podsumowań pracy. Zależy tylko od `@canopy/domain` i `@canopy/contracts`, bez `@canopy/ui`, DOM, Svelte ani React Native. Korzystają z niego wyłącznie `apps/web`, `apps/mobile`, `apps/desktop` i testy przekrojowe. `packages/domain`, gateway, worker, `apps/push-relay` i pozostałe pakiety go nie importują ani nie zależą od niego, także pośrednio. Reguła używana także przez gateway lub worker zostaje w `@canopy/domain`. Importy pilnuje reguła `canopy/no-client-state-imports`, a zależności test `tools/workspace-dependencies.test.ts`.
 - `apps/gateway/src/api/` i `apps/gateway/src/core/` wywołują funkcje repozytoriów i nie importują `effect/sql`, `@canopy/db/sql-dialect` ani `store/storage-sql.ts`; pilnuje tego reguła `canopy/no-sql-in-core-api`. Ogólne zapytania leżą w `store/`, a zapytania zależne od typów domeny w jej module (np. `bots/store-*.ts`). `ActionContext` wyznacza zewnętrzną granicę transakcji przez `store/transaction.ts` i przekazuje jej kontekst kolejnym operacjom; repozytorium może wewnątrz niej otworzyć zagnieżdżony savepoint przez `withSqlTransaction`. `StoreDatabase` to alias typu uchwytu klienta SQL używany na granicy `store/`, a nie furtka do pisania SQL w `core/`. Publikacja zmian i dostarczanie komend pozostają w `core/`.
 - **Usługi domenowe gatewaya.** Moduł domeny działa jako usługa z wąskim portem hosta zamiast metod doklejanych do prototypu `GatewayCore`. W `worktrees/` `WorktreeService` obsługuje operacje UI na worktree, harmonogram sprzątania (`core.worktrees.cleanup`), przygotowanie workspace’u nowych wątków, zmianę worktree przez agenta, gałęzie i nazwy gałęzi. Interfejs `WorktreeHost` z `worktrees/ports.ts` udostępnia akcje bazy, zapytania do workerów, publikację wątków, generowanie tekstu i sprawdzenia przy tworzeniu wątku. Implementuje go `coreWorktreeHost` w `core/core-composition.ts`. Moduły spoza `worktrees/` importują go tylko z `worktrees/index.ts`. Wspólne błędy gatewaya (`InvalidError`, `UnavailableError`, `BusRefusal`, `WorkerQueryError`, `describeError`) leżą w liściu `apps/gateway/src/errors.ts`, a `core/` je reeksportuje. Reguła `canopy/no-core-imports` obejmuje moduły `worktrees/`, `github/`, `connectors/`, `messengers/`, `bots/`, `diagnostics/`, `config-sync/` i `computers/`. Ta sama reguła chroni `attachments/`, `device-artifacts/`, `maintenance/`, `migration/`, `proxies/`, `usage/`, `web/`, `worker-link/` oraz plik `database-runner.ts`.
@@ -678,7 +703,7 @@ Zasady zależności:
 - **Biblioteka gRPC w Bun:** ConnectRPC (`@connectrpc/connect` + `connect-node`) na `node:http2`. Strumień dwukierunkowy działa po h2c i TLS, także z `@grpc/grpc-js` na Node. Reguły transportu i zamykania: [protocol.md](protocol.md#transport-http2).
 - **Dystrybucja workera:** samodzielne binarki `canopy-worker-<os>-<arch>` w każdym wydaniu oraz obraz `canopy-worker`. CLI dostawców nie są dołączane; worker uruchamia zainstalowane na urządzeniu ([provider-cli.md](provider-cli.md), [release.md](release.md)).
 - **Interaktywne uprawnienia w Codexie:** zamiast Codex SDK (tylko statyczne `approvalPolicy`) używamy `codex app-server`, który wysyła prośby o zgodę jako żądania JSON-RPC. **Ryzyko:** app-server jest oznaczony jako eksperymentalny. Ograniczamy je przypięciem wersji Codexa, typami generowanymi z tej wersji (`@canopy/codex-protocol`) i zgłaszaniem wersji w `Hello.providers`.
-- Gateway wykonuje zapytania przez Effect SQL. Baza SQLite ma własny schemat początkowy i wersję. Importer korzysta z historii 246 migracji PostgreSQL. [Model danych](data-model.md)
+- Gateway wykonuje zapytania przez Effect SQL. Baza SQLite ma własny schemat początkowy i wersję. Starszy plik gateway aktualizuje przy starcie. [Model danych](data-model.md)
 - **Framework UI:** Svelte 5 / SvelteKit z adapter-node (web i desktop), Expo (mobile).
 - Gateway zapisuje komendy i epoki połączeń w lokalnej bazie, a po restarcie odtwarza kolejkę. Subskrypcje UI działają w procesie gatewaya. [Trwałość](durability.md#42-outbox-komend)
 

@@ -1,3 +1,4 @@
+import { isRoutableDevice } from "@canopy/domain/device-inventory";
 import {
   closeSync,
   existsSync,
@@ -33,6 +34,8 @@ export interface AcquireInput {
   deviceId?: string | undefined;
   /** Gateway selections identify an exact native device and its observed kind. */
   kind?: string;
+  /** A direct bot card is restricted to the shared, already-running identity. */
+  bot?: boolean;
   boot?: boolean;
   timeoutMs?: number;
   wait?: boolean;
@@ -56,6 +59,14 @@ export interface Session {
 }
 
 export function matchesDevice(device: Device, input: AcquireInput, key?: string): boolean {
+  if (input.bot)
+    return (
+      device.booted &&
+      device.id === input.deviceId &&
+      device.platform === input.platform &&
+      isRoutableDevice(device, false)
+    );
+
   if (input.kind !== undefined)
     return (
       device.platform === input.platform &&

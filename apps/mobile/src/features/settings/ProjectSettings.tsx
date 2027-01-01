@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useIsFocused } from "expo-router";
 import { createSettingsViewState } from "./SettingsScroll";
+import { useAppearance } from "../../state/appearance";
 import { useOverview } from "../../state/overview";
 import { Button, Sheet } from "../../ui/components";
 import { SettingsGroup, SettingsRow } from "./SettingsGroup";
@@ -9,10 +10,15 @@ import { Skeleton, SkeletonScope } from "../../ui/Skeleton";
 import { AddProjectSheet } from "./AddProject";
 import { ProjectSettingsRow } from "./ProjectSettingsRow";
 import { ProjectDetailsSheet } from "./ProjectDetailsSheet";
+import { useDiscovery } from "../explore/actions";
+import { useSetupTask } from "./ConnectorTask";
 
 const useSelectedProject = createSettingsViewState<string | undefined>(undefined);
 
 export function ProjectSettings() {
+  const discovery = useDiscovery();
+  const task = useSetupTask();
+  const { tipsEnabled } = useAppearance();
   const { projects: records, projectChoices, loaded } = useOverview();
   const resource = useSettingsResource("GetSettings", (api) => api.getSettings({}));
   const [adding, setAdding] = useState(false);
@@ -28,7 +34,7 @@ export function ProjectSettings() {
     <ResourceState resource={resource}>
       <SettingsGroup
         title="Projects"
-        description="Choose a project to manage its workspaces and threads."
+        description={projects.length ? "Choose a project to manage its workspaces and threads." : undefined}
         actions={<Button variant="primary" title="Add project" onPress={() => setAdding(true)} />}
       >
         {!loaded ? (
@@ -42,7 +48,19 @@ export function ProjectSettings() {
         ) : (
           <SettingsRow
             title="No projects yet"
-            description="A project groups threads. Its workspaces are directories on your workers."
+            description={
+              task?.id === "review-pr"
+                ? "Choose a directory with a GitHub repository to see its pull requests."
+                : task
+                  ? "Choose the directory on your computer that contains the files for this task."
+                  : tipsEnabled
+                    ? "Choose a project directory, such as one with invoices. Each project groups its threads and files."
+                    : undefined
+            }
+            inlineControl="wrap"
+            control={
+              tipsEnabled && !task && <Button title="View example" onPress={() => discovery.explore("invoices")} />
+            }
           />
         )}
       </SettingsGroup>

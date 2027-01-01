@@ -59,6 +59,10 @@ export function useNewThreadSuggestion(
   });
 
   return {
+    // Keep room for the issue even while it loads or typing hides it.
+    get enabled() {
+      return Boolean(scope);
+    },
     get current() {
       return current;
     },

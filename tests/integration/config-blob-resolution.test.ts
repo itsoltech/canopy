@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { dockerAvailable } from "@canopy/db/testing";
 import { missingBlobs, localBlob } from "../../apps/gateway/src/config-sync/environment-blobs.ts";
 import { applyWaitingEnvironment } from "../../apps/gateway/src/config-sync/environment-sync.ts";
 import { configLock, emptyRecord, type ConfigRow } from "../../apps/gateway/src/config-sync/persistence.ts";
@@ -9,7 +8,7 @@ import { WAITING } from "../../apps/gateway/src/config-sync/environment-support.
 import { librarySkill, skillFiles } from "./support/agent-skills.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("owner-scoped configuration content resolution", () => {
+describe("owner-scoped configuration content resolution", () => {
   let gateway: TestGateway;
 
   const save = (row: ConfigRow) =>
@@ -17,8 +16,8 @@ describe.skipIf(!dockerAvailable)("owner-scoped configuration content resolution
       SqlClient.SqlClient.use(
         (sql) =>
           sql`INSERT INTO config_items(owner_user_id,kind,global_id,local_id,home_node_id,fields,deleted,revision,unsupported)
-      VALUES(${gateway.userId}::uuid,${row.kind},${row.global_id},${row.local_id},${row.home_node_id},
-        ${JSON.stringify(row.fields)}::jsonb,${JSON.stringify(row.deleted)}::jsonb,1,${row.unsupported})`,
+      VALUES(${gateway.userId},${row.kind},${row.global_id},${row.local_id},${row.home_node_id},
+        ${JSON.stringify(row.fields)},${JSON.stringify(row.deleted)},1,${row.unsupported})`,
       ),
     );
 
@@ -73,7 +72,7 @@ describe.skipIf(!dockerAvailable)("owner-scoped configuration content resolution
       SqlClient.SqlClient.use(
         (sql) =>
           sql<{ content_hash: string }>`SELECT content_hash FROM agent_skill_versions
-        WHERE skill_id=${source.id}::uuid AND owner_user_id=${gateway.userId}::uuid`,
+        WHERE skill_id=${source.id} AND owner_user_id=${gateway.userId}`,
       ),
     );
 
@@ -116,7 +115,7 @@ describe.skipIf(!dockerAvailable)("owner-scoped configuration content resolution
     await gateway.runtime.runPromise(
       SqlClient.SqlClient.use(
         (sql) => sql`UPDATE config_items
-      SET fields=${JSON.stringify(row.fields)}::jsonb WHERE owner_user_id=${gateway.userId}::uuid
+      SET fields=${JSON.stringify(row.fields)} WHERE owner_user_id=${gateway.userId}
         AND kind='skill' AND global_id=${row.global_id}`,
       ),
     );

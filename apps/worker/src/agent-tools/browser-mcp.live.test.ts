@@ -1,12 +1,18 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { AgentTool, ThreadSecretDeliverySchema } from "@canopy/contracts";
+import {
+  AgentTool,
+  AgentToolSessionDefaultsSchema,
+  RunAgentToolSchema,
+  ThreadSecretDeliverySchema,
+} from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createLocalAutomationMcp } from "../agent-tools-mcp/index.ts";
 import { ThreadSecretFiles } from "../runtime/thread-secrets.ts";
+import { PreviewRuntime } from "../agent-preview/runtime.ts";
 import { AgentTools } from "./index.ts";
 
 const temporary = tempDirs();
@@ -158,7 +164,20 @@ test.skipIf(!live)(
       });
       expect((await call("dialog_dismiss")).isError).toBeFalsy();
       await title("dismissed");
+
+      // Changing defaults must not relaunch the browser when the owner takes over an existing tab.
+      const scope = create(RunAgentToolSchema, { tool: AgentTool.BROWSER, session: threadId, operation: "screenshot" });
+      const changed = create(AgentToolSessionDefaultsSchema, { browser: { showWindow: true } });
+
+      const preview = new PreviewRuntime(
+        await manager.resolvePreviewScope(scope, changed),
+        AbortSignal.timeout(10_000),
+      );
+
+      await preview.command(["set", "viewport", "1280", "800"]);
+      await title("dismissed");
       expect((await call("click", { selector: "#alert" })).isError).toBeFalsy();
+
       expect((await call("dialog_status")).structuredContent).toMatchObject({
         response: { data: { type: "alert", message: "Notice" } },
       });

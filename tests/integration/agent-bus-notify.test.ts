@@ -10,7 +10,6 @@ import {
   type AgentToolResult,
   type ui,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { SteerStore } from "@canopy/gateway/store";
 import { GatewayCore } from "@canopy/gateway/core";
 import { startGrpcServer } from "@canopy/transport";
@@ -26,7 +25,7 @@ const json = (result: AgentToolResult) => {
   return JSON.parse(result.resultJson);
 };
 
-describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
+describe("agent bus report delivery", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -42,21 +41,21 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
 
   const turns = (id: string) =>
     query<{ id: string; status: string; trigger: string; hops: number }>(
-      "SELECT id, status, trigger, hops FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+      "SELECT id, status, trigger, hops FROM turns WHERE thread_id = $1 ORDER BY ordinal",
       id,
     );
 
   const notification = async (id: string) =>
     (
       await query<{ notify_status: string; target_turn_id: string; notified_turn_id: string | null }>(
-        "SELECT notify_status, target_turn_id, notified_turn_id FROM agent_bus_calls WHERE id = $1::uuid",
+        "SELECT notify_status, target_turn_id, notified_turn_id FROM agent_bus_calls WHERE id = $1",
         id,
       )
     )[0]!;
 
   const steers = (id: string) =>
     query<{ id: string; status: string; hops: number }>(
-      "SELECT id, status, hops FROM turn_steers WHERE notification_call_id = $1::uuid",
+      "SELECT id, status, hops FROM turn_steers WHERE notification_call_id = $1",
       id,
     );
 
@@ -69,7 +68,7 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
   const call = (threadId: string, turnId: string, tool: string, args: JsonValue) =>
     gw.worker.callTool({ threadId, turnId, tool, args });
 
-  const start = async () => {
+  const start = async (selection?: { model: string; effort: string }) => {
     gw.worker.holdTurns = true;
 
     const parent = (
@@ -95,7 +94,7 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
         threadId: parent.id,
         turnId: turn!.id,
         tool: "spawn_thread",
-        args: { title: "Child", prompt: "read file", notify: true },
+        args: { title: "Child", prompt: "read file", notify: true, ...selection },
       }),
     ) as { thread_id: string; turn_id: string };
 
@@ -219,7 +218,7 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
       }),
     );
     await eventually(
-      () => query("SELECT id FROM turn_steers WHERE agent_call_id=$1::uuid AND status='delivered'", sent),
+      () => query("SELECT id FROM turn_steers WHERE agent_call_id=$1 AND status='delivered'", sent),
       (rows) => rows.length > 0,
     );
 
@@ -235,10 +234,10 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
   });
 
   test("a report in a long conversation joins the running turn with its sender and full hop count", async () => {
-    const pair = await start();
+    const pair = await start({ model: "gpt-5.5", effort: "high" });
     // Seed an admitted task from a long chain, preserving its call and turn provenance.
-    await query("UPDATE agent_bus_calls SET hops = 101 WHERE id = $1::uuid", pair.callId);
-    await query("UPDATE turns SET hops = 101 WHERE id = $1::uuid", pair.childTurn);
+    await query("UPDATE agent_bus_calls SET hops = 101 WHERE id = $1", pair.callId);
+    await query("UPDATE turns SET hops = 101 WHERE id = $1", pair.childTurn);
     gw.worker.finish(pair.childId, pair.childTurn, "answer from child");
 
     const [steer] = await eventually(
@@ -251,7 +250,7 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
     const view = await snapshot(pair.parentId);
     expect(view.steers[0]).toMatchObject({
       sourceThreadId: pair.childId,
-      sender: { title: "Child", provider: Provider.CODEX },
+      sender: { title: "Child", provider: Provider.CODEX, model: "gpt-5.5", effort: "high" },
       text: "answer from child",
     });
     expect(await notification(pair.callId)).toMatchObject({
@@ -288,10 +287,7 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
 
         const [steer] = await eventually(
           () =>
-            query<{ id: string; status: string }>(
-              "SELECT id,status FROM turn_steers WHERE agent_call_id=$1::uuid",
-              callId,
-            ),
+            query<{ id: string; status: string }>("SELECT id,status FROM turn_steers WHERE agent_call_id=$1", callId),
           (rows) => rows[0]?.status === "delivered",
         );
 
@@ -307,8 +303,8 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
       const reports = await eventually(
         () =>
           query<{ notify_status: string; target_turn_id: string }>(
-            "SELECT notify_status,target_turn_id FROM agent_bus_calls WHERE id=ANY($1::uuid[])",
-            ids,
+            "SELECT notify_status,target_turn_id FROM agent_bus_calls WHERE id IN (SELECT value FROM json_each($1))",
+            JSON.stringify(ids),
           ),
         (rows) => rows.every((row) => ["delivered", "superseded"].includes(row.notify_status)),
       );
@@ -325,7 +321,7 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
   }
 
   test("an idle caller gets exactly one agent_bus report turn", async () => {
-    const pair = await start();
+    const pair = await start({ model: "gpt-6.1-sol", effort: "xhigh" });
     await finishParent(pair);
     gw.worker.finish(pair.childId, pair.childTurn, "idle result");
 
@@ -335,8 +331,10 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
     );
 
     expect(all[1]).toMatchObject({ trigger: "agent_bus", hops: 2 });
+    await gw.api.updateThread({ threadId: pair.childId, model: "gpt-5.5", effort: "low" });
     expect((await snapshot(pair.parentId)).turns[1]).toMatchObject({
       sourceKind: "report",
+      sender: { model: "gpt-6.1-sol", effort: "xhigh" },
       sourceThreadId: pair.childId,
     });
     await gw.core.bus.deliverNotifications();
@@ -411,24 +409,38 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
         item: {
           itemId: "early",
           status: ItemStatus.COMPLETED,
-          content: { case: "agentMessage", value: { text: "working" } },
+          content: { case: "agentMessage", value: { text: "\u0001".repeat(8001) } },
         },
       },
     });
     gw.worker.handlers.set("steerTurn", (_value, reply) => reply(true));
 
     try {
-      gw.worker.finish(pair.childId, pair.childTurn, "final result");
-      await eventually(
+      const final = "界".repeat(8001);
+      gw.worker.finish(pair.childId, pair.childTurn, final);
+
+      const [steer] = await eventually(
         () => steers(pair.callId),
         (rows) => rows[0]?.status === "accepted",
       );
 
-      const page = json(
-        await call(pair.parentId, pair.parentTurn, "read_thread", { thread_id: pair.childId, limit: 1 }),
-      );
+      expect(steer?.status).toBe("accepted");
+
+      // The escaped preview and final message do not fit in the same page.
+      const page = json(await call(pair.parentId, pair.parentTurn, "read_thread", { thread_id: pair.childId }));
 
       expect(page.entries).toHaveLength(1);
+      expect((await notification(pair.callId)).notify_status).toBe("steering");
+      const own = json(await call(pair.childId, pair.childTurn, "read_thread", { after_seq: page.nextSeq }));
+
+      const first = json(
+        await call(pair.parentId, pair.parentTurn, "read_thread", {
+          thread_id: pair.childId,
+          message_cursor: own.entries[0].message_cursor,
+        }),
+      );
+
+      expect(first.text).toBe(final.slice(0, 2730));
       expect((await notification(pair.callId)).notify_status).toBe("steering");
       json(
         await call(pair.parentId, pair.parentTurn, "read_thread", {
@@ -544,7 +556,7 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
 
     json(await call(consumed.parentId, consumed.parentTurn, "wait_threads", { thread_ids: [consumed.childId] }));
     // Crash boundary: refusal committed to the outbox but its fallback callback did not run.
-    await query("UPDATE worker_commands SET status = 'failed' WHERE id = $1::uuid", refusedSteer!.id);
+    await query("UPDATE worker_commands SET status = 'failed' WHERE id = $1", refusedSteer!.id);
     gw.worker.handlers.delete("steerTurn");
     const pair = await start();
     // Crash boundary: the child's result committed, but its notification callback never ran.
@@ -588,7 +600,7 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
       const [steer] = await steers(pair.callId);
       expect(steer?.status).toBe("pending");
       expect(
-        await query("SELECT id FROM worker_commands WHERE id = $1::uuid AND status = 'pending'", steer!.id),
+        await query("SELECT id FROM worker_commands WHERE id = $1 AND status = 'pending'", steer!.id),
       ).toHaveLength(1);
       worker = new ScriptedWorker(
         await openGatewayLink({

@@ -8,6 +8,7 @@ import { SqlClient } from "effect/sql";
 import {
   acceptsInstance,
   enabledOn,
+  instanceKey,
   modelsRule,
   providerOf,
   type InstanceRow,
@@ -73,16 +74,26 @@ export function instanceModels(
         return new Map(
           workerRows.map((w) => {
             const applied = report(w);
+            const pool = w.pool_key !== null;
+            const workerAssignments = pool ? [] : rows;
 
             return [
               w.id,
               all
-                .filter((row) => acceptsInstance(row, w.owner_user_id))
+                .filter((row) =>
+                  pool
+                    ? w.pool_key === instanceKey(row.harness, row.id) &&
+                      row.kind === "endpoint" &&
+                      row.created_by === w.owner_user_id &&
+                      !!row.proxy_id &&
+                      row.proxy_owner === w.owner_user_id
+                    : acceptsInstance(row, w.owner_user_id),
+                )
                 .map((row) => {
                   const provider = providerOf(row.harness);
                   const reported = applied?.profiles.find((p) => p.id === row.id && p.providers.includes(provider));
 
-                  const assignment = rows.find(
+                  const assignment = workerAssignments.find(
                     (a) => a.harness === row.harness && a.instance_id === row.id && a.worker_id === w.id,
                   );
 
@@ -92,8 +103,8 @@ export function instanceModels(
                     label: row.label,
                     agentId: workerAgentId(row, assignment, w),
                     accentColor: row.accent_color,
-                    ownLogin: row.runtime?.ownLogin === true,
-                    enabled: enabledOn(row, assignment),
+                    ownLogin: !pool && row.runtime?.ownLogin === true,
+                    enabled: pool || enabledOn(row, assignment),
                     available: reported?.available ?? false,
                     detail: reported ? reported.detail : "not reported by the worker yet",
                     favorites: row.favorites,
@@ -101,7 +112,7 @@ export function instanceModels(
                       assignment?.proxy_id || row.kind === "endpoint"
                         ? ProviderProfileKind.CLIPROXYAPI
                         : ProviderProfileKind.NATIVE,
-                    status: toUi(row, rows, [w], []).workers[0],
+                    status: toUi(row, workerAssignments, [w], []).workers[0],
                   });
                 }),
             ] as const;

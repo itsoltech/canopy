@@ -245,7 +245,7 @@ export const directEntries: ChatEntry[] = [
       senderId: "channel",
       at: minutesAgo(3),
       text: "Is the landing page live yet? The team wants to share it this afternoon.",
-      messengerLabel: "Ana Ruiz (66387287) · Telegram · release_bot · channel -5423513561 · thread 1219",
+      messengerLabel: "Ana Ruiz (66387287) · Telegram · release_bot · Release team · thread 1219",
       messengerDirection: "received",
     },
   },

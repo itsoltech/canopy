@@ -10,7 +10,6 @@ import {
   WelcomeSchema,
   type AgentToolCall,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { agentBusToolsFor, type JsonObject } from "@canopy/domain";
 import { THREAD_VISUALS_CAPABILITY, THREAD_HTML_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -55,7 +54,7 @@ const componentArgs: JsonObject = {
 };
 
 describe.each(["render_visual", "render_html"])("%s through each harness adapter, gRPC and PostgreSQL", (toolName) => {
-  describe.skipIf(!dockerAvailable)(toolName, () => {
+  describe(toolName, () => {
     const args: JsonObject =
       toolName === "render_html"
         ? {
@@ -73,7 +72,7 @@ describe.each(["render_visual", "render_html"])("%s through each harness adapter
       gw.runtime.runPromise(
         SqlClient.SqlClient.use((sql) =>
           sql.unsafe<{ version: number; title: string }>(
-            "SELECT version, title FROM thread_visuals WHERE thread_id = $1::uuid",
+            "SELECT version, title FROM thread_visuals WHERE thread_id = $1",
             [threadId],
           ),
         ),

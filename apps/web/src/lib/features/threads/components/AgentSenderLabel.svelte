@@ -44,11 +44,7 @@
     <span
       class="inline-flex max-w-full min-w-0 shrink-0 items-center gap-1.5 text-zinc-500 sm:max-w-[calc(100%-10rem)] dark:text-zinc-400"
     >
-      {#if sender && !sender.botId}<ProviderModel
-          provider={sender.provider}
-          model={sender.model}
-          class="max-w-44"
-        />{/if}
+      {#if sender && !sender.botId}<ProviderModel {...sender} class="max-w-56" />{/if}
       {#if sender?.computerName}<span class="min-w-0 truncate" title={sender.computerName}
           >on {sender.computerName}</span
         >{/if}

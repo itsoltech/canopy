@@ -11,13 +11,14 @@ function feedObserver(
     scroller: HTMLElement | undefined;
   },
   measured: WeakSet<HTMLElement>,
-  publish: (viewport: number | undefined) => void,
+  publish: (viewport: number | undefined, resized: boolean) => void,
 ): ResizeObserver | undefined {
   if (typeof ResizeObserver === "undefined") return;
 
   return new ResizeObserver((entries) => {
     const { positions, sized, scroller } = read();
     let viewport: number | undefined;
+    let resized = false;
 
     for (const entry of entries) {
       const target = entry.target;
@@ -30,13 +31,15 @@ function feedObserver(
         const meta = at === undefined ? undefined : sized[at];
 
         if (meta) {
-          index.measure(target.dataset.key, meta.group, entry.borderBoxSize[0]?.blockSize ?? target.offsetHeight);
+          const size = entry.borderBoxSize[0]?.blockSize ?? target.offsetHeight;
+
+          if (index.measure(target.dataset.key, meta.group, size)) resized = true;
           measured.add(target);
         }
       }
     }
 
-    publish(viewport);
+    publish(viewport, resized);
   });
 }
 
@@ -105,30 +108,34 @@ export class FeedMeasurements {
       scroller: HTMLElement | undefined;
       list: HTMLElement | undefined;
     },
-    settle: () => void,
+    settle: (unchanged: boolean) => void,
     publish: (size: { viewport: number; gutter: number; listTop: number }) => void,
   ) {
-    this.observer = feedObserver(index, read, this.#measured, (height) => {
+    let gutter = 0;
+    let listTop = 0;
+
+    this.observer = feedObserver(index, read, this.#measured, (height, resized) => {
+      const unchanged = !resized && this.#frame === 0 && (height === undefined || height === this.viewport);
       this.viewport = height ?? this.viewport;
-      settle();
+      // Layout is current in ResizeObserver. Reading these in the next frame forces another
+      // layout on every step of a sidebar animation, before the browser processes that frame.
+      const { scroller, list } = read();
+      gutter = scroller ? scroller.offsetWidth - scroller.clientWidth : 0;
+      listTop =
+        scroller && list
+          ? list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+          : 0;
+
+      settle(unchanged);
       this.#frame ||= requestAnimationFrame(() => {
         this.#frame = 0;
-        const { scroller, list } = read();
-
-        publish({
-          viewport: this.viewport,
-          gutter: scroller ? scroller.offsetWidth - scroller.clientWidth : 0,
-          listTop:
-            scroller && list
-              ? list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
-              : 0,
-        });
+        publish({ viewport: this.viewport, gutter, listTop });
       });
     });
   }
 
   hasMeasured(element: HTMLElement | undefined): boolean {
-    // The opening can use these measurements once the frame has published the new sizes.
+    // Pending changes to row heights and padding must reach the virtual window before opening.
     return this.#frame === 0 && element !== undefined && this.#measured.has(element);
   }
 

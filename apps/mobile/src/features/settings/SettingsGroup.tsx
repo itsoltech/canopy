@@ -2,9 +2,10 @@ import { Children, Fragment, isValidElement, useContext, useState, type Componen
 import { StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
 import { contextType } from "@canopy/ui";
 import { PickerSheet, SelectField, type PickerOption } from "../../ui/Picker";
+import { PickerAnchorContext, usePickerAnchor } from "../../ui/PickerPopover";
 import { font, styles, useColors, useTypography, weightedFont } from "../../ui/theme";
 import { Switch } from "../../ui/Switch";
-import { WIDE_OVERLAY } from "../../ui/Overlay";
+import { WIDE_OVERLAY } from "../../ui/overlay-layout";
 import { CompactControls, SettingsButtonAlignment } from "../../ui/density";
 import { GroupRow, SettingsRow } from "./SettingsRow";
 import { SettingsMatch } from "./SettingsSearch";
@@ -35,16 +36,21 @@ export function SettingsActions({ children }: { children: ReactNode }) {
   );
 }
 
-type HeaderProps = { title?: string; description?: string; actions?: ReactNode };
+type HeaderProps = { title?: string; description?: string; actions?: ReactNode; centerHeader?: boolean };
 
-export function SettingsGroupHeader({ title, description, actions }: HeaderProps) {
+export function SettingsGroupHeader({ title, description, actions, centerHeader }: HeaderProps) {
   const c = useColors("settings");
   const type = useTypography();
 
   if (!title && !description && !actions) return null;
 
   return (
-    <View style={[styles.row, { alignItems: "flex-end", flexWrap: "wrap", justifyContent: "space-between" }]}>
+    <View
+      style={[
+        styles.row,
+        { alignItems: centerHeader ? "center" : "flex-end", flexWrap: "wrap", justifyContent: "space-between" },
+      ]}
+    >
       {(title || description) && (
         <View style={{ minWidth: 0, flexGrow: 1, flexShrink: 1, flexBasis: 160, gap: 2 }}>
           {title && (
@@ -128,6 +134,7 @@ export function SettingsGroup({
   title,
   description,
   actions,
+  centerHeader,
   children,
   style,
 }: HeaderProps & { children: ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -137,7 +144,7 @@ export function SettingsGroup({
     <View style={[{ gap: 8, minWidth: 0 }, style]}>
       {(title || description || actions) && (
         <View style={{ paddingHorizontal: 4 }}>
-          <SettingsGroupHeader title={title} description={description} actions={actions} />
+          <SettingsGroupHeader title={title} description={description} actions={actions} centerHeader={centerHeader} />
         </View>
       )}
       <View
@@ -160,15 +167,33 @@ export function SettingSelectRow({
   description,
   label = title,
   accessory,
+  compact,
   children,
   ...field
-}: Omit<ComponentProps<typeof SelectField>, "label" | "hideLabel" | "compact"> & {
+}: Omit<ComponentProps<typeof SelectField>, "label" | "hideLabel" | "ref"> & {
   title: string;
   description?: string;
   label?: string;
   accessory?: ReactNode;
   children?: ReactNode;
 }) {
+  const anchor = usePickerAnchor();
+  const picker = <PickerAnchorContext value={anchor}>{children}</PickerAnchorContext>;
+
+  if (compact)
+    return (
+      <>
+        <SettingsRow
+          ref={anchor}
+          title={title}
+          description={[field.value, description].filter(Boolean).join(" · ")}
+          onPress={field.disabled ? undefined : field.onPress}
+          accessory={accessory}
+        />
+        {picker}
+      </>
+    );
+
   return (
     <SettingsRow
       title={title}
@@ -177,8 +202,8 @@ export function SettingSelectRow({
       inlineControl="wrap"
       control={
         <>
-          <SelectField compact hideLabel label={label} {...field} />
-          {children}
+          <SelectField ref={anchor} compact hideLabel label={label} {...field} />
+          {picker}
         </>
       }
     />
@@ -206,7 +231,7 @@ export function SettingChoice<T extends string | number>({
   search?: string;
   compact?: boolean;
 }) {
-  // Mount the native picker on demand and retain it through its dismissal animation.
+  // Mount the picker on demand and retain it through its dismissal animation.
   const [open, setOpen] = useState<boolean>();
   const selected = options.find((option) => option.value === value);
   const label = selected?.label ?? String(value);
@@ -224,21 +249,9 @@ export function SettingChoice<T extends string | number>({
     />
   );
 
-  if (compact)
-    return (
-      <>
-        <SettingsRow
-          title={title}
-          description={[label, description].filter(Boolean).join(" · ")}
-          onPress={disabled ? undefined : () => setOpen(true)}
-          accessory={accessory}
-        />
-        {picker}
-      </>
-    );
-
   return (
     <SettingSelectRow
+      compact={compact}
       title={title}
       description={description}
       accessory={accessory}

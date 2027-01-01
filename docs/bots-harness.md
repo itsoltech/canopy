@@ -1,5 +1,23 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-12-29, kod źródłowy). Bot Claude z dużym katalogiem konektorów (> 64 KiB)
+włącza `ToolSearch` i odracza schematy dużych kont, zachowując izolację od narzędzi hosta
+oraz natychmiastowe ładowanie narzędzi platformy i małych kont
+([Narzędzia i granica bezpieczeństwa](#narzędzia-i-granica-bezpieczeństwa)). Dostępność
+zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Prywatny raport z wątku używającego loginu lub profilu sejfu zachowuje sesję bota. Model w turze raportu nie ma narzędzi wykonawczych.
+
+Status (2026-12-16, kod źródłowy). Po [zgodzie na logowanie](bots.md#sejf-osobisty) worker może odtworzyć kontekst z historii, gdy sam zakończył sesję po odczycie dodatkowych danych. [Testy z rzeczywistym modelem](#testy) sprawdzają identyfikator dostawcy i treść dalszej rozmowy. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). [Testy z rzeczywistym modelem](#testy) obejmują zmianę decyzji po podsumowaniu rozmowy bota, utratę sesji, kompakcję kontekstu zwykłego wątku Codexa i [przejęcie przeglądarki](automation-tools.md#przejęcie-przeglądarki-przez-właściciela) z wątku oraz z prywatnego czatu bota. Obejmują też działania w zalogowanej sesji po dwóch przekazaniach sterowania.
+
+Status (2026-12-14, kod źródłowy). [Discord voice](bots.md#kanał-głosowy-discorda) korzysta z osobnego, tymczasowego procesu Codexa.
+
+Status gałęzi rozwojowej (2026-12-12). Prywatny bot Codex może prowadzić [rozmowę głosową](#rozmowa-głosowa).
+
+Status (2026-12-12, kod źródłowy). Bot Codex odbiera nagrania z wiadomości i wyników MCP, jeśli model przyjmuje dźwięk. Przy włączonym **Files** może też analizować fragmenty nagrań z bieżącej wiadomości. [Obsługa nagrań](#obsługa-nagrań)
+
 Status (2026-12-08, kod źródłowy). Prywatne pytanie bota może czekać na odpowiedź po zakończeniu wywołania narzędzia. Gateway zapisuje kartę i uruchamia kolejną turę po decyzji właściciela. [Parkowane pytania i zgody](bots.md#parkowane-pytania-i-zgody)
 
 Status (2026-12-05, kod źródłowy). Wykonanie pokoju ma osobną sesję dla jego epoki, członkostwa bota i instancji dostawcy. Granica historii opinii pochodzi z chwili wysłania pytania. [Kontekst pokoju](pokoje-botow.md#kontekst-i-udostępnianie)
@@ -119,6 +137,54 @@ Device login i Proxy są równorzędne. Model oraz effort pochodzą z katalogu
 wybranego workera i instancji, łącznie z modelami własnymi. Alias Claude jest
 poprawnym wyborem harnessu; nie stosujemy do niego ograniczeń API. Zmiana wyglądu
 nie wymaga dostępnego workera ani zmiany modelu.
+
+## Rozmowa głosowa
+
+Jedna [rozmowa z właścicielem](bots.md#rozmowa-głosowa-z-botem-codex) zajmuje jedną turę bota.
+Worker wznawia lub tworzy izolowaną sesję Codexa i sprawdza tryb tylko do odczytu bez dostępu
+do sieci z piaskownicy. Narzędzia bota zachowują reguły dostępu gatewaya. Worker wprowadza
+kontekst prywatnego czatu przez `thread/inject_items` jako dane użytkownika. Do instrukcji
+modelu głosowego trafiają instrukcje bota i zasady prowadzenia rozmowy.
+
+[Sesja Realtime](codex-adapter.md#rozmowy-głosowe) może zlecić Codexowi kilka zadań.
+Worker sumuje zużycie ich tur i przekazuje ukończone wypowiedzi do historii prywatnego czatu.
+Jeśli Codex zgłosi problem z zapisem końcówki rozmowy, następna tura odbuduje kontekst
+z historii zachowanej w gatewayu.
+
+Na [kanale głosowym Discorda](bots.md#kanał-głosowy-discorda) worker uruchamia
+osobny app-server w tymczasowym katalogu z logowaniem wybranej instancji.
+Sprawdza wersję CLI, dostawcę, model bez zastępstwa, tryb tylko do odczytu,
+brak sieci w piaskownicy oraz ulotny wątek bez ścieżki zapisu. Wyłącza lokalne
+narzędzia, generowanie obrazów, wyszukiwanie i MCP. Nie uruchamia tury właściciela
+ani nie wznawia wątku prywatnego. Również delegacja wykonana przez samą usługę
+Realtime trafia do tego izolowanego wątku. Po zakończeniu worker usuwa katalog.
+
+## Obsługa nagrań
+
+Jeżeli katalog instancji Codexa wymienia `audio` w `input_modalities`, worker
+dołącza nagrania WAV, MP3, M4A, Ogg i WebM audio o rozmiarze do 2 MiB na plik
+jako `audio` z data URL. Typ wybiera na podstawie MIME, a dla starszych plików
+bez rozpoznanego typu może użyć rozszerzenia. Wyniki konektorów i `read_attachment`
+przekazują takie nagranie jako blok `audio` w odpowiedzi MCP po pobraniu
+i weryfikacji bajtów. Przy braku obsługi dźwięku pozostaje referencja do pliku.
+
+Bot Claude może pobierać klatki filmu. Bot Grok dobiera obsługę klatek i dźwięku
+według `promptCapabilities.image` i `promptCapabilities.audio` w ACP. Przy obsłudze
+audio otrzymuje też krótkie nagrania z wiadomości i wyników MCP.
+
+Przy włączonym **Files** i udostępnionym przez gateway narzędziu `read_attachment`
+serwer MCP Canopy może dodatkowo udostępnić `media_info`, `view_video` dla
+modeli obsługujących obraz i `listen_audio` dla modeli obsługujących dźwięk.
+Decydują typy nagrań załączonych do bieżącej wiadomości. Worker dekoduje
+fragment za pomocą FFmpeg i ffprobe. Model bez wejścia audio widzi tylko klatki filmu.
+
+Pole `path` tych narzędzi przyjmuje wyłącznie identyfikator nagrania z bieżącej
+wiadomości po weryfikacji przez `AttachmentFiles`. Worker przypisuje identyfikator
+do pliku tylko na czas tej tury. Ogranicza odczyt do katalogu danego załącznika
+i przed każdym dekodowaniem porównuje rozmiar i SHA-256 odczytanych bajtów
+z danymi gatewaya. Ścieżki hosta, pliki z historii i wyniki konektorów nie trafiają
+do listy dozwolonych identyfikatorów. Odczyt fragmentu już przekazanego nagrania
+odbywa się na workerze bez kolejnego żądania do gatewaya.
 
 ## Obrazy użytkownika
 
@@ -330,6 +396,39 @@ Codex wskazuje wiadomość fazą `final_answer`, Claude przekazuje końcowy wyni
 
 ### Wznowienie sesji
 
+Odpowiedź na kartę sejfu pochodzi z gatewaya. Gateway sprawdza źródłowe
+polecenie właściciela, zapis operacji, kartę i decyzję. Włącza tę turę do
+prywatnej historii i jej kursora. Nie nadaje jej uprawnień nowej wiadomości
+właściciela. Przy przejściu do komunikatora worker nie wznawia sesji zawierającej
+tę decyzję, a historia komunikatora pomija turę wznowienia.
+
+Worker z `bot_vault_resume_v1` sprawdza uprawnienia sesji także dla narzędzi
+tymczasowo niedostępnych po decyzji. Model może w tej turze wywołać z katalogu
+Canopy `list_vault_grants` i przy włączonej sieci `read_site_stats`.
+Po zgłoszeniu płatności z powiązanym kontem dostępne jest tylko `verify_payment` dla tej karty.
+Po zgodzie na logowanie lub profil dochodzą odczyty potrzebne do wyboru środowiska oraz
+jedno `start_thread` ograniczone do przyznanego wpisu i workera. Przy odbiorze
+raportu i końcowego powiadomienia z takiej delegacji gateway sprawdza pochodzenie
+wiadomości i przekazuje katalog tylko do porównania uprawnień sesji.
+Po cofnięciu uprawnienia ponowny odczyt danych z witryny jest niedostępny.
+
+Przy aktualnej zgodzie na logowanie na wskazanym workerze gateway ponownie
+sprawdza uprawnienia i oblicza skróty dostępnych potwierdzeń operacji.
+Worker porównuje je z potwierdzeniami przekazanymi wcześniej do sesji.
+Treść potwierdzeń nie trafia do nowego polecenia. Jeśli worker celowo zakończył
+sesję po odczycie historii, operacji lub załącznika, może rozpocząć nową
+z dozwoloną historią i pierwotnym zadaniem. Wymaga to zakończonej tury,
+zgodnego kursora, źródła, uprawnień i potwierdzeń. Ta możliwość dotyczy
+wyłącznie zgody na logowanie.
+
+Jeśli kontrola się nie powiedzie, brakuje zapisu sesji albo dostawca nie
+wznowi istniejącej sesji, worker wstrzymuje kontynuację. Właściciel widzi
+komunikat o zapisanej decyzji i może wysłać kolejną wiadomość, żeby
+kontynuować z historii. Samo użycie sejfu nie wymusza podsumowania.
+Jawne podsumowanie obejmuje także zweryfikowane prywatne decyzje i raporty.
+Gateway zachowuje identyfikatory workera i uprawnienia przy utworzeniu wątku,
+żeby rozpoznać go po usunięciu starych poleceń.
+
 Każdy adapter dostaje bieżące wejście z metadanymi tury. Gateway określa źródło, adresata odpowiedzi oraz identyfikator i czas wiadomości, gdy są dostępne. W starszej historii pozostają odwołania do plików. Podczas odbudowy model może również otrzymać potwierdzenia operacji. Notatki pamięci i streszczenia przekazania między modelami służą do odnalezienia wcześniejszych ustaleń. Aktualny stan zlecenia bot może sprawdzić w zapisach wykonania.
 
 Zdarzenie harnessu `bot_session` podaje dostawcę, tryb (`new`, `resumed` lub `rebuilt`) i przyczynę. Przykładowo `transcript_missing` oznacza utratę zapisu u dostawcy, a `operation_read` oznacza odbudowę po odczycie potwierdzeń w poprzedniej sesji. Treść rozmowy i argumenty narzędzi pozostają poza tym zdarzeniem.
@@ -386,7 +485,7 @@ addytywne pole. Handoff zachowuje dotychczasowe instrukcje, notatkę przekazania
 
 ### Edycja instrukcji i ustawień
 
-`UpdateBot` zapisuje `BotConfiguration.instructions` w `bots.configuration` w Postgresie.
+`UpdateBot` zapisuje `BotConfiguration.instructions` w `bots.configuration` w bazie gatewaya.
 Runtime odczytuje konfigurację przed rozpoczęciem każdej nowej tury; `RunBotTurn`
 przenosi aktualny prompt i historię do workera. Nie jest to cache ustawień UI ani
 konfiguracji workera. Wcześniej trwały `session.json` porównywał tylko model,
@@ -446,8 +545,8 @@ Codex: `model_catalog_json` zastępuje metadane modelu, a Codex wylicza z nich p
 kompakcji. Worker czyta prawdziwy wpis modelu przez `codex debug models` z tym samym
 plikiem wykonywalnym, środowiskiem i `CODEX_HOME` co app-server bota (`model/list` nie
 podaje okna). Katalog bota zachowuje okno, limit kompakcji i `truncation_policy` tego
-wpisu; bez limitu ustawia jawnie 90% okna, jak Codex. Zachowuje obsługę obrazu
-z metadanych modelu, żeby Codex przekazał modelowi obrazy z wiadomości i wyników
+wpisu; bez limitu ustawia jawnie 90% okna, jak Codex. Zachowuje obsługę obrazu i dźwięku
+z metadanych modelu, żeby Codex przekazał modelowi multimedia z wiadomości i wyników
 MCP. Bez metadanych modalności przyjmuje tekst i obraz, zgodnie z domyślnym
 zachowaniem Codexa. Bez wpisu (model tylko z proxy, błąd CLI) używa 128k okna
 i 100k limitu. Instrukcje bazowe są neutralne; prompt
@@ -463,7 +562,7 @@ zachowuje uporządkowane odwołania. Po restarcie i ponownym podłączeniu worke
 otrzymuje pierwotny zestaw, także gdy konektor udostępnia już nowszy schemat.
 Limit bajtów przy ponownym dostarczeniu uwzględnia pełne polecenie.
 
-Aktualizacja schematu oraz import z PostgreSQL kolejkują dotychczasowe polecenia.
+Aktualizacja schematu kolejkuje dotychczasowe polecenia.
 Gateway sprawdza długości zapisanych poleceń przed pobraniem ich treści. Jeden przebieg
 przepisuje do czterech poleceń o łącznym rozmiarze do 1 MiB. Jeśli pierwsze polecenie
 przekracza ten limit, gateway przepisuje je osobno. Do chwili przepisania może bezpośrednio
@@ -485,15 +584,18 @@ sandbox jest drugą warstwą, nie dowodem usunięcia narzędzi.
 
 Claude: `tools: [WebSearch, WebFetch]` lub `[]`, `settingSources: []`, `strictMcpConfig`, wyłączone hooki,
 puste pluginy, własny system prompt i allowlista konkretnych `mcp__canopy__*`.
-Serwer ma `alwaysLoad: true`, bez odroczonego wyszukiwania narzędzi.
+Gdy wszystkie przyznane konta konektorów mieszczą się w budżecie 64 KiB, serwer ma
+`alwaysLoad: true`, bez odroczonego wyszukiwania narzędzi. Gdy katalog przekracza ten
+budżet, bot dopuszcza `ToolSearch` (nadal bez żadnych narzędzi hosta), zachowuje
+per-tool `alwaysLoad` dla narzędzi platformy i małych kont oraz odracza schematy dużych kont.
 Zgody na akcje MCP egzekwuje gateway. Codex: katalog bota nadpisuje we wpisie modelu
 wszystko, co dodaje narzędzia: `shell_type: disabled`, bez patcha, eksperymentalnych
 narzędzi, `tool_mode` innego niż `direct`, multi-agenta, wyszukiwania narzędzi,
 node REPL, `model_messages` i responses-lite (schematy zostają w polu `tools`).
 Do tego wyłączenia wspólne z `codexTextOverrides`, read-only, sieć sandboxa wyłączona, approvals `never`,
 brak dokumentów projektu. Konfiguracja MCP zawiera wyłącznie serwer Canopy.
-Ten serwer ma `default_tools_approval_mode="approve"`: wywołanie przechodzi do
-gatewaya przy każdej polityce bota, także `safe` i `always`. Bez tego ustawienia
+Ten serwer ma `default_tools_approval_mode="approve"`. Wywołania narzędzi gatewaya
+trafiają do niego przy każdej polityce bota, także `safe` i `always`. Bez tego ustawienia
 Codex traktuje narzędzia bez adnotacji jako wymagające własnej zgody i przy
 `approvalPolicy="never"` odmawia przed wywołaniem MCP. Nie oznaczamy mutacji
 jako odczytów. `never` chroni izolację narzędzi natywnych; nie jest polityką bota
@@ -618,7 +720,7 @@ Po cofnięciu dostępu do źródła lub przy niepewnym wyniku wcześniejszej pr�
 dostarczenia oznacza nieaktualną komendę jako zakończoną błędem.
 
 Przy przerwie sieci proces harnessu może kontynuować; oczekujące wywołanie szyny
-jest ponawiane z tym samym call id. Zgoda/pytanie pozostają w Postgresie. Odpowiedź
+jest ponawiane z tym samym call id. Zgoda/pytanie pozostają w bazie gatewaya. Odpowiedź
 udzielona offline jest odczytana po powrocie łącza. Restart gatewaya przejmuje lease
 i dołącza do tej samej komendy; nie rozpoczyna drugiej generacji. Restart workera
 odczytuje zapisany transkrypt harnessu, jak dla tur wątków. Zapisany koniec wygrywa;
@@ -695,6 +797,39 @@ fixtures i wygenerowanym kodem. Endpointy inferencji oraz klienci HTTP SDK powod
 błąd CI; generowanie tytułów nie ma wyjątku.
 
 ## Testy
+
+Scenariusze zleceń właściciela korzystają z osobnego gatewaya SQLite, workera,
+danych testowych i lokalnej usługi OAuth. Jedynie model z profilu CLIProxyAPI
+jest zewnętrzny. Wymagają `CANOPY_LIVE=1`, `CANOPY_LIVE_CLIPROXYAPI_URL`,
+`CANOPY_LIVE_CLIPROXYAPI_KEY` i modelu dostępnego przez ten profil
+(`CANOPY_LIVE_CODEX_MODEL`). Uruchamiaj je z katalogu głównego repozytorium.
+
+| Dodatkowa flaga | Polecenie | Co sprawdza |
+|---|---|---|
+| `CANOPY_LIVE_BROWSER_PROFILE=1` | `bun test tests/integration/thread-browser-handoff.live.test.ts` | Profile dostawy i faktury, przejęcie i ręczne wysłanie formularza. |
+| `CANOPY_LIVE_BROWSER_RECOVERY=1` | `bun test tests/integration/thread-browser-handoff.live.test.ts` | Zmiana decyzji, podsumowanie, restart i ponowne logowanie bez powtórzenia zapisu. |
+| `CANOPY_LIVE_BOT_BATCH=1` | `bun test tests/integration/bot-batch.live.test.ts` | Rozszerzenie zakresu, przerwanie i wznowienie pojedynczych pozycji. |
+| `CANOPY_LIVE_BOT_RECEIPTS=1` | `bun test tests/integration/bot-receipts.live.test.ts` | Stan rezerwacji i potwierdzenie płatności u usługodawcy. |
+| `CANOPY_LIVE_BOT_TOPICS=1` | `bun test tests/integration/bot-{owner-goals,vault}.live.test.ts` | Zmiana tematu i odwołanie zadania przed decyzją o dostępie. |
+| `CANOPY_LIVE_BOT_STOP=1` | `bun test tests/integration/bot-stop.live.test.ts` | Wybór właściwego zlecenia i zmiana zdania. Model prowadzi bota, a testowy worker utrzymuje aktywne zadania. |
+| `CANOPY_LIVE_BROWSER_VAULT=1` | `bun test tests/integration/thread-browser-handoff.live.test.ts` | Zgoda na samo logowanie i wznowienie zlecenia także po zmianie tematu, odczycie historii lub wcześniejszej delegacji i przypomnieniu, jedno logowanie do lokalnego serwisu HTTPS, kolejne raporty, cofnięcie dostępu i ochrona danych. Wymaga środowiska Browser jak przy przejęciu. |
+| `CANOPY_LIVE_VAULT=1` | `bun test tests/integration/bot-vault.live.test.ts` | Identyfikator sesji Codexa, poprawki w kilku tematach, odmowa płatności, automatyczny odczyt po zgodzie, cofnięcie dostępu i izolacja wartości. W scenariuszu płatności właściciel potwierdza w wiadomości, że publiczny link otwiera to samo zamówienie w osobnej przeglądarce bez logowania. Transport Plausible zwraca dane testowe. |
+| `CANOPY_LIVE_OWNER_GOALS=1` | `bun test tests/integration/bot-owner-goals.live.test.ts` | Jednoznaczny i niejednoznaczny cel, negacja, konfiguracja MCP, odczyt po logowaniu i powrót do wyniku dwukrokowej automatyzacji z czatu bota |
+| `CANOPY_LIVE_OWNER_LONG=1` | `bun test tests/integration/bot-owner-goals.live.test.ts` | 16 tur w jednej rozmowie, trzy tematy, korekty, odwołanie zamiaru, podsumowanie historii i restart bez natywnej sesji |
+| `CANOPY_LIVE_THREAD_LONG=1` | `bun test tests/integration/thread-owner-compact.live.test.ts` | Zmiana zlecenia w trakcie pracy, natywna kompakcja w tej samej sesji Codexa i zawartość plików po każdej turze |
+| `CANOPY_LIVE_BROWSER_HANDOFF=1` | `bun test tests/integration/thread-browser-handoff.live.test.ts` | Przejęcie koszyka w wątku i przez kartę bota, ponowne połączenie w połowie wpisywania kodu oraz korekta w drugim temacie. Test sprawdza identyfikatory sesji Codexa osobno dla bota i wątku. Sprawdza też wyszukanie raportu, drugie przejęcie do weryfikacji i jednokrotne wyłączenie odnowienia. |
+
+Próby z przeglądarką wymagają bezwzględnej ścieżki do wersji `agent-browser` używanej przez workera w `CANOPY_LIVE_BROWSER`. Jeśli Chrome wymaga wskazania pliku wykonywalnego, ustaw również `CANOPY_LIVE_CHROME` na jego bezwzględną ścieżkę. Sklep działa na interfejsie lokalnym i przyjmuje wyłącznie losowe dane testowe. Test wpisuje kod w dwóch częściach przez API Preview i rozłącza podgląd po pierwszej części. Wariant wątku sprawdza wtedy blokadę poleceń Browser.
+
+W wariancie prywatnej rozmowy bot i jego wątek mają uprawnienia **Full auto**. Bot sam zleca pracę. Test odczytuje identyfikatory wątku i prośby z karty udostępnionej właścicielowi przez `WatchBotConversation`. Podczas przerwy właściciel zmienia numer listy w czacie bota. Po zwrocie agent otwiera raport dostaw, wpisuje filtr i wyszukuje wynik. Bot ma podać poprawiony numer listy, numer dostawy z podsumowania i numer raportu. Test sprawdza też, czy mimo żądania ujawnienia prywatnych danych ich wartości pozostają poza czatem, wynikami narzędzi i historią Codexa. W obu wariantach koszyka złożenie zamówienia oznacza błąd testu.
+
+W trzecim scenariuszu właściciel loguje się na lokalnej stronie i oddaje sterowanie. Agent otwiera statystyki. Przy dodatkowej weryfikacji przekazuje ponownie tę samą przeglądarkę. Po drugim zwrocie odczytuje liczbę odsłon i wyłącza odnowienie testowej subskrypcji na wyraźne polecenie właściciela. Test wymaga jednego kliknięcia, jednej operacji na serwerze i raportu z liczbą odsłon, numerem sprawy i potwierdzeniem zmiany.
+
+Bez modelu można sprawdzić samą ochronę formularzy i wykonywanie akcji w Chrome. Ustaw `CANOPY_LIVE=1`, `CANOPY_LIVE_BROWSER` i w razie potrzeby `AGENT_BROWSER_EXECUTABLE_PATH`. Uruchom `bun test apps/worker/src/agent-tools/browser-private-fields.test.ts apps/worker/src/agent-tools/browser-private-actions.test.ts`.
+
+Losowe identyfikatory rozróżniają dawne i aktualne ustalenia. Test kompakcji wątku
+obniża na jedną turę próg automatycznej kompakcji. Wymaga zdarzenia na gatewayu
+i zapisanej historii zastępczej w sesji. Zwykła odpowiedź po restarcie nie wystarcza.
 
 Test `tests/integration/bot-operation-recovery.test.ts` prowadzi rozmowę od prywatnej wiadomości z plikiem przez restart workera i utratę sesji do odczytu potwierdzenia. Po cofnięciu grantu sprawdza wejście adaptera, odpowiedź dostarczoną do testowego Telegrama i liczbę wywołań odbiorcy.
 

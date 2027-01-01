@@ -171,23 +171,45 @@ export const coreModelsMethods: CoreModelsMethods = {
 
   /** Catalogs of the user's workers; refresh asks the worker(s) again (online ones). */
   async listModels(this: GatewayCore, request: ui.ListModelsRequest): Promise<ui.WorkerModels[]> {
-    const workers = (await coreWorkers(this)).filter((w) => !request.workerId || w.id === request.workerId);
+    const { provider, profileId, workerId } = request;
 
-    if (request.workerId && workers.length === 0) throw new InvalidError("worker not found");
+    if ((provider || profileId) && !(request.refresh && workerId && harnessOf(provider) && profileId))
+      throw new InvalidError("Choose a worker and a provider instance to refresh.");
+    const workers = (await coreWorkers(this)).filter((w) => !workerId || w.id === workerId);
+
+    if (workerId && workers.length === 0) throw new InvalidError("worker not found");
 
     if (request.refresh) {
       const online = workers.filter((w) => w.online);
 
-      if (request.workerId && online.length === 0) throw new UnavailableError(`worker ${request.workerId} is offline`);
+      if (workerId && online.length === 0) throw new UnavailableError(`worker ${workerId} is offline`);
       await Promise.all(
         online.map(async (worker) => {
           const connection = this.link.connections.get(worker.id);
 
-          if (!connection?.isOpen) return;
-          const result = await connection.sendCommand({ case: "listModels", value: {} }, 90_000);
+          if (!connection?.isOpen) {
+            if (workerId) throw new UnavailableError(`worker ${workerId} is offline`);
+
+            return;
+          }
+
+          const result = await connection.sendCommand({ case: "listModels", value: { provider, profileId } }, 90_000);
 
           if (!result.ok) throw new InvalidError(result.errorMessage || result.errorCode);
-          await coreSaveModels(this, worker.id, worker.appliedVersion, result.models);
+
+          if (profileId) {
+            const profile = result.models.find(
+              (p) => p.provider === provider && (p.profileId || "native") === profileId,
+            );
+
+            if (!profile) throw new UnavailableError("The provider instance is unavailable on this worker.");
+            const saved = await coreModels(this, (s) => s.saveProfile(worker.id, worker.appliedVersion, profile));
+
+            if (!saved) throw new UnavailableError("The worker configuration changed. Refresh models again.");
+            await corePublishModels(this, await coreModelCatalogs(this, [worker.id]));
+          } else {
+            await coreSaveModels(this, worker.id, worker.appliedVersion, result.models);
+          }
         }),
       );
     }

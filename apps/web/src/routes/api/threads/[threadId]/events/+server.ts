@@ -39,6 +39,8 @@ export const GET: RequestHandler = async ({ request, params, url }) => {
             threadId: params.threadId,
             pageSize: url.searchParams.get("smaller") === "1" ? 8 : 24,
             sequence: true,
+            includeRunningTasks: true,
+            includePreviewActivity: true,
             ...(seq && {
               syncCursor: create(ui.ThreadSyncCursorSchema, {
                 threadId: params.threadId,

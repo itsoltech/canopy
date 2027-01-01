@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
-import { AgentTool, RunAgentToolSchema } from "@canopy/contracts";
+import { AgentTool, AgentToolSessionDefaultsSchema, RunAgentToolSchema } from "@canopy/contracts";
+import { desktopError } from "@canopy/domain/remote-desktop-errors";
+import type { JsonObject } from "@canopy/domain/json";
 import sharp from "sharp";
 import { AgentTools } from "./index.ts";
 import { agentToolInfo, discoverAgentTool, discoverAgentTools } from "./probe.ts";
@@ -10,6 +12,7 @@ import { managedPrefix } from "./paths.ts";
 import { agentToolSpec } from "./specs.ts";
 import { runAgentToolOperation } from "./operations.ts";
 import { executable, fixture } from "./fixtures.test-support.ts";
+import { remoteDesktopFixture } from "./remote-desktop.test-support.ts";
 import { agentToolSession } from "./scope.ts";
 
 const request = (tool: AgentTool, operation: string, target = "", value = "", platform = "") =>
@@ -18,6 +21,232 @@ const request = (tool: AgentTool, operation: string, target = "", value = "", pl
 const desktop = AgentTool.DESKTOP;
 const browser = AgentTool.BROWSER;
 const device = AgentTool.DEVICE;
+
+test("the remote Desktop catalog intersects the installed schemas and blocks legacy fields and physical input", async () => {
+  const f = await remoteDesktopFixture("linux");
+  const { call, run, state } = f;
+
+  const catalog = async (name?: string) => {
+    const output = await run(call("desktop_tools", name ? { name } : {}, "catalog"));
+    expect(output.desktopError).toBe("");
+
+    return JSON.parse(output.text);
+  };
+
+  try {
+    const { tools, ...permissions } = await catalog();
+    expect(permissions).toEqual({ allow_physical_input: false, allow_locked_use: false });
+    expect(tools).toContain("desktop_focus_window");
+    expect(tools).not.toContain("desktop_batch");
+    expect(tools).not.toContain("desktop_request_elevated_input");
+    expect(tools).not.toContain("desktop_background");
+    expect((await catalog("desktop_screenshot")).inputSchema.properties).toEqual({ app: { type: "string" } });
+    expect((await catalog("desktop_type")).inputSchema.required).toContain("text");
+    expect((await catalog("desktop_clipboard_get")).inputSchema.properties.format.enum).toEqual(["text"]);
+    expect((await catalog("desktop_open_system_surface")).inputSchema.properties.surface.enum).toEqual(["dock"]);
+    const focus = { window_id: "w-41" };
+
+    for (const invalid of [
+      call("desktop_tools", {}),
+      call("desktop_focus_window", focus, "catalog"),
+      call("desktop_focus_window", focus, "snapshot"),
+      call("desktop_screenshot", { output_path: "capture.png" }),
+      call("desktop_snapshot", { session: "other" }),
+      call("desktop_request_elevated_input", focus),
+      call("desktop_batch", { commands_json: "[]" }),
+      { ...call("desktop_focus_window", focus), app: "Other" },
+      { ...call("desktop_focus_window", focus), session: "thread" },
+    ])
+      expect((await run(invalid)).desktopError).toBe(desktopError.arguments);
+
+    expect((await run(call("desktop_focus_window", focus))).desktopError).toBe(desktopError.foreground);
+    expect((await run(call("desktop_press", { app: "Editor", combo: "enter" }))).desktopError).toBe(
+      desktopError.foreground,
+    );
+    expect((await run(call("desktop_mouse_click", { xy: "10,20" }))).desktopError).toBe(desktopError.foreground);
+    expect((await run(call("desktop_launch", { app: "Editor", activate: true }))).desktopError).toBe(
+      desktopError.foreground,
+    );
+    state.physical = true;
+    expect(await catalog()).toMatchObject({ allow_physical_input: true, allow_locked_use: false });
+    expect((await run(call("desktop_press", { app: "Editor", combo: "enter" }))).desktopError).toBe("");
+    executable(join(f.dir, "bin", "private-action"), "");
+    expect((await run(call("desktop_launch", { app: "private-action" }))).desktopError).toBe(desktopError.launch);
+    state.revision = "";
+    expect((await run(call("desktop_focus_window", focus))).desktopError).toBe(desktopError.arguments);
+    state.revision = "initial";
+    expect((await run(call("desktop_focus_window", { window_id: "w-1234567" }))).desktopError).toBe(
+      desktopError.arguments,
+    );
+    expect(f.events().map((entry) => entry.name)).toEqual(["desktop_press"]);
+    expect((await run(call("desktop_focus_window", focus))).desktopError).toBe("");
+    state.physical = false;
+    expect((await run(call("desktop_focus_window", focus))).desktopError).toBe(desktopError.foreground);
+    expect(f.events().filter((entry) => entry.name === "desktop_focus_window")).toEqual([
+      { name: "desktop_focus_window", headed: true, args: focus },
+    ]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("the legacy remote Desktop CLI cannot grant physical key presses", async () => {
+  const f = fixture();
+
+  for (const prefix of ["bot-", "remote-"]) {
+    const session = prefix + Bun.randomUUIDv7();
+    const app = process.platform === "linux" ? "Editor" : "";
+    const command = create(RunAgentToolSchema, { tool: desktop, operation: "press", session, value: "enter", app });
+    await expect(runAgentToolOperation(command, f.path(desktop), f.env)).rejects.toThrow(desktopError.foreground);
+  }
+
+  expect(f.calls()).toEqual([]);
+});
+
+test("a locked Mac requires explicit permission and one verified background reference for the same turn", async () => {
+  const f = await remoteDesktopFixture();
+  const { call, run, state } = f;
+  const target = { app: "Editor", window_id: "w-41" };
+  const click = () => run(call("desktop_background", { ...target, action: "click", ref_id: "@snap01:e4" }));
+  const snapshot = (id?: string) => run(call("desktop_snapshot", { ...target, interactive_only: true }), id);
+  state.physical = true;
+  state.read = () => "locked";
+
+  try {
+    expect((await snapshot()).desktopError).toBe(desktopError.locked);
+    state.locked = true;
+    expect((await run(call("desktop_press", { combo: "enter" }))).desktopError).toBe(desktopError.locked);
+    expect(f.events()).toEqual([]);
+    expect((await snapshot()).desktopError).toBe("");
+    expect(f.events().at(-1)?.args).toEqual({ ...target, interactive_only: true });
+    f.ref("unsupported");
+    expect((await click()).desktopError).toBe(desktopError.stale);
+    f.ref("button");
+    expect((await snapshot("cancelled-read")).desktopError).toBe("");
+    await f.cancel("cancelled-read");
+    expect((await click()).desktopError).toBe(desktopError.stale);
+    expect((await snapshot()).desktopError).toBe("");
+    state.revision = Bun.randomUUIDv7();
+    expect((await click()).desktopError).toBe(desktopError.stale);
+    expect((await snapshot()).desktopError).toBe("");
+    state.session = "bot-" + Bun.randomUUIDv7();
+    expect((await click()).desktopError).toBe(desktopError.stale);
+    state.read = () => "on_console";
+    const observed = await run(call("desktop_session_state", {}));
+    expect(JSON.parse(observed.text)).toMatchObject({ data: { state: "on_console" } });
+    state.read = () => "locked";
+    state.session = f.thread;
+    expect((await click()).desktopError).toBe(desktopError.stale);
+    expect((await snapshot()).desktopError).toBe("");
+    expect((await click()).desktopError).toBe("");
+    expect((await click()).desktopError).toBe(desktopError.stale);
+    expect(f.events().filter((entry) => entry.name === "desktop_click")).toEqual([
+      { name: "desktop_click", args: { ref_id: "@snap01:e4" }, headed: false },
+    ]);
+    expect(f.events().every((entry) => !entry.headed)).toBe(true);
+  } finally {
+    await f.close();
+  }
+});
+
+test("remote ref input starts in the background and cannot switch to physical input after admission ends", async () => {
+  const f = await remoteDesktopFixture();
+  const { call, run, state } = f;
+  state.session = "bot-" + Bun.randomUUIDv7();
+  state.physical = true;
+
+  const refusal = {
+    ok: false,
+    command: "click",
+    error: {
+      code: "POLICY_DENIED",
+      details: { foreground_effect: true, check: "foreground", effect: "focus_steal" },
+      disposition: { delivery: "not_delivered", retry: "safe" },
+      recovery: {
+        retryable: true,
+        requires_fresh_snapshot: false,
+        strategy: "request_explicit_policy_then_retry_original",
+      },
+    },
+  };
+
+  const click = () => run(call("desktop_click", { ref_id: "@snap01:e4" }));
+
+  const deliveries = () =>
+    f
+      .events()
+      .filter((entry) => entry.name === "desktop_click")
+      .map((entry) => entry.headed);
+
+  try {
+    writeFileSync(join(f.dir, "desktop_click.json"), JSON.stringify(refusal));
+    writeFileSync(join(f.dir, "desktop_click.headed.json"), JSON.stringify({ ok: true, command: "click", data: {} }));
+    expect((await click()).desktopError).toBe("");
+    expect(deliveries()).toEqual([false, true]);
+    state.live = () => deliveries().length < 3;
+    expect((await click()).desktopError).toBe(desktopError.uncertain);
+    expect(deliveries()).toEqual([false, true, false]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("remote Desktop cancels queued input by command ID, including an early cancellation and loss of the link", async () => {
+  const f = await remoteDesktopFixture();
+  const { call, run, state } = f;
+  const press = () => call("desktop_press", { app: "Editor", combo: "enter" });
+
+  const wait = async (id: string) => {
+    const reading = Promise.withResolvers<void>();
+    state.read = () => {
+      reading.resolve();
+
+      return "locked";
+    };
+
+    const pending = run(call("desktop_session_state", { wait_ms: 30_000 }), id);
+    await Promise.race([
+      reading.promise,
+      pending.then(() => {
+        throw new Error("Session observation failed to start");
+      }),
+    ]);
+
+    return { pending };
+  };
+
+  try {
+    expect((await run(call("desktop_press", { combo: "enter" }))).desktopError).toBe(desktopError.foreground);
+    await f.cancel("early");
+    expect((await run(press(), "early")).desktopError).toBe(desktopError.denied);
+    const active = await wait("wait");
+    const queued = run(press(), "press");
+    state.session = "bot-" + Bun.randomUUIDv7();
+    expect((await run(call("desktop_tools", {}, "catalog"))).desktopError).toBe("");
+    state.session = f.thread;
+    const ids = Array.from({ length: 30 }, () => Bun.randomUUIDv7());
+    const pending = ids.map((id) => run(press(), id));
+    expect((await run(press())).desktopError).toBe(desktopError.busy);
+    await Promise.all(ids.map((id) => f.cancel(id)));
+    await f.cancel("press");
+    await f.cancel("wait");
+    expect((await active.pending).desktopError).toBe(desktopError.uncertain);
+    expect((await queued).desktopError).toBe(desktopError.denied);
+    expect((await Promise.all(pending)).every((entry) => entry.desktopError === desktopError.denied)).toBe(true);
+    state.read = () => "on_console";
+    const next = run(press(), "next");
+    await f.cancel("press");
+    expect((await next).desktopError).toBe("");
+    expect((await run(press(), "next")).desktopError).toBe(desktopError.denied);
+    const disconnected = await wait("disconnect");
+    f.disconnect();
+    expect((await disconnected.pending).desktopError).toBe(desktopError.uncertain);
+    expect((await run(press())).desktopError).toBe(desktopError.denied);
+    expect(f.events().filter((entry) => entry.name === "desktop_press")).toHaveLength(1);
+  } finally {
+    await f.close();
+  }
+});
 
 test("installed CLIs are ready from runtime checks without a marker, using the supplied environment", async () => {
   const f = fixture();
@@ -154,8 +383,14 @@ test("CLI-specific operations preserve text literally and use correct desktop/de
       command: request(browser, "open", "https://example.test"),
       args: ["--json", "--headed", "false", "open", "https://example.test"],
     },
-    { command: request(browser, "fill", "@e2", literal), args: ["--json", "fill", "@e2", "--", literal] },
-    { command: request(browser, "type", "#field", literal), args: ["--json", "type", "#field", "--", literal] },
+    {
+      command: request(browser, "fill", "@e2", literal),
+      args: ["--json", "--headed", "false", "fill", "@e2", "--", literal],
+    },
+    {
+      command: request(browser, "type", "#field", literal),
+      args: ["--json", "--headed", "false", "type", "#field", "--", literal],
+    },
     { command: request(desktop, "type", "@s123:e2", literal), args: ["type", "--", "@s123:e2", literal] },
     { command: request(desktop, "fill", "@s123:e2", literal), args: ["set-value", "--", "@s123:e2", literal] },
     { command: request(desktop, "press", "Text Editor", "cmd+a"), args: ["press", "--app=Text Editor", "--", "cmd+a"] },
@@ -317,7 +552,7 @@ test("explicit sessions and selectors map to supported CLI arguments and UI/MCP 
   const readBrowser = create(RunAgentToolSchema, { tool: browser, operation: "snapshot", session });
   const result = await manager.run(readBrowser);
 
-  expect(JSON.parse(result.text).data).toEqual(["--json", "--session", session, "snapshot"]);
+  expect(JSON.parse(result.text).data).toEqual(["--json", "--session", session, "--headed", "true", "snapshot"]);
   expect(manager.localMcpServers([browser], session)[0]?.args).toEqual([
     "--session",
     session,
@@ -400,11 +635,13 @@ test("irrelevant selectors and selector controls are refused before spawning", a
 
 test("polling reuses readiness, failures invalidate it and explicit refresh forces a new check", async () => {
   const f = fixture();
+  // Keep one doctor call per cache miss even on hosts with a second, system Chrome installation.
+  const chrome = executable(join(f.dir, "chrome"), "");
 
   const manager = new AgentTools({
     dataDir: f.dir,
     probe: { which: f.which, platform: "linux" },
-    env: f.env,
+    env: { ...f.env, AGENT_BROWSER_EXECUTABLE_PATH: chrome },
     send: () => {},
     progress: () => {},
   });
@@ -416,6 +653,11 @@ test("polling reuses readiness, failures invalidate it and explicit refresh forc
       .length;
 
   const initial = doctors();
+
+  for (const session of ["first", "second"])
+    await manager.resolvePreviewScope(create(RunAgentToolSchema, { tool: browser, operation: "screenshot", session }));
+
+  expect(doctors()).toBe(initial);
   await manager.run(request(browser, "snapshot"));
   await manager.run(request(browser, "snapshot"));
 
@@ -429,6 +671,47 @@ test("polling reuses readiness, failures invalidate it and explicit refresh forc
   await manager.probe();
   expect(doctors()).toBe(initial + 2);
   await manager.run(request(browser, "snapshot"));
+  executable(f.path(browser), f.script(browser, "0.1.0"));
+  await expect(
+    manager.resolvePreviewScope(
+      create(RunAgentToolSchema, { tool: browser, operation: "screenshot", session: "first" }),
+    ),
+  ).rejects.toThrow("found 0.1.0");
+});
+
+test("Desktop Preview shares machine status but verifies Windows permissions for the requested session", async () => {
+  const f = fixture();
+  const scope = create(RunAgentToolSchema, { tool: desktop, operation: "screenshot", session: "thread" });
+
+  for (const platform of ["linux", "win32"] as const) {
+    const manager = new AgentTools({
+      dataDir: f.dir,
+      probe: { which: (name) => (name === "agent-desktop" ? f.path(desktop) : null), platform },
+      env: f.env,
+      send: () => {},
+      progress: () => {},
+    });
+
+    try {
+      f.state(desktop, { platform: platform === "win32" ? "windows" : "linux" });
+      await manager.probe();
+      const before = f.calls().length;
+
+      if (platform === "win32") {
+        f.state(desktop, { platform: "windows", denied: true });
+        await expect(manager.resolvePreviewScope(scope)).rejects.toThrow("Grant Accessibility");
+        expect(f.calls().at(-1)?.args).toEqual(["--session", "thread", "status"]);
+      } else {
+        expect((await manager.resolvePreviewScope(scope)).executable).toBe(f.path(desktop));
+        expect(f.calls()).toHaveLength(before);
+        f.state(desktop, { denied: true });
+        await manager.probe();
+        await expect(manager.resolvePreviewScope(scope)).rejects.toThrow("Grant Accessibility");
+      }
+    } finally {
+      await manager.close();
+    }
+  }
 });
 
 test("wire text truncation counts UTF-8 bytes including the marker", async () => {
@@ -452,4 +735,131 @@ test("an operation that expires waiting for the shared CLI is never executed lat
   await first;
 
   expect(f.calls().map((call) => call.event)).toEqual(["start", "end"]);
+});
+
+test("Browser keeps the worker desktop private and only opens a window for a newly opted-in session", async () => {
+  const f = fixture();
+  const env = { ...f.env, DISPLAY: ":42", WAYLAND_DISPLAY: "wayland-fixture", AGENT_BROWSER_HEADED: "1" };
+
+  const manager = new AgentTools({
+    dataDir: f.dir,
+    env,
+    probe: { which: f.which, platform: "linux" },
+    send: () => {},
+    progress: () => {},
+  });
+
+  const preview = (session: string, showWindow: boolean) =>
+    manager.resolvePreviewScope(
+      create(RunAgentToolSchema, { tool: browser, operation: "screenshot", session }),
+      create(AgentToolSessionDefaultsSchema, { browser: { showWindow } }),
+    );
+
+  try {
+    const hidden = await preview("background", false);
+    expect(hidden.env["DISPLAY"]).toBeUndefined();
+    expect(hidden.env["WAYLAND_DISPLAY"]).toBeUndefined();
+    expect(hidden.env["XAUTHORITY"]).toBeUndefined();
+    expect(hidden.env["AGENT_BROWSER_ARGS"]).toContain("--ozone-platform=headless");
+    expect((await preview("background", true)).env["DISPLAY"]).toBe(":42");
+    await hidden.initializeBrowser?.("agent_browser_open", AbortSignal.timeout(2000));
+    expect((await preview("background", true)).env["DISPLAY"]).toBeUndefined();
+    await manager.run(create(RunAgentToolSchema, { tool: browser, operation: "close", session: "background" }));
+    expect((await preview("background", true)).env["DISPLAY"]).toBe(":42");
+    const visible = await preview("foreground", true);
+    expect(visible.env["DISPLAY"]).toBe(":42");
+    expect(visible.env["AGENT_BROWSER_ARGS"]).toBeUndefined();
+    expect(visible.env["AGENT_BROWSER_HEADED"]).toBe("1");
+  } finally {
+    await manager.close();
+  }
+});
+
+test("Chrome is selected only after a successful launch check and the managed runtime remains a fallback", async () => {
+  const f = fixture();
+  const chrome = executable(join(f.dir, "Google", "Chrome", "Application", "chrome.exe"), "");
+  const env = { ...f.env, LOCALAPPDATA: f.dir };
+  const probe = { env, platform: "win32" as const, which: f.which };
+  const discover = () => discoverAgentTool(agentToolSpec(browser), probe);
+  expect((await discover()).browserExecutable).toBe(chrome);
+  executable(
+    f.path(browser),
+    `
+    if (process.argv.includes("doctor") && process.env.AGENT_BROWSER_EXECUTABLE_PATH) {
+      console.log(JSON.stringify({success:false,checks:[{id:"launch.launch",status:"fail",message:"Cannot start"}]}));
+      process.exit(1);
+    }
+    ${f.script(browser)}
+  `,
+  );
+  const fallback = await discover();
+  expect(fallback.ready).toBe(true);
+  expect(fallback.browserExecutable).toBeUndefined();
+
+  const explicit = await discoverAgentTool(agentToolSpec(browser), {
+    ...probe,
+    env: { ...env, AGENT_BROWSER_EXECUTABLE_PATH: chrome },
+  });
+
+  expect(explicit.ready).toBe(false);
+  expect(explicit.detail).toContain("Cannot start");
+});
+
+test("remote Desktop reports focus and covered windows only for safe failures and never returns native diagnostics", async () => {
+  const f = await remoteDesktopFixture();
+  const press = f.call("desktop_press", { app: "Editor", combo: "enter" });
+  const capture = f.call("desktop_screenshot", { app: "Editor" });
+
+  const refuse = (command: string, details: JsonObject, delivery = "not_delivered") => {
+    const error = {
+      code: command === "press" ? "STALE_REF" : "ACTION_FAILED",
+      message: "private application detail",
+      disposition: { delivery, retry: "safe" },
+      details,
+    };
+
+    writeFileSync(join(f.dir, "desktop_" + command + ".json"), JSON.stringify({ ok: false, command, error }));
+  };
+
+  try {
+    const focus = { cause: "exact_window_focus_unconfirmed", physical_delivery_started: false };
+    refuse("press", focus);
+    expect(await f.run(press)).toMatchObject({ desktopError: desktopError.focus, text: "", mimeType: "" });
+    refuse("press", focus, "delivery_uncertain");
+    expect((await f.run(press)).desktopError).toBe(desktopError.uncertain);
+    refuse("press", { ...focus, physical_delivery_started: true });
+    expect((await f.run(press)).desktopError).toBe(desktopError.uncertain);
+    refuse("screenshot", { reason: "covered" });
+    expect((await f.run(capture)).desktopError).toBe(desktopError.covered);
+
+    const png = await sharp({ create: { width: 3, height: 2, channels: 3, background: "blue" } })
+      .png()
+      .toBuffer();
+
+    const data = { format: "png", width: 3, height: 2, data: png.toString("base64") };
+    const file = join(f.dir, "desktop_screenshot.json");
+    writeFileSync(file, JSON.stringify({ ok: true, command: "screenshot", data }));
+    const image = await f.run(capture);
+    expect(image.mimeType).toBe("image/png");
+    expect(image.data.length).toBeGreaterThan(0);
+    data.width = 4;
+    writeFileSync(file, JSON.stringify({ ok: true, command: "screenshot", data }));
+    expect((await f.run(capture)).desktopError).toBe(desktopError.image);
+
+    const status = {
+      platform: "macos",
+      version: "1.3.1",
+      supported_surfaces: ["window"],
+      permissions: { accessibility: { state: "granted", detail: "private detail" } },
+      state_root: "private directory",
+      session_id: "private session",
+    };
+
+    writeFileSync(join(f.dir, "desktop_status.json"), JSON.stringify({ ok: true, command: "status", data: status }));
+    const info = await f.run(f.call("desktop_status", {}));
+    expect(info.text).toContain("granted");
+    expect(info.text).not.toContain("private");
+  } finally {
+    await f.close();
+  }
 });

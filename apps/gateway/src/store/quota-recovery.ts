@@ -131,7 +131,9 @@ export function profileQuotaReset(
     const [last] = failure
       ? []
       : yield* sql<QuotaFailureRow>`SELECT u.error_code, ${quotaFailureTime(sql)} AS failed_at FROM turns u
-          WHERE u.thread_id=${thread.id} AND u.provider_session_id=${thread.provider_thread_id} AND u.started_at IS NOT NULL
+          WHERE u.thread_id=${thread.id} AND u.provider_session_id=${thread.provider_thread_id}
+            AND (u.started_at IS NOT NULL OR (u.provider='codex' AND u.status='failed'
+              AND u.error_source='harness' AND u.error_code LIKE 'usage_limit:%'))
             AND u.provider=${thread.provider} AND u.provider_profile_id=${thread.provider_profile_id || "native"}
             AND u.rewind_id IS NULL AND (${provider !== Provider.ANTIGRAVITY} OR u.model=${model})
           ORDER BY u.ordinal DESC LIMIT 1`;

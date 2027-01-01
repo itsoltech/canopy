@@ -60,7 +60,10 @@ const ResponseSchema = Schema.Struct({
   team_id: Schema.optional(Schema.String),
   user_id: Schema.optional(Schema.String),
   bot_id: Schema.optional(Schema.String),
-  channel: Schema.optional(Schema.String),
+  user: Schema.optional(Schema.Union([Schema.String, SlackUser])),
+  channel: Schema.optional(
+    Schema.Union([Schema.String, Schema.Struct({ id: Schema.String, name: Schema.optional(Schema.String) })]),
+  ),
   ts: Schema.optional(Schema.String),
   upload_url: Schema.optional(Schema.String),
   file_id: Schema.optional(Schema.String),
@@ -138,6 +141,8 @@ const configurationCodes = new Set([
   "file_deleted",
 ]);
 
+const updateRefusals = new Set(["cant_update_message", "edit_window_closed", "message_not_found", "invalid_ts"]);
+
 function providerError(code: string, write: boolean, retryAfterMs: number): SlackMessengerError {
   if (code === "ratelimited" || code === "rate_limited")
     return new SlackMessengerError("retryable", "rate_limited", retryAfterMs);
@@ -192,6 +197,7 @@ export async function slackRequest(
     | "apps.connections.open"
     | "bots.info"
     | "chat.postMessage"
+    | "chat.update"
     | "conversations.list"
     | "conversations.members"
     | "conversations.history"
@@ -199,6 +205,8 @@ export async function slackRequest(
     | "files.info"
     | "files.getUploadURLExternal"
     | "files.completeUploadExternal"
+    | "users.info"
+    | "conversations.info"
     | "users.list",
   token: string,
   fields: URLSearchParams,
@@ -206,7 +214,7 @@ export async function slackRequest(
   transport: SlackTransport = {},
 ) {
   signal?.throwIfAborted();
-  const write = method === "chat.postMessage" || method === "files.completeUploadExternal";
+  const write = method === "chat.postMessage" || method === "chat.update" || method === "files.completeUploadExternal";
   const timeout = AbortSignal.timeout(20_000);
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
@@ -214,7 +222,7 @@ export async function slackRequest(
     const url = new URL(method, transport.apiBaseUrl ?? "https://slack.com/api/");
     const headers = new Headers({ Authorization: `Bearer ${token}` });
     const history = method === "conversations.history" || method === "conversations.replies";
-    const get = history || method === "files.info";
+    const get = history || method === "files.info" || method === "users.info" || method === "conversations.info";
 
     if (get) url.search = fields.toString();
     else headers.set("Content-Type", "application/x-www-form-urlencoded");
@@ -249,7 +257,13 @@ export async function slackRequest(
     // Message responses can include both rich-text blocks and their plain-text fallback.
     const result = await responseBody(response, history || write ? 2 * 1024 * 1024 : 256 * 1024);
 
-    if (!result.ok) throw providerError(result.error ?? "", write, retryAfterMs);
+    if (!result.ok) {
+      const code = result.error ?? "";
+
+      if (method === "chat.update" && updateRefusals.has(code)) throw new SlackMessengerError("configuration", code);
+
+      throw providerError(code, write, retryAfterMs);
+    }
 
     return result;
   } catch (error) {

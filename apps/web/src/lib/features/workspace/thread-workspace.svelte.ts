@@ -1,6 +1,9 @@
+import { ModelPanel, provideModelPanel } from "#lib/features/files/model/model-panel.svelte.ts";
+import { CreativePanel, provideCreativePanel } from "#lib/features/files/creative/creative-panel.svelte.ts";
 import { untrack } from "svelte";
 import type { AgentPreviewTarget, AgentTool, ui } from "@canopy/contracts";
 import type { PreviewSelection } from "#lib/features/preview/automatic-preview.svelte.ts";
+import { provideReportDraft } from "#lib/features/preview/report-draft.ts";
 import { FILES_PANEL_WIDTH } from "@canopy/client-state/device-view";
 import { useShell } from "#lib/features/navigation/shell.ts";
 import type { Workspace, WorkspaceTab } from "@canopy/domain/workspace";
@@ -26,10 +29,44 @@ export class ThreadWorkspace {
   closing = $state<WorkspaceTab[]>([]);
   #closingView: Workspace | undefined;
   #closingIds: string[] = [];
+  #reportWide = $state<boolean>();
   readonly #shell = useShell();
+
+  readonly models = $derived.by(
+    () =>
+      new ModelPanel(this.threadId(), () => {
+        this.view.select("thread");
+        this.panelMode = "model";
+      }),
+  );
+
+  readonly creative = $derived.by(
+    () =>
+      new CreativePanel(this.threadId(), () => {
+        this.view.select("thread");
+        this.panelMode = "creative";
+      }),
+  );
 
   constructor(readonly threadId: () => string) {
     provideWorkspace(() => this.view);
+    provideReportDraft(
+      () => {
+        this.#reportWide = undefined;
+
+        if (!this.wide && this.panelMode === "preview") this.panelOpen = false;
+        this.view.select("thread");
+      },
+      () => {
+        // Switching between the sheet and the dock would destroy the editor mid-gesture on rotation.
+        if (this.previewTabActive || this.panelMode !== "preview" || !this.panelOpen) return;
+        this.#reportWide = this.wide;
+
+        return () => (this.#reportWide = undefined);
+      },
+    );
+    provideModelPanel(() => this.models);
+    provideCreativePanel(() => this.creative);
     $effect(() => {
       const id = threadId();
       const view = untrack(() => workspaceStore.view(id));
@@ -59,18 +96,42 @@ export class ThreadWorkspace {
   }
 
   get panelOpen(): boolean {
-    return this.view.panel.open;
+    return this.creative.opened || this.models.opened || this.view.panel.open;
   }
   set panelOpen(open: boolean) {
+    if (!open) this.closeViewers();
     this.view.panel.open = open;
     workspaceStore.notify(true);
   }
   get panelMode() {
-    return this.view.panel.mode;
+    if (this.creative.opened) return "creative";
+
+    return this.models.opened ? "model" : this.view.panel.mode;
   }
-  set panelMode(mode: "files" | "diff" | "preview") {
-    this.view.panel.mode = mode;
+  set panelMode(mode: "files" | "diff" | "preview" | "model" | "creative") {
+    if (mode !== "creative") this.creative.close();
+
+    if (mode !== "model") this.models.close();
+
+    if (mode === "creative") {
+      this.creative.command ??= this.creative.latest;
+      this.creative.opened = true;
+      this.view.panel.open = false;
+    } else if (mode === "model") {
+      if (!this.models.source && this.models.latest) this.models.present();
+      this.models.opened = true;
+      this.view.panel.open = false;
+    } else {
+      this.view.panel.mode = mode;
+      this.view.panel.open = true;
+    }
+
+    this.panelDraft = undefined;
     workspaceStore.notify(true);
+  }
+  private closeViewers() {
+    this.models.close();
+    this.creative.close();
   }
   get previewTool(): AgentTool {
     return this.view.panel.tool;
@@ -100,7 +161,7 @@ export class ThreadWorkspace {
   }
 
   get wide() {
-    return this.width >= 46 * this.rem;
+    return this.#reportWide ?? this.width >= 46 * this.rem;
   }
 
   /** Width of the thread and side panel together, at the sidebar's target. */
@@ -131,30 +192,42 @@ export class ThreadWorkspace {
     return this.wide && this.panelOpen && !(this.panelMode === "preview" && this.previewTabActive);
   }
 
+  get visualPanel() {
+    return this.panelMode === "preview" || this.panelMode === "model" || this.panelMode === "creative";
+  }
+
   get panelMax(): number {
     return Math.min(
-      this.panelMode === "preview" ? 1100 : FILES_PANEL_WIDTH.max,
-      Math.max(this.panelMin, this.width - (this.panelMode === "preview" ? 26 : 30) * this.rem),
+      this.visualPanel ? 1100 : FILES_PANEL_WIDTH.max,
+      Math.max(this.panelMin, this.width - (this.visualPanel ? 26 : 30) * this.rem),
     );
   }
 
   get panelMin(): number {
-    return this.panelMode === "preview" ? 320 : FILES_PANEL_WIDTH.min;
+    return this.visualPanel ? 320 : FILES_PANEL_WIDTH.min;
   }
   get panelDefault(): number {
-    return this.panelMode === "preview" ? 520 : FILES_PANEL_WIDTH.default;
+    if (this.panelMode === "creative") return Math.round(this.width * 0.6);
+
+    return this.visualPanel ? 520 : FILES_PANEL_WIDTH.default;
   }
 
   /** Width of the selected side panel when open, px. */
   get panelSize(): number {
     return Math.min(
-      this.panelDraft ?? (this.panelMode === "preview" ? this.previewWidth : devicePreferences.view.filesPanelWidth),
+      this.panelDraft ??
+        (this.creative.opened
+          ? (this.creative.width ?? this.panelDefault)
+          : this.visualPanel
+            ? this.previewWidth
+            : devicePreferences.view.filesPanelWidth),
       this.panelMax,
     );
   }
 
   setPanelWidth(value: number): void {
-    if (this.panelMode === "preview") this.previewWidth = value;
+    if (this.creative.opened) this.creative.width = value;
+    else if (this.visualPanel) this.previewWidth = value;
     else devicePreferences.setView({ filesPanelWidth: value });
     this.panelDraft = undefined;
   }
@@ -169,6 +242,7 @@ export class ThreadWorkspace {
     }
 
     const same = this.panelMode === mode;
+    this.closeViewers();
     this.view.panel = { ...this.view.panel, mode, open: same ? !this.panelOpen : true };
     this.panelDraft = undefined;
     workspaceStore.notify(true);
@@ -188,6 +262,7 @@ export class ThreadWorkspace {
       choice.target = selection.target;
     choice.workerId = workerId;
     choice.selection = selection;
+    this.closeViewers();
     this.view.panel = { open: true, mode: "preview", tool: selection.tool };
     this.panelDraft = undefined;
     workspaceStore.notify(true);

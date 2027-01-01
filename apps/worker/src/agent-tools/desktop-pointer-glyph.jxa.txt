@@ -1,0 +1,178 @@
+// Cursor drawing for the native window panel, bundled with desktop-pointer-macos.jxa.txt.
+const ringMs = 340;
+
+function intersect(a, b) {
+  const left = Math.max(a.left, b.left);
+  const top = Math.max(a.top, b.top);
+  const right = Math.min(a.right, b.right);
+  const bottom = Math.min(a.bottom, b.bottom);
+  return right > left && bottom > top ? { left, top, right, bottom } : null;
+}
+
+function contains(rect, x, y) {
+  return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+}
+
+function screenAt(x, y, desktopTop, screens) {
+  for (let i = 0; i < screens.count; i++) {
+    const f = screens.objectAtIndex(i).frame;
+    const screen = {
+      left: f.origin.x,
+      right: f.origin.x + f.size.width,
+      top: desktopTop - f.origin.y - f.size.height,
+      bottom: desktopTop - f.origin.y,
+    };
+    if (contains(screen, x, y)) return screen;
+  }
+  return null;
+}
+
+function drawArrow(glyph, colors, x, y, size) {
+  const arrow = $.NSBezierPath.bezierPath;
+  for (const [i, [dx, dy]] of glyph.points.entries()) {
+    const point = $.NSMakePoint(x + dx * size, y - dy * size);
+    if (i === 0) arrow.moveToPoint(point);
+    else arrow.lineToPoint(point);
+  }
+  arrow.closePath;
+  arrow.lineJoinStyle = $.NSRoundLineJoinStyle;
+
+  // Composite the complete glyph before applying its single shadow inside the image.
+  $.NSGraphicsContext.saveGraphicsState;
+  const context = $.NSGraphicsContext.currentContext.CGContext;
+  const shadow = $.NSShadow.alloc.init;
+  shadow.shadowOffset = $.NSMakeSize(glyph.shadow.x * size, -glyph.shadow.y * size);
+  shadow.shadowBlurRadius = glyph.shadow.blur * size;
+  shadow.shadowColor = $.NSColor.blackColor.colorWithAlphaComponent(glyph.shadow.opacity);
+  shadow.set;
+  $.CGContextBeginTransparencyLayer(context, null);
+  for (const [ink, stroke] of [
+    [colors.rim, glyph.rimStroke],
+    [colors.fill, glyph.fillStroke],
+  ]) {
+    ink.set;
+    arrow.fill;
+    arrow.lineWidth = stroke * size;
+    arrow.stroke;
+  }
+  $.CGContextEndTransparencyLayer(context);
+  $.NSGraphicsContext.restoreGraphicsState;
+}
+
+function paint(box, x, y, glyph, colors, size, ring, reduced) {
+  const image = $.NSImage.alloc.initWithSize($.NSMakeSize(box.right - box.left, box.bottom - box.top));
+  const tipX = x - box.left;
+  const tipY = box.bottom - y;
+  image.lockFocus;
+  try {
+    if (ring >= 0 && ring < 1) {
+      const radius = (reduced ? 15 : 5 + 15 * ring) * size;
+      const path = $.NSBezierPath.bezierPathWithOvalInRect(
+        $.NSMakeRect(tipX - radius, tipY - radius, 2 * radius, 2 * radius),
+      );
+      colors.accent.colorWithAlphaComponent(1 - ring).setStroke;
+      path.lineWidth = 2 * size;
+      path.stroke;
+    }
+    drawArrow(glyph, colors, tipX, tipY, size);
+  } finally {
+    image.unlockFocus;
+  }
+  return image;
+}
+
+function glyphInsets(glyph, size) {
+  // Allow the outer stroke, four blur radii and anti-aliasing before clipping against the window.
+  const halo = Math.max(glyph.rimStroke, glyph.fillStroke) / 2 + 4 * glyph.shadow.blur;
+  const extent = (axis, sign, offset) => {
+    const edge = Math.max(...glyph.points.map((p) => sign * p[axis])) + halo + sign * offset;
+    return Math.ceil(Math.max(21, edge) * size) + 1; // Maximum click ring including its stroke.
+  };
+  return {
+    left: extent(0, -1, glyph.shadow.x),
+    right: extent(0, 1, glyph.shadow.x),
+    top: extent(1, -1, glyph.shadow.y),
+    bottom: extent(1, 1, glyph.shadow.y),
+  };
+}
+
+function visibleFrame(bounds, point, insets, panelId, targetId) {
+  const screens = $.NSScreen.screens;
+  // The first screen has the menu-bar coordinate origin, even when the key window is on another screen.
+  const primary = screens.firstObject.frame;
+  const desktopTop = primary.origin.y + primary.size.height;
+  const x = Math.floor(bounds.left + point.x * (bounds.right - bounds.left));
+  const y = Math.floor(bounds.top + point.y * (bounds.bottom - bounds.top));
+  const screen = screenAt(x, y, desktopTop, screens);
+  if (!screen || !contains(bounds, x, y)) return null;
+  const windowAt = (px, py, below) =>
+    Number($.NSWindow.windowNumberAtPointBelowWindowWithWindowNumber($.NSMakePoint(px, desktopTop - py), below));
+  const top = windowAt(x + 0.5, y + 0.5, 0);
+  if (top !== targetId && top !== panelId) return null;
+
+  // WindowServer composites all higher surfaces over this panel. Their rectangular bounds can include
+  // transparent areas (including a whole display). Check the target's own shape below the adjacent panel.
+  const footprint = { left: x - insets.left, top: y - insets.top, right: x + insets.right, bottom: y + insets.bottom };
+  const box = intersect(intersect(footprint, bounds), screen);
+  for (const px of [box.left + 0.5, box.right - 0.5]) {
+    for (const py of [box.top + 0.5, box.bottom - 0.5]) {
+      const under = windowAt(px, py, panelId);
+      if (under !== targetId) return null;
+    }
+  }
+  return { x, y, box };
+}
+
+function startCursor(action, previous, glyph) {
+  const { style } = action;
+  const from = previous ? previous.action : action;
+  const distance = Math.hypot((action.x - from.x) * action.width, (action.y - from.y) * action.height);
+  const reduced = $.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+  const travel =
+    reduced || !distance
+      ? 0
+      : style.travelMinMs + (style.travelMaxMs - style.travelMinMs) * Math.min(1, distance / 600);
+  const colors = { fill: color(style.fill), rim: color(style.rim), accent: color(style.accent) };
+  return { action, from, travel, reduced, colors, insets: glyphInsets(glyph, style.size), start: now() };
+}
+
+function drawCursor(marker, bounds, targetId, glyph, idleMs) {
+  const cursor = marker.cursor;
+  if (!cursor) {
+    marker.view.hidden = true;
+    return false;
+  }
+  const { action, from, travel, reduced, colors, insets } = cursor;
+  const elapsed = now() - cursor.start;
+  // A move preserves a relative point. After a resize only the outline remains valid.
+  // AX and Quartz can round a logical dimension differently.
+  if (
+    elapsed >= travel + idleMs ||
+    Math.abs(bounds.right - bounds.left - action.width) > 1 ||
+    Math.abs(bounds.bottom - bounds.top - action.height) > 1
+  ) {
+    marker.cursor = null;
+    marker.view.hidden = true;
+    return false;
+  }
+  const t = travel ? Math.min(1, elapsed / travel) : 1;
+  const ease = t * t * (3 - 2 * t);
+  const point = { x: from.x + (action.x - from.x) * ease, y: from.y + (action.y - from.y) * ease };
+  const frame = visibleFrame(bounds, point, insets, marker.id, targetId);
+  const ring =
+    action.click && action.style.ripple && elapsed >= travel && elapsed < travel + ringMs
+      ? (elapsed - travel) / ringMs
+      : -1;
+  marker.view.hidden = !frame;
+  if (frame) {
+    const { box, x, y } = frame;
+    const rect = $.NSMakeRect(box.left - bounds.left, bounds.bottom - box.bottom, box.right - box.left, box.bottom - box.top);
+    const signature = JSON.stringify([rect, x - box.left, box.bottom - y, ring]);
+    if (cursor.lastPaint !== signature) {
+      marker.view.frame = rect;
+      marker.view.image = paint(box, x, y, glyph, colors, action.style.size, ring, reduced);
+      cursor.lastPaint = signature;
+    }
+  }
+  return elapsed < travel || ring >= 0;
+}

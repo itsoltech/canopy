@@ -1,6 +1,17 @@
 import type { ui } from "@canopy/contracts";
 import type { DraftFile } from "#lib/features/attachments/draft.svelte.ts";
 
+export function persistLocalFiles(files: readonly DraftFile[]) {
+  return files.map((file) => ({
+    key: file.key,
+    name: file.name,
+    size: BigInt(file.size),
+    kind: file.image ? "image" : file.video ? "video" : "file",
+    attachment: file.attachment,
+    contextScope: file.contextScope ?? "",
+  }));
+}
+
 export function restoreLocalFiles(files: readonly ui.LocalComposerFile[]): DraftFile[] {
   return files.map((file) => ({
     key: file.key,

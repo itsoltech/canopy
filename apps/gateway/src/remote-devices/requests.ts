@@ -5,7 +5,7 @@ import { isJsonObject, parseJson, str, type JsonObject } from "@canopy/domain/js
 import { remoteDeviceCallTimeoutMs, validateRemoteDeviceCall } from "@canopy/domain/remote-device-tools";
 import { AGENT_WORKER_ID } from "../core/agent-tools-validation.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
-import { DeviceRefusal } from "./access.ts";
+import { DeviceRefusal } from "./errors.ts";
 
 export interface DeviceAction {
   name: string;
@@ -20,11 +20,11 @@ export interface Invocation extends DeviceAction {
   inspecting: WorkerConnection[];
 }
 
-export function actionOf(call: AgentToolCall): DeviceAction {
+export function routedAction(call: AgentToolCall, route: string): DeviceAction {
   if (
     call.botId ||
     call.connectorAccountId ||
-    call.toolName !== "route_agent_device" ||
+    call.toolName !== route ||
     ![call.callId, call.threadId, call.turnId].every((id) => AGENT_WORKER_ID.test(id)) ||
     !/^[A-Za-z0-9_.:-]{0,256}$/.test(call.itemId) ||
     Buffer.byteLength(call.argumentsJson) > 100_000
@@ -33,15 +33,20 @@ export function actionOf(call: AgentToolCall): DeviceAction {
   const data = parseJson(call.argumentsJson);
 
   if (!isJsonObject(data) || !isJsonObject(data["arguments"])) throw new DeviceRefusal("Invalid Device arguments.");
-  const name = str(data["name"]);
+
+  return { name: str(data["name"]), args: data["arguments"] };
+}
+
+export function actionOf(call: AgentToolCall): DeviceAction {
+  const { name, args } = routedAction(call, "route_agent_device");
 
   try {
-    validateRemoteDeviceCall(name, data["arguments"]);
+    validateRemoteDeviceCall(name, args);
   } catch {
     throw new DeviceRefusal("This Device operation or its arguments are unavailable for a shared mobile device.");
   }
 
-  return { name, args: data["arguments"] };
+  return { name, args };
 }
 
 interface SeenCall {
@@ -52,16 +57,21 @@ interface SeenCall {
 }
 
 /** In-memory replay tombstones contain a digest, never an MCP payload or result. */
-export class DeviceRequests {
+export class AutomationRequests {
+  constructor(
+    readonly parse: (call: AgentToolCall) => DeviceAction,
+    readonly timeout: (name: string) => number,
+  ) {}
+
   readonly #seen = new Map<string, SeenCall>();
   readonly #queues = new Map<string, { size: number; tail: Promise<void> }>();
 
   begin(call: AgentToolCall, source: WorkerConnection): Invocation {
-    const action = actionOf(call);
+    const action = this.parse(call);
     const now = Date.now();
     const expires = call.expiresAt ? timestampDate(call.expiresAt).getTime() : 0;
 
-    if (!Number.isFinite(expires) || expires <= now || expires > now + remoteDeviceCallTimeoutMs(action.name) + 10_000)
+    if (!Number.isFinite(expires) || expires <= now || expires > now + this.timeout(action.name) + 10_000)
       throw new DeviceRefusal("The Device request deadline is invalid or expired.");
 
     const signature = createHash("sha256")
@@ -135,5 +145,11 @@ export class DeviceRequests {
     });
 
     return result.promise;
+  }
+}
+
+export class DeviceRequests extends AutomationRequests {
+  constructor() {
+    super(actionOf, remoteDeviceCallTimeoutMs);
   }
 }

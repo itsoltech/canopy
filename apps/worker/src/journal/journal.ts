@@ -101,6 +101,7 @@ export interface OpenTurn {
 export class Journal extends Context.Service<
   Journal,
   ReturnType<typeof journalOutbox> &
+    ReturnType<typeof openWork> &
     ReturnType<typeof providerSwitchJournal> &
     ReturnType<typeof advisorJournal> & {
       readonly journalId: string;
@@ -122,6 +123,7 @@ export class Journal extends Context.Service<
       openShellInputs: ReturnType<typeof shellTracking>["openShellInputs"];
       /** Assigns journal_seq and event_id (UUIDv7) and stores the event durably. */
       append(threadId: string, event: ThreadEventInit): Effect.Effect<ThreadEvent, JournalError>;
+      completeVoiceInput(threadId: string, turnId: string, text: string): Effect.Effect<ThreadEvent[], JournalError>;
       /** Atomically accepts a bot command and journals its turn start before any harness effect. */
       admitBotTurn(
         commandId: string,
@@ -153,7 +155,9 @@ export class Journal extends Context.Service<
       beginShutdown(updating?: boolean): Effect.Effect<number, JournalError>;
       pendingUpdateShutdown(): Effect.Effect<boolean, JournalError>;
       finishUpdateShutdown(): Effect.Effect<void, JournalError>;
-      /** Turns whose turn_started is journaled and whose turn_finished is not, with their harness record and items. */
+      /** Persist an accepted command even when the harness has yet to announce its start. */
+      admitTurn: ReturnType<typeof turnTracking>["admitTurn"];
+      /** Admitted or started turns without a journaled end, with their harness record and items. */
       openTurns(): Effect.Effect<ReadonlyArray<OpenTurn>, JournalError>;
       /** Durable admission receipt, retained after turn end and transcript ACK. */
       hasStartedTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
@@ -210,6 +214,24 @@ function botAdmission(db: Database, append: (botId: string, event: ThreadEventIn
 
     return event;
   });
+}
+
+/** Workspace guards need ownership, without loading transcripts or task payloads. */
+function openWork(db: Database, attempt: <A>(operation: string, run: () => A) => Effect.Effect<A, JournalError>) {
+  const active = db.query(
+    `SELECT 1 FROM open_turns WHERE thread_id = $thread
+     UNION ALL SELECT 1 FROM background_tasks WHERE thread_id = $thread LIMIT 1`,
+  );
+
+  const owners = db.query<{ threadId: string; turnId: string | null }, []>(
+    `SELECT thread_id AS threadId, turn_id AS turnId FROM open_turns
+     UNION ALL SELECT thread_id, NULL FROM background_tasks`,
+  );
+
+  return {
+    hasOpenWork: (threadId: string) => attempt("hasOpenWork", () => active.get({ thread: threadId }) !== null),
+    openWorkOwners: () => attempt("openWorkOwners", () => owners.all()),
+  };
 }
 
 function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: string): Journal["Service"] {
@@ -280,26 +302,31 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
   });
 
   const admit = botAdmission(db, appendTx);
+  const append = (threadId: string, event: ThreadEventInit) => appendTx(threadId, redact(threadId, event));
 
   return Journal.of({
     providerState: providerState(db, attempt),
     hasSettledTurn: turns.hasSettledTurn,
-    ...advisorJournal(db, attempt, (threadId, event) => appendTx(threadId, redact(threadId, event))),
+    ...advisorJournal(db, attempt, append),
     ...providerSwitchJournal(db, attempt),
     ...commandTracking(db, attempt),
+    admitTurn: turns.admitTurn,
     hasStartedTurn: turns.hasStartedTurn,
     wasInterrupted: turns.wasInterrupted,
     ...retryContext(db, attempt),
     ...connectorCatalog(db, attempt),
     ...heldDelivery(db, attempt),
     ...(diagnostics && { statistics: journalStatistics(db) }),
-    ...shellTracking(db, attempt, (threadId, event) => appendTx(threadId, redact(threadId, event))),
+    ...shellTracking(db, attempt, append),
     journalId,
     admitBotTurn: (commandId, botId, turnId) => attempt("admitBotTurn", () => admit(commandId, botId, turnId)),
     append: Effect.fn("Journal.append")((threadId: string, event: ThreadEventInit) =>
-      attempt("append", () => measuredAppend(appendTx(threadId, redact(threadId, event)))),
+      attempt("append", () => measuredAppend(append(threadId, event))),
     ),
+    completeVoiceInput: (threadId, turnId, text) =>
+      attempt("completeVoiceInput", () => turns.voiceInput(threadId, turnId, text, append).map(measuredAppend)),
     ...journalOutbox(db, attempt),
+    ...openWork(db, attempt),
     prunePreviews: (prune) => attempt("prunePreviews", () => prune(pendingPreviewHashes(db))),
     openBackgroundTasks: Effect.fn("Journal.openBackgroundTasks")(() =>
       attempt("openBackgroundTasks", () =>

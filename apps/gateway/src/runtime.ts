@@ -1,14 +1,11 @@
 import { sqliteLayer, sqliteReadConnections, type SqliteObservation } from "@canopy/db/sqlite-client";
 import { gatewayInstallationId } from "./sqlite-migrate.ts";
-import { PgClient, PgPool } from "@effect/sql-pg";
-import { POSTGRES_MAX_MESSAGE_BYTES } from "@canopy/db";
-import { Effect, Layer, ManagedRuntime, Redacted } from "effect";
+import { Effect, Layer, ManagedRuntime } from "effect";
 import type { SqlClient, SqlConnection, SqlError } from "effect/sql";
-import { DatabaseMonitor, bindDatabaseMonitor, observedReserve, observedSql } from "./diagnostics/database.ts";
+import { DatabaseMonitor, bindDatabaseMonitor, observedReserve } from "./diagnostics/database.ts";
 import { observedBorrow } from "./diagnostics/database-borrow.ts";
 import { observed, ObservedConnection } from "./diagnostics/database-connection.ts";
-import { databaseUrl } from "@canopy/db/database-credentials";
-import { selectedMigration } from "./migrate-cli.ts";
+import { requiredSqlitePath } from "./database-path.ts";
 import { BotStore } from "./bots/store.ts";
 import { MessengerStore } from "./messengers/store.ts";
 import { ConnectorStore } from "./connectors/store.ts";
@@ -20,6 +17,7 @@ import {
   BackgroundTaskStore,
   GatewayStore,
   PrCheckWatchStore,
+  ProcessWatchdogStore,
   GoalStore,
   Ingest,
   loadSecretsKeyRing,
@@ -51,48 +49,36 @@ function databaseLayer(
   monitor: DatabaseMonitor,
   measure: boolean,
 ): Layer.Layer<SqlClient.SqlClient, SqlError.SqlError> {
-  const path = env["CANOPY_SQLITE_PATH"];
+  const path = requiredSqlitePath(env);
 
-  if (path) {
-    if (!gatewayInstallationId(env, path)) throw new Error("The gateway SQLite database is not ready.");
-    monitor.configureSqlite(sqliteReadConnections(path));
-    const connections = new WeakMap<SqlConnection.Connection, ObservedConnection>();
+  if (!gatewayInstallationId(env, path)) throw new Error("The gateway SQLite database is not ready.");
+  monitor.configureSqlite(sqliteReadConnections(path));
+  const connections = new WeakMap<SqlConnection.Connection, ObservedConnection>();
 
-    const observe: SqliteObservation = {
-      workerCapacity: (capacity) => monitor.workerCapacity(capacity),
-      budgetExceeded: () => monitor.collector?.measure(56, 1),
-      reserve: (acquire, pool) => observedReserve(acquire, monitor, pool),
-      borrow: (borrow, pool) =>
-        observedBorrow(
-          (use) =>
-            borrow((connection) => {
-              let wrapped = connections.get(connection);
+  const observe: SqliteObservation = {
+    workerCapacity: (capacity) => monitor.workerCapacity(capacity),
+    budgetExceeded: () => monitor.collector?.measure(56, 1),
+    reserve: (acquire, pool) => observedReserve(acquire, monitor, pool),
+    borrow: (borrow, pool) =>
+      observedBorrow(
+        (use) =>
+          borrow((connection) => {
+            let wrapped = connections.get(connection);
 
-              if (!wrapped) {
-                wrapped = new ObservedConnection(connection, monitor);
-                connections.set(connection, wrapped);
-              }
+            if (!wrapped) {
+              wrapped = new ObservedConnection(connection, monitor);
+              connections.set(connection, wrapped);
+            }
 
-              return use(wrapped);
-            }),
-          monitor,
-          pool,
-        ),
-      transaction: (work) => observed(monitor, "transaction", work),
-    };
-
-    return sqliteLayer(path, { existing: true, ...(measure && { observe }) });
-  }
-
-  const config = {
-    url: Redacted.make(databaseUrl(env)),
-    applicationName: "canopy-gateway",
-    maxMessageSize: POSTGRES_MAX_MESSAGE_BYTES,
+            return use(wrapped);
+          }),
+        monitor,
+        pool,
+      ),
+    transaction: (work) => observed(monitor, "transaction", work),
   };
 
-  return measure
-    ? observedSql(monitor).pipe(Layer.provideMerge(Layer.effect(PgPool.PgPool, PgPool.make(config))))
-    : PgClient.layer(config);
+  return sqliteLayer(path, { existing: true, ...(measure && { observe }) });
 }
 
 /** Shared service composition for the application and opt-in database benchmarks. */
@@ -114,6 +100,7 @@ export function gatewayServices(keys: Buffer | SecretsKeyRing) {
     AttachmentStore.layer,
     BackgroundTaskStore.layer,
     PrCheckWatchStore.layer,
+    ProcessWatchdogStore.layer,
     BotStore.layer(secretsKey),
     MessengerStore.layer(secretsKey),
     ConnectorStore.layer(secretsKey),
@@ -122,17 +109,6 @@ export function gatewayServices(keys: Buffer | SecretsKeyRing) {
 }
 
 export type GatewayRuntime = ReturnType<typeof gatewayRuntime>;
-
-/** Applies pending migrations (development; production runs them as a separate deploy step). */
-export async function migrateDatabase(
-  runtime: GatewayRuntime,
-  env: Readonly<Record<string, string | undefined>> = {},
-): Promise<string[]> {
-  if (env["CANOPY_SQLITE_PATH"]) return [];
-  const applied = await runtime.runPromise(selectedMigration(env));
-
-  return applied.map(([id, name]) => `${id}_${name}`);
-}
 
 export const ensureDevUser = (runtime: GatewayRuntime, email: string) =>
   runtime.runPromise(GatewayStore.use((s) => s.ensureUser(email, email.split("@")[0] ?? "dev")));

@@ -290,6 +290,38 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
     }
   }, 20_000);
 
+  test("send_message reports an archive only to runs that can read the thread", async () => {
+    const { api } = suite.gw;
+    const core = suite.current;
+    const { bots } = core;
+    await bots.stop();
+    const bot = await add("Service desk", { approvalPolicy: "full_auto" });
+    const other = await add("Other desk", { approvalPolicy: "full_auto" });
+    const archived = "This thread is archived. Restore it before sending a message.";
+    const unavailable = "This run cannot send to that thread. Ask the owner to check its status and access.";
+
+    try {
+      const channel = await externalTurn(bot.id);
+      const target = await delegate(channel, suite.projectId, suite.workspaceId, "Resolved incident");
+      await expectTurnStatus(target.turn_id!, "completed");
+      await api.setThreadArchived({ threadId: target.thread_id, archived: true });
+      const call = await plan(channel, "send_message", { thread_id: target.thread_id, text: "Reopen the issue." });
+      const host = coreBotPlatformHost(core, core[coreState].options);
+      await expect(prepareBotTool(host, channel, call)).rejects.toThrow(archived);
+      await expectDenied(channel, target.thread_id, archived);
+      await bots.run((s) => s.finish(channel, "completed", ""));
+
+      const outside = await externalTurn(other.id);
+      await expectDenied(outside, target.thread_id, unavailable);
+      await expectDenied(outside, crypto.randomUUID(), unavailable);
+      await api.updateBot({ botId: other.id, configuration: { ...other.configuration!, trustedRunPermissions: true } });
+      await expectDenied(outside, target.thread_id, archived);
+    } finally {
+      await bots.remove(bot.id);
+      await bots.remove(other.id);
+    }
+  }, 20_000);
+
   test("a messenger can archive an owner delegation only while its bot grant and original author are admitted", async () => {
     const { api, userId, runtime } = suite.gw;
     const { bots } = suite.current;
@@ -505,7 +537,10 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
       const details = (await invoke(messenger, "get_thread", { thread_id: target.thread_id })).result;
       expect(details).toMatchObject({ id: target.thread_id, status: "running" });
       const unrelated = (await invoke(messenger, "read_thread", { thread_id: hidden.thread_id })).result;
-      expect(unrelated).toHaveProperty("error", expect.stringContaining("delegated from this conversation"));
+      expect(unrelated).toHaveProperty(
+        "error",
+        "This run cannot read that thread. Ask the owner to check it in Canopy.",
+      );
 
       const followup = await send(messenger, target.thread_id, "The reporter found another affected account.", "steer");
       expect(followup.result).toMatchObject({
@@ -623,7 +658,7 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
       });
 
       expect(withFiles.result).toEqual({
-        error: "Choose a thread delegated from this conversation, or start a new thread here.",
+        error: "This run cannot send to that thread. Ask the owner to check its status and access.",
       });
       await expectNoWrite(withFiles.call);
 

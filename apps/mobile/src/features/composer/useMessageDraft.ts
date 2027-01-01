@@ -7,18 +7,19 @@ import type { ComposerBadges } from "../threads/ComposerBox";
 import type { BadgeTone } from "./MessageText";
 import { activeTrigger } from "./mention-trigger";
 import { useUpdateBlocker } from "../updates/useUpdateBlocker";
+import { rangesOf } from "@canopy/client-state/message-ranges";
 import {
   editText,
   emptyValue,
   insertMention,
   insertTrigger,
-  rangesOf,
   isAttachment,
   trimValue,
   withoutMention,
   type MessageValue,
   insertCitation,
-  isPlacedQuote,
+  changeCitation,
+  leadingCitations,
 } from "./message-value";
 import type { DraftFile } from "../attachments/useAttachmentDraft";
 import { CitationHistory } from "./citation-history";
@@ -37,6 +38,7 @@ export function useMessageDraft(
     onChange?: () => void;
     botId?: string;
     keepAlive?: boolean;
+    filesLocked?: () => boolean;
     persistent?: MobileComposerState;
   } = {},
 ) {
@@ -63,8 +65,15 @@ export function useMessageDraft(
   };
 
   const files = useAttachmentDraft(
-    (file) => {
-      const placed = insertMention(current.current, selection.current, {
+    (file, appendText) => {
+      const value = current.current;
+      const text = appendText === undefined ? value.text : `${value.text}${value.text ? "\n\n" : ""}${appendText}\n`;
+      const at = appendText === undefined ? leadingCitations(text, value.quotes).offset : text.length;
+
+      const range =
+        appendText === undefined && selection.current.start >= at ? selection.current : { start: at, end: at };
+
+      const placed = insertMention({ ...value, text }, range, {
         kind: MentionKind.ATTACHMENT,
         name: file.key,
         label: file.name,
@@ -72,13 +81,15 @@ export function useMessageDraft(
 
       selection.current = { start: placed.caret, end: placed.caret };
       apply(placed.value);
+
+      if (appendText !== undefined) composerSelection.setCaret(placed.caret);
     },
     {
       current: options.files,
       keepAlive: Boolean(options.botId) || options.keepAlive,
       botId: options.botId,
       onChange: options.onChange,
-      locked: () => Boolean(options.persistent?.locked),
+      locked: () => Boolean(options.persistent?.locked || options.filesLocked?.()),
     },
   );
 
@@ -169,11 +180,12 @@ function buildDraftActions({
       focusAt.current?.(restored.value.text.length);
     },
     addQuote(quote: ui.Quote) {
-      const at = hasSelection.current ? selection.current.start : current.current.text.length;
-      const placed = insertCitation(current.current, { start: at, end: at }, quote);
-      selection.current = { start: placed.caret, end: placed.caret };
+      const value = current.current;
+      const { offset } = leadingCitations(value.text, value.quotes);
+      const placed = insertCitation(value, { start: offset, end: offset }, quote);
+      const caret = hasSelection.current ? Math.max(offset, selection.current.start) : value.text.length;
       apply(placed.value);
-      focusAt.current?.(placed.caret);
+      moveCaret(caret + placed.value.text.length - value.text.length);
     },
     findReference: () => startTrigger("#"),
     startTrigger,
@@ -209,12 +221,16 @@ function buildDraftActions({
       if (trigger.char === "#") focusAt.current?.(placed.caret);
     },
     setText(next: string) {
+      // Native edits can arrive in a batch before the next render. Compare against the live draft.
+      const typed = next.length === current.current.text.length + 1;
       history.current.remember(current.current);
       const edited = editText(current.current, next);
 
       apply(history.current.restore(edited.value));
 
       for (const m of edited.removed) if (isAttachment(m)) files.remove(m.name);
+
+      return typed ? edited.caret : undefined;
     },
     appendText(text: string) {
       apply({ ...current.current, text: `${current.current.text}${current.current.text ? "\n\n" : ""}${text}` });
@@ -234,17 +250,8 @@ function buildDraftActions({
       options.persistent?.clear();
     },
     /** What the gateway gets: trimmed text, mentions with stored attachment ids, the files' ids. */
-    outgoing: () => outgoingMessage(current.current, files.files),
+    outgoing: () => outgoingMessage(trimValue(current.current), files.files),
   };
-}
-
-function replaceCitation(value: MessageValue, index: number, quote: ui.Quote) {
-  const old = value.quotes?.[index];
-
-  if (!old || !isPlacedQuote(old)) return;
-  const removed = editText(value, value.text.slice(0, old.start) + value.text.slice(old.end)).value;
-
-  return insertCitation(removed, { start: old.start, end: old.start }, quote);
 }
 
 function draftBadges(
@@ -256,6 +263,25 @@ function draftBadges(
 ): ComposerBadges {
   const status = attachmentTones(files);
 
+  function updateQuote(index: number, quote?: ui.Quote) {
+    const before = current.current;
+    const placed = changeCitation(before, index, quote);
+
+    if (!placed) return;
+    const previous = leadingCitations(before.text, before.quotes);
+    const old = before.quotes?.[index];
+
+    const caret =
+      old && previous.previews.includes(old)
+        ? Math.max(previous.offset, selection.current.start) + placed.value.text.length - before.text.length
+        : placed.caret;
+
+    selection.current = { start: caret, end: caret };
+    apply(placed.value);
+    setCaret(caret);
+    focusAt.current?.(caret);
+  }
+
   return {
     mentions: value.mentions,
     quotes: value.quotes ?? [],
@@ -266,22 +292,8 @@ function draftBadges(
       setCaret(next.start === next.end ? next.start : undefined);
     },
     tone: (m) => (isAttachment(m) ? status.get(m.name) : undefined),
-    editQuote(index, quote) {
-      const placed = replaceCitation(current.current, index, quote);
-
-      if (!placed) return;
-      apply(placed.value);
-      focusAt.current?.(placed.caret);
-    },
-    removeQuote(index) {
-      const old = current.current.quotes?.[index];
-
-      if (!old || !isPlacedQuote(old)) return;
-      apply(
-        editText(current.current, current.current.text.slice(0, old.start) + current.current.text.slice(old.end)).value,
-      );
-      focusAt.current?.(old.start);
-    },
+    editQuote: updateQuote,
+    removeQuote: (index) => updateQuote(index),
   };
 }
 
@@ -329,16 +341,16 @@ function mentionTrigger(value: MessageValue, caret: number | undefined) {
   return trigger;
 }
 
-function outgoingMessage(value: MessageValue, files: readonly DraftFile[]) {
-  const trimmed = trimValue(value);
+/** Bind the editor's local file keys to the uploaded ids without changing any text ranges. */
+export function outgoingMessage(value: MessageValue, files: readonly DraftFile[]) {
   const stored = new Map(files.flatMap((f) => (f.attachment ? [[f.key, f.attachment.id] as const] : [])));
 
-  const mentions = trimmed.mentions.flatMap((m) => {
+  const mentions = value.mentions.flatMap((m) => {
     if (!isAttachment(m)) return [m];
     const id = stored.get(m.name);
 
     return id ? [create(MentionSchema, { ...m, name: id })] : [];
   });
 
-  return { text: trimmed.text, mentions, quotes: [...(trimmed.quotes ?? [])], attachmentIds: [...stored.values()] };
+  return { text: value.text, mentions, quotes: [...(value.quotes ?? [])], attachmentIds: [...stored.values()] };
 }

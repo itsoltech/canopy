@@ -1,7 +1,9 @@
-const listeners = new Set<() => void>();
-
 import { fromJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
+
+type Listener = (change?: ui.ComposerDraftChange) => void;
+
+const listeners = new Set<Listener>();
 
 let revision = 0n;
 let source: EventSource | undefined;
@@ -17,13 +19,13 @@ function refresh() {
 
   source = new EventSource(`/api/drafts/events?after=${revision}`);
   source.onmessage = (event) => {
-    const next = fromJsonString(ui.ComposerDraftChangeSchema, event.data).revision;
+    const change = fromJsonString(ui.ComposerDraftChangeSchema, event.data);
     retryMs = 2000;
 
-    if (next === revision) return;
-    revision = next;
+    if (change.revision === revision) return;
+    revision = change.revision;
 
-    for (const listener of listeners) listener();
+    for (const listener of listeners) listener(change);
   };
 
   source.onerror = () => {
@@ -40,7 +42,7 @@ function foreground() {
 }
 
 /** One foreground stream shared by composer tabs and sidebar markers. */
-export function subscribeDraftChanges(listener: () => void) {
+export function subscribeDraftChanges(listener: Listener) {
   listeners.add(listener);
 
   if (listeners.size === 1) {

@@ -8,6 +8,7 @@ import { useSourcePreview } from "./source-preview";
 import { ResourceState } from "./resource";
 import { EnvironmentDestinations } from "./EnvironmentAssignment";
 import { EnvironmentFiles } from "./EnvironmentFiles";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 
 export function SkillSourceEditor({
   snapshot,
@@ -34,6 +35,7 @@ export function SkillSourceEditor({
 
   return (
     <ResourceState resource={resource}>
+      {!preview && <DiscoveryHint stage={2} text={skill ? checkSource : previewSource} />}
       {fields}
       <Button
         title={skill ? "Check upstream" : "Preview source"}
@@ -71,6 +73,9 @@ export function SkillSourceEditor({
       {upToDate && <Notice>Up to date</Notice>}
       {preview && !upToDate && (
         <>
+          {!stale && (
+            <DiscoveryHint stage={3} text="Review the files before you sync this skill to its assigned computers." />
+          )}
           <Notice>
             {source?.wellKnown ? source.url : [source?.url, source?.ref, source?.commit].filter(Boolean).join(" · ")}
           </Notice>
@@ -126,3 +131,6 @@ export function SkillSourceEditor({
     </ResourceState>
   );
 }
+
+const checkSource = "Choose Check upstream to review changes from the source.";
+const previewSource = "Enter a trusted source, then choose Preview source to review the files.";

@@ -12,6 +12,7 @@ import {
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../../apps/gateway/src/computers/store.ts";
 import { computersAdvertise } from "../../../apps/gateway/src/computers/runtime-lan.ts";
+import type { PeerReadTiming } from "../../../apps/gateway/src/computers/reads.ts";
 import { serveComputerUpdates } from "../../../apps/gateway/src/updates/linked.ts";
 import { linkedComputers } from "./computers.ts";
 import { eventually, startTestGateway, type TestGateway } from "./gateway.ts";
@@ -64,7 +65,11 @@ export async function networkPath(port: number) {
 }
 
 /** Two real gateways, separate databases and scripted workers, linked exclusively through controllable TCP paths. */
-export async function linkedTimeouts(mirrors = false, backoffNow?: () => number) {
+export async function linkedTimeouts(
+  mirrors = false,
+  backoffNow?: () => number,
+  timing?: { readonly heartbeatMs?: number; readonly readTiming?: PeerReadTiming },
+) {
   const a = await startTestGateway({ role: "desktop" });
   const b = await startTestGateway({ role: "desktop" });
   let release: (() => void) | undefined;
@@ -78,7 +83,8 @@ export async function linkedTimeouts(mirrors = false, backoffNow?: () => number)
     return linkedComputers({
       store: new ComputerStore(gateway.runtime, gateway.userId, gateway.secretsKey),
       host: "127.0.0.1",
-      heartbeatMs: 1000,
+      heartbeatMs: timing?.heartbeatMs ?? 1000,
+      ...(timing?.readTiming && { readTiming: timing.readTiming }),
       ...(backoffNow && { backoffNow }),
       capabilities: [
         "presence",

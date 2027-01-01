@@ -1,3 +1,13 @@
+<script lang="ts" module>
+  import { videoClock } from "@canopy/ui/video-controls";
+
+  export function previewClock(seconds: number) {
+    const tenths = Math.round(seconds * 10);
+
+    return `${videoClock(tenths / 10)}.${tenths % 10}`;
+  }
+</script>
+
 <script lang="ts">
   let {
     label,
@@ -5,18 +15,22 @@
     max,
     step,
     changed,
+    vertical = false,
     buffered = 0,
     format,
     previewTime,
+    children,
   }: {
     label: string;
     value: number;
     max: number;
     step: number;
     changed: (value: number) => void;
+    vertical?: boolean;
     buffered?: number;
     format: (value: number) => string;
     previewTime?: boolean;
+    children?: import("svelte").Snippet;
   } = $props();
 
   let hoverAt = $state<number>();
@@ -28,13 +42,18 @@
   function pointerRatio(event: PointerEvent & { currentTarget: HTMLElement }) {
     const rect = event.currentTarget.getBoundingClientRect();
 
-    return Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)));
+    const fraction = vertical
+      ? (rect.bottom - event.clientY) / Math.max(1, rect.height)
+      : (event.clientX - rect.left) / Math.max(1, rect.width);
+
+    return Math.max(0, Math.min(1, fraction));
   }
 
   function pointerDown(event: PointerEvent & { currentTarget: HTMLElement }) {
     if (!max || event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.focus();
+    focused = false;
     event.currentTarget.setPointerCapture(event.pointerId);
     pressed = true;
     const at = pointerRatio(event);
@@ -52,16 +71,17 @@
 
   function keydown(event: KeyboardEvent) {
     if (!max) return;
+    const increment = event.shiftKey && previewTime ? 0.1 : step;
     let next: number;
 
     switch (event.key) {
       case "ArrowLeft":
       case "ArrowDown":
-        next = value - step;
+        next = value - increment;
         break;
       case "ArrowRight":
       case "ArrowUp":
-        next = value + step;
+        next = value + increment;
         break;
       case "PageDown":
         next = value - max / 10;
@@ -81,16 +101,19 @@
 
     event.preventDefault();
     event.stopPropagation();
+    focused = true;
+    hoverAt = undefined;
     changed(Math.max(0, Math.min(max, next)));
   }
 </script>
 
-<div class="video-slider-wrap">
-  <div
+<span class="video-slider-wrap">
+  <span
     class="video-slider"
     role="slider"
     tabindex={max ? 0 : -1}
     aria-label={label}
+    aria-orientation={vertical ? "vertical" : "horizontal"}
     aria-disabled={max ? undefined : true}
     aria-valuemin={0}
     aria-valuemax={max}
@@ -111,8 +134,13 @@
     onblur={() => (focused = false)}
     onkeydown={keydown}
   >
-    <span class="video-slider-thumb" aria-hidden="true"></span>
-  </div>
+    {#if children}
+      {@render children()}
+      {#if hoverAt !== undefined}<span class="audio-cursor" style:left={`${hoverAt * 100}%`}></span>{/if}
+    {:else}
+      <span class="video-slider-thumb" aria-hidden="true"></span>
+    {/if}
+  </span>
   {#if previewTime}
     <span
       class="video-slider-preview"
@@ -121,4 +149,4 @@
       aria-hidden="true">{format((preview ?? 0) * max)}</span
     >
   {/if}
-</div>
+</span>

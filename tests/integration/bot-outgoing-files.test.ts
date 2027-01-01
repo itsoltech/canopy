@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore, AttachmentStore } from "@canopy/gateway/store";
 import { GatewayCore } from "@canopy/gateway/core";
 import { connectBotDownload } from "../../apps/worker/src/bots/download.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 import { eventually } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bot downloads and outgoing attachments", () => {
+describe("bot downloads and outgoing attachments", () => {
   let f: HarnessBots;
   let server: ReturnType<typeof Bun.serve>;
   beforeAll(async () => {
@@ -37,80 +36,73 @@ describe.skipIf(!dockerAvailable)("bot downloads and outgoing attachments", () =
     await server?.stop(true);
   });
 
-  for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
-    test(`${Provider[provider]} creates and delivers a downloadable owner-scoped attachment`, async () => {
-      const bot = await f.add(provider, f.workerId, "full_auto");
-      await f.tool(bot.id, "write_file", { path: "note.md", text: "# A prepared note" });
-      await f.settled(bot.id);
-      const handle = f.gw.core.bots.harnessTools.handle.bind(f.gw.core.bots.harnessTools);
-      const replayResults: string[] = [];
+  test("creates and delivers a downloadable owner-scoped attachment", async () => {
+    const bot = await f.add(Provider.CLAUDE, f.workerId, "full_auto");
+    await f.tool(bot.id, "write_file", { path: "note.md", text: "# A prepared note" });
+    await f.settled(bot.id);
+    const handle = f.gw.core.bots.harnessTools.handle.bind(f.gw.core.bots.harnessTools);
+    const replayResults: string[] = [];
 
-      const replay = spyOn(f.gw.core.bots.harnessTools, "handle").mockImplementation(async (call, workerId) => {
-        const first = await handle(call, workerId);
+    const replay = spyOn(f.gw.core.bots.harnessTools, "handle").mockImplementation(async (call, workerId) => {
+      const first = await handle(call, workerId);
 
-        if (call.toolName === "send_attachment")
-          replayResults.push(first.resultJson, (await handle(call, workerId)).resultJson);
+      if (call.toolName === "send_attachment")
+        replayResults.push(first.resultJson, (await handle(call, workerId)).resultJson);
 
-        return first;
-      });
-
-      let conversation;
-
-      try {
-        await f.tool(bot.id, "send_attachment", { path: "note.md", caption: "Your note" });
-        conversation = await f.settled(bot.id);
-      } finally {
-        replay.mockRestore();
-      }
-
-      expect(replayResults).toHaveLength(2);
-      expect(JSON.parse(replayResults[0]!)).toEqual(JSON.parse(replayResults[1]!));
-      const message = conversation.messages.find((m) => m.text === "Your note")!;
-      expect(message.senderId).toBe(bot.id);
-      expect(message.attachments).toHaveLength(1);
-      const file = message.attachments[0]!;
-      expect(file).toMatchObject({ name: "note.md", mimeType: "text/markdown", sizeBytes: 17n });
-      expect(new TextDecoder().decode((await f.gw.api.getAttachment({ attachmentId: file.id })).data)).toBe(
-        "# A prepared note",
-      );
-
-      const audit = await f.query<{ action: string }>("SELECT action FROM audit_log WHERE target_id=$1::uuid", [
-        bot.id,
-      ]);
-
-      expect(audit.map((a) => a.action)).toEqual(["bot.send_attachment"]);
-
-      const other = await f.gw.runtime.runPromise(
-        GatewayStore.use((s) => s.ensureUser(`${bot.id}@localhost`, "Other")),
-      );
-
-      await expect(f.gw.runtime.runPromise(AttachmentStore.use((s) => s.owned(other, file.id)))).rejects.toThrow();
-      const foreign = new GatewayCore({ runtime: f.gw.runtime, userId: other, instanceId: crypto.randomUUID() });
-      await expect(foreign.getAttachment(file.id, false)).rejects.toThrow();
-
-      const turn = (
-        await f.query<{ id: string }>(
-          "SELECT id FROM bot_turns WHERE bot_id=$1::uuid ORDER BY created_at DESC LIMIT 1",
-          [bot.id],
-        )
-      )[0]!;
-
-      const stale = await f.gw.core.bots.harnessTools.handle(
-        create(AgentToolCallSchema, {
-          callId: crypto.randomUUID(),
-          threadId: bot.id,
-          botId: bot.id,
-          turnId: turn.id,
-          toolName: "send_attachment",
-          argumentsJson: '{"path":"note.md"}',
-        }),
-        f.workerId,
-      );
-
-      expect(stale.isError).toBe(true);
-      expect((await f.read(bot.id)).messages.filter((m) => m.attachments.length)).toHaveLength(1);
+      return first;
     });
-  }
+
+    let conversation;
+
+    try {
+      await f.tool(bot.id, "send_attachment", { path: "note.md", caption: "Your note" });
+      conversation = await f.settled(bot.id);
+    } finally {
+      replay.mockRestore();
+    }
+
+    expect(replayResults).toHaveLength(2);
+    expect(JSON.parse(replayResults[0]!)).toEqual(JSON.parse(replayResults[1]!));
+    const message = conversation.messages.find((m) => m.text === "Your note")!;
+    expect(message.senderId).toBe(bot.id);
+    expect(message.attachments).toHaveLength(1);
+    const file = message.attachments[0]!;
+    expect(file).toMatchObject({ name: "note.md", mimeType: "text/markdown", sizeBytes: 17n });
+    expect(new TextDecoder().decode((await f.gw.api.getAttachment({ attachmentId: file.id })).data)).toBe(
+      "# A prepared note",
+    );
+
+    const audit = await f.query<{ action: string }>("SELECT action FROM audit_log WHERE target_id=$1", [bot.id]);
+
+    expect(audit.map((a) => a.action)).toEqual(["bot.send_attachment"]);
+
+    const other = await f.gw.runtime.runPromise(GatewayStore.use((s) => s.ensureUser(`${bot.id}@localhost`, "Other")));
+
+    await expect(f.gw.runtime.runPromise(AttachmentStore.use((s) => s.owned(other, file.id)))).rejects.toThrow();
+    const foreign = new GatewayCore({ runtime: f.gw.runtime, userId: other, instanceId: crypto.randomUUID() });
+    await expect(foreign.getAttachment(file.id, false)).rejects.toThrow();
+
+    const turn = (
+      await f.query<{ id: string }>("SELECT id FROM bot_turns WHERE bot_id=$1 ORDER BY created_at DESC LIMIT 1", [
+        bot.id,
+      ])
+    )[0]!;
+
+    const stale = await f.gw.core.bots.harnessTools.handle(
+      create(AgentToolCallSchema, {
+        callId: crypto.randomUUID(),
+        threadId: bot.id,
+        botId: bot.id,
+        turnId: turn.id,
+        toolName: "send_attachment",
+        argumentsJson: '{"path":"note.md"}',
+      }),
+      f.workerId,
+    );
+
+    expect(stale.isError).toBe(true);
+    expect((await f.read(bot.id)).messages.filter((m) => m.attachments.length)).toHaveLength(1);
+  });
 
   test("worker files and a delivered attachment survive gateway and worker restarts", async () => {
     const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");

@@ -28,7 +28,7 @@ function snapshotInput(input: ui.Turn | ui.Steer, message: string, role: string,
 
 function snapshotSteer(steer: ui.Steer) {
   const role =
-    steer.backgroundItemIds.length || steer.prChecks.length
+    steer.backgroundItemIds.length || steer.prChecks.length || steer.watchdogs.length
       ? "platform"
       : steer.sourceThreadId || steer.sender
         ? "agent"
@@ -59,19 +59,15 @@ export function movedHistory(sql: SqlClient.SqlClient, segment: Segment) {
       Effect.gen(function* () {
         if (summary && !summary.admitPayload(key.length)) return;
 
-        // One selected entity, assembled from the same bounded reads used by stored thread fields.
-        const data = yield* Effect.promise(async () => {
-          if (key.length <= 24 * 1024) return fields.bytes(key.start, key.length);
-          const out = new Uint8Array(key.length);
+        const data = yield* Effect.promise(() => fields.entity(key));
 
-          for (let at = 0; at < key.length; at += 24 * 1024) {
-            out.set(await fields.bytes(key.start + at, Math.min(24 * 1024, key.length - at)), at);
-          }
+        if (key.kind === "steer") {
+          const steer = fromBinary(ui.SteerSchema, data);
 
-          return out;
-        });
+          if (summary?.purpose === "fork" && steer.shellCommand) return;
 
-        if (key.kind === "steer") return snapshotSteer(fromBinary(ui.SteerSchema, data));
+          return snapshotSteer(steer);
+        }
 
         if (key.kind === "goal") {
           const goal = fromBinary(ui.GoalSchema, data);
@@ -90,6 +86,8 @@ export function movedHistory(sql: SqlClient.SqlClient, segment: Segment) {
         const t = fromBinary(ui.TurnSchema, data);
 
         if (key.kind === "end") return historyOutcome(t.status, t.error || t.interruptReason);
+
+        if (summary?.purpose === "fork" && t.shellCommand) return;
         const role = historyRole(t.trigger, t.sourceKind, !t.sourceThreadId && !t.sender?.botId);
 
         return snapshotInput(t, t.messageText, role, t.sourceKind || "message");

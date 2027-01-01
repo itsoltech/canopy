@@ -2,10 +2,11 @@
   import { tick, untrack } from "svelte";
   import { VIDEO_CONTROLS_IDLE_MS, videoClock } from "@canopy/ui/video-controls";
   import { observeActivity } from "#lib/shared/activity.ts";
+  import { useFeedViewportHeight } from "#lib/shared/ui/virtual/viewport.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
   import VideoControlIcon from "./VideoControlIcon.svelte";
-  import VideoSlider from "./VideoSlider.svelte";
+  import VideoSlider, { previewClock } from "./VideoSlider.svelte";
   import "./video-player.css";
 
   let {
@@ -28,8 +29,13 @@
     webkitDisplayingFullscreen?: boolean;
   };
 
+  const readHeight = useFeedViewportHeight();
+  const feedHeight = $derived(placement === "chat" ? readHeight?.() : undefined);
+
   let player = $state<HTMLDivElement>();
   let video = $state<VideoElement>();
+  let videoWidth = $state(0);
+  let videoHeight = $state(0);
   let playButton = $state<HTMLButtonElement>();
   let failed = $state(false);
   let hasBeenVisible = $state(false);
@@ -75,11 +81,8 @@
     return () => {
       stop();
       node.pause();
-
-      if (!lightbox) {
-        node.removeAttribute("src");
-        node.load();
-      }
+      node.removeAttribute("src");
+      node.load();
     };
   });
 
@@ -154,7 +157,8 @@
 
   function seek(position: number) {
     if (!video || !duration) return;
-    video.currentTime = Math.max(0, Math.min(duration, position));
+    time = Math.max(0, Math.min(duration, position));
+    video.currentTime = time;
     wake();
   }
 
@@ -233,7 +237,13 @@
 
 <svelte:document onfullscreenchange={() => (fullscreen = !!player && document.fullscreenElement === player)} />
 
-<div class="video-player-layout" data-placement={placement}>
+<div
+  class="video-player-layout"
+  data-placement={placement}
+  style:--feed-viewport={feedHeight ? `${feedHeight}px` : undefined}
+  style:--video-width={videoWidth ? `${videoWidth}px` : undefined}
+  style:--video-ratio={videoWidth && videoHeight ? videoWidth / videoHeight : undefined}
+>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -- group delegates shortcuts from its focusable controls -->
   <div
     bind:this={player}
@@ -253,6 +263,8 @@
     <!-- svelte-ignore a11y_media_has_caption -- caption tracks present in the media are exposed as a player control -->
     <video
       bind:this={video}
+      bind:videoWidth
+      bind:videoHeight
       bind:paused
       bind:ended
       bind:currentTime={time}
@@ -308,7 +320,7 @@
           step={5}
           buffered={loaded}
           changed={seek}
-          format={videoClock}
+          format={previewClock}
           previewTime
         />
         <div class="video-player-row">

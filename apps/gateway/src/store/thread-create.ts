@@ -19,12 +19,12 @@ import type { ThreadRow, TurnRow } from "./rows.ts";
 import { permissionModeName, permissionModeOf } from "./ui-mappers.ts";
 import type { ThreadStore } from "./threads-store.ts";
 import type { WorktreeStore } from "./worktrees.ts";
-import { automatedPermission } from "./automated-permissions.ts";
+import { automatedPermission, recordAutomation, type AutomatedAccess } from "./automated-permissions.ts";
 import { busPermissionMode } from "./agent-bus-types.ts";
 import { DRAFT_SANDBOX_RESELECT, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "./thread-sandbox.ts";
-import type { AutomatedAccess } from "./automated-permissions.ts";
 import { FORK_ROLE_UNAVAILABLE, preservedThreadAgentRole, type ThreadAgentRoleSnapshot } from "./thread-agent-role.ts";
 import { recordCreatedThread } from "./owner-activity.ts";
+import { withPlayfulHint } from "./playful-prompt.ts";
 
 const creationAccess = (
   sql: SqlClient.SqlClient,
@@ -220,6 +220,9 @@ function lockCreationSources(sql: SqlClient.SqlClient, ownerUserId: string, requ
     const sourcePolicies = yield* sql<Pick<ThreadRow, "settings" | "cwd" | "worktree_id" | "id">>`
       SELECT settings,cwd,worktree_id,id FROM threads WHERE id IN (${uuidSet(sql, sourceIds)}) AND owner_user_id=${ownerUserId}
       ORDER BY id ${rowLock(sql, sql`FOR SHARE`)}`.pipe(Effect.map(jsonRows(sql, "settings")));
+
+    if (sourcePolicies.some((row) => row.settings.browserOnly))
+      return yield* Effect.fail(new Invalid("Browser-only sessions cannot be copied or used as a parent."));
 
     if (sourcePolicies.some(threadSandbox)) return yield* Effect.fail(new Invalid(SANDBOX_DERIVATION_UNAVAILABLE));
 
@@ -423,7 +426,7 @@ export function threadCreation(
           const placement = { id: workspace.project_id, kind: workspace.project_kind };
           const advisor = yield* creationAdvisor(sql, ownerUserId, placement, request.advisor, source);
 
-          const settings = creationSettings(request, access, {
+          const settings = creationSettings(request, access, moved ? undefined : automated, {
             advisor,
             handoff,
             sandboxProfile,
@@ -444,8 +447,7 @@ export function threadCreation(
 
           if (!moved) yield* recordCreatedThread(sql, id, automated?.subagent ?? false);
 
-          if (automated?.startedByBot)
-            yield* sql`INSERT INTO bot_started_threads(thread_id, bot_id) VALUES (${id}, ${automated.startedByBot})`;
+          if (automated) yield* recordAutomation(sql, ownerUserId, id, worktreeId, automated);
 
           if (request.initialMessage.trim() && !preparationFingerprint)
             yield* createInitialTurn(sql, id, ownerUserId, request, humanInitialInput);
@@ -463,8 +465,8 @@ function createInitialTurn(
   request: ui.CreateThreadRequest,
   humanAuthored?: boolean,
 ) {
-  const { initialMessage: text, clientRequestId } = request;
-  const input = humanAuthored ? { text, message: text, humanAuthored } : { text };
+  const { initialMessage: text, clientRequestId, playfulMode } = request;
+  const input = humanAuthored ? withPlayfulHint({ text, message: text, humanAuthored }, text, playfulMode) : { text };
 
   return sql`INSERT INTO turns (id, thread_id, ordinal, trigger, author_user_id, client_request_id, input)
     VALUES (${Bun.randomUUIDv7()}, ${id}, 1, 'user', ${ownerUserId},
@@ -475,6 +477,7 @@ function createInitialTurn(
 function creationSettings(
   request: ui.CreateThreadRequest,
   access: { permissionMode: string; permissionModeNote?: string },
+  automated: AutomatedAccess | undefined,
   options: {
     advisor?: JsonValue;
     handoff?: string | undefined;
@@ -485,6 +488,9 @@ function creationSettings(
   const { advisor, handoff, sandboxProfile, agentRole } = options;
 
   return JSON.stringify({
+    startedAutomatically: Boolean(automated),
+    ...(automated?.browserOnly && { browserOnly: true }),
+    ...(automated?.vaultGrantId && { vaultGrantId: automated.vaultGrantId }),
     model: request.model,
     effort: request.effort,
     serviceTier: request.serviceTier,

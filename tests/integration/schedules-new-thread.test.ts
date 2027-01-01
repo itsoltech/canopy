@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AgentBusStore, GatewayStore } from "@canopy/gateway/store";
 import { GatewayCore } from "@canopy/gateway/core";
 import { startGrpcServer } from "@canopy/transport";
@@ -10,7 +9,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, ScriptedWorker, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("new-thread schedules", () => {
+describe("new-thread schedules", () => {
   let gw: TestGateway;
   let project: ui.Project;
   let workspaces: ui.Workspace[];
@@ -230,7 +229,7 @@ describe.skipIf(!dockerAvailable)("new-thread schedules", () => {
         ),
       );
       expect(
-        (await query<{ n: number }>("SELECT count(*)::int AS n FROM threads WHERE schedule_id = $1", [s.id]))[0]?.n,
+        (await query<{ n: number }>("SELECT count(*) AS n FROM threads WHERE schedule_id = $1", [s.id]))[0]?.n,
       ).toBe(2);
     } finally {
       primary.link.close();
@@ -290,7 +289,7 @@ describe.skipIf(!dockerAvailable)("new-thread schedules", () => {
       await restarted.scheduler.tick(new Date(now.getTime() + 61_000));
       expect((await current(s.id)).runs).toBe(1);
       expect(
-        (await query<{ n: number }>("SELECT count(*)::int AS n FROM threads WHERE schedule_id = $1", [s.id]))[0]?.n,
+        (await query<{ n: number }>("SELECT count(*) AS n FROM threads WHERE schedule_id = $1", [s.id]))[0]?.n,
       ).toBe(1);
     } finally {
       reconnected.link.close();
@@ -419,10 +418,7 @@ describe.skipIf(!dockerAvailable)("new-thread schedules", () => {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(
-            Effect.gen(function* () {
-              yield* sql`SET LOCAL lock_timeout = '250ms'`;
-              yield* sql`UPDATE schedules SET status='paused',next_run_at=NULL,version=version+1 WHERE id=${s.id}::uuid`;
-            }),
+            sql`UPDATE schedules SET status='paused',next_run_at=NULL,version=version+1 WHERE id=${s.id}`,
           );
         }),
       );
@@ -432,7 +428,7 @@ describe.skipIf(!dockerAvailable)("new-thread schedules", () => {
 
     expect(await firing).toEqual({ threadId: "" });
     expect((await current(s.id)).runs).toBe(0);
-    expect(await query("SELECT id FROM threads WHERE schedule_id=$1::uuid", [s.id])).toEqual([]);
+    expect(await query("SELECT id FROM threads WHERE schedule_id=$1", [s.id])).toEqual([]);
     await gw.api.setScheduleStatus({ scheduleId: s.id, status: "cancelled" });
   });
 
@@ -457,7 +453,7 @@ describe.skipIf(!dockerAvailable)("new-thread schedules", () => {
                 eligibleWorkerIds: [second.workerId],
                 now,
                 prepareWorkspace: async () => {
-                  if (replaced) await query("UPDATE schedules SET lease_owner='replacement' WHERE id=$1::uuid", [s.id]);
+                  if (replaced) await query("UPDATE schedules SET lease_owner='replacement' WHERE id=$1", [s.id]);
 
                   throw new Error("Synthetic unavailable workspace");
                 },
@@ -475,7 +471,7 @@ describe.skipIf(!dockerAvailable)("new-thread schedules", () => {
 
       expect(retried.some((row) => row.id === s.id)).toBe(!replaced);
       expect((await current(s.id)).runs).toBe(0);
-      expect(await query("SELECT id FROM threads WHERE schedule_id=$1::uuid", [s.id])).toEqual([]);
+      expect(await query("SELECT id FROM threads WHERE schedule_id=$1", [s.id])).toEqual([]);
       await gw.api.setScheduleStatus({ scheduleId: s.id, status: "cancelled" });
     }
   });
@@ -501,7 +497,10 @@ describe.skipIf(!dockerAvailable)("new-thread schedules", () => {
             eligibleWorkerIds: [second.workerId],
             now,
             prepareWorkspace: async (request) => {
-              await query("UPDATE project_workspaces SET archived_at=now() WHERE id=$1::uuid", [workspace.id]);
+              await query(
+                "UPDATE project_workspaces SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id=$1",
+                [workspace.id],
+              );
 
               return request;
             },
@@ -510,9 +509,9 @@ describe.skipIf(!dockerAvailable)("new-thread schedules", () => {
       );
 
       expect(result).toEqual({ threadId: "" });
-      expect(await query("SELECT id FROM threads WHERE schedule_id=$1::uuid", [s.id])).toEqual([]);
+      expect(await query("SELECT id FROM threads WHERE schedule_id=$1", [s.id])).toEqual([]);
     } finally {
-      await query("UPDATE project_workspaces SET archived_at=NULL WHERE id=$1::uuid", [workspace.id]);
+      await query("UPDATE project_workspaces SET archived_at=NULL WHERE id=$1", [workspace.id]);
       await gw.api.setScheduleStatus({ scheduleId: s.id, status: "cancelled" });
     }
   });

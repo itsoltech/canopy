@@ -1,69 +1,116 @@
-import { useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { useIsFocused } from "expo-router";
+import { StyleSheet, View } from "react-native";
 import { create } from "@bufbuild/protobuf";
-import { timestampDate, timestampFromDate, type Timestamp } from "@bufbuild/protobuf/wkt";
-import { PermissionMode, Provider, ui } from "@canopy/contracts";
+import { PermissionMode, ui } from "@canopy/contracts";
 import { useOverview } from "../../state/overview";
-import { useOverviewThread, useOverviewThreads } from "../../state/overview-threads";
-import { useAppearance } from "../../state/appearance";
-import { Button, Field, Notice } from "../../ui/components";
+import { useOverviewThread } from "../../state/overview-threads";
+import { useSession } from "../../state/session";
+import { Button, Field, Notice, Segmented } from "../../ui/components";
+import { OverlayParent, overlayShown } from "../../ui/overlay-stack";
 import { SettingChoice } from "./SettingsGroup";
-import { ResourceState, useSettingsResource } from "./resource";
-import { SettingsModel } from "./SettingsModels";
+import { useSettingsAction } from "./resource";
 import { ScheduleDate } from "./ScheduleDate";
-import { SchedulePermissions } from "./SchedulePermissions";
 import { ScheduleRecurrence } from "./ScheduleRecurrence";
-import { availablePermission, permissionLabel } from "../threads/permissions";
+import { permissionLabel } from "../threads/permissions";
 import { useComputerHome } from "../computers/presence";
-import { useWorkerOptions } from "../computers/worker-options";
 import { projectAwayReason } from "@canopy/client-state/linked-snapshot";
 import { splitId } from "@canopy/domain/computers";
-import { awayReason, formatPresenceTime } from "@canopy/domain/computer-presence";
+import { useScheduleHistory } from "./SchedulePattern";
+import { modelDisplayName } from "@canopy/domain/model-name";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
+import { useGuide } from "../explore/actions";
 import {
-  scheduleSandboxChoices,
-  scheduledSandboxLabel,
-  scheduleThreadWorkers,
-  type ScheduleSandboxChoices,
-} from "./schedule-sandbox";
-import {
-  duplicateSchedulePermission,
-  duplicateScheduleTimes,
-  scheduledFullAccessUnavailable,
-} from "@canopy/client-state/schedule-display";
+  scheduleForm,
+  scheduleProblem,
+  scheduleRequest,
+  scheduleThreadAvailable,
+  type ScheduleForm,
+  type ScheduleStart,
+} from "./schedule-form";
+import { ScheduleTarget, useScheduleSandbox } from "./ScheduleTarget";
 
-/** Edits `schedule`, or creates a task: empty, or with the settings of `template` (Duplicate). */
-export function ScheduleEditor({
-  schedule,
-  template,
-  defaultThreadId,
-  onSaved,
-}: {
-  schedule?: ui.Schedule;
-  template?: ui.Schedule;
-  defaultThreadId?: string;
-  onSaved: () => void;
-}) {
-  const resource = useSettingsResource("ListSchedules", (api) => api.listSchedules({}));
-  const overview = useOverview();
-  const home = useComputerHome(schedule ? splitId(schedule.id).node : undefined);
+interface Props extends ScheduleStart {
+  reload: () => Promise<void>;
+  onSaved: (result?: ui.Schedule) => void;
+  duplicate: boolean;
+  changed: boolean;
+}
 
-  const from = schedule ?? template;
-  const [start] = useState(() => startTimes(schedule, template));
+function useSaveSchedule(props: Props, form: ScheduleForm, blocked: boolean) {
+  const { input, schedule, onSaved, reload } = props;
+  const [submitted, setSubmitted] = useState<ScheduleForm>();
+  const [problem, setProblem] = useState("");
 
-  const [draft, setDraft] = useState(() =>
-    create(ui.CreateScheduleRequestSchema, {
-      threadId: from?.threadId || defaultThreadId,
-      ...scheduleDraft(from, Boolean(template && !schedule)),
-    }),
+  const action = useSettingsAction(
+    { reload, error: "" },
+    "Canopy couldn’t confirm the save. Check Scheduled tasks before trying again.",
   );
 
-  const [kind, setKind] = useState(from?.kind || "once");
-  const [date, setDate] = useState(start.date);
-  const [cron, setCron] = useState(from?.cron || "0 9 * * 1-5");
-  const [until, setUntil] = useState(start.until);
+  const current = useRef<{ form: ScheduleForm; blocked: boolean } | undefined>(undefined);
+  const { active } = useSession();
+  const focused = useIsFocused();
+  const overlay = useContext(OverlayParent);
 
-  const change = (patch: Partial<ui.CreateScheduleRequest>) =>
-    setDraft(create(ui.CreateScheduleRequestSchema, { ...draft, ...patch }));
+  // Closing the sheet, changing gateway or changing the destination cancels a pending access check.
+  useLayoutEffect(() => {
+    current.current = { form, blocked: blocked || !active || !focused };
 
+    return () => {
+      current.current = undefined;
+    };
+  }, [form, blocked, active, focused]);
+
+  async function save() {
+    const intent = current.current;
+
+    if (!intent || intent.form !== form || intent.blocked || !overlayShown(overlay)) return;
+    setSubmitted(form);
+
+    if (form.kind === "once" && Date.parse(form.date) < Date.now() - 60_000) {
+      setProblem("The run time has passed. Choose a future date and time.");
+
+      return;
+    }
+
+    if (form.kind === "recurring" && form.until && Date.parse(form.until) <= Date.now()) {
+      setProblem("The end date has passed. Choose a future date.");
+
+      return;
+    }
+
+    const configuration = scheduleRequest(form);
+    setProblem("");
+
+    const result = await action.run(async (api) => {
+      if (input?.check) {
+        const failed = await input
+          .check()
+          .catch(() => "Canopy couldn’t check access. Check the connection and try again.");
+
+        if (current.current !== intent || !overlayShown(overlay)) return;
+
+        if (failed !== undefined) {
+          setProblem(failed || "Check account access and try again.");
+
+          return;
+        }
+      }
+
+      return schedule
+        ? api.updateSchedule({ scheduleId: schedule.id, expectedVersion: schedule.version, configuration })
+        : api.createSchedule(configuration);
+    });
+
+    if (result && current.current?.form === form) onSaved(result.schedule);
+  }
+
+  return { save, busy: action.busy, error: submitted === form ? problem || action.error : "" };
+}
+
+function useScheduleAvailability({ schedule, template, input, changed }: Props, draft: ui.CreateScheduleRequest) {
+  const overview = useOverview();
+  const home = useComputerHome(schedule ? splitId(schedule.id).node : undefined);
   const project = overview.projects.find((row) => row.id === draft.newThread?.projectId);
   const sandbox = useScheduleSandbox(draft, project, schedule, template);
   const threadHome = useComputerHome(splitId(draft.threadId).node);
@@ -74,63 +121,179 @@ export function ScheduleEditor({
       : undefined;
 
   const workspaceHome = useComputerHome(splitId(workspace?.workerId ?? "").node);
+  const worker = overview.workers.find((w) => w.id === workspace?.workerId);
+  const thread = useOverviewThread(draft.target === "thread" ? draft.threadId : undefined);
 
-  const targetThread = useOverviewThread(draft.target === "thread" ? draft.threadId : undefined);
-  const removed = Boolean(targetThread?.worktree?.removedAt);
-
-  const targetAway =
+  const away =
     draft.target === "thread"
-      ? threadHome.away
-      : workspaceHome.away || Boolean(project && projectAwayReason(project, overview.workers, overview.computers));
+      ? threadHome.reason
+      : workspaceHome.reason || (project && projectAwayReason(project, overview.workers, overview.computers));
 
-  const save = () => {
-    if (removed || sandbox?.blocked) return;
+  const missingPlan =
+    input?.check &&
+    (!input.newThread ||
+      !project ||
+      project.archivedAt ||
+      !worker ||
+      worker.revokedAt ||
+      input.newThread.permissionMode !== PermissionMode.ASK);
 
-    const configuration = scheduleRequest({ draft, kind, date, cron, until });
+  const missingThread =
+    draft.target === "thread" && draft.threadId && overview.loaded && (!thread || !scheduleThreadAvailable(thread));
 
-    void resource
-      .run(async (api) =>
-        schedule
-          ? api.updateSchedule({ scheduleId: schedule.id, expectedVersion: schedule.version, configuration })
-          : api.createSchedule(configuration),
-      )
-      .then((r) => {
-        if (r) onSaved();
-      });
-  };
+  const unavailable =
+    (changed && "This task changed. Close the editor and reopen the task to see its latest settings.") ||
+    home.reason ||
+    away ||
+    (thread?.worktree?.removedAt && "This worktree was removed. Choose another thread.") ||
+    (missingThread &&
+      (schedule?.target === "thread"
+        ? "The original thread is unavailable. Start a new thread each run or duplicate this task."
+        : "This thread is unavailable. Choose another thread.")) ||
+    (missingPlan && "This plan is unavailable. Go back and check the project and agent.");
+
+  return { project, worker, sandbox, unavailable };
+}
+
+export function ScheduleEditor(props: Props) {
+  const { schedule, template, input } = props;
+  const { active: guided } = useGuide();
+  const [form, setForm] = useState(() => scheduleForm(props));
+  const { draft, kind, date, cron, until, limit } = form;
+  const history = useScheduleHistory();
+
+  const change = (patch: Partial<ui.CreateScheduleRequest>) =>
+    setForm((value) => ({ ...value, draft: create(ui.CreateScheduleRequestSchema, { ...value.draft, ...patch }) }));
+
+  const { project, worker, sandbox, unavailable } = useScheduleAvailability(props, draft);
+  const completed = schedule?.runs ?? 0;
+  const problem = scheduleProblem(form, completed);
+  const blocked = Boolean(unavailable || sandbox?.blocked || problem);
+  const { busy, error, save } = useSaveSchedule(props, form, blocked);
+  const title = schedule ? "Save changes" : template ? "Duplicate task" : "Schedule";
 
   return (
-    <ResourceState resource={resource}>
-      <Field label="Name" value={draft.name} onChangeText={(name) => change({ name })} />
-      <Field label="Message" multiline value={draft.prompt} onChangeText={(prompt) => change({ prompt })} />
-      <ScheduleTarget draft={draft} change={change} sandbox={sandbox} />
-      {removed && <Notice>This worktree was removed. Choose another thread or continue in a new worktree.</Notice>}
-      <SettingChoice
-        title="When"
-        value={kind}
-        onChange={setKind}
-        options={[
-          { value: "once", label: "Once" },
-          { value: "recurring", label: "Repeat" },
-        ]}
-      />
-      {kind === "once" ? (
-        <ScheduleDate title="Run at" value={date} onChange={setDate} />
-      ) : (
-        <ScheduleRecurrence
-          cron={cron}
-          setCron={setCron}
-          timezone={draft.timezone}
-          setTimezone={(timezone) => change({ timezone })}
-          until={until}
-          setUntil={setUntil}
-          maxRuns={draft.maxRuns}
-          setMaxRuns={(maxRuns) => change({ maxRuns })}
+    <>
+      <View style={layout.form} pointerEvents={busy ? "none" : "auto"}>
+        {!error && !unavailable && !sandbox?.blocked && (
+          <DiscoveryHint
+            stage={problem ? 2 : 3}
+            text={
+              problem ||
+              (kind === "once"
+                ? `Review the message and run time. Choose ${title} to confirm.`
+                : `Check the next runs and when the task ends. Choose ${title} to confirm.`)
+            }
+          />
+        )}
+        {props.duplicate &&
+          input &&
+          input.prompt === draft.prompt &&
+          (!input.threadId || (draft.target === "thread" && draft.threadId === input.threadId)) && (
+            <Notice>An active task already uses this message.</Notice>
+          )}
+        {template && <Notice>The original task and its run history stay unchanged.</Notice>}
+        {schedule?.status === "paused" && !props.changed && <Notice>Saving changes keeps this task paused.</Notice>}
+        {input?.check && draft.newThread ? (
+          <PlannedTarget spec={draft.newThread} project={project} worker={worker} />
+        ) : (
+          <ScheduleTarget draft={draft} change={change} sandbox={sandbox} fixed={schedule?.target === "thread"} />
+        )}
+        {unavailable ? <Notice error>{unavailable}</Notice> : null}
+        <Field
+          label="Message to the agent"
+          multiline
+          autoComplete="off"
+          returnKeyType="default"
+          submitBehavior="newline"
+          editable={!busy}
+          value={draft.prompt}
+          onChangeText={(prompt) => change({ prompt })}
+          style={layout.prompt}
         />
-      )}
+        <Field
+          label="Task name (optional)"
+          maxLength={120}
+          value={draft.name}
+          editable={!busy}
+          onChangeText={(name) => change({ name })}
+        />
+        <Segmented
+          value={kind}
+          onChange={(kind) => setForm((value) => ({ ...value, kind }))}
+          options={[
+            { value: "once", label: "Once" },
+            { value: "recurring", label: "Repeat" },
+          ]}
+        />
+        {kind === "once" ? (
+          <ScheduleDate title="Run at" value={date} onChange={(date) => setForm((value) => ({ ...value, date }))} />
+        ) : (
+          <ScheduleRecurrence
+            history={history}
+            cron={cron}
+            setCron={(cron) => setForm((value) => ({ ...value, cron }))}
+            timezone={draft.timezone}
+            setTimezone={(timezone) => change({ timezone })}
+            until={until}
+            limit={limit}
+            setEnd={(end) => setForm((value) => ({ ...value, ...end }))}
+            completed={completed}
+          />
+        )}
+        <RunPolicies draft={draft} kind={kind} change={change} />
+      </View>
+      {error ? (
+        <Notice error>{error}</Notice>
+      ) : !unavailable && !sandbox?.blocked && problem && !guided ? (
+        <Notice>{problem}</Notice>
+      ) : null}
+      <Button variant="primary" title={title} busy={busy} disabled={blocked} onPress={() => void save()} />
+    </>
+  );
+}
+
+const layout = StyleSheet.create({ form: { gap: 16 }, prompt: { minHeight: 108 } });
+
+function PlannedTarget({
+  spec,
+  project,
+  worker,
+}: {
+  spec: ui.NewThreadSchedule;
+  project?: ui.Project;
+  worker?: ui.Worker;
+}) {
+  const name = project?.kind === "scratch" ? "No project" : project?.name;
+
+  if (!name || !worker) return null;
+
+  return (
+    <Notice>
+      Each run opens a new thread in “{name}” on “{worker.name}”. The agent uses {modelDisplayName(spec.model)} with{" "}
+      {permissionLabel(spec.permissionMode)} permissions.
+    </Notice>
+  );
+}
+
+function RunPolicies({
+  draft,
+  kind,
+  change,
+}: {
+  draft: ui.CreateScheduleRequest;
+  kind: string;
+  change: (patch: Partial<ui.CreateScheduleRequest>) => void;
+}) {
+  return (
+    <>
       <SettingChoice
         title="If a run is missed"
-        description="After a gateway outage, or after 2 minutes without an eligible worker for a pool."
+        description={
+          draft.target === "new_thread" && draft.newThread?.placement !== "specific"
+            ? "This applies after a gateway outage or 2 minutes without an eligible worker in the pool."
+            : "This applies if the gateway was offline at the scheduled time."
+        }
         value={draft.missedPolicy}
         onChange={(missedPolicy) => change({ missedPolicy })}
         options={[
@@ -140,7 +303,7 @@ export function ScheduleEditor({
       />
       {draft.target === "new_thread" && kind === "recurring" && (
         <SettingChoice
-          title="While a previous run is working"
+          title="If the previous run hasn’t finished"
           value={draft.concurrency}
           onChange={(concurrency) => change({ concurrency })}
           options={[
@@ -149,262 +312,6 @@ export function ScheduleEditor({
           ]}
         />
       )}
-      <Button
-        variant="primary"
-        title={schedule ? "Save schedule" : template ? "Duplicate schedule" : "Create schedule"}
-        busy={resource.busy}
-        disabled={
-          home.away || targetAway || removed || sandbox?.blocked || !complete({ draft, kind, date, cron, until })
-        }
-        onPress={save}
-      />
-    </ResourceState>
-  );
-}
-
-function useScheduleSandbox(
-  draft: ui.CreateScheduleRequest,
-  project: ui.Project | undefined,
-  schedule: ui.Schedule | undefined,
-  template: ui.Schedule | undefined,
-) {
-  const { workers } = useOverview();
-  const { user } = useAppearance();
-  const spec = draft.newThread;
-
-  if (draft.target !== "new_thread" || spec?.permissionMode !== PermissionMode.FULL_AUTO) return undefined;
-
-  return scheduleSandboxChoices({
-    spec,
-    workers: scheduleThreadWorkers(project, workers, spec),
-    profiles: user?.sandboxProfiles?.profiles ?? [],
-    saved: schedule?.newThread?.sandboxProfile?.profile,
-    template: template?.newThread?.sandboxProfile?.profile,
-  });
-}
-
-const validDate = (text: string) => Number.isFinite(Date.parse(text));
-
-type ScheduleForm = { draft: ui.CreateScheduleRequest; kind: string; date: string; cron: string; until: string };
-
-function scheduleRequest({ draft, kind, date, cron, until }: ScheduleForm) {
-  const spec = draft.target === "new_thread" ? draft.newThread : undefined;
-
-  return create(ui.CreateScheduleRequestSchema, {
-    ...draft,
-    threadId: draft.target === "thread" ? draft.threadId : "",
-    newThread: spec && { ...spec, workspaceId: spec.placement === "specific" ? spec.workspaceId : "" },
-    when:
-      kind === "recurring"
-        ? { case: "cron", value: cron }
-        : { case: "runAt", value: timestampFromDate(new Date(date)) },
-    until: kind === "recurring" && until ? timestampFromDate(new Date(until)) : undefined,
-    maxRuns: kind === "recurring" ? draft.maxRuns : 0,
-  });
-}
-
-/** The form has everything a save needs (the gateway still validates it). */
-function complete({ draft, kind, date, cron, until }: ScheduleForm) {
-  return (
-    !!draft.prompt.trim() &&
-    (kind !== "once" || validDate(date)) &&
-    (kind !== "recurring" || !!cron) &&
-    (!until || validDate(until)) &&
-    (draft.target !== "thread" || !!draft.threadId)
-  );
-}
-
-/** The run time and end date the form starts with; a duplicate never starts or ends in the past. */
-function startTimes(schedule?: ui.Schedule, template?: ui.Schedule) {
-  const copied = template && !schedule ? duplicateScheduleTimes(template, new Date()) : undefined;
-  const iso = (time?: Timestamp) => (time ? timestampDate(time).toISOString() : "");
-
-  return {
-    date: copied?.runAt.toISOString() ?? iso(schedule?.runAt),
-    until: copied?.until?.toISOString() ?? iso(schedule?.until),
-  };
-}
-
-function scheduleDraft(schedule: ui.Schedule | undefined, duplicate: boolean) {
-  const newThread = schedule?.newThread;
-  const savedId = newThread?.sandboxProfile?.profile?.id;
-
-  return {
-    prompt: schedule?.prompt,
-    name: schedule?.configuredName,
-    timezone: schedule?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
-    target: schedule?.target || "thread",
-    newThread: newThread && {
-      ...newThread,
-      permissionMode: duplicate ? duplicateSchedulePermission(newThread.permissionMode) : newThread.permissionMode,
-      sandboxProfileId: savedId ? (duplicate ? savedId : undefined) : newThread.sandboxProfileId,
-      sandboxProfile: undefined,
-    },
-    concurrency: schedule?.concurrency || "skip_if_running",
-    missedPolicy: schedule?.missedPolicy || "run_once",
-    maxRuns: schedule?.maxRuns,
-  };
-}
-
-function ScheduleTarget({
-  draft,
-  change,
-  sandbox,
-}: {
-  draft: ui.CreateScheduleRequest;
-  change: (v: Partial<ui.CreateScheduleRequest>) => void;
-  sandbox?: ScheduleSandboxChoices;
-}) {
-  const threads = useOverviewThreads();
-  const { computers } = useOverview();
-  const thread = draft.target === "thread" ? threads.find((entry) => entry.id === draft.threadId) : undefined;
-
-  const permissions =
-    thread &&
-    (thread.sandboxProfile || thread.permissionMode === PermissionMode.FULL_AUTO
-      ? scheduledSandboxLabel(thread.sandboxProfile)
-      : permissionLabel(thread.permissionMode));
-
-  return (
-    <>
-      <SettingChoice
-        title="Target"
-        value={draft.target}
-        onChange={(target) => change({ target })}
-        options={[
-          { value: "thread", label: "Existing thread" },
-          { value: "new_thread", label: "New thread" },
-        ]}
-      />
-      {draft.target === "thread" ? (
-        <SettingChoice
-          title="Thread"
-          value={draft.threadId}
-          onChange={(threadId) => change({ threadId })}
-          options={threads
-            .filter((t) => !t.archivedAt && !t.worktree?.removedAt)
-            .map((t) => {
-              const reason = t.nodeId
-                ? awayReason(
-                    computers.find((computer) => computer.nodeId === t.nodeId),
-                    formatPresenceTime,
-                  )
-                : undefined;
-
-              return {
-                value: t.id,
-                label: t.title || "Untitled thread",
-                disabled: Boolean(reason),
-                description: reason,
-              };
-            })}
-        />
-      ) : (
-        <ScheduleThread value={draft.newThread} sandbox={sandbox} onChange={(newThread) => change({ newThread })} />
-      )}
-      {permissions && <Notice>Uses thread permissions · {permissions}</Notice>}
-    </>
-  );
-}
-
-function ScheduleThread({
-  value,
-  sandbox,
-  onChange,
-}: {
-  value?: ui.NewThreadSchedule;
-  sandbox?: ScheduleSandboxChoices;
-  onChange: (v: ui.NewThreadSchedule) => void;
-}) {
-  const { projects, workers, computers } = useOverview();
-  const workerOptions = useWorkerOptions();
-  const draft = create(ui.NewThreadScheduleSchema, value);
-
-  const change = (patch: Partial<ui.NewThreadSchedule>) =>
-    onChange(create(ui.NewThreadScheduleSchema, { ...draft, ...patch }));
-
-  const project = projects.find((p) => p.id === draft.projectId);
-
-  const candidates = scheduleThreadWorkers(project, workers, draft);
-
-  return (
-    <>
-      <SettingChoice
-        title="Project"
-        value={draft.projectId}
-        onChange={(projectId) => change({ projectId, workspaceId: "" })}
-        options={projects
-          .filter((p) => !p.archivedAt)
-          .map((p) => ({
-            value: p.id,
-            label: p.name,
-            disabled: Boolean(projectAwayReason(p, workers, computers)),
-            description: projectAwayReason(p, workers, computers),
-          }))}
-      />
-      <SettingChoice
-        title="Placement"
-        value={draft.placement || "any"}
-        onChange={(placement) => change({ placement })}
-        options={[
-          { value: "any", label: "Any available computer" },
-          { value: "least_busy", label: "Least busy" },
-          { value: "round_robin", label: "Round robin" },
-          { value: "specific", label: "Specific worker" },
-        ]}
-      />
-      {draft.placement === "specific" && (
-        <SettingChoice
-          title="Workspace"
-          value={draft.workspaceId}
-          onChange={(workspaceId) => change({ workspaceId })}
-          options={workerOptions(workers.filter((w) => project?.workspaces.some((ws) => ws.workerId === w.id))).flatMap(
-            (option) =>
-              (project?.workspaces.filter((w) => w.workerId === option.value) ?? []).map((w) => ({
-                ...option,
-                value: w.id,
-              })),
-          )}
-        />
-      )}
-      <SettingsModel
-        value={{
-          provider: draft.provider,
-          profileId: draft.providerProfileId,
-          model: draft.model,
-          effort: draft.effort,
-        }}
-        onChange={(c, effort) =>
-          change({
-            provider: c.provider,
-            providerProfileId: c.profileId,
-            model: c.model,
-            effort,
-            ...(c.provider === Provider.ACP
-              ? {
-                  permissionMode: availablePermission(c.provider, draft.permissionMode),
-                  sandboxProfileId: sandbox?.selectionId(""),
-                }
-              : !sandbox?.value && { permissionMode: availablePermission(c.provider, draft.permissionMode) }),
-          })
-        }
-      />
-      <SchedulePermissions draft={draft} change={change} sandbox={sandbox} />
-      {draft.permissionMode === PermissionMode.FULL_ACCESS &&
-        candidates.length > 0 &&
-        !candidates.some((worker) => worker.fullAccess) && <Notice>{scheduledFullAccessUnavailable}</Notice>}
-      <Field label="Thread title" value={draft.title} onChangeText={(title) => change({ title })} />
-      <SettingChoice
-        title="Workspace mode"
-        value={draft.workspaceMode}
-        onChange={(workspaceMode) => change({ workspaceMode })}
-        options={[
-          { value: ui.WorkspaceMode.UNSPECIFIED, label: "Use project default" },
-          { value: ui.WorkspaceMode.CHECKOUT, label: "Current checkout" },
-          { value: ui.WorkspaceMode.NEW_WORKTREE, label: "New worktree" },
-        ]}
-      />
-      <Field label="Base ref" value={draft.baseRef} onChangeText={(baseRef) => change({ baseRef })} />
     </>
   );
 }

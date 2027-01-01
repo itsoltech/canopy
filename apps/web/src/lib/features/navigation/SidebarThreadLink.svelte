@@ -184,6 +184,10 @@
             aria-expanded={open}
             aria-controls={menu["aria-controls"]}
             oncontextmenu={context}
+            ontouchend={(event) => {
+              // A long press can open the sheet under the finger before the browser synthesizes a click.
+              if (open && event.cancelable) event.preventDefault();
+            }}
             onkeydown={(event) => {
               if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) context(event);
             }}
@@ -238,7 +242,7 @@
           "sidebar-thread-actions pointer-events-none absolute right-[calc(var(--sidebar-row-padding)-(--spacing(1.5)))] flex items-center pointer-coarse:hidden",
           inlineActions
             ? [inlineProvider ? "top-0.5 sm:top-0" : "top-1.5 sm:top-1", "gap-1"]
-            : "top-2 bottom-1 flex-col justify-between sm:bottom-2",
+            : "inset-y-[max(0px,calc(var(--theme-space)*2-(--spacing(1.25))))] flex-col justify-between",
         ]}
       >
         {#if showQuickArchive && inlineActions}{@render archiveButton()}{/if}

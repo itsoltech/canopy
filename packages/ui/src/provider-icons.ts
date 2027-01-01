@@ -1,4 +1,11 @@
+import type { IconName } from "./icons.ts";
 import type { ProviderKey } from "./providers.ts";
+
+export const agentToolIcons = new Map<string, IconName>([
+  ["agent-browser", "globe-alt"],
+  ["agent-desktop", "computer-desktop"],
+  ["agent-device", "device-mobile"],
+]);
 
 /** Official mark colours, independent of the owner's accent palette. */
 export const providerColors = { CLAUDE: "#D97757", light: "#09090b", dark: "#ffffff" } as const;

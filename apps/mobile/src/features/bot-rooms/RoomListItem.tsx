@@ -8,24 +8,29 @@ import { useLayout } from "../../state/layout";
 import { styles, font, useColors } from "../../ui/theme";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/Button";
+import { usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { MarkdownSnippet } from "../../ui/markdown/MarkdownSnippet";
 import { MascotAvatar } from "../bots/BotAvatar";
 import { useSidebarTypography } from "../navigation/sidebar-scale";
+
+interface RoomListItemProps {
+  room: ui.BotRoom;
+  botsById: ReadonlyMap<string, bots.Bot>;
+  active?: boolean;
+  onActions?: ((id: string, anchor: PickerAnchor) => void) | undefined;
+}
 
 export const RoomListItem = memo(function RoomListItem({
   room,
   botsById,
   active = false,
   onActions,
-}: {
-  room: ui.BotRoom;
-  botsById: ReadonlyMap<string, bots.Bot>;
-  active?: boolean;
-  onActions?: ((id: string) => void) | undefined;
-}) {
+}: RoomListItemProps) {
   const c = useColors("sidebar-list");
   const type = useSidebarTypography();
   const layout = useLayout();
+  const rowAnchor = usePickerAnchor();
+  const buttonAnchor = usePickerAnchor();
   const last = room.lastMessage;
 
   const author = last?.system
@@ -35,19 +40,19 @@ export const RoomListItem = memo(function RoomListItem({
       : "You";
 
   const createdAt = Date.parse(last?.createdAt ?? "");
-  const openActions = onActions && (() => onActions(room.id));
 
   return (
     <View
       style={[styles.row, { paddingRight: 12, borderRadius: 12, backgroundColor: active ? c.inset : "transparent" }]}
     >
       <Pressable
+        ref={rowAnchor}
         accessibilityRole="button"
         accessibilityLabel={`${room.name}, group, ${plural(room.members.length, "member")}`}
         accessibilityValue={last ? { text: `${author}: ${last.text || "Shared material"}` } : undefined}
         accessibilityState={{ selected: active }}
         onPress={() => layout.open({ pathname: "/bot-room/[id]", params: { id: room.id } })}
-        onLongPress={openActions}
+        onLongPress={onActions && (() => onActions(room.id, rowAnchor))}
         style={({ pressed }) => [
           styles.row,
           {
@@ -127,8 +132,13 @@ export const RoomListItem = memo(function RoomListItem({
           </Text>
         </View>
       </Pressable>
-      {openActions && (
-        <IconButton icon="ellipsis-horizontal" label={`Actions for ${room.name}`} onPress={openActions} />
+      {onActions && (
+        <IconButton
+          ref={buttonAnchor}
+          icon="ellipsis-horizontal"
+          label={`Actions for ${room.name}`}
+          onPress={() => onActions(room.id, buttonAnchor)}
+        />
       )}
     </View>
   );

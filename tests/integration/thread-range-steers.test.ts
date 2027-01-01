@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -10,7 +9,7 @@ import { readRangeMirror } from "../../apps/gateway/src/computers/range-read.ts"
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { startTestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bounded mirror windows retain steer attribution", () => {
+describe("bounded mirror windows retain steer attribution", () => {
   let gateway: Awaited<ReturnType<typeof startTestGateway>>;
   let store: ComputerStore;
   const node = "c".repeat(64);
@@ -24,18 +23,18 @@ describe.skipIf(!dockerAvailable)("bounded mirror windows retain steer attributi
     store = new ComputerStore(gateway.runtime, gateway.userId, gateway.secretsKey);
     await store.query(
       `INSERT INTO computer_peers(owner_user_id,node_id,name,certificate,fingerprint)
-      VALUES($1::uuid,$2,'Steer history','unused','unused')`,
+      VALUES($1,$2,'Steer history','unused','unused')`,
       [gateway.userId, node],
     );
-    await store.query("INSERT INTO computer_mirror_state(owner_user_id,origin_node_id) VALUES($1::uuid,$2)", [
+    await store.query("INSERT INTO computer_mirror_state(owner_user_id,origin_node_id) VALUES($1,$2)", [
       gateway.userId,
       node,
     ]);
     await store.query(
       `INSERT INTO thread_range_state(owner_user_id,origin_node_id,thread_id,epoch,visible_epoch,
       applied_seq,head_seq,visible_applied_seq,subscription_id)
-      VALUES($1::uuid,$2,$3::uuid,$4::uuid,$4::uuid,10000,10000,10000,gen_random_uuid())`,
-      [gateway.userId, node, thread, epoch],
+      VALUES($1,$2,$3,$4,$4,10000,10000,10000,$5)`,
+      [gateway.userId, node, thread, epoch, crypto.randomUUID()],
     );
   });
 
@@ -155,7 +154,7 @@ describe.skipIf(!dockerAvailable)("bounded mirror windows retain steer attributi
 
   test("the item budget includes each steer once and stops at the first item that cannot fit", async () => {
     await store.query(
-      "DELETE FROM thread_range_entities WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND thread_id=$3::uuid",
+      "DELETE FROM thread_range_entities WHERE owner_user_id=$1 AND origin_node_id=$2 AND thread_id=$3",
       [gateway.userId, node, thread],
     );
     const shared = crypto.randomUUID();
@@ -192,7 +191,7 @@ describe.skipIf(!dockerAvailable)("bounded mirror windows retain steer attributi
 
   test("dependency lookup ignores matching steer keys from a different epoch", async () => {
     await store.query(
-      "DELETE FROM thread_range_entities WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND thread_id=$3::uuid",
+      "DELETE FROM thread_range_entities WHERE owner_user_id=$1 AND origin_node_id=$2 AND thread_id=$3",
       [gateway.userId, node, thread],
     );
     const absent = crypto.randomUUID();

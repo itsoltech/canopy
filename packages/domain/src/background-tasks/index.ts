@@ -11,3 +11,5 @@ export {
   type BackgroundOutcome,
   type BackgroundTaskEnd,
 } from "./background-tasks.ts";
+
+export { threadTaskItems } from "./thread-tasks.ts";

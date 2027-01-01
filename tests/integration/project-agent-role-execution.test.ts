@@ -3,7 +3,6 @@ import { create } from "@bufbuild/protobuf";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { MentionKind, ModelInfoSchema, PermissionMode, ProfileModelsSchema, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { PROJECT_AGENT_TOOL_POLICY_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
@@ -91,7 +90,7 @@ async function expectRoleGatesOff(gw: TestGateway, parent: ui.Thread) {
   expect((await gw.api.getThread({ threadId: sideId })).thread?.agentRole).toBe("");
 }
 
-describe.skipIf(!dockerAvailable)("project agent role execution", () => {
+describe("project agent role execution", () => {
   test("discovers roles, delivers explicit mentions, and pins the resolved role on delegation", async () => {
     const gw = await startTestGateway({
       worker: {
@@ -348,7 +347,7 @@ describe.skipIf(!dockerAvailable)("project agent role execution", () => {
       });
     } finally {
       if (activeGateway) await activeGateway.close();
-      else await gw.pg.stop();
+      else await gw.db.stop();
     }
   }, 45_000);
 

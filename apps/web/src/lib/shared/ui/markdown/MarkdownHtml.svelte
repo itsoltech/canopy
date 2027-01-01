@@ -1,7 +1,8 @@
 <script lang="ts">
+  import MarkdownTable from "./MarkdownTable.svelte";
   import type { HtmlNode } from "@canopy/domain/markdown";
   import { fileLinkHrefOf } from "@canopy/domain/file-references";
-  import InlineLink from "../InlineLink.svelte";
+  import MarkdownLink from "./MarkdownLink.svelte";
   import { useFileLinks } from "./file-links.ts";
   import { htmlClasses } from "./html-classes.ts";
   import MarkdownHtml from "./MarkdownHtml.svelte";
@@ -38,21 +39,14 @@
         ><MarkdownHtml nodes={node.children} {inline} {streaming} {breaks} /></MarkdownFileLink
       >
     {:else if node.href && !path}
-      <InlineLink
-        href={node.href}
-        target={node.href.startsWith("#") ? undefined : "_blank"}
-        rel="noopener noreferrer nofollow"
-        title={node.title}
-        class="font-medium text-sky-700 underline decoration-sky-700/30 underline-offset-2 focus-ring hover:decoration-sky-700 dark:text-sky-400 dark:decoration-sky-400/30 dark:hover:decoration-sky-400"
-        ><MarkdownHtml nodes={node.children} {inline} {streaming} {breaks} /></InlineLink
+      <MarkdownLink href={node.href} title={node.title}
+        ><MarkdownHtml nodes={node.children} {inline} {streaming} {breaks} /></MarkdownLink
       >
     {:else}<MarkdownHtml nodes={node.children} {inline} {streaming} {breaks} />{/if}
   {:else if node.tag === "table"}
-    <div class="min-w-0 overflow-x-auto">
-      <table class={htmlClasses("table")}>
-        <MarkdownHtml nodes={node.children} {inline} {streaming} {breaks} />
-      </table>
-    </div>
+    <MarkdownTable>
+      <MarkdownHtml nodes={node.children} {inline} {streaming} {breaks} />
+    </MarkdownTable>
   {:else}
     <svelte:element
       this={node.tag}

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { assignedWorkers } from "@canopy/domain/environment-library";
+import { useAppearance } from "../../state/appearance";
 import { Button, Sheet } from "../../ui/components";
 import { useColors, useTypography } from "../../ui/theme";
 import { ResourceState, confirmAction, useSettingsResource } from "./resource";
@@ -10,6 +11,9 @@ import { EnvironmentSkillRow } from "./EnvironmentSkillRow";
 import { EnvironmentActionMenu } from "./EnvironmentActionMenu";
 import { EnvironmentRow, EnvironmentRows } from "./EnvironmentRows";
 import { createSettingsViewState } from "./SettingsScroll";
+import { useDiscovery, useGuide } from "../explore/actions";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
+import { useSetupTask } from "./ConnectorTask";
 
 type AddSkill = "skill" | "source" | "installer";
 
@@ -65,6 +69,18 @@ export function EnvironmentSkills({
 
   return (
     <ResourceState resource={resource} gap={4}>
+      <DiscoveryHint
+        stage={2}
+        text={
+          !skills.length
+            ? "Choose Add, then Create skill for a folder or ZIP. Choose Import skill for an online source."
+            : !selecting
+              ? "Open a skill to review its files and assignments. Choose Add to use another format."
+              : chosen.length
+                ? "Choose Actions, then Install on… to review which computers can use the selected skills."
+                : "Select the skills you want to assign to computers."
+        }
+      />
       <SkillToolbar
         skills={skills}
         workers={workers}
@@ -77,13 +93,7 @@ export function EnvironmentSkills({
         onAdd={onAdd}
       />
       <EnvironmentRows>
-        {!skills.length && (
-          <EnvironmentRow
-            title="No skills yet"
-            description="Import from a website, Git repository, folder or ZIP file."
-            wrapDescription
-          />
-        )}
+        {!skills.length && <NoSkills />}
         {skills.map((skill) => (
           <EnvironmentSkillRow
             key={skill.id}
@@ -106,6 +116,32 @@ export function EnvironmentSkills({
         {!!installing.length && <EnvironmentSkillInstall ids={installing} snapshot={snapshot} onSaved={closeInstall} />}
       </Sheet>
     </ResourceState>
+  );
+}
+
+function NoSkills() {
+  const task = useSetupTask();
+  const discovery = useDiscovery();
+  const guide = useGuide();
+  const { tipsEnabled } = useAppearance();
+
+  return (
+    <EnvironmentRow
+      title="No skills yet"
+      description={
+        tipsEnabled ? "Reuse a report format with the same sections for decisions, owners and deadlines." : undefined
+      }
+      wrapDescription
+      actions={
+        tipsEnabled &&
+        !task &&
+        !guide.active && (
+          <View style={{ maxWidth: "45%" }}>
+            <Button size="sm" title="View example" variant="text" onPress={() => discovery.explore("skill")} />
+          </View>
+        )
+      }
+    />
   );
 }
 

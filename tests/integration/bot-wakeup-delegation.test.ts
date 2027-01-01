@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -18,7 +17,7 @@ const call = (name: string, args: JsonObject = {}): ModelToolCall => ({
 const reminder = (prompt: string) =>
   call("schedule_wakeup", { prompt, run_at: new Date(Date.now() + 60_000 * 60).toISOString() });
 
-describe.skipIf(!dockerAvailable)("thread delegation across bot wakeups", () => {
+describe("thread delegation across bot wakeups", () => {
   const { suite, add, read, send, restart } = botsSuite();
 
   test("owner reminders retain project thread access across independent runs and restarts", async () => {
@@ -56,8 +55,8 @@ describe.skipIf(!dockerAvailable)("thread delegation across bot wakeups", () => 
     async function wake(botId: string, prompt: string) {
       const rows = await suite.gw.runtime.runPromise(
         SqlClient.SqlClient.use(
-          (sql) => sql`UPDATE bot_wakeups SET run_at=now()-interval '1 second'
-          WHERE bot_id=${botId}::uuid AND prompt=${prompt} AND NOT delivered RETURNING id`,
+          (sql) => sql`UPDATE bot_wakeups SET run_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second')
+          WHERE bot_id=${botId} AND prompt=${prompt} AND NOT delivered RETURNING id`,
         ),
       );
 

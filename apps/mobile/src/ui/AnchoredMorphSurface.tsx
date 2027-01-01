@@ -1,4 +1,4 @@
-import { useCallback, useEffect, type ComponentProps } from "react";
+import { useCallback, useEffect, type ReactNode, type ComponentProps } from "react";
 import { BackHandler, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import Animated, {
   interpolate,
@@ -14,6 +14,7 @@ import type { AnchoredSurface } from "./AnchoredSurface";
 import { useKeyboardFrame } from "./KeyboardWindow";
 import { useAppActive } from "./active";
 import { useReducedMotion } from "./motion";
+import { MENU_GUTTER as gutter, WIDE_OVERLAY } from "./overlay-layout";
 import { useColors } from "./theme";
 
 type SurfaceProps = ComponentProps<typeof AnchoredSurface>;
@@ -26,7 +27,6 @@ interface Box {
 }
 
 const empty = { x: 0, y: 0, width: 0, height: 0 };
-const gutter = 8;
 
 function sameBox(a: Box, b: Box) {
   "worklet";
@@ -41,37 +41,55 @@ function useMorphBounds(
   coverAnchor: boolean,
   open: boolean,
   progress: SharedValue<number>,
+  list: boolean,
 ) {
   const start = useSharedValue(empty);
   const viewport = useSharedValue({ width: 0, height: 0 });
   const bodyHeight = useSharedValue(0);
+  const footerHeight = useSharedValue(0);
   const keyboard = useKeyboardFrame();
   const active = useAppActive();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const fillWidth = windowWidth < WIDE_OVERLAY;
 
-  const measureOnce = useCallback(() => {
-    "worklet";
-    const frame = measure(host);
-    const pill = measure(anchor);
+  const measureOnce = useCallback(
+    (fallback = false) => {
+      "worklet";
+      const frame = measure(host);
 
-    if (!frame || !pill) return false;
-    const next = { x: pill.pageX - frame.pageX, y: pill.pageY - frame.pageY, width: pill.width, height: pill.height };
+      if (!frame || frame.width <= 0 || frame.height <= 0) return false;
+      const pill = measure(anchor);
 
-    if (!sameBox(next, start.get())) start.set(next);
-    const previous = viewport.get();
+      const previous = viewport.get();
 
-    if (previous.width !== frame.width || previous.height !== frame.height)
-      viewport.set({ width: frame.width, height: frame.height });
+      if (previous.width !== frame.width || previous.height !== frame.height)
+        viewport.set({ width: frame.width, height: frame.height });
 
-    return pill.width > 0 && frame.width > 0 && frame.height > 0;
-  }, [host, anchor, start, viewport]);
+      if (!pill || !pill.width || !pill.height) {
+        // A conditional trigger can disappear while opening or finishing a deferred action.
+        if (fallback && !start.get().width) start.set({ x: frame.width / 2, y: frame.height / 2, width: 1, height: 1 });
+
+        return start.get().width > 0;
+      }
+
+      // Long-pressed messages can be much taller than the window.
+      const y = Math.max(0, pill.pageY - frame.pageY);
+      const height = Math.max(1, Math.min(frame.height, pill.pageY - frame.pageY + pill.height) - y);
+      const next = { x: pill.pageX - frame.pageX, y, width: pill.width, height };
+
+      if (!sameBox(next, start.get())) start.set(next);
+
+      return true;
+    },
+    [host, anchor, start, viewport],
+  );
 
   const syncWithRetry = useCallback(
-    (retries: number) => {
+    function retry(retries: number) {
       "worklet";
 
-      if (measureOnce() || retries <= 0) return;
-      requestAnimationFrame(() => syncWithRetry(retries - 1));
+      if (measureOnce(retries === 0) || retries <= 0) return;
+      requestAnimationFrame(() => retry(retries - 1));
     },
     [measureOnce],
   );
@@ -101,8 +119,13 @@ function useMorphBounds(
     const right = frame.width - insets.right - gutter;
     const top = insets.top + gutter;
     const bottom = frame.height - Math.max(insets.bottom, -keyboard.height.get()) - gutter;
-    const width = Math.min(panelWidth, Math.max(0, right - left));
-    const height = Math.min(bodyHeight.get(), maxHeight, Math.max(0, bottom - top));
+    const availableWidth = Math.max(0, right - left);
+    const width = fillWidth ? availableWidth : Math.min(panelWidth, availableWidth);
+    const available = Math.min(maxHeight, Math.max(0, bottom - top));
+    // Keep model controls accessible even with a long list. On short screens they scroll independently.
+    const footer = Math.min(footerHeight.get(), available * 0.55);
+    // A virtualized list needs a bounded viewport independent of its current render window.
+    const height = list ? available : Math.min(bodyHeight.get() + footer, available);
 
     const upperEdge = coverAnchor ? origin.y + origin.height : origin.y - gutter;
     const lowerEdge = coverAnchor ? origin.y : origin.y + origin.height + gutter;
@@ -110,14 +133,16 @@ function useMorphBounds(
     const y = above >= height || above >= bottom - lowerEdge ? upperEdge - height : lowerEdge;
 
     return {
-      x: Math.max(left, Math.min(origin.x, right - width)),
+      x: fillWidth ? left : Math.max(left, Math.min(origin.x, right - width)),
       y: Math.max(top, Math.min(y, bottom - height)),
       width,
       height,
+      footer,
+      fillWidth,
     };
   });
 
-  return { start, end, bodyHeight };
+  return { start, end, bodyHeight, footerHeight };
 }
 
 /** One clipped surface interpolates both boxes and radii. Its children lay out once at the destination width. */
@@ -129,6 +154,9 @@ export function AnchoredMorphSurface({
   triggerRadius = 6,
   radius = 26,
   coverAnchor = false,
+  dimBackdrop = false,
+  list = false,
+  footer,
   ...props
 }: SurfaceProps & {
   open: boolean;
@@ -138,10 +166,13 @@ export function AnchoredMorphSurface({
   triggerRadius?: number;
   radius?: number;
   coverAnchor?: boolean;
+  dimBackdrop?: boolean;
+  list?: boolean;
+  footer?: ReactNode;
 }) {
   const c = useColors();
   const { content } = props;
-  const { start, end, bodyHeight } = useMorphBounds(props, width, coverAnchor, open, progress);
+  const { start, end, bodyHeight, footerHeight } = useMorphBounds(props, width, coverAnchor, open, progress, list);
   const reduced = useReducedMotion();
 
   useAnimatedReaction(
@@ -155,11 +186,13 @@ export function AnchoredMorphSurface({
     const from = start.get();
     const to = end.get();
     const t = reduced ? 1 : progress.get();
+    // The opening spring can carry the far edge of a full-width menu off screen.
+    const horizontal = to.fillWidth ? Math.min(t, 1) : t;
 
     return {
-      left: from.x + (to.x - from.x) * t,
+      left: from.x + (to.x - from.x) * horizontal,
       top: from.y + (to.y - from.y) * t,
-      width: from.width + (to.width - from.width) * t,
+      width: from.width + (to.width - from.width) * horizontal,
       height: from.height + (to.height - from.height) * t,
       borderRadius: triggerRadius + (radius - triggerRadius) * t,
       opacity: interpolate(progress.get(), [0, 0.22], [0, 1], "clamp"),
@@ -171,6 +204,12 @@ export function AnchoredMorphSurface({
     height: end.get().height,
     opacity: interpolate(progress.get(), [0.3, 1], [0, 1], "clamp"),
   }));
+
+  const dim = useAnimatedStyle(() => ({ opacity: progress.get() * 0.45 }));
+  const footerStyle = useAnimatedStyle(() => ({ height: end.get().footer, flexShrink: 0 }));
+  useEffect(() => {
+    if (!footer) footerHeight.set(0);
+  }, [footer, footerHeight]);
 
   const close = content.onClose;
   useEffect(() => {
@@ -188,6 +227,9 @@ export function AnchoredMorphSurface({
       onAccessibilityEscape={close}
       pointerEvents={open ? "auto" : "none"}
     >
+      {dimBackdrop && (
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }, dim]} />
+      )}
       <Pressable accessible={false} onPress={close} style={StyleSheet.absoluteFill} />
       <Animated.View
         style={[
@@ -202,15 +244,32 @@ export function AnchoredMorphSurface({
           surface,
         ]}
       >
-        <Animated.ScrollView
-          keyboardShouldPersistTaps="always"
-          keyboardDismissMode="none"
-          bounces={false}
-          style={[{ position: "absolute", top: 0, left: 0 }, body]}
-          onContentSizeChange={(_width, height) => bodyHeight.set(height)}
-        >
-          {content.children}
-        </Animated.ScrollView>
+        <Animated.View style={[{ position: "absolute", top: 0, left: 0 }, body]}>
+          {list ? (
+            content.children
+          ) : (
+            <Animated.ScrollView
+              keyboardShouldPersistTaps="always"
+              keyboardDismissMode="none"
+              bounces={false}
+              style={{ flex: 1 }}
+              onContentSizeChange={(_width, height) => bodyHeight.set(height)}
+            >
+              {content.children}
+            </Animated.ScrollView>
+          )}
+          {footer ? (
+            <Animated.ScrollView
+              keyboardShouldPersistTaps="always"
+              keyboardDismissMode="none"
+              bounces={false}
+              style={[{ flexGrow: 0 }, footerStyle]}
+              onContentSizeChange={(_width, height) => footerHeight.set(height)}
+            >
+              {footer}
+            </Animated.ScrollView>
+          ) : null}
+        </Animated.View>
       </Animated.View>
     </View>
   );

@@ -4,7 +4,7 @@
   import EmptyState from "#lib/shared/ui/EmptyState.svelte";
   import type { IconName } from "#lib/shared/ui/icons.ts";
 
-  /** A tracked list with no account to read from: what it needs and the one link that provides it. */
+  /** A tracked list with no rows. Offer one next step, such as connecting an account. */
   let {
     icon,
     title,
@@ -23,5 +23,6 @@
 </script>
 
 <EmptyState {icon} {title} {description} class={className}>
-  {#snippet action()}<ButtonLink {href} variant="primary">{label}</ButtonLink>{/snippet}
+  {#snippet action()}<ButtonLink data-guide="list-connect-action" {href} variant="primary">{label}</ButtonLink
+    >{/snippet}
 </EmptyState>

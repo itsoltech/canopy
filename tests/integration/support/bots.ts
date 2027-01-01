@@ -10,7 +10,7 @@ import { GatewayCore } from "@canopy/gateway/core";
 import { startGrpcServer } from "@canopy/transport";
 import { openGatewayLink } from "@canopy/worker/gateway-link";
 import type { BotModel, ModelInput, ModelReply } from "../../../apps/gateway/src/bots/types.ts";
-import { eventually, ScriptedWorker, startTestGateway, type ScriptedTestGateway } from "./gateway.ts";
+import { eventually, ScriptedWorker, type ScriptedTestGateway } from "./gateway.ts";
 import { startScriptedSqliteTestGateway } from "./gateway-sqlite.ts";
 
 export const reply = (text: string): ModelReply => ({ text, calls: [] });
@@ -39,10 +39,13 @@ export class BotsState {
 
 /** Registers beforeAll/afterAll for the enclosing describe and returns the state plus bot helpers. */
 export function botsSuite({
-  database,
+  database: _database,
   ...options
-}: Pick<NonNullable<Parameters<typeof startTestGateway>[0]>, "worker" | "messengerTransport" | "github"> & {
-  database?: "postgres" | "sqlite";
+}: Pick<
+  NonNullable<Parameters<typeof startScriptedSqliteTestGateway>[0]>,
+  "worker" | "messengerTransport" | "github"
+> & {
+  database?: "sqlite";
 } = {}) {
   const suite = new BotsState();
   let fixture: ReturnType<typeof Bun.serve> | undefined;
@@ -112,8 +115,7 @@ export function botsSuite({
   };
 
   beforeAll(async () => {
-    const start = database === "sqlite" ? startScriptedSqliteTestGateway : startTestGateway;
-    suite.gw = await start({ ...options, botModel: (input) => suite.model(input) });
+    suite.gw = await startScriptedSqliteTestGateway({ ...options, botModel: (input) => suite.model(input) });
     suite.current = suite.gw.core;
     suite.currentWorker = suite.gw.worker;
     suite.current.bots.start();

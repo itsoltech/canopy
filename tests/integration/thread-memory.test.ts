@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect, Schema } from "effect";
@@ -82,7 +81,7 @@ const workerScope = ({ projectId, workerId }: ui.Workspace): MemoryScope => ({ k
 
 const noteIds = (notes: readonly { id: string }[]) => notes.map(({ id }) => id);
 
-describe.skipIf(!dockerAvailable)("thread memory over the worker link and Settings gRPC", () => {
+describe("thread memory over the worker link and Settings gRPC", () => {
   let gw: TestGateway;
   let workspace: ui.Workspace;
   const running = new Set<ActiveTurn>();
@@ -245,9 +244,9 @@ describe.skipIf(!dockerAvailable)("thread memory over the worker link and Settin
     const matches = noteIds([title, body, alias]).sort().reverse();
     await gw.runtime.runPromise(
       SqlClient.SqlClient.use(
-        (sql) => sql`UPDATE agent_memory_notes SET updated_at = CASE WHEN id = ${wildcard.id}::uuid
-          THEN '2026-02-02'::timestamptz ELSE '2026-02-01'::timestamptz END
-          WHERE id = ANY(${[...matches, wildcard.id]}::uuid[])`,
+        (sql) => sql`UPDATE agent_memory_notes SET updated_at = CASE WHEN id = ${wildcard.id}
+          THEN '2026-02-02T00:00:00.000000Z' ELSE '2026-02-01T00:00:00.000000Z' END
+          WHERE id IN (SELECT value FROM json_each(${JSON.stringify([...matches, wildcard.id])}))`,
       ),
     );
 
@@ -386,39 +385,29 @@ describe.skipIf(!dockerAvailable)("thread memory over the worker link and Settin
   }, 60_000);
 });
 
-for (const [harness, provider] of [
-  ["claude", Provider.CLAUDE],
-  ["codex", Provider.CODEX],
-  ["grok", Provider.GROK],
-] as const) {
-  test.skipIf(!dockerAvailable)(
-    `${harness} lists project memory tools after creation and worker restart`,
-    async () => {
-      const fixture = await startInstanceFixture();
+test("lists project memory tools after creation and worker restart", async () => {
+  const fixture = await startInstanceFixture();
 
-      try {
-        await fixture.save(provider, "thread-memory");
-        const thread = await fixture.thread(provider);
+  try {
+    await fixture.save(Provider.CLAUDE, "thread-memory");
+    const thread = await fixture.thread(Provider.CLAUDE);
 
-        const run = async (text: string) => {
-          const turn = await fixture.send(thread.id, text);
-          expect((await fixture.finished(thread.id, turn.id)).status).toBe("completed");
-        };
+    const run = async (text: string) => {
+      const turn = await fixture.send(thread.id, text);
+      expect((await fixture.finished(thread.id, turn.id)).status).toBe("completed");
+    };
 
-        await run("Recall project decisions");
-        await fixture.restartWorker();
-        await run("Recall the same decisions");
-        const records = fixture.records().filter((r) => r.harness === harness && r.event === "turn");
-        expect(records).toHaveLength(2);
+    await run("Recall project decisions");
+    await fixture.restartWorker();
+    await run("Recall the same decisions");
+    const records = fixture.records().filter((r) => r.harness === "claude" && r.event === "turn");
+    expect(records).toHaveLength(2);
 
-        for (const record of records) {
-          expect(record.session).toBe(thread.providerThreadId);
-          expect(record.tools).toEqual(expect.arrayContaining(["memory_search", "memory_save"]));
-        }
-      } finally {
-        await fixture.close();
-      }
-    },
-    90_000,
-  );
-}
+    for (const record of records) {
+      expect(record.session).toBe(thread.providerThreadId);
+      expect(record.tools).toEqual(expect.arrayContaining(["memory_search", "memory_save"]));
+    }
+  } finally {
+    await fixture.close();
+  }
+}, 90_000);

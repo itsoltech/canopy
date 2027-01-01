@@ -1,19 +1,21 @@
 <script lang="ts" generics="T">
+  import { dev } from "$app/env";
   import type { VirtualFeedProps } from "./feed-props.ts";
   import { untrack } from "svelte";
-  import { whenIdle } from "../../idle.ts";
+  import { whenVisibleIdle } from "../../idle.ts";
   import FeedFooterActions from "./FeedFooterActions.svelte";
   import { UiMemory } from "../memory.ts";
   import { FeedNavigation } from "./feed-navigation.ts";
   import { FeedPosition } from "./feed-position.svelte.ts";
   import { observeFeed, publishViewport, rowAttachment } from "./feed-measure.ts";
-  import { OVERSCAN_STEP } from "./feed-range.ts";
+  import { overscanStep } from "./feed-range.ts";
   import { feedRowKey, navigateFeedKey } from "./feed-keys.ts";
   import { SizeIndex } from "./size-index.ts";
   import VirtualRow from "./VirtualRow.svelte";
   import { trackEmbedHover } from "./embed-hover.ts";
   import { listenFeedWheel } from "./feed-wheel.ts";
   import { watchFooterEdge } from "./footer-edge.ts";
+  import { provideFeedFooterHeight } from "./viewport.ts";
 
   /**
    * A chat's scroll area: one scroll container with the rows (`role="feed"`, virtualized) and an overlay
@@ -41,14 +43,18 @@
     group,
     estimate,
     label,
+    hidden = false,
     busy = false,
     top,
     placeholder,
     row,
     footer,
+    cardSpace,
+    sidebarWidth,
     footerAccessory,
     footerFit = { fold: "open", margin: 0 },
     inserted,
+    replacesTail,
     atEnd = $bindable(true),
     onreaderscroll,
     onreaderscrollend,
@@ -82,6 +88,9 @@
   });
 
   const navigation = new FeedNavigation(feed);
+
+  provideFeedFooterHeight(() => feed.footerHeight);
+
   const { opening, extent, entrances, measurements, footerReserve, scrollIntent, endScroll } = feed;
 
   let footerElement = $state<HTMLElement>();
@@ -94,9 +103,13 @@
   });
 
   $effect(() => {
-    if (!opening.positioned || !feed.shown || feed.overscanLimit >= feed.fullOverscan) return;
+    if (hidden || !opening.positioned || !feed.shown || !feed.hasVirtualRows || feed.overscanLimit >= feed.fullOverscan)
+      return;
 
-    return whenIdle(() => (feed.overscanLimit = Math.min(feed.fullOverscan, feed.overscanLimit + OVERSCAN_STEP)), 1000);
+    return whenVisibleIdle((deadline) => {
+      const step = overscanStep(feed.stuck && !endScroll.active, deadline);
+      feed.overscanLimit = Math.min(feed.fullOverscan, feed.overscanLimit + step);
+    }, 1000);
   });
 
   $effect(() => void (atEnd = feed.stuck || !extent.overflows));
@@ -113,6 +126,8 @@
   });
 
   // --- New rows ---------------------------------------------------------------------------------------
+  let previousTail: T | undefined;
+
   $effect.pre(() => {
     const expanded = entrances.update(
       feed.sized.map((r) => r.key),
@@ -121,7 +136,13 @@
 
         return row === undefined ? undefined : inserted?.(row);
       },
+      (at) =>
+        previousTail !== undefined &&
+        !feed.positions.has(key(previousTail)) &&
+        !!replacesTail?.(rows[at]!, previousTail),
     );
+
+    previousTail = replacesTail ? untrack(() => rows.at(-1)) : undefined;
 
     if (expanded !== undefined && feed.anchor?.key === expanded) feed.anchor.manualOpen = true;
   });
@@ -159,7 +180,11 @@
     void ready;
     void feed.viewport;
 
-    untrack(feed.settle);
+    // As work expands, the virtual window can drop rows above the header. Their height
+    // is already in padTop, but VirtualRow's deferred exits still occupy it until the
+    // next microtask. Measure once they're gone, before paint.
+    if (feed.anchor?.manualOpen) queueMicrotask(feed.settle);
+    else untrack(feed.settle);
 
     if (!loading && ready && opening.positioned) untrack(() => onready?.());
   });
@@ -195,7 +220,7 @@
     navigation.scrollToRow(at, options);
 
   /** Scrolls to the row with this key and focuses it; the reader stops following the end. False without the row. */
-  export const reveal = (rowKey: string) => navigation.reveal(rowKey);
+  export const reveal = (rowKey: string, headerHeight?: number) => navigation.reveal(rowKey, headerHeight);
 
   /** After a turn, let a following reader start an oversized answer at its first line. */
   export const scrollRowToTop = (rowKey: string) => navigation.scrollRowToTop(rowKey);
@@ -213,12 +238,13 @@
     navigateFeedKey(event, footerElement, feed.scroller, feed.positions, navigation.focusRow);
 </script>
 
-<div class="feed-shell relative h-full [--feed-end-gap:--spacing(8)]" style:--feed-gutter="{feed.gutter}px">
+<div class="feed-shell relative h-full [--feed-end-gap:--spacing(8)]">
   <!-- Paint the fade under the scrollbar. Keep its moving edge local to the footer decorations:
        inheriting the per-frame custom property through the scroller restyles every mounted row. -->
   <div
     aria-hidden="true"
-    class="footer-backdrop right-0 w-(--feed-gutter)"
+    class="footer-backdrop right-0"
+    style:width="{feed.gutter}px"
     style:--feed-edge="{feed.footerEdge}px"
   ></div>
   <!-- The viewport already has a fixed height and clips overflow. Size/layout/paint containment
@@ -228,8 +254,8 @@
   <div
     bind:this={feed.scroller}
     {id}
-    class="relative h-full scroll-pt-(--feed-start-gap) scroll-pb-(--feed-footer) scroll-stable overflow-y-auto overscroll-contain [contain:strict] [overflow-anchor:none] focus-visible:outline-none"
-    style:--feed-footer="{feed.footerHeight}px"
+    class="relative h-full scroll-pt-(--feed-start-gap) scroll-stable overflow-y-auto overscroll-contain [contain:strict] [overflow-anchor:none] focus-visible:outline-none"
+    style:scroll-padding-bottom="{feed.footerHeight}px"
     style:visibility={loading || opening.positioned ? undefined : "hidden"}
     role="region"
     aria-label={label}
@@ -246,7 +272,11 @@
     }}
     onkeydown={navigation.scrollKey}
   >
-    <div class="chat-column flex min-h-full flex-col px-4 sm:px-6">
+    <div
+      class="chat-column flex min-h-full flex-col px-4 sm:px-6"
+      style:--chat-card-space={cardSpace}
+      style:--sidebar-width={sidebarWidth}
+    >
       <!-- A steady containing block: row transitions start and cancel without relayout of the list. -->
       <div class="flex grow [transform:translateY(0)] flex-col pt-(--feed-start-gap) pb-(--feed-end-gap)">
         {@render top?.()}
@@ -256,6 +286,7 @@
         <div
           bind:this={feed.list}
           role="feed"
+          data-probe-positioned={(dev && !loading && ready && opening.positioned) || undefined}
           aria-label={label}
           aria-busy={busy}
           style:padding-top="{feed.padTop}px"
@@ -270,14 +301,14 @@
           {#each feed.visible as item, offset (key(item))}
             <VirtualRow
               key={key(item)}
-              position={feed.range[0] + offset + 1}
+              position={feed.start + offset + 1}
               count={feed.sized.length}
               {memory}
               {measure}
               enter={opening.positioned ? entrances.take(key(item)) : undefined}
               exiting={() => !feed.positions.has(key(item)) && inserted?.(item) === "unfold"}
             >
-              {@render row(item, feed.range[0] + offset)}
+              {@render row(item, feed.start + offset)}
             </VirtualRow>
           {/each}
         </div>
@@ -295,14 +326,15 @@
        thread and the edge hints that there is more above. Hidden at the very top, where nothing is above. -->
   <div
     aria-hidden="true"
+    style:right="{feed.gutter}px"
     class={[
-      "pointer-events-none absolute top-0 right-(--feed-gutter) left-0 z-10 h-6 bg-linear-to-b from-(--feed-fade) to-transparent transition-opacity duration-(--duration-fast) ease-smooth-out motion-reduce:transition-none",
+      "pointer-events-none absolute top-0 left-0 z-10 h-6 bg-linear-to-b from-(--feed-fade) to-transparent transition-opacity duration-(--duration-fast) ease-smooth-out motion-reduce:transition-none",
       feed.scrollTop < 1 && "opacity-0",
     ]}
   ></div>
   <!-- The footer and its fade are siblings of the scroller. Resizing them cannot move a row,
      change the virtual window, or make the browser reveal a contenteditable's flow position. -->
-  <div class="pointer-events-none absolute right-(--feed-gutter) bottom-0 left-0 isolate z-10 [contain:layout]">
+  <div class="pointer-events-none absolute bottom-0 left-0 isolate z-10 [contain:layout]" style:right="{feed.gutter}px">
     <div class="relative">
       <!-- Fade: the composer's shadow in the thread surface colour. Solid only below the composer's visible edge,
            then a gradient that starts right at that edge, so Jump to latest sits on the transition.
@@ -310,7 +342,12 @@
       <div bind:this={footerShell} class="absolute inset-x-0 bottom-0 isolate">
         <div class="[clip-path:inset(-2rem_-4px_0)]">
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="chat-column px-4 sm:px-6" {onkeydown}>
+          <div
+            class="chat-column px-4 sm:px-6"
+            style:--chat-card-space={cardSpace}
+            style:--sidebar-width={sidebarWidth}
+            {onkeydown}
+          >
             <div
               bind:this={footerElement}
               {@attach (element) => watchFooterEdge(element, (edge) => (feed.footerEdge = edge), footerResized)}
@@ -329,6 +366,8 @@
           ></div>
           <FeedFooterActions
             accessory={footerAccessory}
+            {cardSpace}
+            {sidebarWidth}
             showJump={!feed.stuck && extent.overflows && !extent.endVisible}
             onjump={() => jumpToLatest(true)}
           />

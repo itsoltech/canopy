@@ -41,9 +41,15 @@ export class FeedNavigation<T> {
       feed.scroller &&
       feed.scroller.scrollHeight > feed.scroller.clientHeight + FEED_END_THRESHOLD
     ) {
-      // A previous reading anchor may survive a jump to latest. Capture the current end before
-      // releasing it: streaming's observer can settle between the wheel and its scroll event.
-      if (feed.stuck) feed.capture();
+      // A passive wheel can arrive after the native scroll. Consume that movement before the
+      // window widens, or settle would apply it again to an anchor captured at the new position.
+      if (feed.stuck) {
+        feed.onscroll(event);
+
+        // A wheel before the native scroll still needs a fresh anchor after a jump to latest.
+        if (feed.stuck) feed.capture();
+      }
+
       feed.stuck = false;
     }
   };
@@ -193,7 +199,7 @@ export class FeedNavigation<T> {
    * Scrolls to the row with this key and focuses it (e.g. "N running in background" jumping to a task);
    * the reader stops following the end. False when no row has the key.
    */
-  reveal = async (rowKey: string): Promise<boolean> => {
+  reveal = async (rowKey: string, headerHeight = 0): Promise<boolean> => {
     const feed = this.#feed;
     const at = feed.positions.get(rowKey);
 
@@ -206,9 +212,19 @@ export class FeedNavigation<T> {
     feed.stuck = false;
     feed.anchor = undefined;
     // Near its estimated place first, so the window mounts it; then exactly onto it.
-    feed.setTop(Math.max(0, feed.listTop + feed.index.offset(at) - 8));
+    const top = headerHeight + 8;
+    feed.setTop(Math.max(0, feed.listTop + feed.index.offset(at) - top));
     feed.scrollTop = feed.scroller.scrollTop;
     await this.focusRow(at);
+
+    // Keep the focused row clear of an overlay as newly mounted rows above it get measured.
+    const element = feed.elements.get(rowKey);
+
+    if (headerHeight && element && feed.focusedKey === rowKey) {
+      feed.anchor = { key: rowKey, element, top };
+      feed.identifyAnchor();
+      feed.settle();
+    }
 
     return true;
   };

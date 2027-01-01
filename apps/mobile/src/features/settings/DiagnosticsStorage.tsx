@@ -57,7 +57,7 @@ export function DiagnosticsStorage({ computers }: { computers: ui.ComputerDiagno
         Canopy storage
       </Text>
       <Text style={[styles.workMeta, { color: c.muted }]}>{storageHelp}</Text>
-      <Text style={[styles.workMeta, { color: c.muted }]}>{storageTotalsHelp}</Text>
+      <Text style={[styles.workMeta, { color: c.muted }]}>{storageTotalsHelp(computers)}</Text>
       {computers.map((computer) => (
         <SettingsGroup key={computer.computerId} title={computer.name}>
           {storageComponents(computer).map((component) => (

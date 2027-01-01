@@ -26,39 +26,42 @@ export function desktopStatus(status: "connecting" | "online" | "offline") {
 }
 
 /** Private stdin of the bundled worker. No network credential or binary replacement. */
-export function desktopDrain(options: { idle(): Promise<boolean>; drain(value: boolean): void; online(): boolean }) {
+export function desktopDrain(options: {
+  idle(): boolean;
+  drain(value: boolean): void;
+  online(): boolean;
+  install(): void;
+}) {
   if (!process.env["CANOPY_WORKER_STATUS_FILE"] || process.env["CANOPY_INSTALL_KIND"] !== "desktop") return;
   const lines = createInterface({ input: process.stdin });
-  let revision = 0;
-  lines.on("line", (line) => {
-    if (line !== "canopy:drain" && line !== "canopy:resume") return;
-    updateDraining = line === "canopy:drain";
-    revision++;
-    updateIdle = false;
-    options.drain(updateDraining);
-  });
-  let checking = false;
 
-  const timer = setInterval(() => {
-    if (checking) return;
-    checking = true;
-    const started = revision;
-    void options
-      .idle()
-      .then((idle) => {
-        if (started !== revision) return;
-        updateIdle = idle;
-        desktopStatus(options.online() ? "online" : "connecting");
-      })
-      .catch(() => {
-        updateIdle = false;
-      })
-      .finally(() => {
-        checking = false;
-      });
-  }, 500);
+  const refresh = () => {
+    updateIdle = updateDraining && options.idle();
+    desktopStatus(options.online() ? "online" : "connecting");
+  };
 
+  const timer = setInterval(refresh, 500);
   timer.unref();
+  lines.on("line", (line) => {
+    if (line === "canopy:shutdown-update") {
+      clearInterval(timer);
+      lines.close();
+      process.stdin.destroy();
+      options.install();
+
+      return;
+    }
+
+    if (line !== "canopy:drain" && line !== "canopy:resume") return;
+    const draining = line === "canopy:drain";
+
+    if (updateDraining !== draining) {
+      updateDraining = draining;
+      options.drain(draining);
+    }
+
+    refresh();
+  });
   process.once("exit", () => {
     clearInterval(timer);
     lines.close();

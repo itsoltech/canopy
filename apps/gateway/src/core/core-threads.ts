@@ -1,5 +1,5 @@
 import { lockThreadRow } from "../store/thread-lock.ts";
-import { readForkPoint } from "../store/thread-creation-admission.ts";
+import { forkHistoryContext } from "../store/provider-history.ts";
 import { harnessUpdateRequired } from "../worker-link/harness-commands.ts";
 import { permissionGuidance, harnessName, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { requireThreadModule } from "./thread-module-runtime.ts";
@@ -17,10 +17,9 @@ import { coreWorkers } from "./core-providers.ts";
 import { coreUiThread } from "./core-titles.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreAnnounceSchedule } from "./core-schedules.ts";
-import { sandboxCommandThread, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
-import { providerOf } from "../store/instance-config.ts";
+import { sandboxCommandThread } from "../store/thread-sandbox.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
-import type { ArchiveReason, AuthorizeArchive } from "../store/thread-lifecycle.ts";
+import type { ArchiveReason, ArchiveScope, AuthorizeArchive } from "../store/thread-lifecycle.ts";
 
 /**
  * The worker's last report (ConfigApplied) must offer the provider and the profile for it. A worker that
@@ -85,67 +84,23 @@ export async function coreCheckProvider(
     );
 }
 
-/**
- * "Fork from here" (fork_at_turn_id without a parent): a new main thread placed and set up like the thread it
- * forks from (same project, workspace, directory, provider instance, model, effort, mode and instructions).
- * The store checks the turn (store.createThread).
- */
-export async function coreForkRequest(
-  hostContext: GatewayCore,
-  request: ui.CreateThreadRequest,
-  automated: boolean,
-): Promise<ui.CreateThreadRequest> {
-  if (!request.forkThreadId) throw new InvalidError("fork_at_turn_id needs the thread to fork from (fork_thread_id)");
-  const from = await coreRun(hostContext, (s) => s.thread(request.forkThreadId));
-
-  if (from.owner_user_id !== hostContext[coreState].options.userId) throw new InvalidError("thread not found");
-
-  if (from.runtime !== "worker" || !from.workspace_id) throw new InvalidError("only threads on a worker can be forked");
-
-  if (threadSandbox(from)) throw new InvalidError(SANDBOX_DERIVATION_UNAVAILABLE);
-  const source = coreUiThread(hostContext, from);
-
-  const point = await hostContext[coreState].actions.run(readForkPoint(from.owner_user_id, request));
-
-  const permissionMode = automated ? request.permissionMode : source.permissionMode;
-
-  // The source workspace can be archived and absent from the provider check's project list.
-  if (!automated) coreCheckFullAccess(hostContext, from.worker_id, permissionMode);
-
-  return create(ui.CreateThreadRequestSchema, {
-    ...request,
-    projectId: from.project_id,
-    workspaceId: from.workspace_id,
-    cwd: from.cwd ?? "",
-    provider: point.switched ? providerOf(point.provider) : source.provider,
-    providerProfileId: point.switched ? point.fork_profile : source.providerProfileId,
-    model: point.switched ? (point.model ?? "") : source.model,
-    effort: point.switched ? (point.effort ?? "") : source.effort,
-    serviceTier: point.switched ? (point.service_tier ?? "") : source.serviceTier,
-    permissionMode,
-    instructions: from.settings.instructions ?? "",
-    fork: false,
-    title: request.title.trim() || `Fork of ${from.title}`,
-    // The fork works in the source's worktree (docs/worktrees.md).
-    workspaceMode: from.worktree_id ? ui.WorkspaceMode.EXISTING_WORKTREE : ui.WorkspaceMode.CHECKOUT,
-    worktreeId: from.worktree_id ?? "",
-  });
-}
-
 /** CreateThread to the worker (with the fork point of a forked thread), then announce the thread. */
 export async function coreStartThread(hostContext: GatewayCore, row: ThreadRow): Promise<void> {
   let fork: MessageInitShape<typeof ForkSpecSchema> | undefined;
 
   if (row.fork_source_thread_id) {
     const source = await coreRun(hostContext, (s) => s.thread(row.fork_source_thread_id ?? ""));
-    const turns = await coreRun(hostContext, (s) => s.turnsOf(source.id));
+    const point = row.fork_after_turn_id;
     // The fork point the database pinned at insert (a chosen turn, or the latest completed one then).
-    const last = turns.find((t) => t.id === row.fork_after_turn_id);
+    const last = point ? (await coreRun(hostContext, (s) => s.turnsOf(source.id, [point])))[0] : undefined;
     fork = {
       sourceThreadId: source.id,
       sourceProviderThreadId: last?.provider_session_id ?? source.provider_thread_id ?? "",
       afterTurnId: last?.id ?? "",
       afterProviderTurnRef: last?.provider_turn_ref ?? "",
+      ...(row.provider === "codex" && {
+        priorContext: await hostContext[coreState].actions.run(forkHistoryContext(row.id)),
+      }),
     };
   }
 
@@ -180,10 +135,11 @@ export async function coreArchiveThread(
   threadId: string,
   archived: boolean,
   reason: ArchiveReason = "user",
+  scope: ArchiveScope = "with-started",
   authorize?: AuthorizeArchive,
 ): Promise<void> {
   const { ids, commands } = await coreRun(hostContext, (s) =>
-    s.setThreadArchived(hostContext[coreState].options.userId, threadId, archived, reason, authorize),
+    s.setThreadArchived(hostContext[coreState].options.userId, threadId, archived, reason, scope, authorize),
   );
 
   const publish = async () => {
@@ -196,6 +152,19 @@ export async function coreArchiveThread(
         create(ui.ListSchedulesRequestSchema, { threadId: id, includeFinished: true }),
       ))
         coreAnnounceSchedule(hostContext, schedule);
+    }
+
+    // Clients may have started while this family was archived. Independently archived
+    // children reappear in the sidebar without a lifecycle transition of their own.
+    if (!archived && ids.length) {
+      const previous = await coreRun(hostContext, (s) => s.previousAgents(hostContext[coreState].options.userId, ids));
+
+      for (const row of previous)
+        hostContext.hub.publishOverview(
+          create(ui.OverviewUpdateSchema, {
+            change: { case: "thread", value: coreUiThread(hostContext, row) },
+          }),
+        );
     }
   };
 
@@ -214,7 +183,7 @@ export interface CoreThreadsMethods {
   listArchivedThreads(request: ui.ListArchivedThreadsRequest): Promise<ui.ListArchivedThreadsResponse>;
   getThread(threadId: string): Promise<ui.Thread>;
   setThreadRead(threadId: string, unread: boolean): Promise<ui.Thread>;
-  setThreadArchived(threadId: string, archived: boolean): Promise<ui.Thread>;
+  setThreadArchived(threadId: string, archived: boolean, scope?: ArchiveScope): Promise<ui.Thread>;
   deleteThread(threadId: string): Promise<string[]>;
   restoreThread(threadId: string): Promise<ui.Thread[]>;
   markThreadSeen(threadId: string, upToSeq: bigint): Promise<ui.Thread>;
@@ -290,8 +259,13 @@ export const coreThreadsMethods: CoreThreadsMethods = {
     return this.getThread(threadId);
   },
 
-  async setThreadArchived(this: GatewayCore, threadId: string, archived: boolean): Promise<ui.Thread> {
-    await coreArchiveThread(this, threadId, archived);
+  async setThreadArchived(
+    this: GatewayCore,
+    threadId: string,
+    archived: boolean,
+    scope: ArchiveScope = "with-started",
+  ): Promise<ui.Thread> {
+    await coreArchiveThread(this, threadId, archived, "user", scope);
 
     return this.getThread(threadId);
   },
@@ -299,9 +273,13 @@ export const coreThreadsMethods: CoreThreadsMethods = {
   async deleteThread(this: GatewayCore, threadId: string): Promise<string[]> {
     const { ids, commands } = await coreRun(this, (s) => s.deleteThread(this[coreState].options.userId, threadId));
 
-    for (const entry of commands) void coreDeliver(this, entry.workerId, entry.command);
+    const publish = async () => {
+      for (const entry of commands) void coreDeliver(this, entry.workerId, entry.command);
 
-    for (const id of ids) await coreBroadcastThread(this, id);
+      for (const id of ids) await coreBroadcastThread(this, id);
+    };
+
+    if (!this[coreState].actions.defer(publish)) await publish();
 
     return ids;
   },

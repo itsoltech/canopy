@@ -32,6 +32,8 @@ import { refuseRemoteAutomation } from "../worktrees/index.ts";
 import { permissionModeOf } from "../store/ui-mappers.ts";
 import { delegatedInstanceId, linkedProvider } from "./agents-provider.ts";
 import { sendLinkedThreadMessage } from "./linked-thread-message.ts";
+import { invalidateLinkedThreadControls } from "./bot-thread-approvals.ts";
+import { botDesktopOrigin } from "../bots/desktop-origin.ts";
 
 export interface AgentsBusToolsMethods {
   extend(call: AgentBusCall, caller: ThreadRow, result: JsonValue): Promise<JsonValue>;
@@ -110,6 +112,9 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
   ): Promise<JsonValue | undefined> {
     this.redirect(call.args);
 
+    if (call.tool === "send_message" && call.args.files && splitId(call.args.thread_id).node)
+      return fail("Files can only be sent to threads on this gateway. Choose a local thread or send text only.");
+
     if (caller.memory_audience) requireLocalAudienceTarget(call, caller);
 
     if (call.tool === "message_delegating_bot" && caller.remote_parent_kind === "bot") {
@@ -153,7 +158,14 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
     );
 
     if (facts.caller.archived) return fail("This thread is archived");
-    const actor: Actor = { id: caller.id, kind: "thread", hops: facts.callerHops + 1, name: caller.title };
+
+    const actor: Actor = {
+      id: caller.id,
+      kind: "thread",
+      hops: facts.callerHops + 1,
+      name: caller.title,
+      sourceTurnId: request.turnId,
+    };
 
     requireLinkedChainCapacity(actor.hops, true);
 
@@ -233,11 +245,7 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
       return sendLinkedThreadMessage(this, node, actor, request.callId, caller, call.args);
 
     if (call.tool === "get_thread" || call.tool === "read_thread")
-      return this.call(node, call.tool, actor, request.callId, {
-        target: splitId(call.args.thread_id).id,
-        ...call.args,
-        thread_id: splitId(call.args.thread_id).id,
-      });
+      return readLinkedThread(this, node, actor, request.callId, call, splitId(ref).id);
 
     if (call.tool === "answer_interaction")
       return this.call(node, "answer", actor, request.callId, {
@@ -324,6 +332,26 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
   },
 };
 
+async function readLinkedThread(
+  host: LinkedAgents,
+  node: string,
+  actor: Actor,
+  callId: string,
+  call: Extract<AgentBusCall, { tool: "get_thread" | "read_thread" }>,
+  target: string,
+) {
+  const result = await host.call(node, call.tool, actor, callId, { ...call.args, target, thread_id: target });
+
+  if (call.tool !== "read_thread" || !call.args.message_cursor) return result;
+  // Older homes ignore message_cursor and return the first transcript page.
+  const { text, next_cursor } = record(result);
+
+  if (!Predicate.isString(text) || !(next_cursor === null || Predicate.isString(next_cursor)))
+    return fail("Update Canopy on the linked computer to read full messages.");
+
+  return { text, next_cursor };
+}
+
 async function acceptLinkedCall(
   host: LinkedAgents,
   node: string,
@@ -334,7 +362,10 @@ async function acceptLinkedCall(
 ) {
   let recipient = node;
 
-  const result = await host.call(node, operation, actor, callId, args, false, (home) => {
+  const botOrigin =
+    actor.kind === "bot" || !actor.sourceTurnId || (await host.scope.run(botDesktopOrigin(actor.sourceTurnId)));
+
+  const result = await host.call(node, operation, { ...actor, botOrigin }, callId, args, false, (home) => {
     recipient = home;
   });
 
@@ -347,9 +378,11 @@ async function acceptLinkedCall(
       callId,
       splitId(text(r, "thread_id")).id,
       r["target_kind"] ?? "thread",
-      JSON.stringify(result),
+      JSON.stringify({ ...r, botOrigin, desktopScratch: args["desktop_scratch_id"] }),
     ],
   );
+
+  if (actor.kind === "bot" && r["target_kind"] === "thread") invalidateLinkedThreadControls(host, actor.id);
 
   return result;
 }
@@ -391,6 +424,7 @@ async function waitLinkedThreads(
           itemId: request.itemId,
         },
         targetIds: localIds,
+        tool: call.tool,
       }),
     ),
   );

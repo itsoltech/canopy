@@ -14,13 +14,13 @@ const CHANGED = "A page changed while Canopy hid entered login values, so it dis
 const FAILED = "Canopy could not hide entered login values in this capture, so it took none. Try again.";
 
 interface FrameTree {
-  frame: { id: string; loaderId: string };
+  frame: { id: string; loaderId: string; url?: string | undefined };
   childFrames?: FrameTree[] | undefined;
 }
 
 const frameTree: z.ZodType<FrameTree> = z.lazy(() =>
   z.object({
-    frame: z.object({ id: z.string(), loaderId: z.string() }),
+    frame: z.object({ id: z.string(), loaderId: z.string(), url: z.string().optional() }),
     childFrames: z.array(frameTree).optional(),
   }),
 );
@@ -133,6 +133,13 @@ function frameDocuments(node: FrameTree): string[] {
   return [`${node.frame.id}:${node.frame.loaderId}`, ...(node.childFrames ?? []).flatMap(frameDocuments)];
 }
 
+/** Project the same frame tree into local evaluation contexts and a navigation check. */
+export async function targetFrames(cdp: BrowserCdp, sessionId: string | undefined, remote: ReadonlySet<string>) {
+  const root = tree.parse(await cdp.sendTo(sessionId, "Page.getFrameTree")).frameTree;
+
+  return { url: root.frame.url, ids: ownFrames(root, remote), documents: frameDocuments(root) };
+}
+
 /** The documents of the tab's frames: a navigation during a capture changes it. */
 async function documents(cdp: BrowserCdp, sessions: readonly (string | undefined)[]): Promise<string> {
   const trees = await Promise.all(sessions.map((sessionId) => cdp.sendTo(sessionId, "Page.getFrameTree")));
@@ -157,9 +164,9 @@ export async function hideEnteredValues(
   const before = await now();
 
   for (const sessionId of sessions) {
-    const root = tree.parse(await cdp.sendTo(sessionId, "Page.getFrameTree")).frameTree;
+    const { ids } = await targetFrames(cdp, sessionId, remote);
 
-    for (const frameId of ownFrames(root, remote)) await hideInFrame(cdp, sessionId, frameId, values, hiding);
+    for (const frameId of ids) await hideInFrame(cdp, sessionId, frameId, values, hiding);
   }
 
   return { before, now };

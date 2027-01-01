@@ -1,10 +1,11 @@
 import type { JournalWindow } from "../gateway-link/journal-window.ts";
 import { trackGeneration } from "./text-generation.ts";
-import { applyLinkSecretDelivery } from "./session.ts";
+import { deliverThreadSecret } from "./session.ts";
 import type {
   AgentToolResult,
   BlobChunk,
   Command,
+  CodexVoiceCommand,
   InteractionResponse,
   ThreadEvent,
   ThreadLifecycle,
@@ -31,6 +32,7 @@ import {
 import { HostState } from "./host-state.ts";
 import { WorkerCliUsage } from "./cli-usage.ts";
 import { HostContext } from "./host-context.ts";
+import { resolveInteraction } from "./host-files.ts";
 import { liveAutomationTool } from "./host-events.ts";
 import { HeadTracker } from "../git/heads.ts";
 import { recoverWorker } from "./recovery.ts";
@@ -41,11 +43,11 @@ import { AgentTools } from "../agent-tools/index.ts";
 import { WorkerStorageCleanup } from "./storage-cleanup.ts";
 import { HostPreviews } from "./host-previews.ts";
 import { WorkerPreviewCleanup } from "./preview-cleanup.ts";
-import { admittedThread, failedCommand, recordedResult, rememberSuccess } from "./command-policy.ts";
+import { admittedThread, failedCommand, linkScoped, recordedResult, rememberSuccess } from "./command-policy.ts";
 import { normalizeSandboxCommand, requireSandboxSupport } from "./sandbox-command.ts";
 import { migrateCodexLogins } from "./codex-login-migration.ts";
-import { shutdownWorkerHost, workerUpdateWork } from "./update-shutdown.ts";
-import { hasUpdateWork } from "../update-work.ts";
+import { foregroundWork, shutdownWorkerHost, workerUpdateWork, type WorkerStop } from "./update-shutdown.ts";
+import { hasForegroundUpdateWork } from "../update-work.ts";
 import { startsWorkerWork } from "@canopy/domain";
 
 export type { WorkerHostOptions } from "./host-types.ts";
@@ -146,7 +148,7 @@ export class WorkerHost {
       log: (message) => this.#ctx.ops.log(message),
       ...(options.cliEnv && { env: options.cliEnv }),
     });
-    this.#ctx.state.agentTools = new AgentTools({
+    state.agentTools = new AgentTools({
       dataDir: options.dataDir,
       readManualSecret: (threadId, requestId) => this.#ctx.state.secrets.readManualSecret(threadId, requestId),
       projectLogins: () => this.#ctx.state.secrets,
@@ -154,26 +156,28 @@ export class WorkerHost {
       send: (report) => this.#ctx.ops.send({ case: "agentToolsReport", value: report }),
       progress: (progress) => this.#ctx.ops.send({ case: "agentToolProgress", value: progress }),
     });
-    void this.#ctx.state.agentTools
+    void state.agentTools
       .recover()
       .catch(() => this.#ctx.ops.log("Managed device cleanup is pending; it will retry before device automation"));
-    this.previews = new HostPreviews(
-      this.#ctx.state.agentTools,
-      (id) => this.threadClosed(id) || this.#ctx.state.unloadingThreads.has(id),
-      this.#ctx.remoteDevices,
-    );
+    const closed = (id: string) => this.threadClosed(id) || state.unloadingThreads.has(id);
+    this.previews = new HostPreviews(state.agentTools, closed, this.#ctx.remoteDevices);
   }
-  setUpdateDraining(value: boolean, fenceNativeTurns = false): void {
+  voice(command: CodexVoiceCommand, link: GatewayLink) {
+    this.#ctx.state.voice.accept(this.#ctx, link, command);
+  }
+
+  setUpdateDraining(value: boolean): void {
+    if (value) this.#ctx.state.voice.close();
     this.#ctx.state.updateDraining = value;
-    this.#ctx.state.updateNativeTurnFence = value && fenceNativeTurns;
   }
 
   updateWork() {
     return workerUpdateWork(this.#ctx.state);
   }
 
-  async updateIdle(): Promise<boolean> {
-    return !hasUpdateWork(await this.updateWork());
+  /** Desktop can restart once only background jobs remain. They stop on install, never during polling. */
+  updateIdle(): boolean {
+    return !hasForegroundUpdateWork(foregroundWork(this.#ctx.state));
   }
 
   attach(link: GatewayLink, delivery?: JournalWindow): void {
@@ -181,6 +185,7 @@ export class WorkerHost {
 
     if (link.welcome.threadLifecycle) this.applyThreadLifecycle(link.welcome.threadLifecycle);
     this.#ctx.remoteDevices.attach(link);
+    this.#ctx.state.agentTools.remoteDesktops.attach(link);
     this.previews.attach(link);
     this.#ctx.state.link = link;
     this.#ctx.state.delivery = delivery;
@@ -231,19 +236,14 @@ export class WorkerHost {
   detach(link: GatewayLink): void {
     if (!this.#ctx.ops.detachGateway(link)) return;
     this.#ctx.remoteDevices.detach(link);
+    this.#ctx.state.agentTools.remoteDesktops.detach(link);
 
-    // These transient commands can only report to the link that requested them.
-    for (const abort of this.#ctx.state.generationRequests.values()) abort.abort();
+    this.#ctx.state.cancelLinkRequests();
     this.previews.detach(link);
     this.#ctx.state.imageExports.close();
+    void this.#ctx.state.creativeRenders.close();
     void this.#ctx.ops.closeClones();
     void this.#ctx.ops.closeDirectories();
-
-    // The redelivered StartTurn asks again on the next link.
-    for (const [id, fetch] of this.#ctx.state.fetches) {
-      this.#ctx.state.fetches.delete(id);
-      fetch.reject(new AttachmentError("the gateway link closed while an attachment was on its way", false));
-    }
   }
 
   /** A chunk of an attachment the worker asked for (FetchBlob). */
@@ -263,7 +263,7 @@ export class WorkerHost {
 
     if (!chunk.last) return;
     this.#ctx.state.fetches.delete(chunk.requestId);
-    fetch.resolve(new Uint8Array(Buffer.concat(fetch.chunks)));
+    fetch.resolve(Buffer.concat(fetch.chunks));
   }
 
   /** Previews an event points to, sent on `link` before the event (journal resend after Welcome). */
@@ -278,7 +278,7 @@ export class WorkerHost {
   }
 
   applySecretDelivery = (link: GatewayLink, delivery: ThreadSecretDelivery) =>
-    applyLinkSecretDelivery(this.#ctx.state, link, delivery);
+    deliverThreadSecret(this.#ctx, link, delivery);
 
   applyConfig(message: WorkerConfig): Promise<ConfigAppliedInit> {
     return this.storage.use(() => this.#applyConfig(message));
@@ -300,6 +300,8 @@ export class WorkerHost {
     if (result.applied) {
       state.received = message;
       state.config = result.config;
+      // Re-probing the same version can change the login or the set of available instances.
+      state.catalog = undefined;
 
       const hasAcpProfiles = this.cli.configure(
         message.version,
@@ -320,11 +322,8 @@ export class WorkerHost {
   }
 
   handleInteractionResponse(response: InteractionResponse): void {
-    const pending = this.#ctx.state.interactions.get(response.requestId);
-
-    if (!pending) return;
-    this.#ctx.state.interactions.delete(response.requestId);
-    pending.resolve(response);
+    // Blob chunks arrive on this same link, so its reader must stay free.
+    void resolveInteraction(this.#ctx, response);
   }
 
   handleAgentToolResult(result: AgentToolResult, link = this.#ctx.state.link): void {
@@ -336,9 +335,12 @@ export class WorkerHost {
    * gateway's outbox and the next process gets it (an error would end e.g. a turn the next process can run).
    */
   async handleCommand(command: Command, link = this.#ctx.state.link): Promise<CommandResultInit | undefined> {
-    // Device command IDs and file bytes never cross a link through a cached result or a pending promise.
-    if (command.kind.case === "remoteDevice" || command.kind.case === "deviceArtifact")
-      return this.storage.use(() => this.#handleCommand(command, link));
+    // Pool operations and evaluations belong to the requesting link and never touch thread storage.
+    if (command.kind.case === "dockerPool" || command.kind.case === "evaluateResearch")
+      return this.#handleCommand(command, link);
+
+    // Automation results never cross a link through a cached result or a pending promise.
+    if (linkScoped(command)) return this.storage.use(() => this.#handleCommand(command, link));
     const pending = this.#commands.get(command.commandId);
 
     if (pending) return pending;
@@ -399,7 +401,7 @@ export class WorkerHost {
     // Leave new work unacknowledged in the durable gateway outbox until the update completes/restarts.
     const admission = startsWorkerWork(command.kind);
 
-    if (admission && this.#ctx.state.updateDraining) return undefined;
+    if (admission && this.#ctx.state.updateDraining && command.kind.case !== "evaluateResearch") return undefined;
     const provider = admission ? commandProvider(command) : undefined;
 
     if (admission) this.#ctx.state.admitting++;
@@ -442,9 +444,12 @@ export class WorkerHost {
   }
 
   async close(): Promise<void> {
+    const desktops = this.#ctx.state.agentTools.remoteDesktops.close();
+    this.#ctx.state.voice.close();
     this.secrets.disableProjectTurns();
-    await this.#ctx.advisors.close();
-    await this.#ctx.remoteDevices.close();
+    await Promise.all([this.#ctx.state.voice.drain(), this.#ctx.state.creativeRenders.close(true)]);
+    await Promise.all([this.#ctx.advisors.close(), this.#ctx.shells.close()]);
+    await Promise.all([this.#ctx.remoteDevices.close(), desktops]);
     await this.#previewCleanup.stop();
     await this.storage.stop();
     await Promise.allSettled(this.#ctx.state.threadCleanup.values());
@@ -462,7 +467,7 @@ export class WorkerHost {
     await this.#ctx.state.accounts.close();
     this.#ctx.ops.wakeRuntimes();
     await this.#ctx.state.runtimeReconcile;
-    await this.cli.close();
+    await Promise.all([this.#ctx.watchdogs.shutdown("worker_shutdown"), this.cli.close()]);
     this.environment.stop();
     this.#ctx.state.heads.close();
 
@@ -493,10 +498,11 @@ export class WorkerHost {
   /**
    * Graceful stop (SIGTERM: restart, deploy): the provider runtimes stop and the background tasks they ran end as
    * interrupted with stop_reason worker_shutdown and their end time, journaled and sent while the link is up.
+   * Updates close the link first and replay worker_update events when the replacement connects.
    * Commands after this find no runtime (not final: they wait for the next process). Returns how many tasks ended.
    */
-  shutdown(updating = false, gracefulBackground = false, disconnect?: () => void): Promise<number> {
-    return shutdownWorkerHost(this.#ctx, () => this.close(), updating, gracefulBackground, disconnect);
+  shutdown(mode: WorkerStop = "shutdown", disconnect?: () => void): Promise<number> {
+    return shutdownWorkerHost(this.#ctx, () => this.close(), mode, disconnect);
   }
 
   /** Waits until the gateway acked every journaled event (or the time is up); true when nothing is left. */
@@ -527,6 +533,9 @@ export class WorkerHost {
 
     return recovered;
   }
+
+  /** Active command/PID process watchdogs running on this worker (Hello.active_watchdog_ids). */
+  activeWatchdogIds = (): string[] => this.#ctx.watchdogs.activeIds();
 
   /** Turns this process runs now (Hello.running_turns). */
   runningTurns(): { threadId: string; turnId: string }[] {

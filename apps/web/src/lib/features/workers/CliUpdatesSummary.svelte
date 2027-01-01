@@ -11,11 +11,11 @@
     cliVersion,
     methodLabel,
   } from "@canopy/domain/release/cli-updates";
-  import ProviderIcon from "#lib/features/models/ProviderIcon.svelte";
-  import { providerKeyOf } from "#lib/features/threads/providers.ts";
+  import CliIcon from "./CliIcon.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import SettingsGroup from "#lib/shared/ui/SettingsGroup.svelte";
+  import TextLink from "#lib/shared/ui/TextLink.svelte";
   import { expand, rise } from "#lib/shared/ui/motion.ts";
   import ActionNote from "./ActionNote.svelte";
   import CliUpdateButton from "./CliUpdateButton.svelte";
@@ -24,13 +24,20 @@
   import { cliActions } from "./cli-tools.svelte.ts";
   import { updateCenter, type UpdatesState } from "./updates.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { osLabel } from "#lib/features/overview/workers.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
 
   let {
     workers,
     compact = false,
     updates = updateCenter,
-  }: { workers: readonly ui.Worker[]; compact?: boolean; updates?: UpdatesState } = $props();
+    onclose,
+  }: {
+    workers: readonly ui.Worker[];
+    compact?: boolean;
+    updates?: UpdatesState;
+    onclose?: (() => void) | undefined;
+  } = $props();
 
   const cli = cliActions();
   const capabilities = useGatewayCapabilities();
@@ -92,12 +99,11 @@
 {/snippet}
 
 {#snippet row({ worker, item, tool, key, label, individualOnly }: CliUpdateRow)}
-  {@const provider = providerKeyOf(tool.provider)}
   {@const running = tool.install?.state === "running"}
   {@const individual = individualOnly || (running && !cliSupportsBulkUpdate(item))}
   <div class={["min-w-0", compact ? "py-2" : "px-4 py-3"]} transition:expand={{ instantReduced: true }}>
     <div class="flex items-center gap-2">
-      {#if provider}<ProviderIcon {provider} agentId={tool.agentId} />{/if}
+      <CliIcon {tool} />
       <div class="min-w-0 flex-1">
         <p class={["font-medium wrap-anywhere text-ink", compact ? "text-xs/5" : "text-base/6 sm:text-sm/6"]}>
           {label}
@@ -105,6 +111,7 @@
         <p class="text-xs/5 wrap-anywhere text-muted">
           {[
             worker.name,
+            worker.os && osLabel(worker.os),
             cliProduct(tool),
             methodLabel(tool.method),
             batchSize > 1 && individual && "Update individually",
@@ -181,7 +188,11 @@
       class={["text-sm/5 text-muted", compact ? "pb-2 text-xs/5" : "px-4 py-3"]}
       transition:expand={{ instantReduced: true }}
     >
-      No reported CLI updates.
+      {#if workers.some((worker) => worker.online)}
+        No reported CLI updates.
+      {:else}
+        Connect a worker to check for CLI updates.
+      {/if}
     </p>
   {/each}
   {#if cli.errors["check/"] || cli.notes["check/"]}<div
@@ -204,6 +215,11 @@
         {@render actions()}
       </div>
       {@render list()}
+      {#if capabilities?.supports("/settings/workers") ?? true}
+        <p class="pb-2 text-xs/5">
+          <TextLink href="/settings/workers#topic-agent-clis" onclick={onclose}>View CLIs by worker</TextLink>
+        </p>
+      {/if}
     </section>
   {:else}
     <SettingsGroup title="Agent CLI updates" {actions}>{@render list()}</SettingsGroup>

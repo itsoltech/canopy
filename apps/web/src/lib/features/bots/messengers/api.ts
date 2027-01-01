@@ -8,6 +8,18 @@ export const messengerAccounts = async () =>
 export const messengerRoutes = async (botId: string) =>
   decode(ui.ListBotMessengerRoutesResponseSchema, await requestJson("GET", `/api/bots/${botId}/messengers`));
 
+export type DiscordAction =
+  | { action: "status" | "directory" | "begin" | "unlink" }
+  | ({ action: "confirm" } & Pick<ui.ManageDiscordAccessRequest, "candidateId">)
+  | ({ action: "join" } & Pick<ui.ManageDiscordAccessRequest, "botId" | "channelId" | "ownerId">)
+  | ({ action: "leave" } & Pick<ui.ManageDiscordAccessRequest, "botId" | "callId">);
+
+export async function discordAccess(accountId: string, operation: DiscordAction) {
+  const result = await requestJson("POST", "/api/messengers/discord", { accountId, ...operation });
+
+  return decode(ui.ManageDiscordAccessResponseSchema, result);
+}
+
 export const saveMessengerAccount = async (body: JsonBody) =>
   decode(ui.SaveMessengerAccountResponseSchema, await requestJson("POST", "/api/messengers/accounts", body));
 

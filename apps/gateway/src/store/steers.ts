@@ -13,6 +13,7 @@ import { createSteer } from "./steer-create.ts";
 import { mentionsFromJson, type StoredMentions } from "./mentions.ts";
 import { storedShellResult } from "./shell-input.ts";
 import { toUiChecksNote } from "./pr-check-ui.ts";
+import { toUiWatchdogNote } from "./process-watchdog-notes.ts";
 import { queryMethods } from "../diagnostics/query-context.ts";
 
 /**
@@ -29,7 +30,7 @@ export interface SteerRow {
   id: string;
   thread_id: string;
   turn_id: string;
-  /** text = what the model gets; with quotes, note (the quotes) + message (the user's text) for the UI. */
+  /** Composed input before dispatch, with note (the quotes) + message (the user's text) for the UI. */
   input: {
     text: string;
     note?: string;
@@ -40,7 +41,11 @@ export interface SteerRow {
     Pick<
       TurnRow["input"],
       | "attachments"
+      | "answerModels"
       | "humanAuthored"
+      | "playfulHint"
+      | "playfulShortcuts"
+      | "ownerSubmitted"
       | "sender"
       | "sourceKind"
       | "sourceStatus"
@@ -48,6 +53,7 @@ export interface SteerRow {
       | "shellInputId"
       | "shellResult"
       | "prChecks"
+      | "watchdogs"
     >;
   author_user_id: string | null;
   agent_call_id: string | null;
@@ -68,6 +74,8 @@ export interface SteerRow {
   created_at: Date;
   /** Made from this queued turn (SteerQueuedTurn): it comes back instead of a new turn when the steer falls back. */
   from_turn_id?: string | null;
+  /** Joined from the question that generated this steer, including historical answers. */
+  source_kind?: string | null;
   /** Joined: the calling thread of an agent's steer, and who it is (AgentSender). */
   source_thread_id?: string | null;
   /** Joined: the local bot that sent this steer. */
@@ -275,18 +283,21 @@ export function toUiSteer(row: SteerRow & SenderColumns): ui.Steer {
     threadId: row.thread_id,
     turnId: row.turn_id,
     text: row.input.message ?? row.input.text,
+    playfulShortcuts: row.input.playfulShortcuts ?? [],
     // Ordinary dropped input still awaits fallback. A released platform note cannot join this turn.
     status: row.status === "dropped" && !row.background_note ? "accepted" : row.status,
     reason: row.reason ?? "",
     queuedTurnId: row.queued_turn_id ?? "",
     createdAt: timestampFromDate(new Date(row.created_at)),
     sourceThreadId: sender?.threadId || row.source_thread_id || "",
+    sourceKind: row.input.sourceKind ?? row.source_kind ?? "",
     fromTurnId: row.from_turn_id ?? "",
     quotes: (row.input.quotes ?? []).map(toUiQuote),
     attachments: (row.input.attachments ?? []).map(toUiAttachment),
     mentions: mentionsFromJson(row.input.mentions),
     backgroundItemIds: row.background_item_ids ?? [],
     prChecks: (row.input.prChecks ?? []).map(toUiChecksNote),
+    watchdogs: (row.input.watchdogs ?? []).map(toUiWatchdogNote),
     ...(sender && { sender }),
   });
 }

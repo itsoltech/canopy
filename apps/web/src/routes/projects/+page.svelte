@@ -30,17 +30,17 @@
 {/snippet}
 
 <ModulePage title="Projects">
-  {#if wide.current}
+  {#if wide.current && anyProject}
     <EmptyState
       icon="folder"
-      title={anyProject ? "No project open" : "No projects yet"}
-      description={anyProject
-        ? "Choose a project in the sidebar to manage its workspaces and settings."
-        : "A project groups threads. Its workspaces are directories on your workers."}
+      title="No project open"
+      description="Choose a project in the sidebar to manage its workspaces and settings."
       action={addProject ? add : undefined}
     />
   {:else}
-    <SearchField label="Search projects" placeholder="Search projects" bind:value={sidebarQueries.projects} />
+    {#if anyProject}
+      <SearchField label="Search projects" placeholder="Search projects" bind:value={sidebarQueries.projects} />
+    {/if}
     <SettingsGroup title="Projects" actions={addProject ? add : undefined}>
       <ProjectList variant="page" query={sidebarQueries.projects} />
     </SettingsGroup>

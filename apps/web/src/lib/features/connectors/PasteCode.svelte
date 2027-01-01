@@ -21,7 +21,7 @@
   let failure = $state<connectors.ConnectorError>();
 
   async function submit() {
-    if (busy) return;
+    if (busy || !pasted.trim()) return;
     busy = true;
     error = "";
     failure = undefined;
@@ -48,7 +48,18 @@
 
 <div class={["grid gap-3", className]}>
   <Field label="Sign-in code" description="Paste the code from the sign-in page, or that page's whole address."
-    ><Input bind:value={pasted} autocomplete="off" spellcheck={false} disabled={busy} /></Field
+    ><Input
+      bind:value={pasted}
+      autocomplete="off"
+      spellcheck={false}
+      disabled={busy}
+      onkeydown={(event) => {
+        // The surrounding form starts a new sign-in, which would invalidate this code.
+        if (event.key !== "Enter" || event.isComposing) return;
+        event.preventDefault();
+        void submit();
+      }}
+    /></Field
   >
   {#if failure}<ConnectionError error={failure} />{:else if error}<Alert tone="error">{error}</Alert>{/if}
   <div><Button size="sm" loading={busy} disabled={!pasted.trim()} onclick={submit}>Use code</Button></div>

@@ -3,16 +3,13 @@ import { clone, create, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
 import { Code, ConnectError, type Client } from "@connectrpc/connect";
+import { BffOverviewBuffer, OVERVIEW_QUEUE_BYTES } from "./bff-overview-buffer.ts";
 import { BffOverviewState } from "./bff-overview-state.ts";
 import { BffThreadHeads } from "./bff-thread-heads.ts";
 
 const MAX_HEADS = 32;
 const MAX_SUBSCRIBERS = 32;
 const MAX_QUEUE_ITEMS = 128;
-const MAX_QUEUE_BYTES = 8 * 1024 * 1024;
-const MAX_BUFFER_ITEMS = 64;
-const MAX_BUFFER_BYTES = 1024 * 1024;
-const MAX_UPDATE_BYTES = 1024 * 1024;
 const RETRY_MIN_MS = 100;
 const RETRY_MAX_MS = 10_000;
 const HEAD_RELEASE_GRACE_MS = 500;
@@ -53,9 +50,7 @@ export class BffOverview {
   readonly #listeners = new Set<Listener>();
   readonly #subscribers = new Set<Subscriber>();
   readonly #state = new BffOverviewState();
-  #ready: Promise<void>;
-  #resolveReady!: () => void;
-  #rejectReady!: (cause: unknown) => void;
+  readonly #waiters = new Set<PromiseWithResolvers<void>>();
   #run: Promise<void> | undefined;
   #upstream: AbortController | undefined;
   #retryWake: AbortController | undefined;
@@ -68,8 +63,7 @@ export class BffOverview {
   #followedHeads = "";
   #headRelease: ReturnType<typeof setTimeout> | undefined;
   #restartRequested = false;
-  #pending: { update: ui.OverviewUpdate; bytes: number }[] = [];
-  #pendingBytes = 0;
+  #buffer = new BffOverviewBuffer();
   readonly #headStream: BffThreadHeads;
   /** An older gateway without WatchThreadHeads: a new head set restarts WatchOverview. */
   #headsInOverview = false;
@@ -77,7 +71,6 @@ export class BffOverview {
 
   constructor(api: Gateway) {
     this.#api = api;
-    this.#ready = this.#newReady();
     this.#headStream = new BffThreadHeads(
       api,
       (heads) => this.#receiveHeads(heads),
@@ -94,22 +87,16 @@ export class BffOverview {
     return this.#revision;
   }
 
-  async overview(): Promise<ui.GetOverviewResponse> {
-    await this.#readyState();
-
-    return this.#state.overview();
+  overview(): Promise<ui.GetOverviewResponse> {
+    return this.#read(() => this.#state.overview());
   }
 
-  async threads(projectId = ""): Promise<ui.ListThreadsResponse> {
-    await this.#readyState();
-
-    return this.#state.threads(projectId);
+  threads(projectId = ""): Promise<ui.ListThreadsResponse> {
+    return this.#read(() => this.#state.threads(projectId));
   }
 
-  async thread(id: string): Promise<ui.Thread | undefined> {
-    await this.#readyState();
-
-    return this.#state.thread(id);
+  thread(id: string): Promise<ui.Thread | undefined> {
+    return this.#read(() => this.#state.thread(id));
   }
 
   currentThread(id: string): ui.Thread | undefined {
@@ -120,10 +107,8 @@ export class BffOverview {
     return this.#state.heads();
   }
 
-  async settings(): Promise<ui.GetSettingsResponse> {
-    await this.#readyState();
-
-    return this.#state.settings();
+  settings(): Promise<ui.GetSettingsResponse> {
+    return this.#read(() => this.#state.settings());
   }
 
   /** A browser subscription gets the current materialized snapshot before live changes. */
@@ -134,9 +119,13 @@ export class BffOverview {
 
     const queue = new AsyncChannel<QueuedUpdate>({
       maxItems: MAX_QUEUE_ITEMS,
-      maxBytes: MAX_QUEUE_BYTES,
-      sizeOf: (value) => this.#updateBytes(value.update),
-      overflow: () => new Error("BFF overview subscriber fell behind; reconnect for a snapshot"),
+      maxBytes: OVERVIEW_QUEUE_BYTES,
+      sizeOf: (value) => toBinary(ui.OverviewUpdateSchema, value.update).length,
+      overflow: () => {
+        console.warn("BFF overview subscriber overflow", { maxItems: MAX_QUEUE_ITEMS, maxBytes: OVERVIEW_QUEUE_BYTES });
+
+        return new Error("BFF overview subscriber fell behind; reconnect for a snapshot");
+      },
     });
 
     let released = false;
@@ -218,36 +207,55 @@ export class BffOverview {
     this.#retryWake?.abort();
     this.#upstream = undefined;
     this.#retryWake = undefined;
-    this.#rejectReady(new Error("BFF overview is closed"));
+    this.#wakeReaders(new Error("BFF overview is closed"));
     this.#listeners.clear();
 
     for (const subscriber of this.#subscribers) subscriber.close();
 
     this.#subscribers.clear();
     this.#state.reset();
+    this.#buffer = new BffOverviewBuffer();
   }
 
-  async #readyState(): Promise<void> {
+  async #read<T>(read: () => T): Promise<T> {
     if (this.#closed) throw new Error("BFF overview is closed");
     this.#start();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let waiter: PromiseWithResolvers<void> | undefined;
 
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new ConnectError("Gateway overview unavailable", Code.Unavailable)), 10_000);
-    });
-
+    // A stream can drop before a reader resumes. Keep its original deadline across restarts.
     try {
-      for (;;) {
-        const ready = this.#ready;
-        await Promise.race([ready, timeout]);
+      do {
+        // A shared pending promise would retain every timed-out reader until the gateway recovered.
+        if (!this.#state.hasSnapshot) {
+          waiter = Promise.withResolvers<void>();
+          this.#waiters.add(waiter);
+          timer ??= setTimeout(
+            () => waiter?.reject(new ConnectError("Gateway overview unavailable", Code.Unavailable)),
+            10_000,
+          );
+        }
+
+        await waiter?.promise;
 
         if (this.#closed) throw new Error("BFF overview is closed");
+      } while (!this.#state.hasSnapshot);
 
-        if (this.#state.hasSnapshot && ready === this.#ready) return;
-      }
+      return read();
     } finally {
       clearTimeout(timer);
+
+      if (waiter) this.#waiters.delete(waiter);
     }
+  }
+
+  #wakeReaders(error?: Error): void {
+    for (const waiter of this.#waiters) {
+      if (error) waiter.reject(error);
+      else waiter.resolve();
+    }
+
+    this.#waiters.clear();
   }
 
   #start(): void {
@@ -283,13 +291,14 @@ export class BffOverview {
           this.#receive(next, epoch);
         }
 
+        if (!upstream.signal.aborted) console.warn("BFF overview stream ended");
         this.#retryMs = RETRY_MIN_MS;
       } catch (cause) {
+        if (!upstream.signal.aborted)
+          console.warn("BFF overview stream failed", { code: ConnectError.from(cause).code });
+
         // Wake pending route loads immediately so a deep link can mount the migration notice.
-        if (serverMigrationRequired(cause)) {
-          this.#rejectReady(cause);
-          this.#ready = this.#newReady();
-        }
+        if (serverMigrationRequired(cause)) this.#wakeReaders(cause);
       } finally {
         if (this.#upstream === upstream) this.#upstream = undefined;
       }
@@ -317,7 +326,6 @@ export class BffOverview {
   }
 
   #beginEpoch(): void {
-    const hadSnapshot = this.#state.hasSnapshot;
     const releasing = this.#headRelease !== undefined;
     clearTimeout(this.#headRelease);
     this.#headRelease = undefined;
@@ -325,10 +333,7 @@ export class BffOverview {
     // The head stream does not restart with WatchOverview: settle a pending release now.
     if (releasing && !this.#headsInOverview) this.#headsChanged();
     this.#state.reset();
-    this.#pending = [];
-    this.#pendingBytes = 0;
-
-    if (hadSnapshot) this.#ready = this.#newReady();
+    this.#buffer = new BffOverviewBuffer();
   }
 
   async #completeSnapshotSettings(
@@ -348,47 +353,15 @@ export class BffOverview {
     return completed;
   }
 
-  #newReady(): Promise<void> {
-    const ready = new Promise<void>((resolve, reject) => {
-      this.#resolveReady = resolve;
-      this.#rejectReady = reject;
-    });
-
-    ready.catch(() => {});
-
-    return ready;
-  }
-
   #receive(update: ui.OverviewUpdate, epoch: number): void {
-    if (update.change.case === "mobileRoutes") return;
-
     if (epoch !== this.#epoch || !update.change.case) throw new Error("Invalid BFF overview update");
-    const bytes = this.#updateBytes(update);
 
-    // Match the gateway's routed overview bound for snapshots, which can carry many project thumbnails.
-    const maxBytes = update.change.case === "mobileSnapshot" ? MAX_QUEUE_BYTES : MAX_UPDATE_BYTES;
-
-    if (bytes > maxBytes) throw new Error("BFF overview update is too large");
-
-    if (!this.#state.hasSnapshot && update.change.case !== "mobileSnapshot") {
-      if (this.#pending.length >= MAX_BUFFER_ITEMS || this.#pendingBytes + bytes > MAX_BUFFER_BYTES)
-        throw new Error("BFF overview snapshot buffer overflow");
-
-      this.#pending.push({ update: clone(ui.OverviewUpdateSchema, update), bytes });
-      this.#pendingBytes += bytes;
-
-      return;
-    }
-
+    if (!this.#buffer.accept(update, this.#state.hasSnapshot)) return;
     this.#apply(update);
 
     if (update.change.case !== "mobileSnapshot" || !this.#state.hasSnapshot) return;
 
-    const buffered = this.#pending;
-    this.#pending = [];
-    this.#pendingBytes = 0;
-
-    for (const entry of buffered) this.#apply(entry.update);
+    for (const entry of this.#buffer.take()) this.#apply(entry);
 
     // Each overview epoch starts without heads; the separate head stream's latest value still holds.
     if (!this.#headsInOverview && this.#streamHeads) this.#apply(this.#headsUpdate(this.#streamHeads));
@@ -398,7 +371,7 @@ export class BffOverview {
     const wasSnapshot = this.#state.hasSnapshot;
     this.#state.apply(update);
 
-    if (!wasSnapshot && this.#state.hasSnapshot) this.#resolveReady();
+    if (!wasSnapshot && this.#state.hasSnapshot) this.#wakeReaders();
     this.#emit(update);
 
     if (update.change.case === "linkedReadCompleted" && ["GetOverview", "ListThreads"].includes(update.change.value)) {
@@ -529,9 +502,5 @@ export class BffOverview {
     });
 
     if (this.#retryWake === wake) this.#retryWake = undefined;
-  }
-
-  #updateBytes(update: ui.OverviewUpdate): number {
-    return toBinary(ui.OverviewUpdateSchema, update).length;
   }
 }

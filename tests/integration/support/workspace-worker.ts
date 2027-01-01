@@ -5,12 +5,12 @@ import { GatewayStore } from "@canopy/gateway/store";
 import { Journal } from "@canopy/worker/journal";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
 import { WorkerHost, serveLink } from "@canopy/worker/runtime";
-import { eventually, type startTestGateway } from "./gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./gateway.ts";
 import { codexFixtureHomes } from "./codex-device.ts";
 
 /** A second real worker of an existing gateway; all filesystem and harness data stay in the fixture. */
 export async function workspaceWorker(
-  gateway: Awaited<ReturnType<typeof startTestGateway>>,
+  gateway: ScriptedTestGateway,
   dir: string,
   name = "Second worker",
   copy = true,

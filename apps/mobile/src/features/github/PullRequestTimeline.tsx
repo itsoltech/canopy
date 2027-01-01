@@ -3,6 +3,7 @@ import { FlatList, Text, View } from "react-native";
 import { activityFilters, pullRequestActivity } from "@canopy/domain/github-read";
 import { useSession } from "../../state/session";
 import { PickerSheet } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { Button } from "../../ui/components";
 import { useColors, useTypography } from "../../ui/theme";
 import { useContentPadding } from "../../ui/ScreenFrame";
@@ -118,6 +119,7 @@ export function PullRequestTimeline({
 
   const [viewport] = useState(() => new Viewport());
   const scroll = usePanelScroll("timeline", viewport.refresh);
+  const anchor = usePickerAnchor();
 
   const [kind, setKind] = useState(""),
     [oldestFirst, setOldest] = useState(false),
@@ -176,6 +178,7 @@ export function PullRequestTimeline({
                 }}
               >
                 <Button
+                  ref={anchor}
                   title={activityFilters.find((f) => f.value === kind)?.label ?? "All activity"}
                   variant="ghost"
                   onPress={() => setPicker(true)}
@@ -205,6 +208,7 @@ export function PullRequestTimeline({
         />
       </ViewportContext.Provider>
       <PickerSheet
+        anchor={anchor}
         title="Activity filter"
         visible={picker}
         value={kind}

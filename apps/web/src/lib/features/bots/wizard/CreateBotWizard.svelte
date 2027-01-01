@@ -6,10 +6,14 @@
   import type { ClassValue } from "svelte/elements";
   import BotFormDialog from "./BotFormDialog.svelte";
   import type { BotProviderInstance, CreateBotDraft, GenerateDraftMascot } from "./draft.ts";
+  import type { BotStarter } from "./starters.ts";
 
   /** Presentational: the caller supplies availability and persists the validated draft. */
   let {
     open = $bindable(false),
+    initialStarter,
+    initialInstructions,
+    needsWorker = false,
     instances,
     existingNames,
     oncreate,
@@ -21,6 +25,9 @@
     class: className,
   }: {
     open?: boolean;
+    initialStarter?: BotStarter | undefined;
+    initialInstructions?: string | undefined;
+    needsWorker?: boolean;
     instances: readonly BotProviderInstance[];
     existingNames: readonly string[];
     oncreate: (draft: CreateBotDraft) => Promise<void>;
@@ -35,6 +42,9 @@
 
 <BotFormDialog
   bind:open
+  {initialStarter}
+  {initialInstructions}
+  {needsWorker}
   {instances}
   {existingNames}
   {oncreate}

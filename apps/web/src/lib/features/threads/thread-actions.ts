@@ -1,10 +1,12 @@
 import type { ui } from "@canopy/contracts";
+import { threadGroupingAction } from "@canopy/client-state/sidebar-threads";
 import type { IconName } from "#lib/shared/ui/icons.ts";
 
 export type ThreadActionId =
   | "open"
   | "new"
   | "pin"
+  | "grouping"
   | "rename"
   | "regenerate"
   | "read"
@@ -31,6 +33,7 @@ export function threadActions(
   thread: ui.Thread,
   projectName: string,
   pinned: boolean,
+  automaticSection: boolean,
   readOnly = false,
   linkedComputers = false,
   /** The thread's folder is on the computer showing it (onThisComputer): only then can it open there. */
@@ -42,11 +45,13 @@ export function threadActions(
 ): ThreadAction[] {
   if (thread.deletedAt) return [];
   const archived = thread.status === "archived";
+  const grouping = threadGroupingAction(thread, automaticSection);
 
   const actions: ThreadAction[] = [
     { id: "open", label: "Open in new tab", icon: "arrow-top-right-on-square", group: 0 },
     { id: "new", label: `New thread in ${projectName}`, icon: "pencil-square", group: 0 },
     { id: "pin", label: pinned ? "Unpin thread" : "Pin thread", icon: "star", group: 1 },
+    ...(grouping ? [{ id: "grouping" as const, ...grouping, group: 1 }] : []),
     { id: "rename", label: "Rename…", icon: "pencil-square", disabled: archived, group: 1 },
     {
       id: "regenerate",

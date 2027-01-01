@@ -20,6 +20,7 @@ interface SourceLease {
   manifest: WorkspaceCopyManifest;
   selected: Set<string>;
   expires: number;
+  savePreset: boolean;
 }
 
 const leases = new WeakMap<GatewayCore, Map<string, SourceLease>>();
@@ -73,13 +74,22 @@ export async function copyManifest(core: GatewayCore, workspaceId: string) {
     if (excluded.has(hash)) entry.included = false;
   }
 
+  registerCopyManifest(core, workspace, manifest, true);
+
+  return create(ui.GetWorkspaceCopyManifestResponseSchema, { manifest: clone(WorkspaceCopyManifestSchema, manifest) });
+}
+
+export function registerCopyManifest(
+  core: GatewayCore,
+  workspace: ui.Workspace,
+  manifest: WorkspaceCopyManifest,
+  savePreset: boolean,
+) {
   const map = leases.get(core) ?? new Map<string, SourceLease>();
   leases.set(core, map);
 
   for (const [token, lease] of map) if (lease.expires < Date.now()) map.delete(token);
-  map.set(manifest.token, { workspace, manifest, selected: new Set(), expires: Date.now() + COPY_IDLE_MS });
-
-  return create(ui.GetWorkspaceCopyManifestResponseSchema, { manifest: clone(WorkspaceCopyManifestSchema, manifest) });
+  map.set(manifest.token, { workspace, manifest, savePreset, selected: new Set(), expires: Date.now() + COPY_IDLE_MS });
 }
 
 export async function copySource(core: GatewayCore, request: ui.WorkspaceCopySourceRequest) {
@@ -91,6 +101,8 @@ export async function copySource(core: GatewayCore, request: ui.WorkspaceCopySou
     !lease ||
     lease.workspace.id !== workspace.id ||
     lease.workspace.rootPath !== workspace.rootPath ||
+    lease.workspace.projectId !== workspace.projectId ||
+    lease.workspace.workerId !== workspace.workerId ||
     lease.expires < Date.now()
   )
     throw new InvalidError("The file list expired. Refresh it before copying.");
@@ -148,14 +160,16 @@ export async function copySource(core: GatewayCore, request: ui.WorkspaceCopySou
       30_000,
     );
     lease.selected = paths;
-    await coreRun(core, (s) =>
-      s.saveCopyPreset(
-        core[coreState].options.userId,
-        workspace.projectId,
-        selected.filter(copySelectable).map((e) => pathHash(e.path)),
-        lease.manifest.entries.filter((e) => copySelectable(e) && !paths.has(e.path)).map((e) => pathHash(e.path)),
-      ),
-    );
+
+    if (lease.savePreset)
+      await coreRun(core, (s) =>
+        s.saveCopyPreset(
+          core[coreState].options.userId,
+          workspace.projectId,
+          selected.filter(copySelectable).map((e) => pathHash(e.path)),
+          lease.manifest.entries.filter((e) => copySelectable(e) && !paths.has(e.path)).map((e) => pathHash(e.path)),
+        ),
+      );
 
     return create(ui.WorkspaceCopySourceResponseSchema, {
       entries: selected,

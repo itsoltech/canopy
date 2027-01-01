@@ -14,6 +14,38 @@ fi
 
 if [[ ${1:-} != --find-upstream ]]; then branches+=("$RELEASE_BRANCH"); fi
 api="repos/$GITHUB_REPOSITORY/actions"
+# Promotions may finish green with all checks skipped. Only trust the exact aggregate.
+aggregate_result() {
+  gh api --paginate "$api/runs/$1/jobs?filter=latest&per_page=100" |
+    jq -r '.jobs[] | select(.name == "checks / Typecheck, tests, builds" and .status == "completed") | .conclusion'
+}
+
+if [[ ${1:-} == --find-base ]]; then
+  [[ "$GITHUB_RUN_NUMBER" =~ ^[1-9][0-9]*$ ]]
+  # The latest successful push may be a skipped promotion or no longer in this history.
+  # GitHub returns at most 1,000 results for a filtered workflow query.
+  for page in {1..10}; do
+    runs=$(gh api "$api/workflows/push-ci.yml/runs?event=push&branch=$RELEASE_BRANCH&status=success&per_page=100&page=$page")
+    candidates=$(jq -r --arg repo "$GITHUB_REPOSITORY" --arg branch "$RELEASE_BRANCH" --argjson number "$GITHUB_RUN_NUMBER" '
+      .workflow_runs | sort_by(-.run_number)[] |
+      select(.event == "push" and .head_branch == $branch and .head_repository.full_name == $repo
+        and .path == ".github/workflows/push-ci.yml" and .status == "completed" and .conclusion == "success"
+        and (.run_number | type) == "number" and .run_number < $number and (.id | type) == "number") |
+      [.id, .head_sha] | @tsv' <<< "$runs")
+    while IFS=$'\t' read -r id sha; do
+      [[ "$id" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+      git merge-base --is-ancestor "$sha" "$EXPECTED_SHA" 2>/dev/null || continue
+      aggregate=$(aggregate_result "$id")
+      [[ "$aggregate" == success ]] || continue
+      echo "Using green Push CI run $id on $RELEASE_BRANCH at $sha." >&2
+      echo "$sha"
+      exit 0
+    done <<< "$candidates"
+    if jq -e '.workflow_runs | length < 100' <<< "$runs" >/dev/null; then break; fi
+  done
+  exit 0
+fi
+
 run=
 for branch in "${branches[@]}"; do
   # Use the latest run, including failed and active attempts. A promotion points back
@@ -54,10 +86,7 @@ while :; do
       exit 1 ;;
   esac
 done
-# A workflow with entirely skipped jobs can be green. Require the aggregate that checks
-# every shard report, static check, native build and smoke job on pushes.
-aggregate=$(gh api --paginate "$api/runs/$run/jobs?filter=latest&per_page=100" |
-  jq -r '.jobs[] | select(.name == "checks / Typecheck, tests, builds" and .status == "completed") | .conclusion')
+aggregate=$(aggregate_result "$run")
 if [[ "$aggregate" != success ]]; then
   echo "::error::Push CI did not pass the required checks for $EXPECTED_SHA. See $url"
   exit 1

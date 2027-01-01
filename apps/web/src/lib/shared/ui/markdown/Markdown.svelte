@@ -4,7 +4,7 @@
   import MarkdownBlocks from "./MarkdownBlocks.svelte";
   import { provideInlineElements, withSentinels, type InlineElements } from "./inline-elements.ts";
   import { StreamingTokens } from "./streaming-tokens.ts";
-  import { provideImages, type ImageRenderer } from "./images.ts";
+  import { provideImages, type ImageRenderer, type LinkIconRenderer } from "./images.ts";
   import { provideDiagrams } from "./diagrams.ts";
 
   /**
@@ -23,6 +23,8 @@
    *
    * `elements`: the caller's inline elements over ranges of `text` (mention chips; inline-elements.ts).
    *
+   * `linkIcon`: only messages opt in. File previews and other Markdown never request site icons.
+   *
    * `diagrams`: draw ` ```mermaid ` fences as diagrams (`MermaidDiagram`) once the text is complete.
    */
   let {
@@ -32,6 +34,7 @@
     breaks = false,
     elements,
     image,
+    linkIcon,
     diagrams = false,
     class: className,
   }: {
@@ -41,6 +44,7 @@
     breaks?: boolean;
     elements?: InlineElements | undefined;
     image?: ImageRenderer;
+    linkIcon?: LinkIconRenderer;
     diagrams?: boolean;
     class?: ClassValue;
   } = $props();
@@ -48,6 +52,9 @@
   provideImages({
     get render() {
       return image;
+    },
+    get linkIcon() {
+      return linkIcon;
     },
   });
 

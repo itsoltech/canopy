@@ -1,6 +1,101 @@
 # Model danych gatewaya
 
-Status (2026-12-01). Na gałęzi migracji gateway tworzy bazę SQLite w wersji schematu 2. Punktem odniesienia importera jest schemat PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. Przełączenie oczekuje na wydanie. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji](migracja-sqlite.md)
+Status (2027-01-01, kod źródłowy). [Schemat 45](../packages/db/src/sqlite-schema/v45-messenger-posts.sql)
+zapisuje treść i wersję [edytowalnych postów w komunikatorach](#edycja-postów-w-komunikatorach).
+Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
+Status (2026-12-28, kod źródłowy). Od [schematu 43](../packages/db/src/sqlite-schema/v43-show-timeline.sql)
+gateway zapisuje żądania [`show_timeline`](agent-bus.md#oś-czasu-show_timeline) w `agent_bus_calls`.
+Manifest, nagranie i dane warstw [podglądu Creative](./creative.md) pozostają na workerze.
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-26, kod źródłowy). [Schemat 39](../packages/db/src/sqlite-schema/v39-autoresearch.sql)
+dodaje tabelę `autoresearch_runs` dla [Autoresearch](autoresearch.md).
+[Schemat 40](../packages/db/src/sqlite-schema/v40-autoresearch-trials.sql) wydziela próby i źródła.
+[Schemat 41](../packages/db/src/sqlite-schema/v41-autoresearch-plans.sql) dodaje plany badań
+z rozmów i szablony właściciela. [Schemat 42](../packages/db/src/sqlite-schema/v42-autoresearch-lifecycle.sql)
+wiąże wątki z badaniami i zapisuje zlecenia sprzątania po ich usunięciu.
+[Powiadomienia na telefonie](../packages/db/src/sqlite-schema/v42-research-push.sql)
+obejmują wynik całego przebiegu i prośby agentów o decyzję.
+Baza przechowuje metadane wersji plików [rozproszonego eksperymentu](autoresearch.md#badanie-rozproszone).
+Zawartość plików pozostaje na workerach.
+Dostępność zależy od [wydania](release.md).
+
+- `autoresearch_runs` przechowuje konfigurację, stan pętli, identyfikator bieżącego
+  żądania, statystyki, raport, rewizję i opcjonalny cache do 256 KiB. Dla partii
+  zapisuje identyfikatory żądań maszyn z puli, przydziały agentów i prób, fazę
+  każdego pomiaru, liczniki przesyłu i tymczasowy cache do następnej partii.
+  Klucz tworzą identyfikator właściciela i UUID przebiegu. Złożony klucz obcy wiąże przebieg z projektem
+  tego właściciela. Usunięcie workera, workspace’u lub wątku zachowuje badania.
+  Fizyczne usunięcie projektu z bazy usuwa je kaskadowo.
+- `autoresearch_trials` ma klucz złożony z właściciela, przebiegu i numeru próby.
+  Próba może zawierać nazwę i identyfikator workera, liczniki transferu oraz
+  listę ścieżek, rozmiarów i skrótów SHA-256 zapisanych wyników.
+  Pola wyliczane z treści próby opisują jej rodzica, decyzję i czas pomiaru.
+  `modified` to rewizja ostatniej zmiany. Przypięcie `marked` przetrwa zapis wyniku
+  oczekującej próby. Przypięcie i zapis wyniku podnoszą rewizję przebiegu w tej
+  samej transakcji co zmiana próby. Nieudana kontrola rewizji wycofuje zapis.
+- `autoresearch_sources` ma jeden wiersz na adres URL w badaniu właściciela.
+  Gateway dodaje tylko nowe adresy i zwiększa licznik o liczbę wstawionych wierszy.
+- `autoresearch_plans` przechowuje wiadomość, konfigurację, miejsce pracy i czas zapisu
+  każdej tury planowania. Indeks ułatwia odczyt pierwszej tury wątku. Złożony klucz
+  obcy wymaga, by wątek należał do właściciela planu. Ustawienie `threads.deleted_at`
+  usuwa plany tego wątku i blokuje kolejne zapisy.
+- `autoresearch_templates` przechowuje nazwę, konfigurację i czas ostatniej zmiany
+  szablonu. Indeks porządkuje szablony właściciela od ostatnio zmienionych.
+  Usunięcie wątku zachowuje szablony. Usunięcie konta usuwa je kaskadowo.
+- `autoresearch_threads` przypisuje wątkowi właściciela jedną rolę. Dla wątku planowania
+  `run_id` ma wartość `NULL`. Wątki badacza, implementera i recenzenta wskazują przebieg
+  tego samego właściciela. Jedną rolę w badaniu może pełnić kolejno kilka wątków.
+  `worktree_id` wskazuje pierwotne worktree, jeśli można je potwierdzić.
+  Osobne indeksy częściowe ułatwiają wyszukanie wątków według pierwotnego worktree
+  i odczyt kolejki archiwizacji (`archive_done=0`).
+  Wątek planowania omija tę kolejkę. Fizyczne usunięcie wątku lub przebiegu
+  usuwa ich powiązanie.
+- `autoresearch_deleted` zachowuje identyfikator właściciela i UUID usuniętego przebiegu.
+  Pozwala rozpoznać ponowienie żądania usunięcia. Wyzwalacz blokuje
+  spóźnione żądanie startu z tym samym identyfikatorem u tego właściciela.
+- `autoresearch_cleanup` przechowuje zlecenia usunięcia prywatnych plików workera.
+  Klucz obejmuje właściciela, projekt, workera, rodzaj zasobu (`asset` lub `scenario`)
+  i jego identyfikator. Zlecenie zachowuje rozmiar, katalog roboczy i czas zapisu.
+  Przetrwa usunięcie przebiegu oraz rejestracji workera.
+- `autoresearch_worktrees` zachowuje identyfikator wątku, gałąź, commit bazowy
+  i ścieżkę worktree po usunięciu powiązania z badaniem. Złożony klucz obcy
+  wymaga zgodności właściciela z wpisem w `worktrees`. Usunięcie tego wpisu
+  usuwa zlecenie. Indeks według właściciela i czasu następnej próby
+  (`next_attempt_at`, milisekundy od epoki Unix) służy do wznawiania sprzątania.
+- Indeksy obsługują historię, aktywne przebiegi, synchronizację, pochodzenie prób,
+  decyzje, najlepszy wynik i przypięcia. Indeks `usage_counters_thread_turn` pozwala
+  odczytać wszystkie liczniki jednej tury, także konsultacji doradcy.
+
+Status (2026-12-21, kod źródłowy). [Schemat 38](../packages/db/src/sqlite-schema/v38-owner-push.sql)
+ogranicza [push na telefon](notifications.md#push-na-ios-i-androidzie) do tur z wiadomością
+właściciela. Widok `mobile_push_owner_turns` sprawdza autora i pochodzenie pierwszej
+wiadomości lub wiadomości dostarczonej do trwającej tury. Pole `ownerSubmitted`
+oznacza wysłanie np. sugerowanej odpowiedzi bez przypisywania właścicielowi autorstwa
+tekstu (`humanAuthored`). Widok `mobile_push_owner_bot_turns` wymaga prywatnej wiadomości
+wejściowej do tego bota w tej samej turze. Oba widoki służą do zapisu w kolejce
+i kontroli przed wysyłką. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). [Schemat 37](../packages/db/src/sqlite-schema/v37-memory-note-review.sql)
+dodaje lokalne tabele [przeglądu notatek](agent-memory.md#przegląd-wszystkich-notatek).
+`memory_note_reviews` przechowuje zgodę, harmonogram, kursor i postęp właściciela.
+`memory_note_review_runs` rejestruje próby i dzierżawy bez treści poleceń.
+`memory_note_suggestions` wiąże propozycję i jej źródło z tym samym właścicielem
+i zakresem. Zmiana rewizji albo usunięcie wpisu usuwa powiązane propozycje.
+Przy [cytowaniu wątku](agent-memory.md#historia-wątków-i-subagentów) przechowuje
+identyfikator tury, skrót wiadomości i położenie cytatu. Cytat jest odczytywany
+na bieżąco z historii. Po odrzuceniu gateway czyści uzasadnienie i nową treść.
+Także po aktualizacji i imporcie nowe tabele są puste.
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Schemat 35 dodaje [nazwy nadawców i kanałów](../packages/db/src/sqlite-schema/v35-messenger-names.sql) do [kart komunikatorów](bots.md#wspólna-rozmowa-i-adres-odpowiedzi). Gateway wiąże nazwę z kontem właściciela, kanałem i identyfikatorem autora. Pusty identyfikator autora oznacza kanał lub rozmówcę w wiadomościach prywatnych. Usunięcie konta lub zmiana jego tożsamości usuwa nazwy. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-14, kod źródłowy). Gateway tworzy bazę SQLite w wersji schematu 31. Tabela [`discord_account_owners`](../packages/db/src/sqlite-schema/v31-discord-owners.sql) wiąże konto bota Discorda i właściciela instalacji z potwierdzonym użytkownikiem Discorda. Usunięcie konta, zmiana właściciela, dostawcy lub tożsamości bota usuwa powiązanie. Polecenia parowania i zgody na rozmowę pozostają w pamięci gatewaya. [Konfiguracja](bots.md#kanał-głosowy-discorda)
+
+Status (2026-12-14, kod źródłowy). Schemat 30 zapisuje [automatyzacje, scenariusze testowe, historię uruchomień i powiązane wątki](#automatyzacje). Schemat SQLite wywodzi się ze schematu PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji i dostępność w wydaniach](migracja-sqlite.md)
+
+Status (2026-12-13). Pole `threads.policy_paused_turn_id` wskazuje turę, po której gateway [wstrzymał kolejkę](execution.md#pauza-po-odrzuceniu-prośby).
 
 Gateway aktualizuje istniejącą bazę SQLite w wersji 1 po sprawdzeniu jej tożsamości i katalogu. Zatrzymuje się, jeśli poprzedni gateway nadal posiada blokadę pliku. Zmiany kont Atlassian, historii kanałów Telegram i wpisów rozmów botów zatwierdza w jednej transakcji razem z numerem schematu. Błąd pozostawia bazę w wersji 1 do ponowienia aktualizacji. `migrate --sqlite-status` pozwala sprawdzić tożsamość bez aktualizacji schematu. [Aktualizacja SQLite](../packages/db/src/sqlite-schema/upgrade.ts)
 
@@ -51,7 +146,7 @@ Status (2026-11-24): migracja `0213_thread_worktree_switch` wiąże zmianę cwd 
 i zapisuje jej źródłowy katalog na czas ochrony checkoutu i kontroli checkpointów.
 Przy wykonywaniu oczekującej migracji funkcja przywraca poprzednią wartość
 znacznika po zmianie worktree. Rola migracyjna może utworzyć funkcję ze zwykłymi
-uprawnieniami do schematu, bez osobnego grantu dla parametru PostgreSQL.
+uprawnieniami do schematu. Opis dotyczy dawnej migracji PostgreSQL.
 
 Status (2026-11-24): migracja `0211_project_secrets` dodaje
 `project_secrets` z szyfrogramem identyfikowanym przez projekt i nazwę.
@@ -608,15 +703,51 @@ rekordy relacji, deduplikacji i ACK. Przywracanie nie odtwarza wyczyszczonych da
 Zależności historii forków i aktywne operacje odraczają kwalifikację;
 szczegóły: [database-retention.md](database-retention.md).
 
+### Edycja postów w komunikatorach
+
+`messenger_posts` wiąże konto właściciela, kanał i identyfikator wiadomości
+z potwierdzeniem w `bot_tool_calls` albo `connector_executions`. Zawiera tekst,
+[pozycje i stany listy](bots.md#edycja-wiadomości-i-postęp-pracy) oraz numer wersji.
+Rekord pozostaje w gatewayu, który wysłał wiadomość. Reset historii usuwa kopie
+z objętych nim tur. Usunięcie konta lub zmiana jego tożsamości usuwa powiązania.
+
+Aktualizacja starszej bazy odtwarza wersję 1 dla jednoznacznych potwierdzeń
+tekstowych wysyłek przez Messages. Dla Telegrama i Discorda sprawdza identyfikator
+czatu z potwierdzenia, a dla Slacka odtwarza znacznik czasu z linku do wpisu
+w tym samym kanale. Pomija zduplikowane adresy, posty z plikami i wcześniejsze
+wysyłki przez konektor, dla których brakuje pełnej treści.
+
+Przed wywołaniem API gateway atomowo rezerwuje oczekiwaną wersję w `pending_edit`.
+Tylko wywołanie z tą rezerwacją może zatwierdzić zmianę. Po potwierdzeniu
+kanału i identyfikatora wiadomości gateway zapisuje nową treść, zwiększa wersję
+i zwalnia rezerwację. W Messages aktualizuje też istniejący wpis w rozmowie bota.
+Odmowa dostępu lub jednoznaczne odrzucenie edycji zwalnia rezerwację bez zmiany
+wersji. Przy nieznanym wyniku, także po restarcie w trakcie zapisu, rezerwacja
+pozostaje i chroni wpis przed nadpisaniem starszą treścią.
+
+## Automatyzacje
+
+[Schemat 28](../packages/db/src/sqlite-schema/v28-automations.sql) dodaje tabele `automation_flows` i `automation_runs`. Po aktualizacji starszej bazy obie tabele są puste.
+
+[Schemat 29](../packages/db/src/sqlite-schema/v29-automation-threads.sql) dodaje `automation_threads`. Gateway zapisuje powiązanie podczas tworzenia wątku w tej samej transakcji. Skrót SHA-256 obejmuje rodzaj źródła, dostawcę i klucz zgłoszenia albo identyfikator repozytorium (w razie braku nazwę) z numerem PR-a. [Odczyt](../apps/gateway/src/store/flow-links.ts) wymaga zgodności właściciela i projektu oraz dokładnie jednego wątku. Uwzględnia wątki zarchiwizowane, pomija usunięte i przeniesione. Powiązanie działa niezależnie od historii uruchomień i usunięcia przepływu. Usunięcie rekordu wątku usuwa też powiązanie. Aktualizacja schematu nie odtwarza powiązań na podstawie treści wiadomości.
+
+[Schemat 30](../packages/db/src/sqlite-schema/v30-automation-scenarios.sql) dodaje `automation_scenarios`. Jeden wiersz przechowuje listę scenariuszy testowych przepływu jako tekst JSON i osobną rewizję listy. Po aktualizacji tabela jest pusta. [Repozytorium](../apps/gateway/src/store/automation-scenarios.ts) sprawdza właściciela przepływu także wtedy, gdy lista jest pusta. Przed pierwszym zapisem zwraca `[]` z rewizją 0. Zapis w jednej transakcji sprawdza rewizję listy, zastępuje całą listę i zwiększa jej rewizję, również po usunięciu ostatniego scenariusza. Rewizja definicji, stan i harmonogram przepływu pozostają bez zmian. Usunięcie przepływu usuwa jego scenariusze.
+
+Gateway zapisuje do 100 automatyzacji na właściciela. Zapis definicji zwiększa `revision`, a usunięcie wymaga zgodności rewizji i usuwa też historię. Zmiana samej nazwy zachowuje kursor, stan i termin następnego uruchomienia, nawet jeśli gateway zdążył je zmienić podczas edycji.
+
+[Repozytorium](../apps/gateway/src/store/automations.ts) wybiera do 10 włączonych automatyzacji, których termin już nadszedł, zaczynając od najwcześniejszego. W jednej transakcji sprawdza rewizję definicji i licznik `state_version`, zwiększa licznik, zapisuje kursor, stan i kolejny termin oraz tworzy wpis dla każdego zdarzenia. Ponowna próba z tym samym stanem nie tworzy kolejnych wpisów.
+
+Klucz obcy wiąże uruchomienie z automatyzacją tego samego właściciela. Gateway zachowuje aktywne uruchomienia i 25 ostatnich zakończonych w kolejności startu. Po restarcie oznacza pozostałe wpisy `Running` jako `Interrupted`. [Test aktualizacji i ponownego otwarcia pliku](../packages/db/test/sqlite-schema-upgrade.test.ts)
+
 ## Reprezentacja w SQLite
 
 - Kolumny odpowiadające typowi `uuid` przyjmują kanoniczny zapis małymi literami z myślnikami. Kolacja `NOCASE` pozwala wyszukać ten sam wiersz po UUID z wielkimi literami i obejmuje również klucze obce oraz indeksy unikalne. Tekstowe klucze ponowień, tokeny i identyfikatory dostawców zachowują wielkość liter, także gdy przypominają UUID. Aplikacja może nadać nowemu rekordowi UUIDv7 przed zapisem i użyć go przy ponowieniu.
-- Znaczniki czasu są tekstem UTC w formacie ISO 8601. Typowe kolumny czasu mają sześć cyfr po kropce. Import zachowuje mikrosekundy z PostgreSQL, dzięki czemu porównania tekstowe zachowują kolejność również dla dwóch zdarzeń w tej samej milisekundzie.
+- Znaczniki czasu są tekstem UTC w formacie ISO 8601. Typowe kolumny czasu mają sześć cyfr po kropce. Dane przeniesione z PostgreSQL zachowują mikrosekundy, dzięki czemu porównania tekstowe zachowują kolejność również dla dwóch zdarzeń w tej samej milisekundzie.
 - JSON i tablice są zapisane jako tekst JSON. Dane binarne, w tym szyfrogramy i bajty protobuf, mają typ `BLOB`. Wartości logiczne to `INTEGER` o wartości 0 lub 1.
 - Sekwencje, rewizje i kursory mieszczą się w 64-bitowym `INTEGER`. Przy odczycie liczby spoza bezpiecznego zakresu JavaScript gateway korzysta z `bigint` lub odczytuje dokładny zapis dziesiętny i konwertuje go na `bigint`.
 - Archiwizacja zapisuje `archived_at` i zachowuje historię. Klucze obce, ograniczenia i triggery pilnują relacji między rekordami. Przykładowo wydanie sekretu projektu i późniejsze potwierdzenie workera sprawdzają tę samą dzierżawę, rewizję i epokę połączenia. [Test dzierżaw](../apps/gateway/src/store/sqlite-credential-leases.test.ts)
 
-Pierwsze dwie migracje PostgreSQL (`0001_init` i `0002_worker_config`) wprowadziły podstawę modelu. Nowe bazy powstają z definicji SQLite. Import istniejącej instalacji porównuje schemat źródła i dane, przenosi również stan sekwencji i sprawdza integralność przed publikacją. Schemat z PostgreSQL i schemat plikowy mają osobne testy. [Test porównania schematów](../packages/db/test/sqlite-schema.test.ts) · [Test importu](../packages/db/test/sqlite-import.test.ts)
+Pierwsze dwie migracje PostgreSQL (`0001_init` i `0002_worker_config`) wprowadziły podstawę modelu. Nowe bazy powstają z definicji SQLite, a starsze pliki przechodzą kolejne kroki aktualizacji. Z kodu usunięto migracje PostgreSQL i importer. [Testy schematu](../packages/db/test/sqlite-schema.test.ts) · [Testy aktualizacji](../packages/db/test/sqlite-schema-upgrade.test.ts) · [Historia migracji](migracja-sqlite.md)
 
 ## Diagram ER
 
@@ -746,6 +877,7 @@ Pozostałe tabele:
 | `users`, `workers`, `enrollment_tokens` | tożsamości; status online wynika z `worker_connections`, unieważnienie z `revoked_at` |
 | `worker_connections` | która instancja gateway trzyma strumień workera; `epoch` do fencingu ([durability.md](durability.md#42-outbox-komend)) |
 | `worker_commands` | outbox komend (protobuf `Command` w `payload`), `status`, `expires_at`, `client_request_id` |
+| `worker_update_interrupts` | lokalne powiązanie aktualizacji (`command_id`, `worker_id`) z turą w wątku właściciela i poleceniem przerwania (`interrupt_id`). Usunięcie tury lub wątku usuwa powiązanie. Czyszczenie outboxa go nie usuwa. |
 | `interaction_requests` | zgody, pytania i formularze MCP; z tury, subagenta albo zadania w tle (`turn_id` może być pusty); `routed_to` i autor odpowiedzi: użytkownik albo agent rodzica |
 | `goals` | cele harnessu ([goals.md](goals.md)): objective, status, budżet i zużycie według harnessu, iteracje, ostatni werdykt, autor (`user` z UI albo `provider`), ostatni raport (`native_status`, `native_state`), błąd ostatniej komendy celu (`error`, `error_at`); najwyżej jeden otwarty cel na wątek |
 | `schedules` | harmonogram platformy (jednorazowy / cron): cel `thread` albo `new_thread`, projekt, konfiguracja nowego wątku (`new_thread`), współbieżność, trwały kursor round robin, następne uruchomienie, limity, autor, `hops`, dzierżawa (`0027_schedules_new_thread`) |
@@ -808,8 +940,7 @@ i ustawia `NOT NULL`.
 Migracja 0098 dodaje indeks `turns_last_activity`: pasek boczny pobiera ostatnią
 aktywność przez `ORDER BY … DESC LIMIT 1`, zamiast agregować wszystkie tury.
 `computer_moved_threads.history_hash` jest kolumną generowaną i przechowywaną:
-wersja historii watcha odczytuje hash, bez ponownego hashowania binarki. Backfill
-wykonuje PostgreSQL przy dodawaniu kolumny; każda zmiana historii aktualizuje hash.
+wersja historii watcha odczytuje hash, bez ponownego hashowania binarki. Każda zmiana historii aktualizuje hash.
 
 Okno historii wybiera tury w SQL według poziomu forka i numeru tury, z limitem 100
 dla zwykłej strony. Przez granicę SQL przechodzą tylko id wybranego okna i kolejki;
@@ -853,6 +984,7 @@ w `composer_drafts`; obejmuje to `/goal` bez tury ani steera i nie ponawia komen
 - `turns.error_source` (`platform` | `harness`, tylko przy `failed`), `turns.error_code`, `turns.interrupt_source` (`user` | `system`, tylko przy `interrupted`); migracja 0013, stany: [durability.md](durability.md#47-stany-tury-i-wątku). Zdarzenie z `thread_events.origin = 'gateway'` to zamknięcie itemu przez siatkę bezpieczeństwa gateway (powód w `raw`).
 - `turns (thread_id) WHERE status = 'running'` unikalny, `turns (thread_id, ordinal) WHERE status = 'queued'` — kolejka tur.
 - `worker_commands (worker_id, created_at) WHERE status IN ('pending', 'delivered')` — outbox.
+- `turns (resumes_turn_id) WHERE trigger = 'recovery' AND resume_reason = 'worker_update'` — najwyżej jedna kontynuacja po aktualizacji workera dla danej tury, niezależnie od kontynuacji po przekroczeniu limitu lub braku pamięci.
 - `agent_bus_calls (target_turn_id) WHERE notify_status = 'pending'` — powiadomienia czekające na koniec tury.
 - `schedules (next_run_at) WHERE status = 'active'` — zaległe harmonogramy.
 

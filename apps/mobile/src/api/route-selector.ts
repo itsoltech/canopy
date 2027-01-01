@@ -3,7 +3,7 @@ import { ConnectionRecovery } from "@canopy/client-state/connection-recovery";
 import { RouteDiagnostics, routeKind, type RouteOutcome } from "./route-diagnostics";
 import { FAILED_FOR, raceRoutes } from "./route-race";
 import { probeRoute } from "./route-probe";
-import type { MobileConnection, PinnedTransport } from "./routes";
+import type { MobileConnection, MobileRouteAnnouncement, PinnedTransport } from "./routes";
 
 /** Identity ties responses to one selection, including when a failed address is selected again. */
 export interface SelectedRoute {
@@ -19,7 +19,9 @@ export class RouteSelector {
   #chosen: SelectedRoute | undefined;
   #racing: Promise<SelectedRoute> | undefined;
   #controller = new AbortController();
+  #manualAddress: string | undefined;
   #lastAddress: string | undefined;
+  #tailscale: string[];
   #unsaved: boolean;
   readonly #recovery = new ConnectionRecovery();
   #failure: Error | undefined;
@@ -30,15 +32,19 @@ export class RouteSelector {
     readonly planned: () => boolean,
   ) {
     this.addresses = normalizedRoutes(saved.addresses);
-    this.#lastAddress = this.addresses.includes(saved.lastAddress ?? "") ? saved.lastAddress : undefined;
+    this.#tailscale = detectedTailnetRoutes(saved, this.addresses);
+    this.#manualAddress = saved.manualAddress && gatewayOrigin(saved.manualAddress);
+    this.#lastAddress = this.#candidates().includes(saved.lastAddress ?? "") ? saved.lastAddress : undefined;
     this.#unsaved = saved.addresses.join() !== this.addresses.join() || this.#lastAddress !== saved.lastAddress;
-    this.diagnostics = new RouteDiagnostics(this.addresses);
+    this.diagnostics = new RouteDiagnostics(this.#candidates(), this.#manualAddress);
   }
 
   connection() {
     return {
       fingerprint: this.saved.fingerprint,
       addresses: this.addresses,
+      manualAddress: this.#manualAddress,
+      detectedTailscaleAddresses: this.#tailscale,
       ...(this.#lastAddress && { lastAddress: this.#lastAddress }),
     };
   }
@@ -98,9 +104,22 @@ export class RouteSelector {
     });
   }
 
+  #candidates(addresses = this.addresses) {
+    return this.#manualAddress ? [...new Set([this.#manualAddress, ...addresses])] : addresses;
+  }
+
+  setManualAddress(address: string | undefined) {
+    this.#manualAddress = address === undefined ? undefined : gatewayOrigin(address);
+    // An explicit edit also releases a planned restart's preference for the old route.
+    this.#lastAddress = undefined;
+    this.reset();
+  }
+
   order() {
     const rank = (address: string) => {
       if ((this.failed.get(address) ?? 0) > Date.now()) return 4;
+
+      if (address === this.#manualAddress) return -1;
 
       // Avoid dependency on phone DNS when an equally pinned tailnet IP is available.
       if (routeKind(address) === "Tailscale" && !new URL(address).hostname.endsWith(".ts.net")) return 0;
@@ -108,7 +127,7 @@ export class RouteSelector {
       return address === this.#lastAddress ? 1 : 2;
     };
 
-    return [...this.addresses].sort((a, b) => rank(a) - rank(b));
+    return [...this.#candidates()].sort((a, b) => rank(a) - rank(b));
   }
 
   /** Headers and stream chunks/heartbeats are health evidence only for the still-current selection. */
@@ -134,16 +153,37 @@ export class RouteSelector {
     this.diagnostics.update({ active: undefined });
   }
 
-  update(addresses: string[]) {
-    if (!this.#chosen || !addresses.includes(this.#chosen.address)) {
+  update(routes: MobileRouteAnnouncement) {
+    if (routes.fingerprint !== this.saved.fingerprint || !routes.addresses.length) return false;
+    const addresses = normalizedRoutes(routes.addresses);
+    const detected = detectedTailnetRoutes(routes, addresses);
+
+    // Keep only automatic routes from this pairing, on the listener port the gateway still allows.
+    const retained = this.#tailscale
+      .filter(
+        (address) =>
+          !addresses.includes(address) && Number(new URL(address).port || 443) === routes.disconnectedTailscalePort,
+      )
+      .slice(0, MAX_ROUTES - addresses.length);
+
+    addresses.push(...retained);
+    const tailscale = [...detected, ...retained];
+    const metadataChanged = tailscale.join() !== this.#tailscale.join();
+    this.#tailscale = tailscale;
+
+    if (addresses.join() === this.addresses.join()) return metadataChanged;
+
+    if (!this.#chosen || !this.#candidates(addresses).includes(this.#chosen.address)) {
       this.reset(addresses);
 
-      return;
+      return true;
     }
 
     // An unrelated interface or hostname changed; keep the working connection and its streams.
     this.addresses = addresses;
-    this.diagnostics.reset(addresses, this.#chosen.address);
+    this.diagnostics.reset(this.#candidates(), this.#chosen.address, this.#manualAddress);
+
+    return true;
   }
 
   reset(addresses = this.addresses) {
@@ -157,14 +197,29 @@ export class RouteSelector {
     this.failed.clear();
     this.addresses = addresses;
 
-    if (!addresses.includes(this.#lastAddress ?? "")) this.#lastAddress = undefined;
-    this.diagnostics.reset(addresses);
+    const candidates = this.#candidates();
+
+    if (!candidates.includes(this.#lastAddress ?? "")) this.#lastAddress = undefined;
+    this.diagnostics.reset(candidates, undefined, this.#manualAddress);
     this.transport.reset();
   }
 }
 
+const MAX_ROUTES = 32;
+
+function detectedTailnetRoutes(routes: MobileConnection, normalized: string[]) {
+  const marked = new Set(
+    routes.addresses
+      .filter((address) => routes.detectedTailscaleAddresses?.includes(address))
+      .map((address) => gatewayOrigin(address)),
+  );
+
+  return normalized.filter((address) => marked.has(address));
+}
+
 export function normalizedRoutes(addresses: string[]) {
-  if (!addresses.length || addresses.length > 32) throw new Error("A pairing needs between 1 and 32 addresses.");
+  if (!addresses.length || addresses.length > MAX_ROUTES)
+    throw new Error("A pairing needs between 1 and 32 addresses.");
 
   const routes = [...new Set(addresses.map((a) => gatewayOrigin(a)))].filter((address) => {
     const host = new URL(address).hostname;

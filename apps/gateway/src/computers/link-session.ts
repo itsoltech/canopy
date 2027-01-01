@@ -1,7 +1,7 @@
 import type { Http2Session } from "node:http2";
 import { constants } from "node:http2";
 import { ConnectError } from "@connectrpc/connect";
-import { Http2SessionManager } from "@connectrpc/connect-node";
+import { GrpcSessionManager } from "@canopy/transport";
 
 /** Only stable codes cross the log boundary; error messages and GOAWAY debug data can contain private data. */
 export function linkFailure(cause: unknown) {
@@ -43,11 +43,11 @@ export function linkFailure(cause: unknown) {
 }
 
 /** Observe the public stream/session API, without sharing the probe's socket or logging its authority. */
-export class LinkSessionManager extends Http2SessionManager {
+export class LinkSessionManager extends GrpcSessionManager {
   readonly #observed = new WeakSet<Http2Session>();
   #localAbort = false;
 
-  override async request(...args: Parameters<Http2SessionManager["request"]>) {
+  override async request(...args: Parameters<GrpcSessionManager["request"]>) {
     const stream = await super.request(...args);
     const session = stream.session;
 

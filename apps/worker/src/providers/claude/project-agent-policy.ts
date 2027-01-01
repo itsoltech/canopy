@@ -17,7 +17,7 @@ const skillName = /^[a-zA-Z0-9][\w.-]*(?::[a-zA-Z0-9][\w.-]*)?$/u;
 const delegationTools = ["spawn_thread", "start_thread", "send_message"].map((name) => `mcp__${BUS_SERVER}__${name}`);
 const restrictedReadTools: ReadonlySet<string> = new Set(["Read", "Grep", "Glob"]);
 
-const policyOverrides = new Set([
+export const policyOverrides: ReadonlySet<string> = new Set([
   "allowedtools",
   "disallowedtools",
   "toolaliases",

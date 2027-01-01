@@ -40,7 +40,7 @@ export function useSettleThread(
   return useCallback(
     (thread: ui.Thread) => {
       const settle = () => {
-        const known = threadStore.thread(thread.id);
+        const known = threadStore.latestThread(thread.id);
 
         if (known && archivedOf(known) === archivedOf(thread)) return;
         void archivedCache?.reconcile(thread)?.catch(() => {});

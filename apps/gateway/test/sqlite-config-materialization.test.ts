@@ -14,9 +14,12 @@ import { ComputerStore } from "../src/computers/store.ts";
 import { ConfigSync } from "../src/config-sync/engine.ts";
 import { wireItem } from "../src/config-sync/merge.ts";
 import { emptyRecord } from "../src/config-sync/persistence.ts";
+import { configRows } from "../src/config-sync/record-query.ts";
 import { gatewayServices } from "../src/runtime.ts";
+import { offerGatewayOnboarding } from "../src/store/gateway-onboarding.ts";
 import { SettingsStore } from "../src/store/settings.ts";
 
+const local = "a".repeat(64);
 const peer = "b".repeat(64);
 
 function update(kind: string, id: string, values: Record<string, JsonValue>, revision = 1) {
@@ -27,8 +30,7 @@ function update(kind: string, id: string, values: Record<string, JsonValue>, rev
   return wireItem(row);
 }
 
-function computer(owner: string) {
-  const self = "a".repeat(64);
+function computer(owner: string, self = local, remote = peer) {
   const key = Buffer.alloc(32);
   const file = join(tempDir("canopy-config-materialization-"), "gateway.sqlite");
   {
@@ -40,7 +42,7 @@ function computer(owner: string) {
     ).run(owner, self);
     db.query(
       "INSERT INTO computer_peers(owner_user_id,node_id,name,certificate,fingerprint) VALUES(?,?,'Remote','cert','fp')",
-    ).run(owner, peer);
+    ).run(owner, remote);
     db.query("INSERT INTO config_clock(owner_user_id,revision) VALUES(?,9007199254740993)").run(owner);
   }
 
@@ -52,6 +54,61 @@ function computer(owner: string) {
 
   return { file, open };
 }
+
+test("linked installations share explicit tips choices without publishing their initial defaults", async () => {
+  const fresh = computer(crypto.randomUUID()).open();
+  const existing = computer(crypto.randomUUID(), peer, local).open();
+  const read = (sync: ConfigSync) => sync.store.run(SettingsStore.use((store) => store.user(sync.store.owner)));
+
+  const save = async (sync: ConfigSync, change: Partial<ui.GeneralSettings>) => {
+    const user = await read(sync);
+
+    await sync.store.run(
+      SettingsStore.use((store) =>
+        store.updateUser({
+          userId: sync.store.owner,
+          expectedVersion: user.version,
+          general: create(ui.GeneralSettingsSchema, { ...user.general, ...change }),
+        }),
+      ),
+    );
+  };
+
+  const share = async (from: ConfigSync, to: ConfigSync) => {
+    const rows = await from.store.run(
+      SqlClient.SqlClient.use((sql) =>
+        configRows(sql, sql`config_items WHERE owner_user_id=${from.store.owner} AND kind='settings'`),
+      ),
+    );
+
+    const update = create(computerLink.ConfigUpdateSchema, { items: rows.map((row) => wireItem(row)) });
+    await to.receive(from.self(), update, () => true);
+  };
+
+  try {
+    await fresh.store.run(offerGatewayOnboarding("1.0.0", fresh.store.owner));
+    await fresh.start();
+    await existing.start();
+    await save(fresh, { confirmDelete: false });
+    await share(fresh, existing);
+    expect((await read(existing)).general).toMatchObject({ confirmDelete: false, tipsAndExamples: false });
+    await save(existing, { confirmArchive: true });
+    await share(existing, fresh);
+    expect((await read(fresh)).general).toMatchObject({ confirmArchive: true, tipsAndExamples: true });
+
+    await save(existing, { tipsAndExamples: true });
+    await share(existing, fresh);
+    await save(fresh, { tipsAndExamples: false });
+    await share(fresh, existing);
+    expect((await read(existing)).general?.tipsAndExamples).toBe(false);
+    await save(existing, { tipsAndExamples: true });
+    await share(existing, fresh);
+    expect((await read(fresh)).general?.tipsAndExamples).toBe(true);
+  } finally {
+    await fresh.store.runtime.dispose();
+    await existing.store.runtime.dispose();
+  }
+});
 
 test("an existing SQLite computer seeds its domain records and retains received configuration after restart", async () => {
   const owner = crypto.randomUUID();

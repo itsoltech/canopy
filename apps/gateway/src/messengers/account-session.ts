@@ -1,3 +1,5 @@
+import { SlackDisplayNames } from "./slack-display-names.ts";
+import { DiscordPresence } from "./discord-presence.ts";
 import { backgroundFailure } from "../background-failure.ts";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -31,6 +33,7 @@ async function sendReply(
       sent: false,
       uncertain: !retryable && !refused,
       refused,
+      ...(refused && { refusalCode: error.code }),
       ...(retryable && { retryAfterMs: error.retryAfterMs ?? 5000 }),
     };
   }
@@ -38,22 +41,32 @@ async function sendReply(
 
 /** One leased incoming connection and its serial outgoing queue. */
 export class MessengerAccountSession {
+  readonly #names?: SlackDisplayNames;
+  readonly discordPresence?: DiscordPresence;
   readonly abort = new AbortController();
   readonly signature: string;
   readonly #task: Promise<void>;
   readonly #adapter: MessengerAdapter;
   readonly #credentials: MessengerCredentials;
   #connected = false;
+  #recover = true;
   #sending: Promise<void> | undefined;
   failed = false;
 
   constructor(
     private readonly runtime: Pick<MessengerRuntime, "owner" | "run" | "enabled" | "now">,
-    private readonly host: Pick<MessengerHost, "transport" | "log" | "readAttachment">,
+    private readonly host: Pick<MessengerHost, "transport" | "log" | "readAttachment" | "joinDiscord">,
     readonly account: MessengerAccount,
     readonly lease: AccountLease,
     credentials: MessengerCredentials,
   ) {
+    if (account.provider === "slack")
+      this.#names = new SlackDisplayNames(credentials.botToken, this.abort.signal, host.transport, (event) =>
+        runtime.run((s) => s.saveSlackNames(runtime.owner, lease, event, runtime.now())),
+      );
+
+    if (account.provider === "discord")
+      this.discordPresence = new DiscordPresence(account.externalId.slice("discord:".length));
     this.signature = credentialKey(credentials);
     this.#adapter = messengerAdapter(account.provider);
     this.#credentials = credentials;
@@ -91,7 +104,8 @@ export class MessengerAccountSession {
 
   async #connect(credentials: MessengerCredentials): Promise<void> {
     await this.status("connecting");
-    const { log, transport } = this.host;
+    const { log, transport, joinDiscord } = this.host;
+    const presence = this.discordPresence;
     const identity = await this.#adapter.validate(credentials, this.abort.signal, transport);
 
     if (identity.externalId !== this.account.externalId) throw new Error("Messenger identity changed");
@@ -101,21 +115,42 @@ export class MessengerAccountSession {
 
     await this.#adapter.run(
       {
+        ...(presence && { discordPresence: presence }),
+        ...(presence &&
+          joinDiscord && {
+            onDiscordJoin: (input) => joinDiscord(this.account.id, presence, input),
+          }),
         accountId: this.account.id,
         credentials,
         botUserId: identity.botUserId,
         ...(transport && { transport }),
         ...(log && { log: (message: string) => log(`${prefix} ${message}`) }),
-        onEvent: (event) =>
-          this.runtime.run((s) => s.ingest(this.runtime.owner, event, this.lease, this.runtime.now())),
+        onEvent: async (event) => {
+          const outcomes = await this.runtime.run((s) =>
+            s.ingest(this.runtime.owner, event, this.lease, this.runtime.now()),
+          );
+
+          if (outcomes.some((outcome) => outcome === "buffered")) this.#names?.record(event);
+
+          return outcomes;
+        },
         onStatus: (status) => this.status(status),
       },
       this.abort.signal,
     );
   }
 
-  pump(): void {
-    if (!this.#connected || this.#sending || this.abort.signal.aborted || this.failed) return;
+  pump(checkOutbox = true): void {
+    // A previous lease may have left a send in flight even when no pending reply is due.
+    // Retry that first check after connection or storage failures.
+    if (
+      (!checkOutbox && !this.#recover) ||
+      !this.#connected ||
+      this.#sending ||
+      this.abort.signal.aborted ||
+      this.failed
+    )
+      return;
     this.#sending = this.#send()
       .catch((cause: unknown) => {
         if (!this.abort.signal.aborted)
@@ -129,6 +164,7 @@ export class MessengerAccountSession {
   async #send(): Promise<void> {
     for (let count = 0; count < SENDS_PER_PUMP && !this.abort.signal.aborted; count++) {
       const [row] = await this.runtime.run((s) => s.outbound(this.runtime.owner, this.lease, this.runtime.now()));
+      this.#recover = false;
 
       if (!row) return;
       await this.#deliver(row);
@@ -182,6 +218,7 @@ export class MessengerAccountSession {
     this.abort.abort();
     await this.#task;
     await this.#sending;
+    await this.#names?.close();
     await this.runtime.run((s) => s.releaseAccount(this.runtime.owner, this.lease));
   }
 }

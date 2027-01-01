@@ -59,6 +59,21 @@ test("a SQLite GitHub cache fill rejects a losing lease and a revoked access rev
     expect(cached?.generation).toBe(1n);
 
     await first.runPromise(store.cacheClaim(account, cacheKey, winner));
+
+    const revalidate = (lease: string, generation: bigint) =>
+      first.runPromise(
+        store.cacheRevalidate(account, cacheKey, lease, generation, { etag: "etag", now: at, ttl: 60_000 }),
+      );
+
+    expect(await revalidate(loser, 1n)).toEqual([]);
+    expect(await revalidate(winner, 0n)).toEqual([]);
+    expect(await revalidate(winner, 1n)).toHaveLength(1);
+    expect((await first.runPromise(store.cacheRead(account, cacheKey)))[0]).toMatchObject({
+      generation: 2n,
+      etag: "etag",
+      serialized_payload: JSON.stringify(payload),
+    });
+    await first.runPromise(store.cacheClaim(account, cacheKey, winner));
     const refreshLease = crypto.randomUUID();
     await second.runPromise(other.refreshClaim(account, refreshLease, at));
 
@@ -79,6 +94,7 @@ test("a SQLite GitHub cache fill rejects a losing lease and a revoked access rev
     ).toHaveLength(1);
 
     expect(await first.runPromise(store.cacheFinish(account, cacheKey, winner, payload, "", at, 60000))).toEqual([]);
+    expect(await revalidate(winner, 2n)).toEqual([]);
     expect(await first.runPromise(store.cacheRead(account, cacheKey))).toEqual([]);
   } finally {
     await first.dispose();

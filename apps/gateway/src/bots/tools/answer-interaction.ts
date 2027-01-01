@@ -1,7 +1,13 @@
+import { isSshPermission } from "../../store/ssh-permission.ts";
+import { ownerDesktopPermission } from "../../store/desktop-consent.ts";
+import { checkThreadChoice } from "../thread-answer.ts";
+import { isUuid } from "../../store/uuid.ts";
+import { GatewayStore } from "../../store/store.ts";
+import { parseObject } from "@canopy/domain/json";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { decodeUserAnswers, type JsonValue, type UserAnswer, type UserQuestion } from "@canopy/domain";
-import { Match, Result } from "effect";
+import { Effect, Match, Result } from "effect";
 import { Invalid, NotFound } from "../../store/store.ts";
 import { isJsonArray, isJsonObject } from "../json.ts";
 import { canDecidePermission, requirePermissionAuthority } from "./interaction-permission.ts";
@@ -18,8 +24,16 @@ import {
   type ToolContext,
 } from "./shared.ts";
 
+function browserControl(i: ui.Interaction) {
+  return i.toolName === "ask_user" && parseObject(i.requestJson)["browser_handoff"] === true;
+}
+
+export function interactionViews(interactions: readonly ui.Interaction[]) {
+  return interactions.flatMap((i) => (browserControl(i) || isSshPermission(i) ? [] : [interactionView(i)]));
+}
+
 /** Pending interactions with their request parsed, and for questions the exact answer shape. */
-export function interactionView(i: ui.Interaction) {
+function interactionView(i: ui.Interaction) {
   const { requestJson: _, ...rest } = jsonObject(ui.InteractionSchema, i);
   let request: JsonValue | undefined = undefined;
 
@@ -94,11 +108,38 @@ function answerJson(c: ToolContext, questions: readonly UserQuestion[]): Checked
 }
 
 async function pendingInteraction(c: ToolContext) {
-  const s = await c.host.linkedAgents.snapshot(c.string("thread_id"), "bot-thread");
-  const interaction = s.interactions.find((i) => i.requestId === c.string("request_id"));
+  const thread = c.string("thread_id");
+  const request = c.string("request_id");
+  // A local card only needs its pending row, even in a thread with a long transcript.
+  const local = isUuid(thread) && isUuid(request) && c.host.redirect("thread", thread) === thread;
+
+  const interactions = local
+    ? await c.host.actions.run(
+        GatewayStore.use((store) =>
+          Effect.gen(function* () {
+            const row = yield* store.thread(thread, false, true);
+
+            if (row.owner_user_id !== c.host.userId) return yield* Effect.fail(new NotFound("thread not found"));
+
+            return yield* store.pendingInteractions(thread, [request]);
+          }),
+        ),
+      )
+    : (await c.host.linkedAgents.snapshot(thread, "bot-thread")).interactions;
+
+  const interaction = interactions.find((i) => i.requestId === request);
 
   if (!interaction || interaction.status !== "pending")
     throw new NotFound("pending interaction not found in this thread; read_thread lists the pending ones");
+
+  if (browserControl(interaction))
+    throw new Invalid("Only the owner can return browser control or dismiss this request.");
+
+  if (isSshPermission(interaction))
+    throw new Invalid("Only the owner can decide this SSH request. Wait for their decision in Canopy.");
+
+  if (ownerDesktopPermission(interaction.toolName))
+    throw new Invalid("Only the owner can decide this Desktop request. Wait for their decision in Canopy.");
 
   return interaction;
 }
@@ -106,7 +147,7 @@ async function pendingInteraction(c: ToolContext) {
 export const answerInteraction: PlatformTool = {
   ...define(
     "answer_interaction",
-    'Threads: answer a pending question or permission request from read_thread (its request_id). Questions: answers has one entry per question id — {id, kind:"choice", labels:[exact option labels]}, {id, kind:"text", text} or {id, kind:"skipped"}; or cancelled=true to dismiss. Permissions: set allow=true to allow once or allow=false to deny once, with an optional message. You can decide directly when you started the requesting turn. Session-wide permission (allow_for_session=true), dismissal and other answers require owner approval.',
+    'Threads: answer a pending question or permission request from read_thread (its request_id). Questions: answers has one entry per question id — {id, kind:"choice", labels:[exact option labels]}, {id, kind:"text", text} or {id, kind:"skipped"}; or cancelled=true to dismiss. Permissions: set allow=true to allow once or allow=false to deny once, with an optional message. You can decide directly when you started the requesting turn, except for ssh_shell and background or administrator access to Desktop. Let the owner decide those requests in Canopy. Session-wide permission (allow_for_session=true), dismissal and other answers require owner approval.',
     object(
       {
         thread_id: str,
@@ -123,6 +164,7 @@ export const answerInteraction: PlatformTool = {
     (c) =>
       c.action(async () => {
         await c.host.authorizeThreadCall(c.turn, c.call);
+        await c.host.actions.run(checkThreadChoice(c.host.userId, c.turn, c.call));
         const interaction = await pendingInteraction(c);
         await requirePermissionAuthority(c, interaction);
         const questions = questionsOf(interaction);

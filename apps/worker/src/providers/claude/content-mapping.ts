@@ -5,6 +5,8 @@ import { isAgentBusTool, isPlatformServer, VIEW_IMAGE_TOOL, type JsonValue } fro
 import { commandStatus } from "@canopy/domain/items";
 import { Match, Schema } from "effect";
 import { isString, jsonObject, jsonString } from "../json.ts";
+import { SSH_SHELL, sshShellLabel } from "../ssh-shell-tool.ts";
+import { THREAD_SHELL } from "../thread-shell-tool.ts";
 
 type Content = NonNullable<MessageInitShape<typeof ItemSchema>["content"]>;
 
@@ -36,6 +38,10 @@ export function toolContent(name: string, input: JsonValue | undefined): Content
   const platform = platformTool(name);
 
   if (platform === VIEW_IMAGE_TOOL) return { case: "image", value: { path: str("path"), source: VIEW_IMAGE_TOOL } };
+
+  if (platform === THREAD_SHELL) return { case: "commandExecution", value: { command: str("command") } };
+
+  if (platform === SSH_SHELL) return { case: "commandExecution", value: { command: sshShellLabel(input) } };
 
   if (platform && isAgentBusTool(platform)) {
     return { case: "agentBusCall", value: { toolName: platform, argumentsJson: JSON.stringify(args) } };
@@ -106,17 +112,27 @@ export function toolContent(name: string, input: JsonValue | undefined): Content
   }
 }
 
-export function completeToolResult(content: Content, output: string, failed: boolean, plan = "") {
+export function completeToolResult(
+  content: Content,
+  output: string,
+  failed: boolean,
+  { name = "", plan = "" }: { name?: string; plan?: string } = {},
+) {
   const status = failed ? ItemStatus.FAILED : ItemStatus.COMPLETED;
+
   const completed = withOutput(content, output, failed, plan);
 
-  if (completed.case !== "commandExecution" || !failed) return { status, content: completed };
+  const platform = platformTool(name);
 
-  // The SDK prefixes failed shell results with the exit code before stderr and stdout.
+  if (completed.case !== "commandExecution" || (!failed && platform !== THREAD_SHELL && platform !== SSH_SHELL))
+    return { status, content: completed };
+
+  // The SDK prefixes native failures with the exit code. Both Canopy shells also report successful exits.
   const exit = /^Exit code (-?\d+)(?:\r?\n|$)/.exec(output);
   const exitCode = exit ? Number(exit[1]) : undefined;
 
-  const interrupted = output.slice(exit ? exit[0].length : 0).startsWith("[Request interrupted by user for tool use]");
+  const interrupted =
+    failed && output.slice(exit ? exit[0].length : 0).startsWith("[Request interrupted by user for tool use]");
 
   const command: Content = {
     case: "commandExecution",

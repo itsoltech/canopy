@@ -14,7 +14,10 @@ import {
   BOT_ROOMS_CAPABILITY,
   BOT_ROOM_MEMBERS_CAPABILITY,
   BOT_ROOM_REPLIES_CAPABILITY,
+  BOT_VAULT_RESUME_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
+  CODEX_VOICE_CAPABILITY,
+  DISCORD_VOICE_CAPABILITY,
   FINISH_CHECK_CAPABILITY,
   GIT_PR_CONTEXT_CAPABILITY,
   STEER_ATTACHMENTS_CAPABILITY,
@@ -66,10 +69,10 @@ export function startInstanceFixture(
   return instanceFixture(
     async (_dir, previous?: TestGateway) => {
       if (!previous) return startTestGateway(gatewayOptions);
-      const { pg, secretsKey, workerId, workerCredential } = previous;
+      const { db, secretsKey, workerId, workerCredential } = previous;
       await previous.close(true);
 
-      return startTestGateway({ ...gatewayOptions, storage: { pg, secretsKey, workerId, workerCredential } });
+      return startTestGateway({ ...gatewayOptions, storage: { db, secretsKey, workerId, workerCredential } });
     },
     bots,
     workerOptions,
@@ -86,11 +89,15 @@ export function startSqliteInstanceFixture({
   gatewayOptions = {},
   workerOptions = {},
   bots = false,
+  shellCapability = true,
+  steerAttachments = true,
   providerAccountStatus = false,
 }: {
   gatewayOptions?: GatewayOptions;
   workerOptions?: WorkerOptions;
   bots?: boolean;
+  shellCapability?: boolean;
+  steerAttachments?: boolean;
   providerAccountStatus?: boolean;
 } = {}) {
   return instanceFixture(
@@ -106,8 +113,8 @@ export function startSqliteInstanceFixture({
     },
     bots,
     workerOptions,
-    true,
-    true,
+    shellCapability,
+    steerAttachments,
     providerAccountStatus,
   );
 }
@@ -176,6 +183,8 @@ async function instanceFixture<Gateway extends ScriptedTestGateway>(
     "thread_provider_switch_v1",
     "full_access",
     CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
+    CODEX_VOICE_CAPABILITY,
+    DISCORD_VOICE_CAPABILITY,
     AGENT_TOOL_ATTACHMENTS_CAPABILITY,
     BOT_CONVERSATION_RECOVERY_CAPABILITY,
     BOT_OPERATION_RECOVERY_CAPABILITY,
@@ -183,6 +192,7 @@ async function instanceFixture<Gateway extends ScriptedTestGateway>(
     BOT_ROOMS_CAPABILITY,
     BOT_ROOM_MEMBERS_CAPABILITY,
     BOT_ROOM_REPLIES_CAPABILITY,
+    BOT_VAULT_RESUME_CAPABILITY,
     "bot_harness_v1",
     "generate_text",
     FINISH_CHECK_CAPABILITY,
@@ -439,3 +449,5 @@ async function instanceFixture<Gateway extends ScriptedTestGateway>(
 export type InstanceFixture<Gateway extends ScriptedTestGateway = TestGateway> = Awaited<
   ReturnType<typeof instanceFixture<Gateway>>
 >;
+
+export type SqliteInstanceFixture = InstanceFixture<ScriptedTestGateway>;

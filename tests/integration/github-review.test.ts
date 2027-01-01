@@ -2,7 +2,6 @@ import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { beforeAll, afterAll, describe, expect, test } from "bun:test";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { dockerAvailable } from "@canopy/db/testing";
 import { mutationRequest } from "@canopy/domain/github-mutations";
 import { reviewRevision } from "@canopy/domain/github-review";
 import { Effect } from "effect";
@@ -14,7 +13,7 @@ import { githubBrowser } from "./support/github-pr.ts";
 import { linkedRead, readHead } from "./support/github-read.ts";
 import { reviewFixture } from "./support/github-review.ts";
 
-describe.skipIf(!dockerAvailable)("GitHub full review through gRPC", () => {
+describe("GitHub full review through gRPC", () => {
   const fixture = reviewFixture(),
     browser = githubBrowser();
 

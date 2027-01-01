@@ -1,5 +1,5 @@
 import { arrayParam } from "../sql-values.ts";
-import { rowLock, databaseNow, secondsFromNow } from "./storage-sql.ts";
+import { isSqlite, rowLock, databaseNow, secondsFromNow } from "./storage-sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -68,11 +68,13 @@ export function revokeEnrollment(owner: string, id: string) {
   });
 }
 
+export const activeDockerHost = Symbol("activeDockerHost");
+
 export type WorkerAction = "rename" | "rotate" | "revoke" | "archive";
 
 /**
  * Apply an owner action to an active worker and return its stored id (ids match case-insensitively), or undefined
- * when the worker is missing, archived or, for rotation, revoked.
+ * when the worker is missing, archived or, for rotation, revoked. Archiving a Docker host may require draining first.
  */
 export function manageWorker(
   owner: string,
@@ -107,6 +109,17 @@ export function manageWorker(
           yield* sql`UPDATE workers SET revoked_at = coalesce(revoked_at, ${databaseNow(sql)}) WHERE id = ${stored}`;
 
         if (action === "archive") {
+          // Keep the cleanup route for active containers. Emergency revocation stays unconditional.
+          if (isSqlite(sql)) {
+            const leases = yield* sql`SELECT 1 FROM worker_pool_configurations c JOIN worker_pool_leases l
+              ON c.owner_user_id=l.owner_user_id AND c.pool_id=l.pool_id
+              WHERE c.owner_user_id=${owner} AND json_extract(c.config,'$.settings.dockerHost')='worker'
+              AND json_extract(c.config,'$.settings.workerId')=${stored}
+              AND l.state NOT IN ('deleted','failed','missing') LIMIT 1`;
+
+            if (leases.length) return activeDockerHost;
+          }
+
           yield* sql`UPDATE workers SET archived_at = ${databaseNow(sql)}, revoked_at = coalesce(revoked_at, ${databaseNow(sql)}) WHERE id = ${stored}`;
           yield* sql`UPDATE project_workspaces SET archived_at = coalesce(archived_at, ${databaseNow(sql)}) WHERE worker_id = ${stored}`;
         }

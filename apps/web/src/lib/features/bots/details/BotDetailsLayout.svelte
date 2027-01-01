@@ -13,7 +13,7 @@
     open?: boolean;
     ownerId: string;
     children: Snippet;
-    panel: Snippet;
+    panel: Snippet<[boolean]>;
     class?: ClassValue;
   } = $props();
 
@@ -100,6 +100,10 @@
   export function isExpanded() {
     return desktop ? open : mobileOpen;
   }
+
+  export function hasSidebar() {
+    return desktop;
+  }
 </script>
 
 <div class={["flex min-h-0 min-w-0 flex-1", className]} data-window-side-panel={desktop && open ? "shown" : undefined}>
@@ -111,12 +115,13 @@
         class="t-panel-slide h-full w-84 scroll-stable overflow-y-auto overscroll-contain border-l border-zinc-950/6 bg-zinc-50/60 dark:border-white/8 dark:bg-zinc-950/60"
         data-open={open ? "true" : "false"}
       >
-        {@render panel()}
+        {@render panel(isExpanded())}
       </div>
     </aside>
   {/if}
 </div>
-{#if !desktop}<Dialog bind:open={mobileOpen} title="Bot details" bare class="sm:max-w-md">{@render panel()}</Dialog
+{#if !desktop}<Dialog bind:open={mobileOpen} title="Bot details" bare class="sm:max-w-md"
+    >{@render panel(isExpanded())}</Dialog
   >{/if}
 
 <style>

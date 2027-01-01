@@ -7,6 +7,7 @@ import "google/protobuf/empty.proto";
 
 package canopy.ui.v1;
 import "canopy/ui/v1/workspace_copy.proto";
+import "canopy/ui/v1/worker_pools.proto";
 import "canopy/ui/v1/thread_transfer.proto";
 
 import "google/protobuf/timestamp.proto";
@@ -36,22 +37,45 @@ import "canopy/ui/v1/composer_drafts.proto";
 import "canopy/ui/v1/memory.proto";
 import "canopy/ui/v1/memory_reflection.proto";
 import "canopy/ui/v1/project_agent_roles.proto";
+import "canopy/ui/v1/automations.proto";
 
 service GatewayService {
+  rpc Autoresearch(AutoresearchRequest) returns (AutoresearchResponse);
+  rpc PoolGit(PoolGitRequest) returns (PoolGitSettings);
+  rpc GetPoolConfiguration(PoolReference) returns (PoolConfiguration);
+  rpc SavePoolTailscale(PoolTailscaleRequest) returns (WorkerPoolsSnapshot);
+  rpc SavePoolConfiguration(PoolConfiguration) returns (WorkerPoolsSnapshot);
+  rpc CheckPoolConfiguration(PoolConfiguration) returns (PoolCheckResult);
+  rpc DeletePoolConfiguration(PoolReference) returns (WorkerPoolsSnapshot);
+  rpc TestPoolWorker(TestPoolWorkerRequest) returns (WorkerPoolLease);
+  rpc ListWorkerPools(google.protobuf.Empty) returns (WorkerPoolsSnapshot);
+  rpc SaveWorkerPoolPolicy(WorkerPoolPolicy) returns (WorkerPoolsSnapshot);
+  rpc PreviewPoolWorkspace(PreviewPoolWorkspaceRequest) returns (PoolWorkspacePreview);
+  rpc RequestPoolWorker(RequestPoolWorkerRequest) returns (WorkerPoolLease);
+  rpc ManagePoolWorker(ManagePoolWorkerRequest) returns (WorkerPoolLease);
   rpc GetProjectAgentRoles(GetProjectAgentRolesRequest) returns (GetProjectAgentRolesResponse);
   rpc SaveProjectAgentRole(SaveProjectAgentRoleRequest) returns (ProjectAgentRole);
   rpc ImportProjectAgentRole(ImportProjectAgentRoleRequest) returns (ProjectAgentRole);
   rpc DeleteProjectAgentRole(DeleteProjectAgentRoleRequest) returns (google.protobuf.Empty);
+  rpc ListAutomations(ListAutomationsRequest) returns (ListAutomationsResponse);
+  rpc SaveAutomation(SaveAutomationRequest) returns (Automation);
+  rpc DeleteAutomation(DeleteAutomationRequest) returns (google.protobuf.Empty);
+  rpc RunAutomation(RunAutomationRequest) returns (Automation);
+  rpc ListAutomationScenarios(ListAutomationScenariosRequest) returns (AutomationScenarios);
+  rpc SaveAutomationScenarios(SaveAutomationScenariosRequest) returns (AutomationScenarios);
+  rpc ListAutomationSamples(ListAutomationSamplesRequest) returns (ListAutomationSamplesResponse);
   rpc ListMemoryNotes(ListMemoryNotesRequest) returns (ListMemoryNotesResponse);
   rpc UpdateMemoryNote(UpdateMemoryNoteRequest) returns (MemoryNote);
   rpc DeleteMemoryNote(DeleteMemoryNoteRequest) returns (google.protobuf.Empty);
   rpc GetMemoryHabits(google.protobuf.Empty) returns (MemoryHabitsSnapshot);
   rpc UpdateMemoryReflection(UpdateMemoryReflectionRequest) returns (MemoryReflectionSettings);
   rpc ResolveMemoryHabit(ResolveMemoryHabitRequest) returns (google.protobuf.Empty);
+  rpc ResolveMemoryNoteSuggestion(ResolveMemoryNoteSuggestionRequest) returns (google.protobuf.Empty);
   rpc ListMessengerAccounts(ListMessengerAccountsRequest) returns (ListMessengerAccountsResponse);
   rpc SaveMessengerAccount(SaveMessengerAccountRequest) returns (SaveMessengerAccountResponse);
   rpc DeleteMessengerAccount(DeleteMessengerAccountRequest) returns (DeleteMessengerAccountResponse);
   rpc ListBotMessengerRoutes(ListBotMessengerRoutesRequest) returns (ListBotMessengerRoutesResponse);
+  rpc ManageDiscordAccess(ManageDiscordAccessRequest) returns (ManageDiscordAccessResponse);
   rpc SaveBotMessengerRoute(SaveBotMessengerRouteRequest) returns (SaveBotMessengerRouteResponse);
   rpc DeleteBotMessengerRoute(DeleteBotMessengerRouteRequest) returns (DeleteBotMessengerRouteResponse);
   rpc GetUsageStats(GetUsageStatsRequest) returns (GetUsageStatsResponse);
@@ -252,6 +276,8 @@ service GatewayService {
   rpc GetBotFinishPolicy(GetBotFinishPolicyRequest) returns (BotFinishPolicy);
   rpc UpdateBotFinishPolicy(UpdateBotFinishPolicyRequest) returns (BotFinishPolicy);
   rpc ListBotFinishFindings(ListBotFinishFindingsRequest) returns (ListBotFinishFindingsResponse);
+  rpc GetPersonalVault(GetPersonalVaultRequest) returns (PersonalVault);
+  rpc UpdatePersonalVault(UpdatePersonalVaultRequest) returns (PersonalVault);
   rpc ListBots(ListBotsRequest) returns (ListBotsResponse);
   rpc GetBot(GetBotRequest) returns (GetBotResponse);
   rpc SendBotMessage(SendBotMessageRequest) returns (SendBotMessageResponse);
@@ -267,6 +293,8 @@ service GatewayService {
   rpc DeleteBotApprovalRule(DeleteBotApprovalRuleRequest) returns (DeleteBotApprovalRuleResponse);
   rpc InterruptBot(InterruptBotRequest) returns (InterruptBotResponse);
   rpc RetryBot(RetryBotRequest) returns (RetryBotResponse);
+  rpc ListBotDelegatedThreads(ListBotDelegatedThreadsRequest) returns (ListBotDelegatedThreadsResponse);
+  rpc ListBotRoutineRuns(ListBotRoutineRunsRequest) returns (ListBotRoutineRunsResponse);
   rpc SetBotRoutineEnabled(SetBotRoutineEnabledRequest) returns (BotRoutineResponse);
   rpc DeleteBotRoutine(DeleteBotRoutineRequest) returns (DeleteBotRoutineResponse);
   rpc SetBotTriggerEnabled(SetBotTriggerEnabledRequest) returns (BotTriggerResponse);
@@ -376,6 +404,8 @@ service GatewayService {
   rpc SetGoal(SetGoalRequest) returns (SetGoalResponse);
   // Zatrzymanie zadania w tle (proces Codexa, background Bash Claude; docs/execution.md).
   rpc StopBackgroundTask(StopBackgroundTaskRequest) returns (StopBackgroundTaskResponse);
+  // Cancel an active process watchdog of a thread (stops owned command process if any).
+  rpc CancelWatchdog(CancelWatchdogRequest) returns (CancelWatchdogResponse);
 
   // Projekt na workerach (sekcja na końcu pliku): zmiana katalogu workspace'u i usunięcie projektu z workera.
   rpc UpdateWorkspace(UpdateWorkspaceRequest) returns (UpdateWorkspaceResponse);
@@ -410,7 +440,9 @@ service GatewayService {
   rpc RefreshAgentTools(RefreshAgentToolsRequest) returns (RefreshAgentToolsResponse);
   rpc RunAgentTool(RunAgentToolRequest) returns (RunAgentToolResponse);
   rpc SetAgentToolEnabled(SetAgentToolEnabledRequest) returns (WorkerOperationResponse);
+  rpc WatchCodexVoice(WatchCodexVoiceRequest) returns (stream canopy.worker.v1.CodexVoiceEvent);
   rpc WatchAgentPreview(WatchAgentPreviewRequest) returns (stream canopy.worker.v1.AgentPreviewEvent);
+  rpc ResetThreadBrowser(ResetThreadBrowserRequest) returns (ResetThreadBrowserResponse);
   rpc AckAgentPreview(AckAgentPreviewRequest) returns (WorkerOperationResponse);
   rpc SendAgentPreviewInput(SendAgentPreviewInputRequest) returns (WorkerOperationResponse);
 
@@ -445,11 +477,15 @@ service GatewayService {
   rpc GetThreadFileHighlight(ThreadFileHighlightRequest) returns (canopy.worker.v1.ThreadFileHighlight);
   rpc WatchThreadFiles(WatchThreadFilesRequest) returns (stream canopy.worker.v1.ThreadFilesUpdate);
   rpc WriteThreadFile(WriteThreadFileRequest) returns (ThreadFile);
+  // Explicit owner action on the thread's home gateway. Never triggered by a file read.
+  rpc CreativeEdit(CreativeEditRequest) returns (CreativeEditResponse);
   rpc DeleteThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
   // Otwiera plik w domyślnej aplikacji systemu na komputerze workera.
   rpc OpenThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
   // Local desktop UI only: select a file in this computer's file manager. Never routed to linked computers.
   rpc RevealThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
+  // Remote desktop UI only: select a file on the worker confirmed by this device's live control session.
+  rpc RevealDesktopThreadFile(RevealDesktopThreadFileRequest) returns (google.protobuf.Empty);
   rpc GetThreadBlob(GetThreadBlobRequest) returns (GetThreadBlobResponse);
   // A version of a thread visual, owner-scoped (docs/agent-visuals.md). Capability thread_visuals_v1.
   rpc GetVisual(GetVisualRequest) returns (GetVisualResponse);
@@ -470,6 +506,8 @@ service GatewayService {
   rpc ListIssues(ListIssuesRequest) returns (ListIssuesResponse);
   rpc GetNewThreadSuggestion(GetNewThreadSuggestionRequest) returns (GetNewThreadSuggestionResponse);
   rpc SearchThreads(SearchThreadsRequest) returns (SearchThreadsResponse);
+  // Visible conversation text within one project on this gateway.
+  rpc SearchProjectMessages(SearchProjectMessagesRequest) returns (SearchProjectMessagesResponse);
   // Stan przeczytania (sekcja na końcu pliku): użytkownik widział wątek do zdarzenia up_to_seq (ostatnia wiadomość
   // agenta była na ekranie); Thread.unseen_result gaśnie na wszystkich urządzeniach (OverviewUpdate.thread).
   rpc MarkThreadSeen(MarkThreadSeenRequest) returns (MarkThreadSeenResponse);
@@ -616,6 +654,8 @@ message ManageUpdatesRequest {
   // Required for app: the user confirmed that this gateway's computer will restart.
   bool confirm_restart = 8;
   uint32 update_step_index = 9; // retry_step or canopy_retry_step: index in the current owner-scoped run
+  // Required with confirm_restart to interrupt work for one waiting binary update.
+  string worker_update_command_id = 10;
 }
 message WorkerUpdate {
   string worker_id = 1;
@@ -633,6 +673,8 @@ message WorkerUpdate {
   string target_version = 11;
   // Percentage of the binary received, when the worker reports it.
   optional uint32 download_progress = 12;
+  // Only for a waiting update that an administrator can accelerate here.
+  string force_update_command_id = 13;
 }
 message UpdatesSnapshot {
   string gateway_version = 1;
@@ -909,8 +951,9 @@ message Thread {
   // Jak skończyła się ostatnia zakończona tura (completed | failed | interrupted); pusty przed pierwszą.
   string last_turn_status = 210;
   google.protobuf.Timestamp archived_at = 270;
-  // user | agent | merge (system) | cascade (z głównym wątkiem); pusty dla archiwizacji sprzed migracji 0026.
+  // user | agent | merge | inactivity | cascade (side thread with its parent).
   string archived_by = 271;
+  // For a main thread archived with its source, the direct source ID. The reason is inherited.
   string archived_by_thread_id = 272;
   string archived_by_thread_title = 273;
   google.protobuf.Timestamp deleted_at = 274;
@@ -969,6 +1012,19 @@ message Thread {
   ThreadTasks tasks = 1110;
   // Slug of the project role whose instructions were captured for this thread.
   string agent_role = 1111;
+  // Failed turn holding automatic dispatch until the owner sends a new message.
+  string policy_paused_turn_id = 1112;
+  // Created by a bot, agent, schedule or automation. Independent of who started the latest turn.
+  bool started_automatically = 1113;
+  // Independent start_thread only. Does not confer parent permissions.
+  string started_by_thread_id = 1114;
+  // The bot that created the thread, independent of later messages or watches.
+  string started_by_bot_id = 1115;
+  // Gateway-owned research membership. Planning conversations have no run ID.
+  string autoresearch_role = 1116;
+  string autoresearch_id = 1117;
+  // Present for independent automatic threads. Detaching skips source grouping and archive cascades.
+  optional bool detached_from_source = 1118;
   // Puste = dziedziczenie/domyślne profilu; default = jawny standard.
   string service_tier = 43;
   canopy.worker.v1.SandboxProfileBinding sandbox_profile = 44;
@@ -1022,6 +1078,8 @@ message AgentSender {
   string bot_shape = 9;
   string bot_color = 10;
   string computer_name = 11;
+  // Poziom rozumowania tury nadawcy. Pusty, gdy nie został podany.
+  string effort = 12;
 }
 
 // Dokąd dotarło wywołanie spawn_thread / send_message wątku: karta na osi czasu nadawcy śledzi turę docelową.
@@ -1076,6 +1134,9 @@ message Turn {
   optional string shell_command = 240;
   canopy.worker.v1.ShellResult shell_result = 241;
   uint32 ordinal = 2;
+  // Earliest persisted item in this turn's source thread, independent of the history
+  // page. Zero means no items at read time. Older snapshots omit the field.
+  optional uint64 first_item_seq = 1105;
   // queued | running | completed | interrupted | failed | cancelled
   string status = 3;
   // user | agent_bus | schedule | interaction | goal | provider | recovery | background_task | pr_checks
@@ -1107,6 +1168,8 @@ message Turn {
   // (ostatnia wiadomość wątku docelowego) albo polecenie harmonogramu. input_text = notatka + treść,
   // dokładnie to, co dostał model.
   string message_text = 18;
+  // Highlighted shortcuts in message_text, recorded when the message was submitted.
+  repeated PlayfulShortcut playful_shortcuts = 932;
   // Notatka platformy przed treścią (np. "[canopy] Task from the thread …"); pusta dla użytkownika.
   string platform_note = 19;
   // report: jak skończyła się tura wątku docelowego (completed | interrupted | failed | cancelled).
@@ -1172,6 +1235,8 @@ message Turn {
   // Numery od 480: tura z notatką platformy o checkach CI podlinkowanych PR (trigger pr_checks, source_kind pr_checks;
   // docs/agent-bus.md, „Checki CI”): notatki watchy, które w niej dotarły do agenta.
   repeated PullRequestChecksNote pr_checks = 480;
+  // Process watchdog wake-up notes delivered in this turn (source_kind watchdog).
+  repeated ProcessWatchdogNote watchdogs = 481;
   // Puste = dziedziczenie/domyślne profilu; default = jawny standard.
   string service_tier = 43;
 }
@@ -1249,6 +1314,8 @@ message Interaction {
   bool asynchronous = 250;
   // Absent when the asking side has no known response timeout.
   google.protobuf.Timestamp expires_at = 251;
+  // This gateway accepts file uploads in AnswerInteraction for the question.
+  bool answer_attachments = 252;
 }
 
 // ---------- Overview ----------
@@ -1256,6 +1323,8 @@ message Interaction {
 message GetOverviewRequest {
   // Linked bot discovering thread projects and workspaces.
   bool bot_thread_access = 1;
+  // Refresh the short-lived inventory when discovering bot automation targets.
+  bool bot_automation = 2;
 }
 
 message GetOverviewResponse {
@@ -1373,6 +1442,10 @@ message OverviewUpdate {
     string workspace_copy_job_removed = 833;
     // This gateway's Habits suggestions changed. Read GetMemoryHabits again.
     bool memory_habits_changed = 834;
+    // Live, owner-only summary of a terminal run. Never replay individual turn results.
+    AutoresearchFinished autoresearch_finished = 835;
+    // Invalidate a deleted run even if it never created a Canopy thread.
+    string autoresearch_deleted = 836;
   }
 }
 
@@ -1577,6 +1650,7 @@ message ListArchivedThreadsRequest {
   string page_token = 4; // nieprzezroczysty kursor; obowiązuje tylko dla tych samych filtrów
   bool count_only = 5; // zwinięta sekcja: bez przesyłania wierszy
   repeated string worker_ids = 6; // puste = wszystkie; lokalne UUID lub identyfikatory połączonych komputerów
+  bool include_autoresearch = 7;
 }
 
 message ListArchivedThreadsResponse {
@@ -1666,6 +1740,8 @@ message CreateThreadRequest {
   bool fork = 11;
   // Pierwsza wiadomość (opcjonalnie).
   string initial_message = 12;
+  // Playful mode on the composing device, for this message only.
+  bool playful_mode = 931;
   // Idempotencja ponowień z UI.
   string client_request_id = 13;
   // Domyślny wysiłek rozumowania wątku (pusty = domyślny modelu).
@@ -1677,12 +1753,15 @@ message CreateThreadRequest {
   // Numery od 190: fork od tury ("Fork from here", docs/threads.md). Zakończona tura (completed, failed albo
   // interrupted) z widocznej historii wątku fork_thread_id (jego własna albo odziedziczona), do której
   // (włącznie) nowy wątek dziedziczy historię. Bez parent_thread_id powstaje nowy wątek główny w tym samym
-  // projekcie, workspace'ie i katalogu, z dostawcą, instancją, modelem, wysiłkiem, trybem i instrukcjami
-  // wątku fork_thread_id (pola dostawcy, modelu i miejsca z żądania są pomijane). Z parent_thread_id i fork:
+  // projekcie, workspace'ie i katalogu, z profilem sesji, trybem i instrukcjami źródła.
+  // Zwykłe pola dostawcy, modelu i miejsca są pomijane. Z parent_thread_id i fork:
   // wątek boczny z historią rodzica do tej tury (tura musi należeć do rodzica).
   string fork_at_turn_id = 190;
   // Wątek, z którego użytkownik forkuje (pusty = parent_thread_id).
   string fork_thread_id = 191;
+  // Wybór z kompozytora dla głównego forka użytkownika. Model, wysiłek i szybkość
+  // dotyczą tylko wskazanego profilu. Wybór nie zmienia profilu sesji źródłowej.
+  ThreadProviderSelection fork_selection = 192;
   // Numery od 900: git worktree (docs/worktrees.md). UNSPECIFIED = bieżący checkout (jak dotąd).
   WorkspaceMode workspace_mode = 900;
   // NEW_WORKTREE: ref bazowy nowej gałęzi (pusty = gałąź domyślna).
@@ -1724,6 +1803,8 @@ message SendMessageRequest {
   uint64 draft_revision = 921;
   string thread_id = 1;
   string text = 2;
+  // Playful mode on the composing device, for this message only.
+  bool playful_mode = 931;
   string client_request_id = 3;
   // Nadpisanie modelu i wysiłku tylko dla tej tury (puste = domyślne wątku). Steer ich nie używa
   // (tura już trwa); obowiązują, gdy wiadomość trafi do kolejki.
@@ -1782,9 +1863,17 @@ message SendMessageResponse {
 
 message InterruptThreadRequest {
   string thread_id = 1;
+  string expected_turn_id = 2; // If set, stop only this active turn.
 }
 
 message InterruptThreadResponse {}
+
+// Reuse the owner's Windows input decision only inside Canopy.
+enum DesktopInputScope {
+  DESKTOP_INPUT_SCOPE_UNSPECIFIED = 0; // One request.
+  DESKTOP_INPUT_SCOPE_TURN = 1;
+  DESKTOP_INPUT_SCOPE_THREAD = 2;
+}
 
 message AnswerInteractionRequest {
   string request_id = 1;
@@ -1795,6 +1884,12 @@ message AnswerInteractionRequest {
   bool cancelled = 6;
   // Linked agent read or action across the Bots and Threads modules.
   bool bot_thread_access = 7;
+  DesktopInputScope desktop_input_scope = 8;
+  // Owner uploads in answer marker order. Only for questions with answer_attachments.
+  repeated AnswerAttachment attachments = 9;
+  // Model settings for an owner's async answer if it starts a new turn on this profile.
+  // Never switches the provider or modifies a running turn.
+  ThreadProviderSelection answer_selection = 10;
 }
 
 message AnswerInteractionResponse {
@@ -1831,6 +1926,10 @@ message WatchThreadRequest {
   bool bot_thread_access = 815;
   // Only pending interactions and their related approval details, without timeline history.
   bool requests_only = 816;
+  // Refresh running tasks on a foreground sequence watch, including cursor resumes.
+  bool include_running_tasks = 817;
+  // Ask the live home gateway for the current Mini source on a foreground sequence watch.
+  bool include_preview_activity = 818;
 }
 
 message ThreadConnector {
@@ -1853,6 +1952,7 @@ message ThreadPanel {
   repeated Schedule schedules = 2;
   bool stale = 3;
   bool unavailable = 4;
+  repeated ProcessWatchdog watchdogs = 5;
 }
 message SetThreadConnectorGrantRequest {
   string thread_id = 1;
@@ -1864,6 +1964,10 @@ message SetThreadConnectorGrantRequest {
 }
 
 message ThreadSnapshot {
+  // Client-side supplement for task views. Never a history page or a paging anchor.
+  repeated TimelineItem supplemental_tasks = 814;
+  // Active and recent process watchdogs of this thread.
+  repeated ProcessWatchdog watchdogs = 815;
   ThreadSyncCursor sync_cursor = 811;
   // Item keyset paging also covers a single very large turn and unattached items.
   string history_before_item_id = 812;
@@ -1921,6 +2025,10 @@ message ThreadAutomationActivity {
   // The device host when executing through a remote lease. worker_id identifies the thread worker.
   string executor_worker_id = 11;
   string device_lease_id = 12;
+  // The current source is between calls. No completion will follow for this admission.
+  bool settled = 13;
+  // Timeline items up to this event predate the live source check on a resumed watch.
+  uint64 resume_after_seq = 14;
 }
 
 message ThreadUpdate {
@@ -1949,6 +2057,10 @@ message ThreadUpdate {
     ThreadAutomationActivity automation_activity_finished = 817;
     // Retire this abandoned live admission. An empty id resets all live activity for the watch.
     string automation_activity_reset = 818;
+    // Status only. Never opens Preview. Ends with automation_activity_reset.
+    ThreadAutomationActivity locked_desktop_activity = 819;
+    RunningTaskPage running_tasks = 820;
+    ProcessWatchdog watchdog = 821;
   }
 }
 
@@ -1962,6 +2074,7 @@ message ThreadTasks {
 message ThreadControls {
   repeated Schedule schedules = 1;
   repeated ThreadSecret secrets = 2;
+  repeated ProcessWatchdog watchdogs = 3;
 }
 message ThreadSyncStatus {
   uint64 applied_seq = 1;
@@ -2379,11 +2492,13 @@ message CliUpdateSettings {
   optional uint32 interval_minutes = 1; // brak = 360; 0 = nigdy; 60, 360, 1440, 10080
 }
 
-// Preferencje interfejsu właściciela, wspólne dla webu i desktopu.
+// Preferencje interfejsu właściciela, wspólne dla webu, desktopu i aplikacji mobilnej.
 message GeneralSettings {
   bool confirm_unpin = 1;
   bool confirm_archive = 2;
   optional bool confirm_delete = 3; // brak = true
+  // Brak w żądaniu zachowuje wartość. Gateway obsługujący pole zawsze zwraca true albo false.
+  optional bool tips_and_examples = 4;
 }
 
 enum ProjectOrder {
@@ -2516,6 +2631,8 @@ message Steer {
   // Tura, do której ma trafić.
   string turn_id = 3;
   string text = 4;
+  // Highlighted shortcuts in text, specific to this steer.
+  repeated PlayfulShortcut playful_shortcuts = 932;
   // pending (czeka na workera) | accepted (dostawca przyjął) | delivered (weszła do tury: item user_message)
   // | queued (nie weszła; jest następną turą queued_turn_id, powód w reason) | failed
   string status = 5;
@@ -2524,6 +2641,8 @@ message Steer {
   google.protobuf.Timestamp created_at = 8;
   // Autor: użytkownik albo wątek agenta (send_message z delivery = steer).
   string source_thread_id = 9;
+  // Jak w Turn: „answer” oznacza odpowiedź na pytanie. Puste, gdy źródło nie jest określone.
+  string source_kind = 10;
   // Numery od 160: steer zrobiony z tury w kolejce (SteerQueuedTurn). Gdy nie wejdzie, ta tura wraca do kolejki
   // na swoje miejsce (queued_turn_id = from_turn_id) zamiast nowej tury na końcu.
   string from_turn_id = 160;
@@ -2540,6 +2659,8 @@ message Steer {
 
   // Numery od 480: notatka platformy o checkach CI wstrzyknięta do tury w toku (bez autora).
   repeated PullRequestChecksNote pr_checks = 480;
+  // Process watchdog wake-up notes steered into the running turn.
+  repeated ProcessWatchdogNote watchdogs = 481;
 }
 
 // Katalog modeli jednego workera (z ostatniego raportu workera).
@@ -2556,6 +2677,10 @@ message ListModelsRequest {
   string worker_id = 1;
   // Lista od nowa z workera (musi być online); bez tego ostatni zapisany raport.
   bool refresh = 2;
+  // Przy refresh jednego workera: odśwież tylko tę instancję. Oba pola podaje się razem.
+  // Odpowiedź nadal zawiera katalog wszystkich instancji workera.
+  canopy.worker.v1.Provider provider = 3;
+  string profile_id = 4;
   // Pełny katalog bez wyborów modeli instancji (ekran ustawień). Domyślnie modele ukryte w instancji mają hidden, własne dochodzą, ulubione są pierwsze.
   bool unfiltered = 100;
 }
@@ -2565,6 +2690,8 @@ message ListModelsResponse {
 }
 
 message UpdateThreadRequest {
+  // Owner only. False restores the original grouping and archive relationship.
+  optional bool detached_from_source = 1062;
   canopy.worker.v1.AdvisorConfig advisor = 45;
   string thread_id = 1;
   // Nieustawione = bez zmian; pusty = domyślny profilu / modelu.
@@ -2671,6 +2798,68 @@ message StopBackgroundTaskRequest {
 }
 
 message StopBackgroundTaskResponse {}
+
+message ProcessWatchdog {
+  string id = 1;
+  string thread_id = 2;
+  // task | command | pid
+  string target_kind = 3;
+  // background_task item_id when target_kind = task
+  string target_task_id = 4;
+  string command = 5;
+  uint32 pid = 6;
+  string label = 7;
+  string prompt = 8;
+  // exit | stdout_match | stdout_change
+  repeated string trigger_on = 9;
+  string pattern = 10;
+  // substring | regex
+  string match_mode = 11;
+  uint32 debounce_ms = 12;
+  uint32 max_triggers = 13;
+  uint32 cooldown_seconds = 14;
+  uint32 trigger_count = 15;
+  // active | ended | cancelled | failed
+  string status = 16;
+  string end_reason = 17;
+  optional int32 exit_code = 18;
+  string last_matched_line = 19;
+  string output_tail = 20;
+  google.protobuf.Timestamp created_at = 21;
+  google.protobuf.Timestamp updated_at = 22;
+  google.protobuf.Timestamp expires_at = 23;
+  google.protobuf.Timestamp last_triggered_at = 24;
+  google.protobuf.Timestamp ended_at = 25;
+}
+
+message ProcessWatchdogNote {
+  string watchdog_id = 1;
+  string label = 2;
+  // task | command | pid
+  string target_kind = 3;
+  string target_task_id = 4;
+  string command = 5;
+  uint32 pid = 6;
+  // stdout_match | stdout_change | exit | timeout | error | worker_restart | worker_shutdown | worker_update | worker_lost
+  string event = 7;
+  string reason = 8;
+  bool watching = 9;
+  optional int32 exit_code = 10;
+  string matched_line = 11;
+  string output_tail = 12;
+  uint32 trigger_count = 13;
+  uint32 max_triggers = 14;
+  string prompt = 15;
+}
+
+message CancelWatchdogRequest {
+  string thread_id = 1;
+  string watchdog_id = 2;
+}
+
+message CancelWatchdogResponse {
+  ProcessWatchdog watchdog = 1;
+}
 
 // ---------- Projekt na workerach ----------
 // Projekt żyje na workerach, na których ma workspace (katalog). Nowy wątek wybiera projekt, potem worker
@@ -3191,13 +3380,23 @@ message CheckCliUpdatesResponse {
 
 message WorkerAgentTool {
   canopy.worker.v1.AgentToolInfo tool = 1;
-  string action = 2; // install | ""
+  string action = 2; // install | update | ""
   string blocked_reason = 3;
   repeated string log = 4;
   bool enabled = 5;
   canopy.worker.v1.DeviceSharing device_sharing = 6;
   bool remote_device_supported = 7;
   string sharing_revision = 8;
+  // Present for Agent Desktop on Macs that support locked use.
+  optional bool allow_locked_use = 9;
+  // Latest npm release for a managed installation, keyed by package name.
+  CliLatest latest = 10;
+  // Present for Agent Desktop when this gateway supports per-worker physical input.
+  optional bool allow_physical_input = 11;
+  // Changes when the computer's Desktop access is toggled.
+  string desktop_grant_revision = 12;
+  // Live Browser or Device grant, present only on workers supporting isolated bot sessions.
+  string bot_grant_revision = 13;
 }
 
 message SetAgentToolEnabledRequest {
@@ -3207,6 +3406,10 @@ message SetAgentToolEnabledRequest {
   // When present, update only the sharing policy for Agent Device.
   canopy.worker.v1.DeviceSharing device_sharing = 4;
   optional string expected_revision = 5;
+  // Update only this Mac's locked-use grant. Never enable Agent Desktop implicitly.
+  optional bool allow_locked_use = 6;
+  // Update only this worker's physical input grant.
+  optional bool allow_physical_input = 7;
 }
 
 message InstallAgentToolRequest {
@@ -3229,10 +3432,28 @@ message RefreshAgentToolsResponse {
 message RunAgentToolRequest {
   string worker_id = 1;
   canopy.worker.v1.RunAgentTool operation = 2;
+  // Direct bot calls bind the operation to the worker grant observed before approval.
+  string expected_desktop_grant_revision = 3;
+  string expected_bot_grant_revision = 4;
+  // The originating gateway obtained consent covering target-local Desktop grants.
+  // Older callers retain the original background-only command set.
+  bool use_desktop_mcp = 5;
 }
 
 message RunAgentToolResponse {
   canopy.worker.v1.AgentToolOutput result = 1;
+}
+
+message WatchCodexVoiceRequest {
+  string thread_id = 1;
+  string bot_id = 2;
+  string sdp = 3;
+  string voice = 4; // Optional Codex voice. Empty keeps the default for this session.
+  // All three plus bot_id instead of a client SDP offer. The gateway owns audio.
+  string discord_route_id = 5;
+  string discord_channel_id = 6;
+  string discord_owner_id = 7;
+  string discord_account_id = 8; // Direct voice access instead of discord_route_id. Requires a verified owner.
 }
 
 message WatchAgentPreviewRequest {
@@ -3250,6 +3471,23 @@ message WatchAgentPreviewRequest {
   // Opt in to a catalog containing devices hosted on other workers of this gateway.
   bool remote_device = 7;
   string device_worker_id = 8;
+  // Pending owner question or "manual" for direct control in Browser Preview.
+  string browser_handoff_id = 9;
+  // Direct bot Desktop preview. The gateway derives the worker and window.
+  string bot_id = 10;
+  string bot_turn_id = 11;
+}
+
+// Owner-only recovery of a protected browser. A probe cannot close a session.
+message ResetThreadBrowserRequest {
+  string thread_id = 1;
+  // Empty to probe. Send the returned token once after explicit owner confirmation.
+  string token = 2;
+}
+
+message ResetThreadBrowserResponse {
+  // Empty after reset or when no reset is available.
+  string token = 1;
 }
 
 message AckAgentPreviewRequest {
@@ -3354,6 +3592,8 @@ message ReorderQueuedTurnsResponse {
 message EditQueuedTurnRequest {
   string turn_id = 1;
   string text = 2;
+  // Re-evaluate the edited message with the editing device's setting.
+  bool playful_mode = 931;
   // Turn.revision, od której klient zaczął (inna = FailedPrecondition: ktoś zmienił ją wcześniej).
   uint32 expected_revision = 3;
   // Wzmianki w nowym tekście (jak SendMessage.mentions); puste = bez wzmianek.
@@ -3712,6 +3952,8 @@ message ThreadFileRequest {
   canopy.worker.v1.FileDownloadRange download_range = 6;
   // Podgląd bez download_range: zwróć metadane rozpoznanego wideo bez jego bajtów.
   bool omit_video_content = 7;
+  // Podgląd 3D pobiera modele powyżej limitu edycji osobnym strumieniem.
+  bool omit_large_model_content = 8;
 }
 
 message WriteThreadFileRequest {
@@ -3745,6 +3987,8 @@ message ThreadFile {
   string root_identity = 19;
   bool read_only = 20;
   canopy.worker.v1.FileDownloadChunk download_chunk = 21;
+  // Rewizja do porównania z pierwszą porcją strumienia modelu 3D. Nie uprawnia do zapisu.
+  string model_revision = 22;
 }
 
 message SwitchThreadBranchRequest {
@@ -3862,4 +4106,98 @@ message ListThreadArtifactsRequest {
 // Bounded batches of published manifests, newest first across the visible history.
 message ListThreadArtifactsResponse {
   repeated canopy.worker.v1.Item items = 1;
+}
+
+message SearchProjectMessagesRequest {
+  string project_id = 1;
+  // Literal, case-insensitive phrase. 1–256 characters after trimming.
+  string query = 2;
+  bool include_archived = 3;
+  // Defaults to 20, at most 50.
+  uint32 limit = 4;
+  string page_token = 5;
+  bool include_autoresearch = 6;
+}
+
+message ProjectMessageMatch {
+  // Open this visible thread. A fork can retain a message no longer visible in its source.
+  string thread_id = 1;
+  string thread_title = 2;
+  bool archived = 3;
+  string turn_id = 4;
+  string item_id = 5;
+  string source_thread_id = 6;
+  bool agent = 7;
+  google.protobuf.Timestamp occurred_at = 8;
+  // Plain text, with the original casing of the match.
+  string before = 9;
+  string match = 10;
+  string after = 11;
+}
+
+message SearchProjectMessagesResponse {
+  repeated ProjectMessageMatch matches = 1;
+  string next_page_token = 2;
+}
+
+message AnswerAttachment {
+  string attachment_id = 1;
+  // Zero-based question in the original set, including skipped questions.
+  uint32 question_index = 2;
+  // UTF-16 position of the numbered marker within this answer's text.
+  uint32 start = 3;
+}
+
+message RevealDesktopThreadFileRequest {
+  string thread_id = 1;
+  string path = 2;
+  string item_id = 3;
+  // Supplied by the desktop controller after DesktopWorkerService.Confirm. Never sent to the renderer.
+  string session_id = 4;
+}
+
+// The first page replaces the previous watch, even when empty. Subsequent changes use sequence batches.
+message RunningTaskPage {
+  repeated TimelineItem items = 1;
+  bool reset = 2;
+  bool has_more = 3;
+}
+
+// Owner only. Run IDs double as idempotency keys for start.
+message AutoresearchRequest {
+  string action = 1;
+  string run_id = 2;
+  string config_json = 3;
+}
+
+message AutoresearchResponse {
+  // Validated run or list of summaries. Never includes cache contents.
+  string data_json = 1;
+}
+
+message AutoresearchFinished {
+  string run_id = 1;
+  string question = 2;
+  string status = 3;
+}
+
+// UTF-16 offsets [start, end) in the original message, excluding platform notes.
+message PlayfulShortcut {
+  uint32 start = 1;
+  uint32 end = 2;
+  // swarm | zerg | orchestrate | megacook | ultrathink
+  string kind = 3;
+  // Effective instruction at send time, including overrides by other shortcuts.
+  string hint = 4;
+}
+
+message CreativeEditRequest {
+  string thread_id = 1;
+  // Exact ./ path to the preview manifest. The gateway supplies the workspace.
+  string path = 2;
+  string action_json = 3;
+}
+
+message CreativeEditResponse {
+  string result_json = 1;
 }

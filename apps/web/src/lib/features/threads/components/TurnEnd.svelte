@@ -8,6 +8,7 @@
   import SignInConfirm from "#lib/features/providers/SignInConfirm.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import FailureNotice from "#lib/features/failures/FailureNotice.svelte";
+  import PolicyPause from "./PolicyPause.svelte";
   import ContinueWithProvider from "./ContinueWithProvider.svelte";
   import ThreadModelDialog from "./ThreadModelDialog.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
@@ -32,10 +33,14 @@
   let { turn, result, answer }: { turn: ui.Turn; result: TurnResult | undefined; answer: string } = $props();
   const directory = useThreadDirectory();
   const replySource = $derived(turn.status === "completed" ? directory.replySource?.(turn.id) : undefined);
+  const reply = $derived(replySource ? splitReplySuggestions(replySource.text) : undefined);
   const overview = useOverview();
   const thread = $derived(directory.thread(directory.currentId));
   const worker = $derived(thread ? overview.worker(thread.workerId) : undefined);
   const historical = $derived(directory.latestTurnId !== undefined && directory.latestTurnId !== turn.id);
+
+  // A later message can fail before dispatch while the original pause still applies.
+  const policyPaused = $derived(!turn.inherited && !turn.rewindId && thread?.policyPausedTurnId === turn.id);
 
   const instance = $derived(
     worker?.providerInstances.find(
@@ -147,7 +152,15 @@
 
   let continuing = $state<"idle" | "sending" | "sent" | "error">("idle");
 
-  const retryOptions = $derived(!historical && turn.status === "failed" ? directory.retryOptions : undefined);
+  const retryOptions = $derived.by(() => {
+    if (historical || turn.status !== "failed") return;
+    const selection = directory.composerSelection;
+
+    if (!selection) return;
+    const { model, effort, serviceTier } = selection.override;
+
+    return { model: model ?? "", effort, serviceTier, providerSwitch: selection.target };
+  });
 
   async function continueTurn() {
     if (
@@ -177,7 +190,9 @@
 </script>
 
 <div class="grid gap-1" data-shown={turnReveal.shows(turn.id) || undefined}>
-  {#if turn.status === "failed"}
+  {#if turn.status === "failed" && policyPaused}
+    <PolicyPause {turn} />
+  {:else if turn.status === "failed"}
     <FailureNotice
       message={turn.error}
       code={turn.errorCode}
@@ -268,7 +283,13 @@
       {/if}
     </div>
   {/if}
-  <TurnDetails {turn} {result} answer={replySource ? splitReplySuggestions(replySource.text).text : answer} />
+  <TurnDetails
+    {turn}
+    {result}
+    answer={reply?.text ?? answer}
+    answerId={replySource?.itemId}
+    hasReplies={Boolean(reply?.replies.length)}
+  />
   {#if replySource}<ReplySuggestions source={replySource} class="pt-1" />{/if}
 </div>
 {#if modelOpen && thread}<ThreadModelDialog bind:open={modelOpen} {thread} {worker} />{/if}

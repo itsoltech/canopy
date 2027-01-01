@@ -1,5 +1,7 @@
 # Adapter Grok
 
+Status (2026-12-16, kod źródłowy). Po [zmianie worktree lub projektu](worktrees.md#zmiana-worktree-przez-agenta) worker używa `session/new` w katalogu docelowym. Grok dostaje historię wątku z Canopy. Dostępność zależy od [wydania](release.md).
+
 Aktualizacja (2026-11-28). Po turze ACP worker zapamiętuje tożsamość, długość
 i skrót końcówki pliku historii. Przy zmianie instancji sprawdza ten zapis,
 `cwd`, id sesji, format i ochronę sekretów. Do prywatnego katalogu celu kopiuje
@@ -266,7 +268,7 @@ Native: pomiń `deviceLogin` albo użyj `DEVICE_LOGIN_LINK`. Proces workera musi
 ## Weryfikacja i granice
 
 - SDK: deterministyczny fake ACP, framing Unicode, kolejne tury/load, permission deny, cancel/reuse, crash/redakcja, timeout, nieposłuszne anulowanie i abort callbacka.
-- `tests/integration/grok-provider.test.ts`: prawdziwy gateway/PostgreSQL + WorkerHost + fake Grok, native i endpoint instance, MCP, itemy, zgody/odmowy, interrupt, steer→queue, restart/load.
+- `tests/integration/grok-provider.test.ts`: prawdziwy gateway/SQLite + WorkerHost + fake Grok, native i endpoint instance, MCP, itemy, zgody/odmowy, interrupt, steer→queue, restart/load.
 - `apps/worker/src/providers/grok/generate-text.test.ts` i `tests/integration/grok-text-generation.test.ts`: izolowana generacja, odmowy, limity, sprzątanie i pełna ścieżka tytułu/nazwy gałęzi. Test z rzeczywistym CLI przechwytuje request na lokalnym endpointcie bez inferencji i sprawdza brak schematów narzędzi.
 - Boty: `tests/integration/bots-harness.test.ts`, fake ACP przez rzeczywisty WorkerHost;
   izolację schematów i format transkryptu prawdziwego CLI bez płatnej inferencji

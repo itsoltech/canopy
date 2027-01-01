@@ -16,6 +16,8 @@ import { DraftMoveNotice } from "../drafts/DraftMoveNotice";
 import { PendingDraft } from "../drafts/PendingDraft";
 import { createFromDraft } from "../drafts/create";
 import { ReferenceSuggestions } from "../composer/ReferenceSuggestions";
+import { usePlayful } from "../playful/mode";
+import { newPrompt } from "../playful/PromptDecoration";
 import { ComposerBox } from "./ComposerBox";
 import { AttachButton, AttachmentChips } from "../attachments/Attachments";
 import { Overlay } from "../../ui/Overlay";
@@ -49,6 +51,7 @@ function SideThreadForm({ main, onClose }: { main: ui.Thread; onClose: () => voi
   const c = useColors();
   const { client } = useSession();
   const layout = useLayout();
+  const mode = usePlayful();
 
   const message = usePersistentMessage(
     create(ui.ComposerDraftTargetSchema, {
@@ -92,6 +95,7 @@ function SideThreadForm({ main, onClose }: { main: ui.Thread; onClose: () => voi
           serviceTier: settings.serviceTier,
           permissionMode: settings.permissionMode,
           initialMessage: outgoing.text,
+          playfulMode: mode.enabled,
           initialAttachmentIds: outgoing.attachmentIds,
           initialMentions: outgoing.mentions,
           initialQuotes: outgoing.quotes,
@@ -123,6 +127,7 @@ function SideThreadForm({ main, onClose }: { main: ui.Thread; onClose: () => voi
         drafts={message.persistent && <DraftActions draft={message.persistent} disabled={busy || closed} />}
         label="Describe a task"
         placeholder="Describe a task"
+        prompt={newPrompt(message, error)}
         text={message.value.text}
         onChange={message.setText}
         badges={message.badges}

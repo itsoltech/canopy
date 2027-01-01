@@ -21,13 +21,15 @@
       onreset={() => settings.setModuleEnabled(module.value, true)}
     >
       {#snippet control()}
-        <Switch
-          name={module.value}
-          label={module.label}
-          checked={enabled}
-          disabled={last || !settings.loaded}
-          onchange={(on) => settings.setModuleEnabled(module.value, on)}
-        />
+        <span class="flex" data-guide={enabled ? `module-${module.value}-on` : `module-${module.value}`}>
+          <Switch
+            name={module.value}
+            label={module.label}
+            checked={enabled}
+            disabled={last || !settings.loaded}
+            onchange={(on) => settings.setModuleEnabled(module.value, on)}
+          />
+        </span>
       {/snippet}
     </PreferenceRow>
   {/each}

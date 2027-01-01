@@ -1,3 +1,4 @@
+import { usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Keyboard,
@@ -36,10 +37,16 @@ import { ChatHeaderFrame, useChatHeaderGlass } from "../navigation/ChatHeaderFra
 import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
 import { startsWithShellCommand } from "../threads/sandbox";
 import { FailureDetails } from "./FailureDetails";
-import { NewThreadDock, type NewThreadSheetKind } from "./NewThreadDock";
+import { NewThreadDock, type NewThreadMenu } from "./NewThreadDock";
 import { ComposerKeyboardTriggers } from "../composer/ComposerQuickTriggers";
 import { NewThreadHero } from "./NewThreadHero";
 import { NewThreadSheets } from "./NewThreadSheets";
+import { DraftActionsLane, NewThreadTasks } from "./NewThreadTasks";
+import { hasDraftMessage } from "./useResumeDraft";
+import { DiscoveryDraftGate } from "./DiscoveryDraftGate";
+import { useDraftRoute, type DraftOrigin } from "./useDraftRoute";
+import { useGuide } from "../explore/actions";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 import { useNewThread } from "./useNewThread";
 
 type State = ReturnType<typeof useNewThread>;
@@ -54,13 +61,12 @@ function dismissKeyboard() {
 function useNewThreadMotion(leaving: boolean) {
   const reduced = useReducedMotion();
   const [focused, setFocused] = useState(false);
-  const initialHeight = threadComposerHeight + composerShortcutHeight + 4;
+  const initialHeight = threadComposerHeight + composerShortcutHeight;
   const [height, setHeight] = useState(initialHeight);
   const [accessoryHeight, setAccessoryHeight] = useState(0);
   const measured = useRef(initialHeight);
   const progress = useSharedValue(1);
   const writing = useSharedValue(0);
-  const room = useSharedValue(0);
   const shifting = useSharedValue(false);
 
   const settle = useCallback(() => {
@@ -73,8 +79,8 @@ function useNewThreadMotion(leaving: boolean) {
   }, [leaving, progress]);
 
   const composerMotion: ComposerMotion = useMemo(
-    () => ({ progress, writing, room, focused, onFocus: setFocused, holding: leaving }),
-    [progress, writing, room, focused, leaving],
+    () => ({ progress, writing, focused, onFocus: setFocused, holding: leaving }),
+    [progress, writing, focused, leaving],
   );
 
   async function fold() {
@@ -111,17 +117,27 @@ function useNewThreadMotion(leaving: boolean) {
 /** Empty thread frame: project capsule in the header, quick triggers above a thumb-zone composer dock. */
 export function NewThreadScreen() {
   const { session } = useSession();
-  const state = useNewThread();
+  const route = useDraftRoute();
+
+  if (!session) return <Redirect href="/pair" />;
+
+  if (route.pending) return <DiscoveryDraftGate input={route.pending} finish={route.finish} />;
+
+  return <NewThreadComposer key={route.key} origin={route.origin} />;
+}
+
+function NewThreadComposer({ origin: initial }: { origin: DraftOrigin }) {
+  const [origin] = useState(initial);
+  const state = useNewThread(origin);
   const insets = useContentStyleInsets();
   const composer = useNewThreadMotion(state.busy);
-  const [picker, setPicker] = useState<NewThreadSheetKind | null>(null);
+  const [picker, setPicker] = useState<NewThreadMenu>();
   const { project, message } = state;
 
   const locked = state.initialLoading || state.busy || Boolean(message.persistent?.pendingCreate);
   const advisorDisabled = state.busy || !message.persistent || Boolean(message.persistent.pendingCreate);
+  const empty = !hasDraftMessage(message.persistent);
   const isShell = startsWithShellCommand(message.value.text);
-
-  if (!session) return <Redirect href="/pair" />;
 
   return (
     <ChatScreenFrame
@@ -131,7 +147,7 @@ export function NewThreadScreen() {
           project={project}
           loading={state.initialLoading}
           disabled={state.initialLoading || state.workspaceDraft.branchSwitch.busy}
-          onPickProject={() => setPicker("project")}
+          onPickProject={(anchor) => setPicker({ kind: "project", anchor })}
         />
       }
     >
@@ -159,12 +175,16 @@ export function NewThreadScreen() {
                 style={{ flex: 1, minHeight: 24 }}
                 onPress={dismissKeyboard}
               />
+              {!locked && <NewThreadTasks state={state} empty={empty} />}
+              {origin.discovery && !state.blocker && !locked && (
+                <DiscoveryHint stage={2} text="Review the draft and permissions. Send the message when you’re ready." />
+              )}
               {!state.initialLoading && (
                 <NewThreadHero
                   state={state}
                   writing={composer.motion.writing}
                   hidden={composer.focused || locked}
-                  onOpenAgentOptions={() => setPicker("agent")}
+                  onOpenAgentOptions={(anchor) => setPicker({ kind: "agent", anchor })}
                   agentOptionsDisabled={state.workspaceDraft.branchSwitch.busy}
                 />
               )}
@@ -177,13 +197,7 @@ export function NewThreadScreen() {
             onAccessoryLayout={composer.measureAccessory}
             onExpand={idle}
             shortcuts={
-              <ComposerKeyboardTriggers
-                message={message}
-                roles={Boolean(state.role.scope)}
-                shell
-                idle
-                disabled={locked}
-              />
+              <ComposerKeyboardTriggers message={message} roles={Boolean(state.role.scope)} disabled={locked} />
             }
             overlay={
               <MentionSuggestions
@@ -193,22 +207,32 @@ export function NewThreadScreen() {
                 onPick={(option) => message.pickMention(option.mention)}
               />
             }
-            accessory={<NewThreadNotices state={state} />}
+            accessory={
+              <>
+                {!locked && !empty && !isShell && !message.trigger && <DraftActionsLane state={state} />}
+                <NewThreadNotices state={state} />
+              </>
+            }
           >
             <SkeletonScope loading={state.initialLoading}>
-              <NewThreadDock state={state} onPick={setPicker} onCreate={() => void state.create(composer.fold)} />
+              <NewThreadDock
+                state={state}
+                onPick={setPicker}
+                onCreate={(voice) => void state.create(composer.fold, voice)}
+              />
             </SkeletonScope>
           </FloatingComposer>
         </DropZone>
       </ChatKeyboard>
 
-      <NewThreadSheets
-        state={state}
-        picker={picker}
-        open={setPicker}
-        close={() => setPicker(null)}
-        advisorDisabled={advisorDisabled}
-      />
+      {picker && (
+        <NewThreadSheets
+          state={state}
+          picker={picker}
+          close={() => setPicker({ ...picker, kind: null })}
+          advisorDisabled={advisorDisabled}
+        />
+      )}
     </ChatScreenFrame>
   );
 }
@@ -222,11 +246,12 @@ function NewThreadHeader({
   project: ui.Project | undefined;
   loading: boolean;
   disabled: boolean;
-  onPickProject: () => void;
+  onPickProject: (anchor: PickerAnchor) => void;
 }) {
   const c = useColors();
   const type = useTypography();
   const glass = useChatHeaderGlass();
+  const anchor = usePickerAnchor();
 
   return (
     <ChatHeaderFrame backLabel="Back to threads">
@@ -238,7 +263,8 @@ function NewThreadHeader({
         accessibilityState={{ disabled, busy: loading }}
         disabled={disabled}
         hitSlop={4}
-        onPress={onPickProject}
+        ref={anchor}
+        onPress={() => onPickProject(anchor)}
         style={({ pressed }) => [headerStyles.capsule, glass, pressed && { backgroundColor: c.inset }]}
       >
         {loading ? (
@@ -260,6 +286,7 @@ function NewThreadHeader({
 function NewThreadNotices({ state }: { state: State }) {
   const { blocker, error, message } = state;
   const feedback = state.workspaceDraft.branchSwitch.feedback;
+  const guide = useGuide();
 
   return (
     <>
@@ -269,7 +296,13 @@ function NewThreadNotices({ state }: { state: State }) {
           {feedback.detail ? <FailureDetails detail={feedback.detail} /> : null}
         </View>
       )}
-      {!state.initialLoading && blocker && blocker !== message.files.blocker ? <Notice>{blocker}</Notice> : null}
+      {!state.initialLoading && blocker && blocker !== message.files.blocker ? (
+        guide.active ? (
+          <DiscoveryHint stage={2} text={blocker} />
+        ) : (
+          <Notice>{blocker}</Notice>
+        )
+      ) : null}
       {!state.sendBlocked && state.role.problem ? <Notice>{state.role.problem}</Notice> : null}
       {error ? <Notice error>{error}</Notice> : null}
       {message.persistent ? (

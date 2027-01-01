@@ -27,11 +27,17 @@ import { type PeerRow } from "./store.ts";
 import { type RouteRow } from "./routes.ts";
 
 import { computersBroadcast, computersReconnect, computersTick } from "./runtime-connection.ts";
-import { computersState, ms, peerMessage, STATE_TEXT } from "./runtime-context.ts";
+import { computersState, ms, peerMessage, STATE_TEXT, type Connection } from "./runtime-context.ts";
 import { computersEmit } from "./runtime-mirrors.ts";
 import type { LinkedComputers } from "./runtime.ts";
 import { alternativeConfigPath, configAllowed, stopConfig } from "./runtime-config.ts";
-import { USAGE_STATS } from "./capabilities.ts";
+import {
+  automationGrantFeature,
+  LINKED_BOT_AUTOMATION,
+  LINKED_DESKTOP_MCP,
+  supportsAutomationGrant,
+  USAGE_STATS,
+} from "./capabilities.ts";
 
 export async function computersStatus(hostContext: LinkedComputers, nodeId: string, status: string, updateNodeId = "") {
   await hostContext.store.status(
@@ -48,6 +54,22 @@ export function computersChannel(hostContext: LinkedComputers, nodeId: string, f
     if (c.ready && c.protocol && c.capabilities?.has(feature) && c.remote && !c.remote.closed) return c.remote;
 
   return undefined;
+}
+
+function configuredConnections(host: LinkedComputers, nodeId: string) {
+  return [...(host[computersState].active.get(nodeId) ?? [])].filter((c) => configAllowed(host, nodeId, c));
+}
+
+function automationConnection(host: LinkedComputers, configured: readonly Connection[], feature: string) {
+  if (!supportsAutomationGrant(feature, new Set(host.hello().capabilities))) return;
+
+  return configured.find(
+    (c) =>
+      c.configAccess &&
+      !c.configAccess.signal.aborted &&
+      c.capabilities?.has(REMOTE_THREADS) &&
+      supportsAutomationGrant(feature, c.capabilities),
+  );
 }
 
 export function computersRelayChannel(hostContext: LinkedComputers, nodeId: string) {
@@ -140,10 +162,11 @@ export async function computersTime(hostContext: LinkedComputers, since: Date) {
 
 export interface ComputersRemoteMethods {
   capabilities(nodeId: string): string[];
+  supportsDesktopMcp(nodeId: string): boolean;
   reachable(): string[];
   canCall(nodeId: string): boolean;
   computer(nodeId: string): Promise<ui.LinkedComputer | undefined>;
-  resolve(ref: string): Promise<PeerRow>;
+  resolve(ref: string): Promise<Pick<PeerRow, "node_id">>;
   remote(nodeId: string, method: DescMethod, request: Message, signal: AbortSignal): AsyncGenerator<Message>;
   unavailable(nodeId: string): Promise<ConnectError>;
   announce(state: string): Promise<void>;
@@ -162,6 +185,13 @@ export const computersRemoteMethods: ComputersRemoteMethods = {
       if (c.ready && c.protocol) for (const name of c.capabilities ?? []) all.add(name);
 
     return all.size ? [...all] : (this[computersState].capabilities.get(nodeId) ?? []);
+  },
+
+  /** Choose the transport before sending. Dispatch checks the live connection again. */
+  supportsDesktopMcp(this: LinkedComputers, nodeId: string) {
+    if (this.relay.entries.has(nodeId)) return false;
+
+    return Boolean(automationConnection(this, configuredConnections(this, nodeId), LINKED_DESKTOP_MCP));
   },
 
   /** Peers whose threads this computer can show and act on right now. */
@@ -187,11 +217,8 @@ export const computersRemoteMethods: ComputersRemoteMethods = {
   },
 
   /** The linked computer of a qualified id's suffix. */
-  async resolve(this: LinkedComputers, ref: string): Promise<PeerRow> {
-    const peers =
-      ref.length === NODE_REF_LENGTH
-        ? (await this.store.computers()).filter((p) => p.relay_role !== "origin" && p.node_id.startsWith(ref))
-        : [];
+  async resolve(this: LinkedComputers, ref: string) {
+    const peers = ref.length === NODE_REF_LENGTH ? await this.store.matchingHomes(ref) : [];
 
     if (peers.length !== 1) throw new ConnectError("That computer is no longer linked", Code.NotFound);
 
@@ -209,10 +236,14 @@ export const computersRemoteMethods: ComputersRemoteMethods = {
     if (this.reads.blocked(nodeId)) throw await this.unavailable(nodeId);
     const keyed = keyedCliInstall(method, request);
     const guardedCli = method.name === "InstallCli" && linkedMessage(ui.InstallCliRequestSchema, request).upgradeOnly;
+
+    const grantFeature = automationGrantFeature(request);
+
     const indirect = this.relay.entries.get(nodeId);
 
     if (indirect) {
       if (
+        grantFeature ||
         guardedCli ||
         keyed ||
         fileHighlightDraft(method, request) ||
@@ -249,20 +280,29 @@ export const computersRemoteMethods: ComputersRemoteMethods = {
 
     const registry = ACP_REGISTRY_METHODS.has(method.name);
 
-    if (method.parent.typeName === link.ConfigSyncService.typeName || registry || keyed) {
-      const configured = [...(this[computersState].active.get(nodeId) ?? [])].filter((c) =>
-        configAllowed(this, nodeId, c),
-      );
+    if (method.parent.typeName === link.ConfigSyncService.typeName || registry || keyed || grantFeature) {
+      const configured = configuredConnections(this, nodeId);
 
       if (!configured.length) throw new ConnectError("Configuration sharing is off", Code.FailedPrecondition);
 
-      const connection = keyed
-        ? configured.find((c) => supportsCliInstall(this, c, guardedCli))
-        : registry
-          ? configured.find((c) => c.capabilities?.has(ACP_THREADS_CAPABILITY))
-          : configured[0];
+      // Pin the grant check to the connection carrying this operation. An older peer would ignore the field.
+      const connection = grantFeature
+        ? automationConnection(this, configured, grantFeature)
+        : keyed
+          ? configured.find((c) => supportsCliInstall(this, c, guardedCli))
+          : registry
+            ? configured.find((c) => c.capabilities?.has(ACP_THREADS_CAPABILITY))
+            : configured[0];
 
       const grant = connection?.configAccess?.signal;
+
+      if (grantFeature && !grant)
+        throw new ConnectError(
+          grantFeature === LINKED_BOT_AUTOMATION
+            ? "Update both computers to use Browser or Device in bot chat."
+            : "Update both computers to use Agent Desktop in bot chat.",
+          Code.FailedPrecondition,
+        );
 
       if (!connection?.remote || !grant)
         throw new ConnectError(

@@ -128,6 +128,9 @@ export class BffSession {
         abort.abort();
     };
 
+    // A snapshot and the read cache each have an independent byte budget. Pull the initial
+    // projections from the cache after the snapshot, without pinning evicted private data.
+    const replay: WeakRef<BffReadProjection>[] = [];
     let unlisten: (() => void) | undefined;
 
     const pump = (async () => {
@@ -141,7 +144,8 @@ export class BffSession {
           )
             break;
 
-          if (update.change.case === "mobileSnapshot") unlisten ??= this.reads.listen(receive);
+          if (update.change.case === "mobileSnapshot")
+            unlisten ??= this.reads.listen(receive, (frame) => replay.push(new WeakRef(frame)));
         }
 
         channel.close();
@@ -156,6 +160,17 @@ export class BffSession {
       for await (const frame of channel) {
         if (this.#lifetime.signal.aborted || signal.aborted) break;
         yield frame;
+
+        if (frame.kind !== "overview" || frame.update.change.case !== "mobileSnapshot") continue;
+
+        for (const reference of replay) {
+          if (this.#lifetime.signal.aborted || signal.aborted || abort.signal.aborted) break;
+          const projection = reference.deref();
+
+          if (projection && this.reads.current(projection)) yield { kind: "read-model", projection };
+        }
+
+        replay.length = 0;
       }
     } finally {
       stop();

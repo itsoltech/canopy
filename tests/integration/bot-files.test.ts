@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore, toUiTurn } from "@canopy/gateway/store";
 import { readFile } from "node:fs/promises";
 import sharp from "sharp";
@@ -8,7 +7,7 @@ import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 import { eventually } from "./support/gateway.ts";
 import { botPdf } from "./support/bot-files.ts";
 
-describe.skipIf(!dockerAvailable)("bot files and forwarding", () => {
+describe("bot files and forwarding", () => {
   let f: HarnessBots;
   let png: Uint8Array;
   const text = new TextEncoder();
@@ -50,7 +49,8 @@ describe.skipIf(!dockerAvailable)("bot files and forwarding", () => {
     return file;
   }
 
-  for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
+  // Claude sends PDFs as native document parts; non-Claude providers receive extracted PDF text.
+  for (const provider of [Provider.CLAUDE, Provider.CODEX]) {
     test(`${Provider[provider]} receives md, pdf and png through the worker link`, async () => {
       const bot = await f.add(provider);
 
@@ -162,9 +162,9 @@ describe.skipIf(!dockerAvailable)("bot files and forwarding", () => {
     expect(
       (await f.read(bot.id)).messages.some((m) => m.kind === "event" && m.text.includes(`Sent ${file.name} to`)),
     ).toBe(true);
+    await f.waitForThreadReport(bot.id, target.id);
     await f.tool(bot.id, "list_attachments");
 
-    // The forwarded thread's completion can append a separate FIXTURE_OK reply after the listing.
     const listing = await eventually(
       async () =>
         (await f.read(bot.id)).messages.find(

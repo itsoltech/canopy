@@ -2,7 +2,6 @@ import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { pullRequestAvatar } from "../../apps/gateway/src/github/avatars.ts";
 import { avatarUrl } from "../../apps/gateway/src/github/avatar-url.ts";
 import { GitHubClient } from "../../apps/gateway/src/github/client.ts";
@@ -13,7 +12,7 @@ import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { linkedRead } from "./support/github-read.ts";
 import { pollingFixture } from "./support/github-polling.ts";
 
-describe.skipIf(!dockerAvailable)("PR panel cache and actor boundaries", () => {
+describe("PR panel cache and actor boundaries", () => {
   const fixture = pollingFixture();
   let gw: TestGateway;
   let pr: string;

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ui } from "@canopy/contracts";
   import Button from "#lib/shared/ui/Button.svelte";
-  import { cliRowKey } from "@canopy/domain/release/cli-updates";
+  import { cliInventory, cliRowKey } from "@canopy/domain/release/cli-updates";
   import CliProblem from "./CliProblem.svelte";
   import ActionNote from "./ActionNote.svelte";
   import CliToolRow from "./CliToolRow.svelte";
@@ -22,6 +22,7 @@
   }: { worker: ui.Worker; readOnly?: string; anchor?: string | undefined; updates?: UpdatesState } = $props();
 
   const cli = cliActions();
+  const inventory = $derived(cliInventory(worker));
   const capabilities = useGatewayCapabilities();
   const key = $derived(`check/${worker.id}`);
 
@@ -47,8 +48,8 @@
       onclick={() => void cli.check(worker.id)}>Check for updates</Button
     >
   {/snippet}
-  {#if worker.cliTools.length}<div class="grid gap-6">
-      {#each worker.cliTools.filter((row) => row.tool) as item (cliRowKey(worker.id, item.tool!))}
+  {#if inventory.length}<div class="grid gap-6">
+      {#each inventory.filter((row) => row.tool) as item (cliRowKey(worker.id, item.tool!))}
         <CliToolRow {worker} {item} disabled={blocked || capabilities?.supportsMethod("InstallCli") === false} />
       {/each}
     </div>

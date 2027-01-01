@@ -18,6 +18,7 @@
   import { providePageDirectory } from "#lib/features/threads/page-directory.svelte.ts";
   import { ThreadRewind, provideThreadRewind } from "#lib/features/threads/rewind-state.svelte.ts";
   import { retainTree, treeOf } from "#lib/features/threads/thread-tree.ts";
+  import { watchProjectMessage } from "#lib/features/threads/project-message-jump.svelte.ts";
   import { createItemReveal } from "#lib/features/threads/item-reveal.svelte.ts";
   import { syncWorkFolds, workHistoryReader } from "#lib/features/threads/thread-feed-effects.svelte.ts";
   import { threadFeedRows } from "#lib/features/threads/thread-feed-rows.svelte.ts";
@@ -97,7 +98,7 @@
   const composer = $derived.by(() => {
     void threadId;
 
-    return new ComposerFold(() => feedFooter);
+    return new ComposerFold(() => feedFooter, Boolean(window.canopyConversation));
   });
 
   $effect(() => {
@@ -152,7 +153,7 @@
   const workHistory = workHistoryReader(
     () => view,
     () => rows,
-    (margin) => feed?.nearbyRows(margin),
+    (margin) => (fileTab ? undefined : feed?.nearbyRows(margin)),
   );
 
   // Queued messages above the composer. The stream delivers the outcome of an admitted steer.
@@ -189,7 +190,7 @@
     workspace: workspaceState,
   });
 
-  const allBackgroundTasks = $derived(backgroundTasks(view.ownEntries));
+  const allBackgroundTasks = $derived(backgroundTasks(view.ownEntries, view.supplementalTasks));
 
   const openOutput = provideThreadOutput(workspaceState, () => allBackgroundTasks);
 
@@ -208,6 +209,12 @@
   const { revealItem, showArtifact } = createItemReveal(
     () => threadId,
     () => ({ view, folds, rewind, rows, feed, region: feedRegion, openHistory: () => (timeline.historyOpen = true) }),
+  );
+
+  const positionSearch = watchProjectMessage(
+    () => view,
+    () => workspaceState.view.select("thread"),
+    revealItem,
   );
 
   syncWorkFolds(() => ({ folds, view, reader: feed, preferences: device.values }));
@@ -257,19 +264,19 @@
         data-plugin-content-background
         {@attach intake.zone}
       >
-        <ThreadTopBar
-          {thread}
-          {project}
-          {view}
-          {workspaceState}
-          {away}
-          {worktreeRemoved}
-          {working}
-          pending={blockingQuestions}
-          onsearch={() => (actions.searchOpen = true)}
-          ontogglefiles={actions.toggleFiles}
-          ontogglepreview={actions.togglePreview}
-        />
+        {#if !window.canopyConversation || fileTab}
+          <ThreadTopBar
+            {thread}
+            {project}
+            {view}
+            {workspaceState}
+            {away}
+            {worktreeRemoved}
+            {working}
+            pending={blockingQuestions}
+            onsearch={() => (actions.searchOpen = true)}
+          />
+        {/if}
         <GatewayConnectionBanner />
         <ThreadSearch
           bind:open={actions.searchOpen}
@@ -324,7 +331,10 @@
             {showArtifact}
             onreveal={(id) => void revealItem(id)}
             ontogglehistory={() => (timeline.historyOpen = !timeline.historyOpen)}
-            onready={() => finishCreationHandoff(handoff, feed, view.ownTurns.length > 0)}
+            onready={() => {
+              positionSearch();
+              finishCreationHandoff(handoff, feed, view.ownTurns.length > 0);
+            }}
             bind:feed
             bind:atEnd={timeline.atEnd}
             bind:region={feedRegion}
@@ -333,7 +343,11 @@
           <WorkspaceContent
             state={workspaceState}
             module={renderModule}
-            unavailable={worktreeRemoved ? "This worktree was removed. Continue in a new worktree to edit files." : ""}
+            unavailable={worktreeRemoved
+              ? "This worktree was removed. Continue in a new worktree to edit files."
+              : window.canopyConversation
+                ? "Open the thread in the main window to edit files."
+                : ""}
           />
         </div>
         <FileDropOverlay {intake} />

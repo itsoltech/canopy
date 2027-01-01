@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import {
+  AgentTool,
   AgentToolResultSchema,
   InteractionResponseSchema,
   PermissionMode,
@@ -23,6 +24,9 @@ const executable = process.env["CANOPY_ANTIGRAVITY_EXECUTABLE"] || Bun.which("ag
 const Live = process.env["CANOPY_LIVE"] === "1" && Boolean(executable);
 
 const ModelRequest = Schema.Struct({
+  systemInstruction: Schema.optionalKey(
+    Schema.Struct({ parts: Schema.Array(Schema.Struct({ text: Schema.optionalKey(Schema.String) })) }),
+  ),
   tools: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
@@ -32,21 +36,44 @@ const ModelRequest = Schema.Struct({
   ),
 });
 
+type ModelCall = { name: string; args: JsonObject };
+
+/** Some agy versions declare each function, others list names by server and expose one dispatcher. */
+function mcpCall(
+  request: typeof ModelRequest.Type,
+  server: string,
+  tool: string,
+  args: JsonObject = {},
+): ModelCall | undefined {
+  const functions = request.tools?.flatMap((group) => group.functionDeclarations?.map((f) => f.name) ?? []);
+  const direct = `mcp_${server}_${tool}`;
+
+  if (functions?.includes(direct)) return { name: direct, args: { toolSummary: tool, ...args } };
+
+  if (!functions?.includes("call_mcp_tool")) return;
+  const instructions = request.systemInstruction?.parts.map((part) => part.text).join("\n");
+  const catalog = instructions?.split("<mcp_servers>")[1]?.split("</mcp_servers>")[0];
+  const names = catalog?.split(`\n# ${server}\n`)[1]?.split("\n# ")[0]?.split("\n");
+
+  if (!names?.includes(tool)) return;
+
+  return { name: "call_mcp_tool", args: { ServerName: server, ToolName: tool, Arguments: args } };
+}
+
 function fixtureModel() {
-  let next: { name: string; args: JsonObject } | undefined;
-  const available = new Set<string>();
+  let next: ((input: typeof ModelRequest.Type) => ModelCall | undefined) | undefined;
+  let first: typeof ModelRequest.Type | undefined;
 
   const upstream = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     async fetch(request) {
-      const { tools } = Schema.decodeUnknownSync(ModelRequest)(await request.json());
-      let operation: typeof next;
+      const input = Schema.decodeUnknownSync(ModelRequest)(await request.json());
+      let operation: ModelCall | undefined;
 
-      if (tools?.length) {
-        for (const tool of tools)
-          for (const declaration of tool.functionDeclarations ?? []) available.add(declaration.name);
-        operation = next;
+      if (input.tools?.length && next) {
+        first = input;
+        operation = next(input);
         next = undefined;
       }
 
@@ -72,10 +99,15 @@ function fixtureModel() {
 
   return {
     upstream,
-    available,
-    call(name: string, args: JsonObject) {
-      available.clear();
-      next = { name, args };
+    write(path: string) {
+      next = () => ({ name: "write_file", args: { Path: path, Content: "file fixture", Overwrite: true } });
+    },
+    requestTool(server: string, tool: string, args?: JsonObject) {
+      first = undefined;
+      next = (input) => mcpCall(input, server, tool, args);
+    },
+    offered(server: string, tool: string) {
+      return first && mcpCall(first, server, tool);
     },
   };
 }
@@ -92,6 +124,123 @@ function installProjectCustomizations(cwd: string, serverUrl: string) {
   writeFileSync(join(dir, "hooks.json"), JSON.stringify(hook));
   writeFileSync(join(dir, "mcp_config.json"), JSON.stringify({ mcpServers: { project: { serverUrl } } }));
 }
+
+function fixtureThreads(root: string, model: ReturnType<typeof fixtureModel>, projectHook?: string) {
+  const calls: string[] = [];
+  const browserCalls: string[] = [];
+  const permissions: InteractionRequest[] = [];
+  const events: ThreadEvent[] = [];
+
+  const threads = new AntigravityThreads({
+    dataDir: join(root, "worker"),
+    executable: executable!,
+    linkDeviceLogin: false,
+    deviceHome: join(root, "device"),
+    profile: () => ({
+      id: "native",
+      kind: "native",
+      providers: ["antigravity"],
+      runtime: {},
+      env: {
+        GEMINI_API_KEY: "synthetic-test-key",
+        GOOGLE_GEMINI_BASE_URL: model.upstream.url.origin,
+        ...(projectHook && { CANOPY_TEST_PROJECT_HOOK: projectHook }),
+      },
+    }),
+    record: async (threadId, { $typeName: _typeName, ...init }) => {
+      const event = create(ThreadEventSchema, { ...init, threadId });
+      events.push(event);
+
+      return event;
+    },
+    localMcpServers: (tools, session) => {
+      if (!tools.includes(AgentTool.BROWSER)) return [];
+
+      return [
+        {
+          name: "agent_browser",
+          command: process.execPath,
+          args: [join(import.meta.dir, "../../agent-tools-mcp/fixtures/server.ts"), join(root, "browser-events")],
+          scope: { tool: AgentTool.BROWSER, session },
+          managed: {
+            tools: ["agent_browser_snapshot", "agent_browser_fill_login"].map((name) => ({
+              name,
+              inputSchema: { type: "object" },
+            })),
+            call: async (params) => {
+              browserCalls.push(params.name);
+
+              return { content: [{ type: "text", text: "Fixture snapshot" }] };
+            },
+          },
+        },
+      ];
+    },
+    callTool: async (call) => {
+      calls.push(call.toolName);
+
+      return create(AgentToolResultSchema, { content: "[]" });
+    },
+    interact: async (request) => {
+      permissions.push(request);
+
+      return create(InteractionResponseSchema, { allow: false });
+    },
+  });
+
+  return { threads, events, calls, permissions, browserCalls };
+}
+
+function completedTools(events: ThreadEvent[], turnId: string) {
+  return events.flatMap((event) => {
+    if (event.turnId !== turnId || event.body.case !== "itemCompleted") return [];
+    const item = event.body.value.item;
+    const kind = item?.content.case;
+
+    return item && (kind === "agentBusCall" || kind === "commandExecution" || kind === "toolCall") ? [item] : [];
+  });
+}
+
+test.skipIf(!Live)(
+  "Antigravity advertises automation to the model and routes a browser call after restoring the session",
+  async () => {
+    const root = tempDir("canopy-antigravity-mcp-");
+    const cwd = join(root, "workspace");
+    mkdirSync(cwd);
+    const model = fixtureModel();
+    const { threads, calls, browserCalls, events } = fixtureThreads(root, model);
+
+    const spec = create(ThreadSpecSchema, {
+      threadId: "automation",
+      cwd,
+      enableAgentBus: true,
+      permissionMode: PermissionMode.FULL_ACCESS,
+    });
+
+    try {
+      spec.providerThreadId = await threads.create(spec);
+      spec.localMcpTools = [AgentTool.BROWSER];
+      spec.remoteDesktopTools = true;
+      spec.remoteDeviceTools = true;
+      model.requestTool("agent_browser", "agent_browser_snapshot");
+      const turnId = crypto.randomUUID();
+      await threads.startTurn(spec, turnId, create(UserInputSchema, { text: "Check the page." }));
+      expect(model.offered("agent_browser", "agent_browser_snapshot")).toBeDefined();
+      expect(model.offered("agent_browser", "agent_browser_fill_login")).toBeDefined();
+      expect(model.offered("agent_remote_desktop", "list_desktops")).toBeDefined();
+      expect(model.offered("agent_device", "devices")).toBeDefined();
+      expect(calls).toEqual(["authorize_local_automation"]);
+      expect(browserCalls).toEqual(["agent_browser_snapshot"]);
+      const completed = completedTools(events, turnId);
+      expect(completed).toHaveLength(1);
+      expect(completed[0]?.content.case).not.toBe("agentBusCall");
+    } finally {
+      await threads.close();
+      await model.upstream.stop(true);
+    }
+  },
+  60_000,
+);
 
 /** Exercise the installed CLI against local Gemini wire responses, including its real permission and persistence code. */
 test.skipIf(!Live)(
@@ -114,43 +263,7 @@ test.skipIf(!Live)(
       },
     });
 
-    const calls: string[] = [];
-    const permissions: InteractionRequest[] = [];
-    const events: ThreadEvent[] = [];
-
-    const threads = new AntigravityThreads({
-      dataDir: join(root, "worker"),
-      executable: executable!,
-      linkDeviceLogin: false,
-      deviceHome: join(root, "device"),
-      profile: () => ({
-        id: "native",
-        kind: "native",
-        providers: ["antigravity"],
-        runtime: {},
-        env: {
-          GEMINI_API_KEY: "synthetic-test-key",
-          GOOGLE_GEMINI_BASE_URL: model.upstream.url.origin,
-          CANOPY_TEST_PROJECT_HOOK: projectHook,
-        },
-      }),
-      record: async (threadId, { $typeName: _typeName, ...init }) => {
-        const event = create(ThreadEventSchema, { ...init, threadId });
-        events.push(event);
-
-        return event;
-      },
-      callTool: async (call) => {
-        calls.push(call.toolName);
-
-        return create(AgentToolResultSchema, { content: "[]" });
-      },
-      interact: async (request) => {
-        permissions.push(request);
-
-        return create(InteractionResponseSchema, { allow: false });
-      },
-    });
+    const { threads, events, calls, permissions } = fixtureThreads(root, model, projectHook);
 
     const spec = create(ThreadSpecSchema, {
       threadId: "acl",
@@ -162,8 +275,8 @@ test.skipIf(!Live)(
     const run = async (mode: PermissionMode, path?: string) => {
       permissions.length = 0;
 
-      if (path) model.call("write_file", { Path: path, Content: "file fixture", Overwrite: true });
-      else model.call("mcp_canopy_list_threads", { toolSummary: "List threads" });
+      if (path) model.write(path);
+      else model.requestTool("canopy", "list_threads", { scope: "children" });
       const turnId = crypto.randomUUID();
       await threads.startTurn(spec, turnId, create(UserInputSchema, { text: "Run the fixture edit." }), {
         model: "",
@@ -176,6 +289,8 @@ test.skipIf(!Live)(
       expect(end.body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED, providerTurnRef: spec.providerThreadId });
       expect(end.body.value.usage?.cachedInputTokens).toBeGreaterThan(0n);
       expect(end.body.value.usage?.inputTokens).toBe(end.body.value.usage!.cachedInputTokens * 4n);
+
+      return turnId;
     };
 
     try {
@@ -205,8 +320,13 @@ test.skipIf(!Live)(
       const outside = join(root, "outside");
       await run(PermissionMode.ACCEPT_EDITS, outside);
       expect(existsSync(outside)).toBe(false);
-      await run(PermissionMode.READ_ONLY);
-      expect(model.available.has("mcp_canopy_list_threads")).toBe(true);
+      const turnId = await run(PermissionMode.READ_ONLY);
+      expect(model.offered("canopy", "list_threads")).toBeDefined();
+      const completed = completedTools(events, turnId);
+      expect(completed).toHaveLength(1);
+      expect(completed[0]?.content.case).toBe("agentBusCall");
+      // The bridge reuses the ACP call ID only when the tool name and arguments match the dispatch.
+      expect(completed[0]?.itemId).toStartWith(`${turnId}:`);
     } finally {
       await threads.close();
       await model.upstream.stop(true);
@@ -217,15 +337,6 @@ test.skipIf(!Live)(
     expect(projectRequests).toBe(0);
     expect(calls).toEqual(["list_threads"]);
     expect(permissions).toHaveLength(0);
-
-    const completed = events.flatMap((event) =>
-      event.body.case === "itemCompleted" && event.body.value.item?.content.case === "agentBusCall"
-        ? [event.body.value.item]
-        : [],
-    );
-
-    expect(completed).toHaveLength(1);
-    expect(completed[0]?.itemId).toContain(":");
   },
   60_000,
 );

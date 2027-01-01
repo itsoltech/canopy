@@ -72,7 +72,7 @@ function readItems(sql: SqlClient.SqlClient, seg: Segment, ids: string[], summar
         CASE WHEN i.last_seq<=CAST(${seg.cutoff} AS BIGINT) THEN octet_length(CAST(i.content AS TEXT))
         ELSE (SELECT CASE WHEN count(*)>512 THEN 2147483647 ELSE coalesce(sum(octet_length(CAST(${isSqlite(sql) ? sql`json_remove(payload,'$.rawJson')` : sql`payload-'rawJson'`} AS TEXT))),0) END
           FROM (SELECT e.payload FROM thread_events e WHERE e.thread_id=i.thread_id
-            AND e.item_id=i.item_id AND e.seq<=CAST(${seg.cutoff} AS BIGINT) LIMIT 513) changes)
+            AND e.item_id=i.item_id AND e.seq<=CAST(${seg.cutoff} AS BIGINT) LIMIT 513) deltas)
         END AS bytes FROM thread_items i WHERE i.thread_id=${seg.id} AND i.item_id IN (${textSet(sql, ids)}) ORDER BY i.first_seq`;
 
       allowed = sizes.flatMap((r) => (summary.admitPayload(Number(r.bytes)) ? [r.item_id] : []));
@@ -221,13 +221,14 @@ function inputProjection(
   input: Statement.Fragment,
   id: Statement.Fragment,
   admitted?: string[],
+  summary?: HistorySummary,
 ) {
   if (!admitted) return input;
 
   return sql`CASE WHEN ${id} IN (${uuidSet(sql, admitted)}) THEN ${input}
     WHEN ${isSqlite(sql) ? sql`json_type(${input},'$.shellCommand') IS NOT NULL` : sql`${input} ? 'shellCommand'`} THEN ${isSqlite(sql) ? sql`'{}'` : sql`'{}'::jsonb`}
     ELSE ${isSqlite(sql) ? sql`json_object` : sql`jsonb_build_object`}('message',substr(coalesce(${input}->>'message',${input}->>'text',''),1,2048)
-      || '… [Complete message available via read_provider_history]',
+      || ${summary?.purpose === "fork" ? "…" : "… [Complete message available via read_provider_history]"},
       'humanAuthored',${isSqlite(sql) ? sql`json(coalesce(${input}->'humanAuthored','true'))` : sql`coalesce(${input}->'humanAuthored','true'::jsonb)`}) END`;
 }
 
@@ -265,13 +266,15 @@ export function historyBatch(sql: SqlClient.SqlClient, seg: Segment, keys: Histo
       const turns = yield* sql<InputRow>`SELECT u.id,CASE WHEN u.id IN (${uuidSet(
         sql,
         keys.flatMap((k) => (k.kind === "input" ? [k.turn_id] : [])),
-      )}) THEN ${inputProjection(sql, sql`u.input`, sql`u.id`, admitted)} ELSE ${isSqlite(sql) ? sql`'{}'` : sql`'{}'::jsonb`} END AS input,u.trigger,coalesce(s.source_kind,u.input->>'sourceKind') AS source_kind,
+      )}) THEN ${inputProjection(sql, sql`u.input`, sql`u.id`, admitted, summary)} ELSE ${isSqlite(sql) ? sql`'{}'` : sql`'{}'::jsonb`} END AS input,u.trigger,coalesce(s.source_kind,u.input->>'sourceKind') AS source_kind,
         s.source_thread_id IS NULL AND s.answer_bot_id IS NULL AS human_answer,u.status,(u.first_seq IS NOT NULL OR u.started_at IS NOT NULL) AS delivered,
         coalesce(CAST(s.source_thread_id AS TEXT),CAST(s.answer_bot_id AS TEXT),CAST(u.author_user_id AS TEXT)) AS author,
         coalesce(u.error,u.interrupt_reason,'') AS reason FROM turns u JOIN turn_sources s ON s.turn_id=u.id
         WHERE u.thread_id=${seg.id} AND u.id IN (${uuidSet(sql, turnIds)})`.pipe(Effect.map(jsonRows(sql, "input")));
 
       for (const u of turns) {
+        if (summary?.purpose === "fork" && (u.input.shellCommand !== undefined || u.input.shellResult)) continue;
+
         const input = historyInput(
           u.input,
           u.input.humanAuthored === false && u.trigger === "user"
@@ -296,14 +299,17 @@ export function historyBatch(sql: SqlClient.SqlClient, seg: Segment, keys: Histo
         input: TurnRow["input"];
         role: string;
         author: string | null;
-      }>`SELECT s.id,${inputProjection(sql, sql`s.input`, sql`s.id`, admitted)} AS input,
+      }>`SELECT s.id,${inputProjection(sql, sql`s.input`, sql`s.id`, admitted, summary)} AS input,
         coalesce(s.author_user_id,q.answered_by,q.answered_by_thread_id,c.source_thread_id) AS author,
         CASE WHEN s.author_user_id IS NOT NULL OR q.answered_by IS NOT NULL THEN 'user'
           WHEN s.background_note OR s.notification_call_id IS NOT NULL THEN 'platform' ELSE 'agent' END AS role
         FROM turn_steers s LEFT JOIN interaction_requests q ON q.question_call_id=s.agent_call_id LEFT JOIN agent_bus_calls c ON c.id=s.agent_call_id
         WHERE s.thread_id=${seg.id} AND s.id IN (${uuidSet(sql, steerIds)})`.pipe(Effect.map(jsonRows(sql, "input")));
 
-      for (const s of steers) put("steer:" + s.id, historyInput(s.input, s.role, "steer", s.author, paths));
+      for (const s of steers) {
+        if (summary?.purpose === "fork" && (s.input.shellCommand !== undefined || s.input.shellResult)) continue;
+        put("steer:" + s.id, historyInput(s.input, s.role, "steer", s.author, paths));
+      }
     }
 
     const goalIds = keys.flatMap((k) => (k.kind === "goal" ? [k.id] : []));

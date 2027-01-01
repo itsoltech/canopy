@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } 
 import { AppState } from "react-native";
 import { addNetworkStateListener } from "expo-network";
 import { Code, ConnectError } from "@connectrpc/connect";
+import type { SessionPersistence } from "../storage/session";
+import { gatewayOrigin } from "../api/client";
 import type { routedMobileClient } from "../api/routes";
 import { withdrawMobilePushLocally } from "../features/notifications/native-push";
 
@@ -100,6 +102,8 @@ export function useSessionRemoval(
 export function useSessionConnections(
   client: ReturnType<typeof routedMobileClient> | null,
   setActive: (active: boolean) => void,
+  persistence: SessionPersistence,
+  deviceId: string | undefined,
 ) {
   // A working private Preview route survives changes to the public internet probe.
   const [epochs, advanceNetwork] = useReducer(
@@ -161,5 +165,18 @@ export function useSessionConnections(
     advanceNetwork(true);
   }, [client]);
 
-  return useMemo(() => ({ ...epochs, reconnect }), [epochs, reconnect]);
+  const changeAddress = useCallback(
+    async (address: string | undefined, pairing: AbortSignal) => {
+      if (!client || !deviceId || pairing.aborted) return;
+      const origin = address === undefined ? undefined : gatewayOrigin(address);
+      await persistence.rememberAddress(deviceId, origin);
+
+      if (pairing.aborted) return;
+      client.setManualAddress(origin);
+      advanceNetwork(true);
+    },
+    [client, deviceId, persistence],
+  );
+
+  return useMemo(() => ({ ...epochs, reconnect, changeAddress }), [epochs, reconnect, changeAddress]);
 }

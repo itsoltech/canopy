@@ -1,5 +1,18 @@
 # Dostęp sieciowy (Network access)
 
+Status (2026-12-20, kod źródłowy). [Potwierdzona sesja Desktopu](#uwierzytelnianie-na-listenerze)
+pozwala wskazać plik w menedżerze plików na komputerze tej aplikacji.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status gałęzi rozwojowej (2026-12-12). Listener stosuje wspólne [okna odbioru HTTP/2](protocol.md#transport-http2) po 2 MiB dla sesji i strumienia. Limit 16 równoczesnych strumieni na sesję pozostaje bez zmian.
+
+Status (2026-12-12, kod źródłowy). Domyślny limit załącznika użytkownika wynosi 40 MiB. Zapisane limity właściciela pozostają w mocy.
+
+Status gałęzi rozwojowej (2026-12-11). Ogłoszenia dla telefonów oznaczają
+automatyczne adresy Tailscale. Podczas rozłączenia tunelu gateway podaje port,
+na którym telefon może ponowić próbę przez wcześniej zapisaną trasę.
+[Zapamiętywanie tras na telefonie](mobile.md#tailscale-na-telefonie)
+
 Aktualizacja (2026-12-03, kod źródłowy): interceptor każdego listenera ustawia niezmienny
 `ActorContext` żądania, a metody `localServiceOnly` sprawdza wspólna warstwa przed handlerem
 ([Uwierzytelnianie](#uwierzytelnianie-na-listenerze)).
@@ -163,7 +176,7 @@ warstwa ([actor-policy.ts](../apps/gateway/src/api/actor-policy.ts)) przed handl
 Sparowany telefon, zdalny desktop i połączony komputer dostają `PermissionDenied`.
 Dotyczy to rejestracji źródeł logów (`WatchDiagnosticsLogSource`,
 `ReplyDiagnosticsLogSource`), ogłoszenia obecności
-(`ManageComputer` z `action: "presence"`), otwierania i pokazywania plików, kanału
+(`ManageComputer` z `action: "presence"`), `OpenThreadFile`, `RevealThreadFile`, kanału
 sterowania aplikacją desktopową oraz diagnostyki i powiązania GitHub sesji
 przeglądarki bez urządzenia. Metod spoza listy dozwolonej dla łącza (`acceptLinked: false`,
 na przykład `OpenThreadFile` i `RevealThreadFile`) połączony komputer w ogóle nie wywoła:
@@ -176,8 +189,7 @@ pozostają w transporcie.
 
 Żądanie `GatewayService` na tym listenerze ma limit 42 MiB, z zapasem na pola
 protobuf wokół załącznika. Pozostałe usługi mają 32 MiB na wiadomość. Connect
-sprawdza limit przed interceptorami uwierzytelniania. Maksimum pliku w ustawieniach to 40 MiB, domyślnie
-20 MiB. Szczegóły limitów i odczytu: [ui-api.md](ui-api.md#załączniki).
+sprawdza limit przed interceptorami uwierzytelniania. Maksymalny i domyślny rozmiar pliku to 40 MiB. Szczegóły limitów i odczytu: [ui-api.md](ui-api.md#załączniki).
 
 Emisja nowego tokena dla desktopu wymaga zaproszenia z Settings → Devices.
 DesktopMigrationService zachowuje odczyt tras dla starszych klientów i kieruje
@@ -187,6 +199,13 @@ enrollmentu i niezależnego UpdateService (etap 3), które same weryfikują toke
 poświadczenie desktopu otwiera sterowanie aktualizacją aplikacji, a osobny credential
 workera potwierdza bieżącą sesję i powiązanie właściciela. To osobny strumień od
 WorkerLink i zamrożonego UpdateService; nie przekazuje binariów ani adresów feedu.
+Osobną metodą UI `RevealDesktopThreadFile` sparowana aplikacja może wskazać plik
+na własnym workerze. Gateway wymaga aktora właściciela z `clientKind=desktop`
+i identyfikatora bieżącej, otwartej sesji tego urządzenia, potwierdzonej przez
+`DesktopWorkerService.Confirm`. Przed wysłaniem polecenia porównuje workera sesji
+z workerem wątku. Zamknięcie lub zastąpienie sesji odbiera poprzedniej sesji dostęp.
+Metoda ma politykę `localOnly`, więc nie obsługuje wątków połączonych komputerów.
+
 Żądania z nagłówkiem Origin są odrzucane. Minimalna wersja TLS serwera to 1.2
 (starsze telefony); komputery same wymagają 1.3.
 
@@ -236,6 +255,8 @@ Nazwy z końcówką `.local` domyślnie należą do LAN, pozostałe nazwy do sie
 Zmiana listy jest ogłaszana od razu partnerom (ramka `routes`, [etap 6](linked-computers.md#ogłaszanie-adresów-przez-łącze)).
 Nowe QR oraz odpowiedzi `UpdateNetworkAccess` i ogłoszenia `mobile_routes` korzystają z tej samej
 przefiltrowanej listy. Telefon zapisuje niepustą listę tras bez ponownego parowania.
+Gdy Tailscale jest chwilowo rozłączony i nadal dozwolony, telefon może zachować
+także wcześniej ogłoszone automatyczne trasy Tailscale na bieżącym porcie listenera.
 Przy pustej liście zachowuje znane adresy do ponowienia połączenia, gdy gateway znów je udostępni.
 
 Lista adresów **nie jest zaufaniem**: każde połączenie i tak sprawdza przypięty certyfikat.
@@ -277,7 +298,7 @@ Pole `note` pojawia się tylko, gdy coś wymaga działania:
 
 | Zmienna | Klasa | Stan |
 |---|---|---|
-| `CANOPY_DATABASE_URL`, `CANOPY_SECRETS_KEY`, `CANOPY_UI_SERVICE_TOKEN` | a | bez zmian |
+| `CANOPY_SQLITE_PATH`, `CANOPY_SECRETS_KEY`, `CANOPY_UI_SERVICE_TOKEN` | a | bez zmian |
 | `CANOPY_HOST`, `CANOPY_PORT`, `CANOPY_TLS_CERT`, `CANOPY_TLS_KEY` | a | port procesu (BFF/worker); bez `CANOPY_HOST` gateway słucha na `127.0.0.1`, obraz ustawia `0.0.0.0` w kontenerze; desktop: loopback |
 | `CANOPY_MIGRATE`, `CANOPY_DEV_USER_EMAIL`, `CANOPY_RELEASE_BASE_URL`, `CANOPY_UPDATE_CACHE_DIR`, `CANOPY_UPDATE_CHANNEL`, `CANOPY_SUPERVISED`, `CANOPY_INSTALL_KIND` | a | bez zmian (wdrożenie/updater) |
 | `CANOPY_NETWORK_PORT` | a | nowe, opcjonalne: port opublikowany przez kontener |

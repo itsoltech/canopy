@@ -59,18 +59,44 @@ export function PreviewEditor({
   );
 }
 
+export function PrivateBrowserInput({
+  input,
+  onClose,
+}: {
+  input: (value: AgentPreviewInput) => void;
+  onClose: () => void;
+}) {
+  return (
+    <PreviewInputField
+      kind="text"
+      initialValue=""
+      enabled
+      secure
+      onCancel={onClose}
+      onSubmit={(text) => {
+        sendPreviewInputs(input, [{ kind: "text", text }]);
+        onClose();
+
+        return true;
+      }}
+    />
+  );
+}
+
 function PreviewInputField({
   kind,
   initialValue,
   enabled,
   onChange,
+  secure = false,
   onSubmit,
   onCancel,
 }: {
   kind: PreviewEditorKind;
   initialValue: string;
   enabled: boolean;
-  onChange: (value: string) => void;
+  onChange?: (value: string) => void;
+  secure?: boolean;
   onSubmit: (value: string) => boolean;
   onCancel: () => void;
 }) {
@@ -94,8 +120,12 @@ function PreviewInputField({
           placeholderTextColor={c.muted}
           autoFocus
           selectTextOnFocus={address}
-          autoCorrect={!address}
-          autoCapitalize={address ? "none" : "sentences"}
+          secureTextEntry={secure}
+          autoComplete={secure ? "off" : undefined}
+          importantForAutofill={secure ? "no" : undefined}
+          spellCheck={secure ? false : undefined}
+          autoCorrect={!address && !secure}
+          autoCapitalize={address || secure ? "none" : "sentences"}
           keyboardType={address ? "url" : "default"}
           returnKeyType={address ? "go" : "send"}
           submitBehavior="submit"
@@ -105,14 +135,14 @@ function PreviewInputField({
           onChangeText={(next) => {
             setValue(next);
             setInvalid(false);
-            onChange(next);
+            onChange?.(next);
           }}
           style={[
             styles.input,
             { flex: 1, minWidth: 0, color: c.text, borderColor: c.line, backgroundColor: c.surface },
           ]}
         />
-        <Button title={address ? "Go" : "Send"} disabled={!canSubmit} onPress={submit} />
+        <Button title={address ? "Go" : secure ? "Type" : "Send"} disabled={!canSubmit} onPress={submit} />
       </View>
       {invalid ? (
         <Text accessibilityRole="alert" style={[styles.overlayMeta, { color: c.danger, paddingHorizontal: 8 }]}>

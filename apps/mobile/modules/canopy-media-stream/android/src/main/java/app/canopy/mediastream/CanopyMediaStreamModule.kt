@@ -10,12 +10,17 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /** ExoPlayer sees only loopback bytes. All remote reads retain the app's existing pin and device authorization. */
 class CanopyMediaStreamModule : Module() {
   private val servers = ConcurrentHashMap<String, MediaListener>()
   private val writers = Executors.newFixedThreadPool(4) { task -> Thread(task, "canopy-media-write").apply { isDaemon = true } }
+  // The retriever blocks while reading. Keep the module queue and socket writers free to serve those reads.
+  // JS serializes requests. Allow one cancelled codec to finish without queuing work behind it.
+  private val posters = ThreadPoolExecutor(0, 2, 30, TimeUnit.SECONDS, SynchronousQueue())
 
   override fun definition() = ModuleDefinition {
     Name("CanopyMediaStream")
@@ -25,6 +30,16 @@ class CanopyMediaStreamModule : Module() {
       servers[server.id] = server
       server.start()
       mapOf("id" to server.id, "url" to server.url)
+    }
+    AsyncFunction("poster") { serverId: String, timeMs: Int, promise: Promise ->
+      posters.execute {
+        try {
+          val server = servers[serverId] ?: throw IllegalStateException("Video stream closed")
+          promise.resolve(videoPoster(server.url, timeMs))
+        } catch (_: Exception) {
+          promise.reject("media_poster", "Could not read the video frame", null)
+        }
+      }
     }
     AsyncFunction("write") { serverId: String, requestId: String, status: Int, headers: Map<String, String>, data: ByteArray, end: Boolean, promise: Promise ->
       writers.execute {
@@ -43,7 +58,12 @@ class CanopyMediaStreamModule : Module() {
         server.close()
       }
     }
-    OnDestroy { servers.values.forEach { it.close() }; servers.clear(); writers.shutdownNow() }
+    OnDestroy {
+      servers.values.forEach { it.close() }
+      servers.clear()
+      posters.shutdownNow()
+      writers.shutdownNow()
+    }
   }
 }
 

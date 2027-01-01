@@ -2,7 +2,7 @@ import { isSqlite } from "../store/storage-sql.ts";
 import type { AgentToolCall } from "@canopy/contracts";
 import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { isRoutableDevice, validDeviceId } from "@canopy/domain/device-inventory";
-import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
+import { REMOTE_DEVICE_CAPABILITY, REMOTE_DESKTOP_CAPABILITY } from "@canopy/domain/release/protocol";
 import { SqlClient } from "effect/sql";
 import { ownerModule } from "../store/module-access.ts";
 import { advisorReportOnlyWhere } from "../store/advisor-tool-policy.ts";
@@ -25,10 +25,14 @@ import { DeviceRefusal } from "./errors.ts";
 
 export { DeviceRefusal } from "./errors.ts";
 
-export function currentLink(core: GatewayCore, worker?: WorkerConnection): worker is WorkerConnection {
+export function currentLink(
+  core: GatewayCore,
+  worker?: WorkerConnection,
+  capability = REMOTE_DEVICE_CAPABILITY,
+): worker is WorkerConnection {
   return Boolean(
     worker?.isOpen &&
-    worker.hello.capabilities.includes(REMOTE_DEVICE_CAPABILITY) &&
+    worker.hello.capabilities.includes(capability) &&
     core.link.connections.get(worker.workerId) === worker,
   );
 }
@@ -76,20 +80,21 @@ function targetGrant(sql: SqlClient.SqlClient, target: TargetGrant, instanceId: 
       )))`;
 }
 
-async function readDeviceScope(
+async function readAutomationScope(
   core: GatewayCore,
   threadId: string,
   turnId: string,
   expected?: WorkerConnection,
   target?: TargetGrant,
   publishing = false,
+  capability = REMOTE_DEVICE_CAPABILITY,
 ): Promise<DeviceScope & { mode: string }> {
   if (!AGENT_WORKER_ID.test(threadId) || (turnId && !AGENT_WORKER_ID.test(turnId)))
     throw new DeviceRefusal("Invalid Device call scope.");
   const { options, actions } = core[coreState];
   const sourceEpoch = expected?.registrationEpoch;
 
-  if (expected && (!currentLink(core, expected) || sourceEpoch === undefined))
+  if (expected && (!currentLink(core, expected, capability) || sourceEpoch === undefined))
     throw new DeviceRefusal("The thread's Device connection changed.");
 
   const read = () =>
@@ -122,7 +127,7 @@ async function readDeviceScope(
 
   if (
     !row ||
-    !currentLink(core, source) ||
+    !currentLink(core, source, capability) ||
     source.registrationEpoch?.toString() !== row.epoch ||
     (expected && expected !== source)
   )
@@ -135,7 +140,24 @@ async function readDeviceScope(
 
 /** Source ownership and placement are checked against the database epoch, including cross-gateway replacements. */
 export function readScope(core: GatewayCore, threadId: string, turnId = "", expected?: WorkerConnection) {
-  return readDeviceScope(core, threadId, turnId, expected);
+  return readAutomationScope(core, threadId, turnId, expected);
+}
+
+export function readDesktopScope(
+  core: GatewayCore,
+  call: AgentToolCall,
+  source: WorkerConnection,
+  publishing: boolean,
+) {
+  return readAutomationScope(
+    core,
+    call.threadId,
+    call.turnId,
+    source,
+    undefined,
+    publishing,
+    REMOTE_DESKTOP_CAPABILITY,
+  );
 }
 
 function checkedMode(scope: DeviceScope, current: DeviceScope & { mode: string }) {
@@ -146,7 +168,10 @@ function checkedMode(scope: DeviceScope, current: DeviceScope & { mode: string }
 }
 
 export async function checkScope(core: GatewayCore, scope: DeviceScope, turnId = "", publishing = false) {
-  return checkedMode(scope, await readDeviceScope(core, scope.threadId, turnId, scope.source, undefined, publishing));
+  return checkedMode(
+    scope,
+    await readAutomationScope(core, scope.threadId, turnId, scope.source, undefined, publishing),
+  );
 }
 
 /** Reauthorize a pinned target for native calls, transfer frames and Preview without rebuilding the device catalog. */
@@ -178,7 +203,7 @@ export async function checkDeviceTarget(
   )
     throw new DeviceRefusal("The selected Device target or its connection is unavailable.");
 
-  const current = await readDeviceScope(core, scope.threadId, turnId, scope.source, { choice, epoch }, publishing);
+  const current = await readAutomationScope(core, scope.threadId, turnId, scope.source, { choice, epoch }, publishing);
 
   if (!live()) throw new DeviceRefusal("The selected worker's Device connection changed.");
 

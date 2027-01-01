@@ -4,7 +4,9 @@
   import type { ProjectChoice } from "@canopy/domain/projects";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
+  import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import ProjectAvatar from "#lib/shared/ui/ProjectAvatar.svelte";
+  import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import SettingsRow from "#lib/shared/ui/SettingsRow.svelte";
   import { listedProjects, localProjectId, matchesProject, projectHref, projectPlaces } from "./project-list.ts";
 
@@ -20,6 +22,7 @@
   }: { variant: "sidebar" | "page"; query?: string; current?: string | undefined } = $props();
 
   const overview = useOverview();
+  const settings = useSettings();
   const all = $derived(listedProjects(overview.projectChoices));
   const projects = $derived(query.trim() ? all.filter((project) => matchesProject(project, query)) : all);
 
@@ -111,11 +114,17 @@
       </SettingsRow>
     </PluginPoint>
   {:else}
-    <SettingsRow
-      title={all.length ? "No matching projects" : "No projects yet"}
-      description={all.length
-        ? `No project name matches “${query.trim()}”.`
-        : "A project groups threads. Its workspaces are directories on your workers."}
-    />
+    {#if all.length}
+      <SettingsRow title="No matching projects" description={`No project name matches “${query.trim()}”.`} />
+    {:else if settings.tipsEnabled}
+      <SettingsRow
+        title="No projects yet"
+        description="Choose a project directory, such as one with invoices. Bots can work without a project."
+      >
+        {#snippet control()}<ButtonLink size="sm" href="/explore?task=invoices">View example</ButtonLink>{/snippet}
+      </SettingsRow>
+    {:else}
+      <SettingsRow title="No projects yet" />
+    {/if}
   {/each}
 {/if}

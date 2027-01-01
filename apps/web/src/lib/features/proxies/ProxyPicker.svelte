@@ -13,12 +13,14 @@
     harness,
     value = $bindable(""),
     inherited = false,
+    requireKey = false,
     error,
     class: className,
   }: {
     harness: Provider;
     value?: string;
     inherited?: boolean;
+    requireKey?: boolean;
     error?: string | undefined;
     class?: ClassValue;
   } = $props();
@@ -29,16 +31,22 @@
   const loading = $derived(!read.snapshot.loaded && !read.snapshot.error);
   const failure = $derived(read.snapshot.error || undefined);
 
+  const eligible = (proxy: ui.Proxy) => supportsHarness(proxy, harness) && (!requireKey || proxy.secretSet);
+
   const options = $derived([
     ...(inherited ? [{ value: "", label: "Use the instance's proxy" }] : []),
-    ...proxies.filter((p) => supportsHarness(p, harness)).map((p) => ({ value: p.id, label: p.name })),
+    ...proxies.filter(eligible).map((p) => ({ value: p.id, label: p.name })),
   ]);
 
   const reload = () => void read.reload().catch(() => {});
 </script>
 
 <div class={["grid gap-3", className]}>
-  <Field label="Proxy" {error} description="Only compatible proxies appear here.">
+  <Field
+    label="Proxy"
+    {error}
+    description={requireKey ? "Choose a compatible proxy with an API key." : "Only compatible proxies appear here."}
+  >
     <Select
       name="proxy"
       bind:value
@@ -62,6 +70,6 @@
   bind:open={adding}
   onsaved={(proxy) => {
     replaceProxy(read, proxy);
-    if (supportsHarness(proxy, harness)) value = proxy.id;
+    if (eligible(proxy)) value = proxy.id;
   }}
 />

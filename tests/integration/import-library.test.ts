@@ -3,7 +3,6 @@ import { appendFileSync, readFileSync, unlinkSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { AgentEnvironmentDesiredSchema, PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { treeFingerprint } from "../../apps/worker/src/import/fixtures/install.ts";
 import { READABLE_URL_PROSE, URL_BOUNDARIES } from "../../apps/worker/src/import/fixtures/url-boundaries.ts";
@@ -16,7 +15,7 @@ import type { LibraryRow } from "../../apps/gateway/src/imports/library-store.ts
  * CLI import, stack B stage 6 (docs/import.md, "Ustawienia i biblioteka"): defaults of new threads and instruction
  * documents from the CLI homes, with Undo that restores only what nobody changed since.
  */
-describe.skipIf(!dockerAvailable)("CLI import: settings and instructions", () => {
+describe("CLI import: settings and instructions", () => {
   const dir = tempDir("canopy-import-library-");
   const SECRET = "library-secret-CANARY-0042";
   let f: Awaited<ReturnType<typeof importFixture>>;
@@ -127,11 +126,11 @@ describe.skipIf(!dockerAvailable)("CLI import: settings and instructions", () =>
         expect(toJsonString(ui.AgentEnvironmentSnapshotSchema, snapshot).includes("CANARY")).toBe(false);
 
         if (!readable) expect(toJsonString(ui.AgentEnvironmentSnapshotSchema, snapshot)).not.toContain(text);
-        const rows = await f.sql((sql) => sql<{ document: string }>`SELECT document::text FROM instruction_documents`);
+        const rows = await f.sql((sql) => sql<{ document: string }>`SELECT document FROM instruction_documents`);
         expect(rows.every((row) => !row.document.includes("CANARY"))).toBe(true);
 
         const plans = await f.sql(
-          (sql) => sql<{ value: string }>`SELECT value::text FROM import_library_items WHERE run_id = ${done.id}::uuid`,
+          (sql) => sql<{ value: string }>`SELECT value FROM import_library_items WHERE run_id = ${done.id}`,
         );
 
         expect(plans.length).toBe(1);
@@ -314,9 +313,7 @@ describe.skipIf(!dockerAvailable)("CLI import: settings and instructions", () =>
     const model = async () =>
       (await f.gw.api.getSettings({})).user?.threadDefaults?.models.find((m) => m.provider === Provider.CLAUDE)?.model;
 
-    const [row] = await f.sql(
-      (sql) => sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id = ${run.id}::uuid`,
-    );
+    const [row] = await f.sql((sql) => sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id = ${run.id}`);
 
     // A restore whose receipt has no item to land on is rolled back: nothing changes without its record.
     expect(

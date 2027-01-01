@@ -20,7 +20,7 @@ export class FrameDemand {
           resolve();
         };
 
-        const timer = Number.isFinite(ms) ? setTimeout(wake, ms) : undefined;
+        const timer = Number.isFinite(ms) ? setTimeout(wake, Math.ceil(ms)) : undefined;
         this.#wake = wake;
         signal.addEventListener("abort", wake, { once: true });
       });

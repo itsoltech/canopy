@@ -13,22 +13,22 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { journalHello, openGatewayLink, type GatewayLink } from "@canopy/worker/gateway-link";
 import { Journal } from "@canopy/worker/journal";
 import { serveLink, WorkerHost } from "@canopy/worker/runtime";
 import { ManagedRuntime } from "effect";
-import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("worker without directory roots", () => {
+describe("worker without directory roots", () => {
   const dir = tempDir("canopy-any-directory-");
   const dataDir = join(dir, "worker-data");
   const projectDir = join(dir, "Anywhere", "Project");
   const codexHome = join(dir, "device-codex");
   const executable = join(dir, "codex");
-  let gw: TestGateway;
+  let gw: ScriptedTestGateway;
   let runtime: ManagedRuntime.ManagedRuntime<Journal, unknown>;
   let host: WorkerHost;
   let link: GatewayLink;
@@ -42,7 +42,7 @@ describe.skipIf(!dockerAvailable)("worker without directory roots", () => {
     writeFileSync(join(codexHome, "auth.json"), JSON.stringify({ tokens: { access_token: "fixture" } }));
     copyFileSync(new URL("./fixtures/directory-codex.ts", import.meta.url), executable);
     chmodSync(executable, 0o755);
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     const worker = await gw.addWorker("real-directory-worker");
     workerId = worker.workerId;
     await gw.runtime.runPromise(

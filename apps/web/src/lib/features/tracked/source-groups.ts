@@ -202,7 +202,8 @@ class Drafts {
   }
 
   add(source: GroupSource, status: SourceStatus, cause: SourceDiagnostic): void {
-    const copy = reasonCopy(cause.reason) ?? (status.state === "ready" ? undefined : stateCopy(status.state));
+    const state = status.refreshing && !cause.reason ? "refreshing" : status.state;
+    const copy = reasonCopy(cause.reason) ?? (state === "ready" ? undefined : stateCopy(state));
 
     if (!copy) return;
 

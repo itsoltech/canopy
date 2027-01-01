@@ -5,6 +5,7 @@ import type { Workspace, WorkspaceEntry } from "@canopy/domain/workspace";
 import { tabName, tabPath, tabDirty } from "@canopy/domain/workspace-modules";
 import { Icon } from "../../ui/Icon";
 import { MinimumTouchTarget } from "../../ui/density";
+import { PickerAnchorContext, usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { Skeleton } from "../../ui/Skeleton";
 import { font, useColors, useTypography } from "../../ui/theme";
 import { WorkspaceTabActions } from "./WorkspaceTabActions";
@@ -26,6 +27,7 @@ export function WorkspaceTabs({
   mark: TabMark;
 }) {
   useSyncExternalStore(view.store.subscribe, view.store.getVersion);
+  const anchor = usePickerAnchor();
   const [open, setOpen] = useState(false);
   const [actions, setActions] = useState<WorkspaceEntry>();
   const [observedError, setObservedError] = useState(view.error);
@@ -48,12 +50,13 @@ export function WorkspaceTabs({
           <TabButton name={title} label={title} active={false} mark={mark} onPress={() => view.select("thread")} />
         )}
         <TabButton
+          ref={anchor}
           name={name}
           label={`Switch tab, ${name}${current ? `, ${tabPath(current)}` : ""}, ${count} ${count === 1 ? "tab" : "tabs"}${dirty ? ", Unsaved changes" : ""}${current?.preview ? ", Preview" : ""}`}
           active
           switcher
           mark={showThreadTab ? undefined : mark}
-          expanded={open}
+          expanded={open || !!actions}
           dirty={dirty}
           preview={current?.preview}
           loading={loading}
@@ -61,19 +64,22 @@ export function WorkspaceTabs({
           onLongPress={current ? () => setActions(current) : undefined}
         />
       </View>
-      <WorkspaceTabPicker
-        view={view}
-        title={title}
-        visible={open}
-        onClose={() => setOpen(false)}
-        onTabActions={setActions}
-      />
-      <WorkspaceTabActions view={view} tab={actions} onClose={() => setActions(undefined)} />
+      <PickerAnchorContext value={anchor}>
+        <WorkspaceTabPicker
+          view={view}
+          title={title}
+          visible={open}
+          onClose={() => setOpen(false)}
+          onTabActions={setActions}
+        />
+        <WorkspaceTabActions view={view} tab={actions} onClose={() => setActions(undefined)} />
+      </PickerAnchorContext>
     </MinimumTouchTarget.Provider>
   );
 }
 
 function TabButton({
+  ref,
   name,
   label,
   active,
@@ -86,6 +92,7 @@ function TabButton({
   onPress,
   onLongPress,
 }: {
+  ref?: PickerAnchor;
   name: string;
   label: string;
   active: boolean;
@@ -104,6 +111,7 @@ function TabButton({
 
   return (
     <Pressable
+      ref={ref}
       accessibilityRole={switcher ? "button" : "tab"}
       accessibilityLabel={mark?.label ? `${label}, ${mark.label}` : label}
       accessibilityState={{ expanded: switcher ? expanded : undefined, selected: active, disabled: loading }}

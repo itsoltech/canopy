@@ -1,10 +1,11 @@
 <script lang="ts">
   import { github } from "@canopy/contracts";
-  import { create, fromJsonString } from "@bufbuild/protobuf";
+  import { create } from "@bufbuild/protobuf";
   import { tick, untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import { SharedRead, queries } from "#lib/shared/queries.svelte.ts";
   import { HttpError } from "#lib/shared/http.ts";
+  import { decode } from "#lib/shared/wire.ts";
   import { readStatus } from "./presentation.ts";
   import { formatDateTime } from "#lib/shared/format.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
@@ -23,7 +24,7 @@
   import { GITHUB_HOME, splitId } from "@canopy/domain/computers";
   import ReadSkeleton from "./ReadSkeleton.svelte";
   import { providePrCitationTarget } from "./citation-target.ts";
-  import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
+  import { QUOTE_LIMIT_MESSAGE, useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import CiteLayer from "#lib/features/quotes/CiteLayer.svelte";
   import { toast } from "#lib/shared/ui/toast.svelte.ts";
   import { panelView } from "./panel-view.svelte.ts";
@@ -96,9 +97,9 @@
         },
       });
 
-      if (!added) toast("A message can carry up to 20 quotes", { tone: "error" });
+      if (!added && drafts.accepts(targetThread)) toast(QUOTE_LIMIT_MESSAGE, { tone: "error" });
     },
-    () => Boolean(threadId),
+    () => Boolean(threadId && drafts.accepts(threadId)),
   );
 
   $effect(() => {
@@ -117,9 +118,11 @@
     let revision = target.revision;
 
     return liveSource(`/api/github/events?id=${encodeURIComponent(requestId)}`, {
+      // The BFF sends ready before the PR watch yields. Keep backing off if it fails right away.
+      stableMs: 10_000,
       url: () => `/api/github/events?id=${encodeURIComponent(requestId)}&revision=${revision}`,
       onmessage: (text) => {
-        const update = fromJsonString(github.PullRequestUpdateSchema, text);
+        const update = decode(github.PullRequestUpdateSchema, JSON.parse(text));
         const changed = !!revision && revision !== update.revision;
         const first = !revision;
         revision = update.revision;
@@ -257,7 +260,7 @@
     {#if data}<PullRequestHeader
         {compact}
         snapshot={data}
-        busy={busy || read.snapshot.loading}
+        {busy}
         onrefresh={() => void refresh()}
         onunlink={threadId ? () => void unlink() : undefined}
         {onclose}

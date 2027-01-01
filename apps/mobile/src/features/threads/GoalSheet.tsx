@@ -1,6 +1,6 @@
 import { supportsNativeGoals } from "@canopy/domain/harnesses";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { ConnectError } from "@connectrpc/connect";
 import { Provider, type ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
@@ -8,8 +8,7 @@ import { Button, Field } from "../../ui/components";
 import { Overlay } from "../../ui/Overlay";
 import { SheetDragArea } from "../../ui/SheetDragArea";
 import { styles, useColors } from "../../ui/theme";
-import { useTone } from "../../ui/tone";
-import { goalLook, isFinishedGoal } from "@canopy/domain/goals";
+import { isFinishedGoal } from "@canopy/domain/goals";
 
 /** The gateway's limit on an objective. */
 const OBJECTIVE_LIMIT = 4000;
@@ -19,111 +18,59 @@ export { isFinishedGoal };
 /** Goals belong to the Claude and Codex harnesses (docs/goals.md). */
 export const takesGoals = (thread: ui.Thread) => thread.runtime !== "gateway" && supportsNativeGoals(thread.provider);
 
-const failure = (cause: unknown) => ConnectError.from(cause).rawMessage;
-
-/**
- * The thread's goal, as the web's goal bar and dialog offer it: the open goal with pause, resume and clear, and a
- * form that sets a goal or replaces the open one (Codex also takes a token budget).
- */
+/** The thread menu can set a goal even when there is no tray row to anchor to. */
 export function GoalSheet({
   thread,
   goal,
   visible,
+  disabled,
   onClose,
 }: {
   thread: ui.Thread | undefined;
   goal: ui.Goal | undefined;
   visible: boolean;
+  disabled: boolean;
   onClose: () => void;
 }) {
-  const open = goal && !isFinishedGoal(goal.status) ? goal : undefined;
+  const replacing = goal && !isFinishedGoal(goal.status) ? goal : undefined;
+  const c = useColors();
+
+  const how =
+    thread?.provider === Provider.CLAUDE
+      ? "Claude checks the goal after each turn and keeps working until it is met. Pausing interrupts the running turn."
+      : "Codex keeps starting turns on its own until the goal is met, blocked or out of budget.";
 
   return (
     <Overlay visible={visible} onClose={onClose} label="Goal">
-      {thread && visible ? <GoalBody thread={thread} open={open} onClose={onClose} /> : null}
+      {thread && visible ? (
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 8 }}>
+          <SheetDragArea>
+            <Text accessibilityRole="header" style={[styles.heading, { color: c.text }]}>
+              {replacing ? "Replace the goal" : "Set a goal"}
+            </Text>
+          </SheetDragArea>
+          <Text style={[styles.meta, { color: c.muted }]}>{how}</Text>
+          {replacing ? (
+            <Text numberOfLines={3} style={[styles.meta, { color: c.muted }]}>
+              This replaces the current goal: {replacing.objective}
+            </Text>
+          ) : null}
+          <GoalForm thread={thread} replacing={Boolean(replacing)} disabled={disabled} onDone={onClose} />
+        </ScrollView>
+      ) : null}
     </Overlay>
   );
 }
 
-function GoalBody({ thread, open, onClose }: { thread: ui.Thread; open: ui.Goal | undefined; onClose: () => void }) {
-  const [replacing, setReplacing] = useState(false);
-
-  if (open && !replacing) return <OpenGoal thread={thread} goal={open} onReplace={() => setReplacing(true)} />;
-
-  return <GoalForm thread={thread} replacing={open} onDone={onClose} />;
-}
-
-function OpenGoal({ thread, goal, onReplace }: { thread: ui.Thread; goal: ui.Goal; onReplace: () => void }) {
-  const c = useColors();
-  const tone = useTone(goalLook(goal.status).tone);
-  const { client } = useSession();
-  const [busy, setBusy] = useState<string>();
-  const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState("");
-
-  async function act(action: "pause" | "resume" | "clear") {
-    if (!client) return;
-    setBusy(action);
-    setError("");
-
-    try {
-      await client.api.setGoal({ threadId: thread.id, action });
-      setConfirming(false);
-    } catch (cause) {
-      setError(failure(cause));
-    } finally {
-      setBusy(undefined);
-    }
-  }
-
-  return (
-    <View style={{ padding: 16, gap: 12 }}>
-      <SheetDragArea style={[styles.row, { justifyContent: "space-between" }]}>
-        <Text accessibilityRole="header" style={[styles.overlayHeading, { color: c.muted }]}>
-          Goal
-        </Text>
-        <Text style={[styles.overlayMeta, { color: tone.text }]}>{goalLook(goal.status).label}</Text>
-      </SheetDragArea>
-      <Text selectable style={[styles.overlay, { color: c.text }]}>
-        {goal.objective}
-      </Text>
-      {goal.lastReason ? (
-        <Text selectable style={[styles.overlayMeta, { color: c.muted }]}>
-          Latest check: {goal.lastReason}
-        </Text>
-      ) : null}
-      {error || goal.error ? (
-        <Text accessibilityRole="alert" style={[styles.overlayMeta, { color: c.danger }]}>
-          {error || goal.error}
-        </Text>
-      ) : null}
-      {confirming ? (
-        <View style={[styles.row, { justifyContent: "flex-end" }]}>
-          <Button title="Keep" disabled={Boolean(busy)} onPress={() => setConfirming(false)} />
-          <Button title="Clear goal" variant="danger" busy={busy === "clear"} onPress={() => void act("clear")} />
-        </View>
-      ) : (
-        <View style={[styles.row, { justifyContent: "flex-end", flexWrap: "wrap" }]}>
-          <Button title="Clear the goal…" disabled={Boolean(busy)} onPress={() => setConfirming(true)} />
-          {goal.status === "active" ? (
-            <Button title="Pause" busy={busy === "pause"} onPress={() => void act("pause")} />
-          ) : (
-            <Button title="Resume" busy={busy === "resume"} onPress={() => void act("resume")} />
-          )}
-          <Button variant="primary" title="Replace the goal…" disabled={Boolean(busy)} onPress={onReplace} />
-        </View>
-      )}
-    </View>
-  );
-}
-
-function GoalForm({
+export function GoalForm({
   thread,
   replacing,
+  disabled,
   onDone,
 }: {
   thread: ui.Thread;
-  replacing: ui.Goal | undefined;
+  replacing: boolean;
+  disabled: boolean;
   onDone: () => void;
 }) {
   const c = useColors();
@@ -137,13 +84,8 @@ function GoalForm({
   const tokens = budget.trim() ? Number(budget.trim()) : 0;
   const budgetError = budgeted && (!Number.isSafeInteger(tokens) || tokens < 0);
 
-  const how =
-    thread.provider === Provider.CLAUDE
-      ? "Claude checks the goal after each turn and keeps working until it is met. Pausing interrupts the running turn."
-      : "Codex keeps starting turns on its own until the goal is met, blocked or out of budget.";
-
   async function submit() {
-    if (!client || !objective.trim() || budgetError) return;
+    if (!client || disabled || busy || !objective.trim() || budgetError) return;
     setBusy(true);
     setError("");
 
@@ -156,35 +98,24 @@ function GoalForm({
       });
       onDone();
     } catch (cause) {
-      setError(failure(cause));
+      setError(ConnectError.from(cause).rawMessage);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <View style={{ padding: 16, gap: 16 }}>
-      <SheetDragArea style={{ gap: 4 }}>
-        <Text accessibilityRole="header" style={[styles.heading, { color: c.text }]}>
-          {replacing ? "Replace the goal" : "Set a goal"}
-        </Text>
-        <Text style={[styles.meta, { color: c.muted }]}>{how}</Text>
-      </SheetDragArea>
-      {replacing ? (
-        <Text style={[styles.meta, { color: c.muted }]}>
-          This replaces the current goal: “
-          {replacing.objective.length > 160 ? `${replacing.objective.slice(0, 160)}…` : replacing.objective}”
-        </Text>
-      ) : null}
+    <View style={{ gap: replacing ? 8 : 12 }}>
       <Field
-        label="Goal"
+        label={replacing ? "New goal" : "Goal"}
+        hideLabel={replacing}
         multiline
         autoFocus
         maxLength={OBJECTIVE_LIMIT}
         value={objective}
         onChangeText={setObjective}
-        placeholder="All tests in packages/api pass and the build is green"
-        style={{ minHeight: 96, maxHeight: 160, textAlignVertical: "top" }}
+        placeholder={replacing ? "Describe the new goal" : "All tests in packages/api pass and the build is green"}
+        style={{ minHeight: replacing ? 76 : 96, maxHeight: 160, textAlignVertical: "top" }}
       />
       {budgeted ? (
         <View style={{ gap: 4 }}>
@@ -195,11 +126,16 @@ function GoalForm({
             onChangeText={setBudget}
             placeholder="No limit"
           />
-          <Text style={[styles.meta, { color: budgetError ? c.danger : c.muted }]}>
-            {budgetError
-              ? "Enter a whole number of tokens, or leave it empty for no limit."
-              : "Codex stops working on the goal once it has used this many tokens."}
-          </Text>
+          {budgetError || !replacing ? (
+            <Text
+              accessibilityRole={budgetError ? "alert" : undefined}
+              style={[styles.meta, { color: budgetError ? c.danger : c.muted }]}
+            >
+              {budgetError
+                ? "Enter a whole number of tokens, or leave it empty for no limit."
+                : "Codex stops working on the goal once it has used this many tokens."}
+            </Text>
+          ) : null}
         </View>
       ) : null}
       {error ? (
@@ -207,13 +143,13 @@ function GoalForm({
           {error}
         </Text>
       ) : null}
-      <View style={[styles.row, { justifyContent: "flex-end" }]}>
+      <View style={[styles.row, { justifyContent: "flex-end", flexWrap: "wrap" }]}>
         <Button title="Cancel" onPress={onDone} />
         <Button
           variant="primary"
           title={replacing ? "Replace goal" : "Set goal"}
           busy={busy}
-          disabled={!objective.trim() || budgetError}
+          disabled={disabled || !objective.trim() || budgetError}
           onPress={() => void submit()}
         />
       </View>

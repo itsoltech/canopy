@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
+  import LinkIcon from "#lib/features/messages/LinkIcon.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import type { IconName } from "#lib/shared/ui/icons.ts";
   import { safeHref } from "@canopy/domain/markdown";
@@ -30,10 +31,16 @@
     className,
   ]}
 >
-  <Icon
-    name={icons[link.kind]}
-    class={link.kind === "pull_request" ? "text-emerald-600 dark:text-emerald-400" : "fill-zinc-500 dark:fill-zinc-400"}
-  />
+  {#if href && link.kind === "web"}
+    <LinkIcon {href} fallback />
+  {:else}
+    <Icon
+      name={icons[link.kind]}
+      class={link.kind === "pull_request"
+        ? "text-emerald-600 dark:text-emerald-400"
+        : "fill-zinc-500 dark:fill-zinc-400"}
+    />
+  {/if}
   <span class="min-w-0 truncate font-medium text-zinc-900 dark:text-zinc-100">{link.title}</span>
   {#if subtitle}<span class="shrink-0 text-zinc-500 dark:text-zinc-400">{subtitle}</span>{/if}
   {#if href}<Icon name="arrow-top-right-on-square" class="size-3.5 fill-zinc-400 dark:fill-zinc-500" />{/if}

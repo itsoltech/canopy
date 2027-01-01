@@ -1,4 +1,5 @@
 import { databaseNow } from "./storage-sql.ts";
+import { DISPATCHED } from "./turn-select.ts";
 import { create, toJson } from "@bufbuild/protobuf";
 import { timestampNow, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { InteractionKind, ItemSchema, ItemStatus, ThreadEventSchema } from "@canopy/contracts";
@@ -14,9 +15,11 @@ export function writeInteractionTimeline(sql: SqlClient.SqlClient, row: Interact
     const response = row.response;
     const answeredByBot = Boolean(row.answered_by_bot_id || response?.answeredByBotId);
 
-    if (row.status === "expired")
-      yield* sql`UPDATE turns SET status = 'cancelled', completed_at = ${databaseNow(sql)}
-        WHERE interaction_request_id = ${row.id} AND status = 'queued'`;
+    // A settled request no longer needs to wake the parent. Keep dispatched work in its history.
+    if (!pending && row.routed_to === "parent")
+      yield* sql`UPDATE turns AS u SET status = 'cancelled', completed_at = ${databaseNow(sql)},
+        withdrawn = CASE WHEN NOT ${sql.literal(DISPATCHED)} THEN 'consumed' END
+        WHERE u.interaction_request_id = ${row.id} AND u.status = 'queued'`;
 
     const item = create(ItemSchema, {
       itemId,

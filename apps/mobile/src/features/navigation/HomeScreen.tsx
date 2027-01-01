@@ -11,6 +11,7 @@ import { SidebarToggle } from "./SidebarToggle";
 import { Icon } from "../../ui/Icon";
 import { styles, useColors } from "../../ui/theme";
 import { AppSidebar } from "./AppSidebar";
+import { FirstVisit } from "../explore/Welcome";
 
 /** Phones: the thread list. Wide windows: the list is the sidebar, so the main pane waits for a choice. */
 export default function HomeScreen() {
@@ -23,30 +24,37 @@ export default function HomeScreen() {
 
   if (!session) return <Redirect href="/pair" />;
 
-  if (!layout.wide) return <AppSidebar />;
+  if (!layout.wide)
+    return (
+      <FirstVisit>
+        <AppSidebar />
+      </FirstVisit>
+    );
 
   return (
-    <ScreenFrame
-      header={
-        <View style={[styles.row, { height: 48, paddingHorizontal: 4 }]}>
-          <SidebarToggle />
-        </View>
-      }
-    >
-      <ScreenScroll
-        space={24}
-        contentContainerStyle={{ flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 12 }}
+    <FirstVisit>
+      <ScreenFrame
+        header={
+          <View style={[styles.row, { height: 48, paddingHorizontal: 4 }]}>
+            <SidebarToggle />
+          </View>
+        }
       >
-        <Icon name="chat-bubble-left-right" size={32} color={c.faint} />
-        <Text style={[styles.body, { color: c.muted, textAlign: "center" }]}>
-          {bots ? "Choose a chat to open it." : "Choose a thread to open it."}
-        </Text>
-        {bots ? (
-          <NewChat landing />
-        ) : (
-          <Button variant="primary" title="New thread" onPress={() => layout.open("/new-thread")} />
-        )}
-      </ScreenScroll>
-    </ScreenFrame>
+        <ScreenScroll
+          space={24}
+          contentContainerStyle={{ flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 12 }}
+        >
+          <Icon name="chat-bubble-left-right" size={32} color={c.faint} />
+          <Text style={[styles.body, { color: c.muted, textAlign: "center" }]}>
+            {bots ? "Choose a chat to open it." : "Choose a thread to open it."}
+          </Text>
+          {bots ? (
+            <NewChat landing />
+          ) : (
+            <Button variant="primary" title="New thread" onPress={() => layout.open("/new-thread")} />
+          )}
+        </ScreenScroll>
+      </ScreenFrame>
+    </FirstVisit>
   );
 }

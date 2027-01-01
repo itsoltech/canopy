@@ -1,11 +1,15 @@
 # Współpraca przy Canopy
 
-Status (2026-11-22): obowiązujący proces pracy i weryfikacji, w tym formularze
+Status (2026-12-31): obowiązujący proces pracy i weryfikacji, w tym formularze
 zgłoszeń GitHub, prywatne zgłaszanie podatności i automatyczna
 stabilizacja bety i przenoszenie jej poprawek do dev oraz izolacja zasobów
-testowych, sprzątanie kontenerów PostgreSQL po przerwaniu testów, zasady pisania i przeglądu
-testów asynchronicznych, diagnoza niestabilnych testów z historii prób CI oraz
-dobór lokalnych kontroli do zachowań, na które wpływa zmiana.
+testowych, testy integracyjne na SQLite (`startScriptedSqliteTestGateway` /
+`startSqliteInstanceFixture`), zasady pisania i przeglądu
+testów asynchronicznych oraz zapobiegania rozrostowi drobnych plików testowych,
+diagnoza niestabilnych testów z historii prób CI, wykluczenie
+testów `*.live.test.*` i `scripts/bench/**` z domyślnych shardów CI, sprawdzanie tytułu PR
+przez `commitlint` pod Bun z cache `.github/actions/setup-bun` oraz
+dobór lokalnych kontroli, w tym testów klientów przez `test:affected`.
 
 Status (2026-12-03, kod źródłowy). Testy gatewaya z plikową bazą WAL używają rozszerzenia SQLite, które przerywa kosztowne zapytania. Przy uruchomieniu ze źródeł potrzebny jest Clang, a na Linuksie i Windows również LLD. Przed testami można przygotować rozszerzenie poleceniem `bun scripts/prepare-sqlite-reads.ts`. Procesy korzystają z gotowej biblioteki w katalogu cache użytkownika. `CANOPY_NATIVE_DIR` wskazuje alternatywny prywatny katalog z prawem wykonywania. Binarka gatewaya i Desktop zawierają już rozszerzenie.
 
@@ -114,6 +118,21 @@ zatrzymaj własne procesy. Gdy brakuje odpowiedniego środowiska albo zasobów,
 wykonaj najbliższą dostępną kontrolę i podaj w opisie PR, który scenariusz
 pozostaje do sprawdzenia. Z tą informacją możesz otworzyć PR.
 
+Dla [zmian klientów obsługiwanych przez CI](release.md#workflowy-github-actions)
+możesz podejrzeć wybrane pliki testowe, a potem uruchomić je przez `check:tmp` z root repo.
+
+```sh
+bun run test:affected --list
+bun run test:affected
+```
+
+Domyślną bazą jest wspólny przodek z lokalnym `origin/dev`. Porównanie uwzględnia
+też zmiany w indeksie i katalogu roboczym oraz nowe pliki poza regułami ignorowania.
+Aby sprawdzić tylko zmiany bez commita, podaj `HEAD`, np. `bun run test:affected --list HEAD`.
+Gdy zmiana wymaga pełnego CI, polecenie wskazuje przyczynę i nie uruchamia całego
+zestawu lokalnie. Bez `--list` zwraca wtedy kod 1. Dla samej dokumentacji lub braku
+zmian kończy się powodzeniem bez uruchamiania testów.
+
 `check:tmp` uruchamia testy i kontroluje sprzątanie zasobów. Przy potrzebie lokalnej
 weryfikacji wybranych testów uruchom z root repo np.:
 
@@ -136,16 +155,26 @@ Zasady dla agentów i testów UI opisuje [AGENTS.md](../AGENTS.md#testing-policy
 ### Projektowanie testów
 
 Dodaj przypadek, gdy chroni odrębny, obserwowalny kontrakt z zakresu testów
-repozytorium. Najpierw wyszukaj istniejące przypadki. Rozszerz najbliższy test,
-jeżeli uruchamia właściwe wejście i może rozpoznać ten sam błąd. Przy poprawce
-ustal, jaka konkretna zmiana w kodzie wywróci asercję. Jeśli możesz bezpiecznie
+repozytorium. Najpierw wyszukaj istniejące przypadki i rozszerz istniejący zestaw,
+zamiast zakładać osobny plik z 1–2 testami na każdy PR, jeżeli dany plik uruchamia już
+właściwe wejście i może rozpoznać ten sam błąd. Nie dodawaj testów treści UI (copy),
+geometrii/układu pikseli, easter eggów, statycznych tablic lookup ani trywialnych getterów.
+Przy poprawce ustal, jaka konkretna zmiana w kodzie wywróci asercję. Jeśli możesz bezpiecznie
 odtworzyć błąd, sprawdź przypadek przed poprawką i po niej. Korekta wyglądu lub
 tekstu zwykle wymaga sprawdzenia w kliencie, a refaktor zachowujący kontrakt
 korzysta z dotychczasowego pokrycia.
 
+Testy integracyjne pisz na SQLite (`startScriptedSqliteTestGateway` lub
+`startSqliteInstanceFixture`). Każdy testowy gateway ma osobny plik bazy, więc testy
+nie wymagają Dockera ani serwera bazy. Testy live umieszczaj w plikach
+`*.live.test.ts`, a benchmarki w `scripts/bench/` (oba obszary są wykluczone z domyślnych
+shardów CI). Gdy w repozytorium nagromadzą się nowe niezmierzone pliki testowe, odśwież
+`scripts/test-timings.json` ([release.md](release.md#workflowy-github-actions)).
+
 Uruchamiaj rzeczywisty element, którego dotyczy asercja. Zastąp kontrolowaną
 atrapą jego zależność, np. proces harnessu lub zewnętrzny serwer HTTP. Dla
-regresji blokady sprawdzaj transakcje w PostgreSQL, a dla binarki lub instalatora
+regresji blokady sprawdzaj transakcje na osobnych połączeniach do prawdziwego pliku SQLite,
+a dla binarki lub instalatora
 uruchamiaj gotowy artefakt na właściwej platformie. Asercja powinna wynikać z
 kontraktu, np. oczekiwanego ID komendy, zdekodowanego wyniku lub kodu odmowy.
 Unikaj porównania tych samych wartości obliczonych przez testowany kod, sprawdzania
@@ -166,7 +195,7 @@ budowy, startu bazy i przesyłania artefaktów.
 ### Stabilność testów asynchronicznych
 
 Test czeka na obserwowalny warunek: snapshot subskrypcji, `ConfigApplied`, koniec
-tury, gotowość procesu potomnego albo stan sesji PostgreSQL. Stałe `sleep` przed
+tury, gotowość procesu potomnego albo stan blokady bazy. Stałe `sleep` przed
 asercją nie potwierdza, że praca się zakończyła. Polling ma termin, a przekroczenie
 terminu zgłasza brakujący warunek. Jeżeli helper po terminie zwraca ostatni
 stan, asercja musi sprawdzić ten wynik. Brak działania sprawdzaj po zdarzeniu,
@@ -189,6 +218,14 @@ prawdziwa, nawet jeśli CI opóźni następny krok. Przykłady z testów integra
   wysyłki na serwerze do klienta wciąż mogą dotrzeć ramki z bufora.
 - Gdy proces potomny dopisuje zdarzenia do pliku JSONL, parsuj tylko rekordy
   zakończone znakiem nowej linii. Ostatni rekord może być jeszcze w trakcie zapisu.
+- Po przekazaniu pliku do wątku bot może chwilowo nie mieć pracy, zanim otrzyma
+  raport. Przed kolejnym poleceniem poczekaj na raport z tego wątku i zakończenie
+  jego obsługi. Jeśli wątek wysyła też prośby o zgodę, sam nadawca nie rozróżnia
+  tych zdarzeń. Sprawdzając brak nowych wiadomości, porównaj ich identyfikatory
+  sprzed badanego zdarzenia i po nim.
+- Zamknięcie strumienia wyjściowego może wyprzedzić zakończenie procesu.
+  Po sygnale sprawdź stan procesu w ograniczonym czasie. Na Linuksie
+  `waitForProcessStopped` uwzględnia też stan zombie.
 - Po zamknięciu połączenia poczekaj, aż pętla odbioru i uruchomione przez nią
   operacje zakończą pracę, zanim zwolnisz używany przez nie dziennik lub bazę.
 
@@ -200,26 +237,24 @@ testowego gatewaya przekazuje każde połączenie dokładnie jednemu odbiorcy.
 Testy z celowo zatrzymanym HTTP lub SQL zwalniają bariery i czekają na wszystkie
 rozpoczęte operacje również po nieudanej asercji. Oczekiwanie na gotowość ściga
 się z wynikiem operacji, żeby jej błąd nie pozostawił nierozwiązywalnej bariery.
-Odczyt blokad SQL identyfikuje własną bazę i PID blokującej sesji. Osobne warianty
+Osobne warianty
 scenariusza mają osobne przypadki testowe, a budżet wieloetapowej integracji
 obejmuje jej setup i oczekiwania na zdarzenia.
 
-`check:tmp` tworzy prywatny katalog przed uruchomieniem PostgreSQL i usuwa własny
-kontener oraz katalog także przy błędzie zapisu deskryptora lub startu testów.
-Zarówno przy wspólnym serwerze, jak i przy samodzielnym uruchomieniu fixture
-kontener tworzy osobny proces. Zamknięcie prywatnego kanału IPC po zakończeniu
-lub zabiciu procesu testowego powoduje usunięcie kontenera i jego wolumenu
-według pełnego ID. Wiek i nazwa kontenera nie służą do ustalania własności.
-Awaria hosta, demona Docker lub samego procesu sprzątającego może wymagać
-ręcznego sprzątania.
+`check:tmp` tworzy prywatny katalog przed uruchomieniem testów, przekazuje go jako
+katalog tymczasowy i usuwa także po błędzie. Bazy testowych gatewayów leżą w tym katalogu.
+Jeśli test pozostawi w nim wpisy `canopy-*`, polecenie zgłosi błąd. Po awarii hosta lub zabiciu
+samego `check:tmp` katalog może wymagać ręcznego usunięcia.
 
-Przegląd awarii CI na PR-ach obejmuje także zielone przebiegi po ponowieniu.
-Ostatnie nieudane lub ponawiane przebiegi można znaleźć poleceniem:
+Przegląd awarii obejmuje CI na PR-ach i po wypchnięciu zmian, także zielone
+przebiegi po ponowieniu. Poniższe polecenie wyszukuje awarie i ponowienia
+wśród 100 ostatnich przebiegów każdego workflow.
 
 ```sh
-gh run list --workflow ci.yml --event pull_request --limit 100 \
-  --json databaseId,attempt,conclusion,headBranch \
-  --jq '.[] | select(.conclusion == "failure" or .attempt > 1)'
+for workflow in ci.yml push-ci.yml; do
+  gh api "repos/{owner}/{repo}/actions/workflows/$workflow/runs?per_page=100" \
+    --jq '.workflow_runs[] | select(.conclusion == "failure" or .run_attempt > 1) | [.id, .run_attempt, .conclusion, .head_branch] | @tsv'
+done
 ```
 
 Log konkretnej próby pokazuje `gh run view RUN_ID --attempt NUMER --log-failed`.
@@ -246,7 +281,9 @@ lub lockfile. Instaluje też `commit-msg` przez simple-git-hooks. Hook akceptuje
 `feat(web): add a channel` i odrzuca `Web: add a channel`. Workflow **PR title** sprawdza
 tytuł po jego edycji i każdym pushu do PR skierowanego do dev/next/main. Commity merge bota
 mają typ `chore(release)`; nie dopisujemy commitów z numerem wersji.
-Narzędzia commitlint/semantic-release uruchamiają się na Node; używaj **Node 24.10+**
-obok Bun 1.4.5 (CI instaluje Node 24 jawnie).
+Workflow **PR title** i statyczny check w CI uruchamiają `commitlint` pod Bun
+(`bunx --bun --no-install commitlint`) z cache `.github/actions/setup-bun`.
+`semantic-release` oraz wybrane joby testowe nadal uruchamiają się na Node; lokalnie
+używaj **Node 24.10+** obok Bun 1.4.5 (CI instaluje Node 24 tam, gdzie jest potrzebny).
 
 Publikację, okres stabilizacji beta i bootstrap **0.1.0** opisuje [release.md](release.md).

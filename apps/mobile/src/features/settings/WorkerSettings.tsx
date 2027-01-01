@@ -3,6 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import { useOpenSettingsSection } from "./navigation";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
+import { cliUpdateCount } from "@canopy/domain/release/cli-updates";
 import { useTimeLabel } from "../../ui/time";
 import { AccountConfigNotices } from "./AccountConfigNotices";
 import { useLocalSearchParams, useRoute } from "expo-router";
@@ -22,6 +23,7 @@ import { useDateTime } from "./display";
 import { useOverview } from "../../state/overview";
 import { SettingsSkeletonGroups } from "./SettingsSkeleton";
 import { useWorkerPresence } from "../computers/presence";
+import { ManagePoolsButton } from "../worker-pools/WorkerPoolSheet";
 
 import { createSettingsViewState, useRevealSettingsView } from "./SettingsScroll";
 
@@ -100,6 +102,7 @@ export function WorkerSettings() {
               <>
                 <SettingsActions>
                   <Button variant="ghost" title="Open app updates" onPress={() => openSettingsSection("app-updates")} />
+                  <ManagePoolsButton />
                   <Button variant="primary" title="Add worker" disabled={!data} onPress={() => setAdding(true)} />
                 </SettingsActions>
                 <RegisteredWorkers groups={groups} data={data} resource={resource} expansion={expansion} />
@@ -318,7 +321,7 @@ function WorkerCard({
           ? presence.status
           : "Disconnected";
 
-  const updates = worker.cliTools.filter((tool) => tool.action === "update").length;
+  const updates = cliUpdateCount(worker);
   const route = worker.networkRouteStatus;
 
   const connection =

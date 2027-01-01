@@ -1,21 +1,18 @@
-import { DatabaseMigrationError, sqlitePath } from "@canopy/db/migration-source";
-import { POSTGRES_MAX_MESSAGE_BYTES } from "@canopy/db";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { sqliteStatus } from "@canopy/db/sqlite-bootstrap";
-import { PgClient } from "@effect/sql-pg";
-import { Effect, Redacted } from "effect";
+import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { databaseUrl } from "@canopy/db/database-credentials";
+import { requiredSqlitePath } from "../database-path.ts";
 import { consolidationPreflight } from "./consolidation-inventory.ts";
 
 /** The operator's configured gateway owner determines the scope of the report. */
 export function inspectLinks(env: NodeJS.ProcessEnv) {
   const email = env["CANOPY_DEV_USER_EMAIL"] ?? "dev@localhost";
 
-  const path = sqlitePath(env);
+  const path = requiredSqlitePath(env);
 
-  if (path && sqliteStatus(path) !== "ready")
-    throw new DatabaseMigrationError("The gateway SQLite database is missing.");
+  if (sqliteStatus(path) !== "ready") throw new DatabaseMigrationError("The gateway SQLite database is missing.");
 
   return Effect.runPromise(
     Effect.gen(function* () {
@@ -38,18 +35,6 @@ export function inspectLinks(env: NodeJS.ProcessEnv) {
         redirects: redirects.length,
         blockers,
       };
-    }).pipe(
-      Effect.provide(
-        path
-          ? sqliteLayer(path, { existing: true })
-          : PgClient.layer({
-              url: Redacted.make(databaseUrl(env)),
-              applicationName: "canopy-migration-inspect",
-              connectTimeout: "5 seconds",
-              maxMessageSize: POSTGRES_MAX_MESSAGE_BYTES,
-              startupParameters: { default_transaction_read_only: "on", search_path: "pg_catalog,public" },
-            }),
-      ),
-    ),
+    }).pipe(Effect.provide(sqliteLayer(path, { existing: true }))),
   );
 }

@@ -13,7 +13,7 @@ export class LogSources {
       !request.sources.length ||
       request.sources.length > 4 ||
       new Set(request.sources).size !== request.sources.length ||
-      request.sources.some((source) => !["desktop", "web", "postgres", "initdb"].includes(source))
+      request.sources.some((source) => !["desktop", "web"].includes(source))
     )
       throw new ConnectError("Choose registered local log sources", Code.InvalidArgument);
 

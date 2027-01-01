@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
-import type { PrChecksNote } from "@canopy/domain";
+import { Provider, ui } from "@canopy/contracts";
+import { GatewayStore } from "@canopy/gateway/store";
+import { PrChecksNote } from "@canopy/domain";
 import { createRequest } from "@canopy/domain/github-lifecycle";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, type ScriptedTestGateway, type TestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { lifecycleFixture } from "./support/github-lifecycle.ts";
 import { pollingFixture } from "./support/github-polling.ts";
 import { connectGitHub, githubBrowser, githubThread } from "./support/github-pr.ts";
@@ -16,24 +17,28 @@ const repo = "itsoltech/canopy";
 const url = "https://github.com/itsoltech/canopy/pull/42";
 const gitRepository = "github.com/itsoltech/canopy";
 
-interface Delivery {
-  automatic: boolean;
-  body: PrChecksNote;
+interface DeliveryRow {
+  automatic: number;
+  body: string;
   status: string;
   turnStatus: string | null;
   text: string | null;
 }
+
+const decodeNote = Schema.decodeUnknownSync(Schema.fromJsonString(PrChecksNote));
 
 const deliveries = (gw: TestGateway, threadId: string) =>
   gw.runtime.runPromise(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      return yield* sql<Delivery>`
+      const rows = yield* sql<DeliveryRow>`
         SELECT w.call_id IS NULL AS automatic, n.body, n.status, t.status AS "turnStatus", t.input->>'text' AS text
         FROM pr_check_notes n JOIN pr_check_watches w ON w.id=n.watch_id
         LEFT JOIN turns t ON t.id=n.turn_id
-        WHERE n.thread_id=${threadId}::uuid ORDER BY n.created_at, n.id`;
+        WHERE n.thread_id=${threadId} ORDER BY n.created_at, n.id`;
+
+      return rows.map((row) => ({ ...row, automatic: row.automatic === 1, body: decodeNote(row.body) }));
     }),
   );
 
@@ -50,7 +55,7 @@ async function completedNotes(gw: TestGateway, thread: string, count: number) {
   return rows;
 }
 
-async function idle(gw: TestGateway, threadId: string) {
+async function idle(gw: ScriptedTestGateway, threadId: string) {
   const result = await eventually(
     () => gw.api.getThread({ threadId }),
     (r) => r.thread?.status === "idle",
@@ -65,13 +70,13 @@ interface Clock {
   advance(ms: number): void;
 }
 
-async function tick(gw: TestGateway, clock: Clock, ms: number) {
+async function tick(gw: ScriptedTestGateway, clock: Clock, ms: number) {
   clock.advance(ms);
   await gw.core.github.checkWatches.tick();
 }
 
 /** Both the shared GitHub producer and the durable watch judge run on this fixture's clock. */
-async function pollUntil(gw: TestGateway, clock: Clock, ready: () => Promise<boolean>) {
+async function pollUntil(gw: ScriptedTestGateway, clock: Clock, ready: () => Promise<boolean>) {
   for (let round = 0; round < 16; round++) {
     await tick(gw, clock, 20_000);
 
@@ -112,7 +117,89 @@ async function setProject(gw: TestGateway, projectId: string, enabled: boolean) 
   });
 }
 
-describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pull requests", () => {
+test("a PR linked by a subagent notifies the main agent once, including when both threads link it", async () => {
+  const fixture = pollingFixture();
+  const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+
+  try {
+    const accountId = await connectGitHub(gw, fixture);
+    await gw.api.setGitHubRepositoryAccount({ repositoryName: repo, accountId });
+    const main = await idle(gw, await githubThread(gw));
+
+    const spawn = await gw.worker.callTool({
+      threadId: main.id,
+      tool: "spawn_thread",
+      args: { title: "Reviewer", prompt: "Review the diff", notify: false },
+    });
+
+    expect(spawn.isError, spawn.content).toBe(false);
+
+    const child = (await gw.api.listThreads({ projectId: main.projectId })).threads.find(
+      (t) => t.parentThreadId === main.id && t.spawnedByAgent,
+    )!;
+
+    const sql = await gw.runtime.runPromise(SqlClient.SqlClient);
+
+    const completed = async (id: string, count: number) => {
+      const turns = await eventually(
+        () => gw.runtime.runPromise(sql`SELECT id FROM turns WHERE thread_id=${id} AND status='completed'`),
+        (rows) => rows.length >= count,
+      );
+
+      expect(turns).toHaveLength(count);
+    };
+
+    await completed(child.id, 1);
+    const task = [...(gw.worker.inputs.get(child.id) ?? [])];
+    expect(task).toHaveLength(1);
+    await gw.api.linkThreadPullRequest({ threadId: child.id, url });
+    const recipients = () => gw.runtime.runPromise(sql`SELECT thread_id FROM pr_check_notes ORDER BY created_at`);
+
+    fixture.state.mergeable = "CONFLICTING";
+    fixture.state.mergeStateStatus = "DIRTY";
+    await pollUntil(gw, fixture, async () => (await recipients()).length > 0);
+    expect(await recipients()).toEqual([{ thread_id: main.id }]);
+    await completed(main.id, 1);
+    expect(gw.worker.inputs.get(main.id)).toHaveLength(1);
+
+    // Older gateways persisted an active watch on the child. Keep its progress
+    // through the next poll so the same conflict isn't reported a second time.
+    await gw.runtime.runPromise(sql`UPDATE pr_check_watches SET thread_id=${child.id} WHERE thread_id=${main.id}`);
+    await tick(gw, fixture, 150_000);
+    expect(await recipients()).toEqual([{ thread_id: main.id }]);
+    const active = () => gw.runtime.runPromise(sql`SELECT thread_id FROM pr_check_watches WHERE status='active'`);
+    expect(await active()).toEqual([{ thread_id: main.id }]);
+
+    const links = await gw.api.linkThreadPullRequest({ threadId: main.id, url });
+    fixture.state.mergeable = "MERGEABLE";
+    fixture.state.mergeStateStatus = "CLEAN";
+    fixture.state.running = false;
+    fixture.state.version++;
+    await pollUntil(gw, fixture, async () => (await recipients()).length >= 2);
+    await tick(gw, fixture, 150_000);
+    expect(await recipients()).toEqual([{ thread_id: main.id }, { thread_id: main.id }]);
+    await completed(main.id, 2);
+    expect(gw.worker.inputs.get(main.id)?.[1]).toContain("1 passed");
+    expect(gw.worker.inputs.get(child.id)).toEqual(task);
+
+    await gw.api.unlinkThreadPullRequest({
+      threadId: main.id,
+      pullRequestId: links.links[0]!.summary!.ref!.id,
+      expectedRevision: (await gw.api.listThreadPullRequests({ threadId: main.id })).revision,
+    });
+    await gw.api.linkThreadPullRequest({
+      threadId: child.id,
+      url,
+      expectedRevision: (await gw.api.listThreadPullRequests({ threadId: child.id })).revision,
+    });
+    expect(await active()).toEqual([]);
+  } finally {
+    await gw.close();
+    await fixture.close();
+  }
+}, 30_000);
+
+describe("automatic GitHub notifications for linked pull requests", () => {
   test("waits through check fanout, deduplicates across a restart and follows new heads", async () => {
     const fixture = pollingFixture();
     fixture.state.mergeable = "UNKNOWN";
@@ -162,9 +249,9 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       expect(failed?.text).toContain("run 123");
       expect(failed?.text).not.toContain("watch_id");
 
-      const { pg, secretsKey, workerId, workerCredential } = gw;
+      const { db, secretsKey, workerId, workerCredential } = gw;
       await gw.close(true);
-      gw = await startTestGateway({ github: fixture.options, storage: { pg, secretsKey, workerId, workerCredential } });
+      gw = await startTestGateway({ github: fixture.options, storage: { db, secretsKey, workerId, workerCredential } });
       await idle(gw, thread);
       await tick(gw, fixture, 150_000);
       await tick(gw, fixture, 150_000);
@@ -372,13 +459,12 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
           );
         }
 
-        const thread = await idle(gw, await githubThread(gw));
-
         if (source === "agent tool") {
+          const thread = await idle(gw, await githubThread(gw));
           await gw.runtime.runPromise(
             Effect.gen(function* () {
               const sql = yield* SqlClient.SqlClient;
-              yield* sql`UPDATE project_workspaces SET git_origin=${gitRepository} WHERE id=${thread.workspaceId}::uuid`;
+              yield* sql`UPDATE project_workspaces SET git_origin=${gitRepository} WHERE id=${thread.workspaceId}`;
             }),
           );
 
@@ -389,19 +475,67 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
           });
 
           expect(link.isError, link.content).toBe(false);
+          expect((await gw.api.listThreadPullRequests({ threadId: thread.id })).links[0]).toMatchObject({
+            evidence: "agent_tool",
+            summary: { ref: { number: 42 } },
+          });
+          await pollForNotes(gw, fixture, thread.id, 1);
+          expect(await completedNotes(gw, thread.id, 1)).toMatchObject([
+            { automatic: true, body: { number: 42, counts: { passed: 1 } } },
+          ]);
         } else {
+          const project = (await gw.api.createProject({ name: "GitHub branch fixture" })).project!.id;
+
+          const workspace = (
+            await gw.api.createWorkspace({
+              projectId: project,
+              workerId: gw.workerId,
+              rootPath: "/repo/github-fixture",
+            })
+          ).workspace!.id;
+
+          const worktree = await gw.runtime.runPromise(
+            GatewayStore.use((s) =>
+              s.insertWorktree({
+                id: Bun.randomUUIDv7(),
+                owner_user_id: gw.userId,
+                project_id: project,
+                workspace_id: workspace,
+                worker_id: gw.workerId,
+                repo_root: "/repo/github-fixture",
+                path: "/repo/github-fixture-wt",
+                branch: fixture.discoverBranch(),
+                base_ref: "dev",
+                base_commit: "",
+              }),
+            ),
+          );
+
+          const created = (
+            await gw.api.createThread({
+              projectId: project,
+              workspaceId: workspace,
+              provider: Provider.CODEX,
+              title: "Dedicated worktree branch discovery",
+              workspaceMode: ui.WorkspaceMode.EXISTING_WORKTREE,
+              worktreeId: worktree.id,
+              clientRequestId: Bun.randomUUIDv7(),
+            })
+          ).thread!;
+
+          const thread = await idle(gw, created.id);
           await gw.core.github.accounts.run((s) => s.detectionRequest(gw.userId, thread.id));
           await gw.core.github.detection.tick();
-        }
 
-        expect((await gw.api.listThreadPullRequests({ threadId: thread.id })).links[0]).toMatchObject({
-          evidence: source === "agent tool" ? "agent_tool" : "branch",
-          summary: { ref: { number: 42 } },
-        });
-        await pollForNotes(gw, fixture, thread.id, 1);
-        expect(await completedNotes(gw, thread.id, 1)).toMatchObject([
-          { automatic: true, body: { number: 42, counts: { passed: 1 } } },
-        ]);
+          expect((await gw.api.listThreadPullRequests({ threadId: thread.id })).links[0]).toMatchObject({
+            evidence: "branch",
+            summary: { ref: { number: 42 } },
+          });
+          await pollForNotes(gw, fixture, thread.id, 1);
+          expect(await completedNotes(gw, thread.id, 1)).toMatchObject([
+            { automatic: true, body: { number: 42, counts: { passed: 1 } } },
+          ]);
+        }
       } finally {
         await gw.close();
         await fixture.close();

@@ -17,10 +17,14 @@ export class ComposerFold {
   readonly #morph: ComposerMorph;
   #rest: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(root: () => HTMLElement | undefined) {
+  constructor(
+    root: () => HTMLElement | undefined,
+    private readonly floating = false,
+  ) {
     this.#morph = new ComposerMorph(root, (compact, footer) => {
       this.compact = compact;
-      this.footer = footer;
+      // In the floating feed, reserve only the settled editor height, even at the latest message.
+      this.footer = floating && footer === "folded" ? "open" : footer;
     });
   }
 
@@ -31,6 +35,7 @@ export class ComposerFold {
   }
 
   scroll(scroll: ReaderScroll) {
+    if (this.floating) return;
     clearTimeout(this.#rest);
     this.compaction.scroll(scroll);
     this.#morph.follow(this.compaction.progress);
@@ -38,6 +43,7 @@ export class ComposerFold {
 
   /** The reader's scroll came to rest: finish the nearer state. */
   rest() {
+    if (this.floating) return;
     clearTimeout(this.#rest);
     this.#rest = setTimeout(() => {
       this.compaction.rest();
@@ -51,11 +57,14 @@ export class ComposerFold {
     this.compaction.focus(focused);
 
     if (focused) this.#morph.settle(false);
+    else if (this.floating && !this.compaction.needsInput) this.#morph.settle(true);
   }
 
   /** A blocking question, or a reader at the end, opens the composer. */
   update(blocking: boolean, atEnd: boolean) {
     this.compaction.question(blocking);
+
+    if (this.floating) return this.#morph.settle(!blocking && !this.compaction.focused);
 
     if (atEnd) this.compaction.expand();
 
@@ -64,7 +73,7 @@ export class ComposerFold {
 
   /** Without motion: a thread opening as it was left. */
   set(compact: boolean) {
-    this.#morph.set(compact);
+    this.#morph.set(this.floating || compact);
   }
 
   dispose() {

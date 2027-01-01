@@ -1,3 +1,5 @@
+import { failInitialGoal } from "../store/initial-codex-goal.ts";
+import { lockThreadRow } from "../store/thread-lock.ts";
 import { saveStartFailure } from "../store/start-turn-failure.ts";
 import { toJson } from "@bufbuild/protobuf";
 import { CommandResultSchema, type Command, type CommandResult } from "@canopy/contracts";
@@ -47,6 +49,28 @@ export function recordCommandResult(
 ) {
   if (!result.ok && command.kind.case === "startTurn")
     return recordStartFailure(core, command.commandId, command.kind.value, result);
+
+  if (!result.ok && command.kind.case === "createThread") {
+    const { thread, profiledThread } = command.kind.value;
+    const threadId = (profiledThread?.thread ?? thread)?.threadId;
+    const { actions } = core[coreState];
+
+    if (threadId)
+      return actions.transaction(async () => {
+        await actions.run(lockThreadRow(threadId));
+
+        const recorded = await coreRun(core, (store) =>
+          store.commandDone(command.commandId, false, toJson(CommandResultSchema, result)),
+        );
+
+        if (!recorded) return false;
+        const reason = `${result.errorCode}: ${result.errorMessage || result.errorCode}`;
+        await coreRun(core, (store) => store.setThreadStatus(threadId, "failed", reason));
+        await actions.run(failInitialGoal(threadId, reason));
+
+        return true;
+      });
+  }
 
   return coreRun(core, (store) =>
     store.commandDone(command.commandId, result.ok, toJson(CommandResultSchema, result), legacyThrough),

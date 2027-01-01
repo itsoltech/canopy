@@ -1,8 +1,8 @@
-import { fromBinary, toBinary } from "@bufbuild/protobuf";
-import { ui } from "@canopy/contracts";
+import type { ui } from "@canopy/contracts";
 import { ThreadCache } from "@canopy/domain/thread-cache";
 import { RetainedThreads } from "@canopy/client-state/retained-threads";
 import { MobileThreadView } from "./thread-view";
+import { decodeThreadSnapshot, ThreadSnapshotEncoder } from "./thread-encoding";
 
 export interface CacheFile {
   name: string;
@@ -22,6 +22,7 @@ export interface ThreadCacheStorage {
 }
 
 export const cacheLimits = { count: 16, bytes: 64 * 1024 * 1024, entry: 16 * 1024 * 1024 };
+const peerBytes = 128 * 1024;
 
 /** Shared unpair/revocation path; close fences stream callbacks before either deletion awaits I/O. */
 export async function clearPairingCache(
@@ -39,23 +40,86 @@ function defer(task: () => void) {
   return () => clearTimeout(timer);
 }
 
+interface Checkpoint {
+  latest: ui.ThreadSnapshot;
+  done: Promise<void>;
+}
+
 /** Pairing lifetime fence plus serialized disk work: a late stream cannot resurrect revoked data. */
 export class PersistentThreadCache {
+  #encoder = new ThreadSnapshotEncoder();
+  #checkpoints = new Map<string, Checkpoint>();
+  #deleted = new Set<string>();
   #memory = new ThreadCache({ count: 16, bytes: 24 * 1024 * 1024 });
   #writing: Promise<void> = Promise.resolve();
   #closed = false;
-  #saving: { snapshot: ui.ThreadSnapshot; promise: Promise<void> } | undefined;
+  #saving: { snapshot: ui.ThreadSnapshot; promise: Promise<void>; signal: AbortSignal | undefined } | undefined;
   readonly views: RetainedThreads<MobileThreadView>;
   /** Warming can advance its own window while a reader keeps older pages and their original cursor. */
   readonly warming = {
-    peek: (id: string) => this.views.snapshot(id) ?? this.#peek(id),
+    peek: (id: string) => this.views.snapshot(id) ?? this.#memory.peek(id),
     load: (id: string) => Promise.resolve(this.views.snapshot(id) ?? this.#load(id)),
     save: (snapshot: ui.ThreadSnapshot, replaced: boolean) => {
       if (this.#closed || this.views.refresh(snapshot, replaced)) return Promise.resolve();
 
-      return this.save(snapshot);
+      return this.checkpoint(snapshot);
     },
   };
+
+  /** While reading another thread, never queue a disk load or decode a large paged history.
+   * The native file index is already in memory after the foreground load. */
+  async loadPeer(id: string, signal: AbortSignal, idle: () => Promise<void>) {
+    const snapshot = this.warming.peek(id);
+
+    if (this.#unavailable(id) || signal.aborted || this.#checkpoints.has(id)) return null;
+
+    if (snapshot) return (this.#memory.encodedSize(snapshot) ?? Infinity) <= peerBytes ? snapshot : null;
+    const entry = (await this.storage.list()).find((file) => file.id === id);
+
+    if (signal.aborted || this.#unavailable(id) || this.warming.peek(id)) return null;
+
+    if (!entry) return undefined;
+
+    if (entry.bytes > peerBytes) return null;
+    const bytes = await this.storage.read(entry.name);
+    await idle();
+
+    if (signal.aborted || this.#unavailable(id) || this.warming.peek(id)) return null;
+    const loaded = await decodeThreadSnapshot(bytes, () => signal.aborted || this.#unavailable(id));
+
+    if (signal.aborted || this.#unavailable(id) || this.warming.peek(id)) return null;
+
+    if (!loaded?.thread || loaded.thread.id !== id || loaded.thread.deletedAt) return null;
+    this.#memory.set(loaded, bytes.byteLength);
+
+    return loaded;
+  }
+
+  /** A separate, short-lived encoder leaves the reader's reusable blocks intact. */
+  async savePeer(snapshot: ui.ThreadSnapshot, replaced: boolean, signal: AbortSignal, idle: () => Promise<void>) {
+    const id = snapshot.thread?.id;
+
+    if (!id || snapshot.thread?.deletedAt) return;
+    const before = this.warming.peek(id);
+
+    if (before === snapshot) return;
+    const job = new ThreadSnapshotEncoder().encode(snapshot, peerBytes);
+
+    while (true) {
+      await idle();
+
+      if (this.#unavailable(id) || signal.aborted || this.#checkpoints.has(id) || this.warming.peek(id) !== before)
+        return;
+      const step = job.next();
+
+      if (!step.done) continue;
+
+      if (!step.value) return;
+      this.views.refresh(snapshot, replaced);
+
+      return this.#write(snapshot, step.value, signal);
+    }
+  }
 
   constructor(
     readonly storage: ThreadCacheStorage,
@@ -67,12 +131,17 @@ export class PersistentThreadCache {
       bytes: 12 * 1024 * 1024,
       idle,
       cachedBytes: (snapshot) => this.#memory.encodedSize(snapshot),
+      encode: (snapshot) => this.#encoder.immediate(snapshot),
       settled: (snapshot, _bytes, encoded) => void this.#save(snapshot, encoded).catch(() => {}),
     });
   }
 
   get usage() {
     return this.#memory.usage;
+  }
+
+  #unavailable(id: string) {
+    return this.#closed || this.#deleted.has(id);
   }
 
   peek(id: string) {
@@ -84,7 +153,7 @@ export class PersistentThreadCache {
   }
 
   open(id: string) {
-    if (this.#closed) return new MobileThreadView(undefined);
+    if (this.#unavailable(id)) return new MobileThreadView(undefined);
 
     return this.views.open(id, () => new MobileThreadView(this.#peek(id)));
   }
@@ -97,7 +166,7 @@ export class PersistentThreadCache {
     this.#saving = undefined;
 
     return this.#serial(async () => {
-      if (this.#closed) return undefined;
+      if (this.#unavailable(id)) return undefined;
       const cached = this.#peek(id);
 
       if (cached) return cached;
@@ -108,15 +177,16 @@ export class PersistentThreadCache {
 
       try {
         const bytes = await this.storage.read(entry.name);
-        const snapshot = fromBinary(ui.ThreadSnapshotSchema, bytes);
+        const snapshot = await decodeThreadSnapshot(bytes, () => this.#unavailable(id));
+
+        if (!snapshot || this.#unavailable(id)) return undefined;
 
         if (snapshot.thread?.id !== id || snapshot.thread.deletedAt) throw new Error("Invalid cached thread");
 
-        if (this.#closed) return undefined;
         this.#memory.set(snapshot, bytes.byteLength);
         await this.storage.touch(entry.name, id);
 
-        return snapshot;
+        return this.#unavailable(id) ? undefined : snapshot;
       } catch {
         await this.storage.remove(entry.name);
 
@@ -125,28 +195,82 @@ export class PersistentThreadCache {
     });
   }
 
+  /** Let a slow checkpoint finish. Only the newest subsequent revision needs another pass. */
+  checkpoint(snapshot: ui.ThreadSnapshot): Promise<void> {
+    if (!snapshot.thread || this.#unavailable(snapshot.thread.id)) return Promise.resolve();
+    const { id } = snapshot.thread;
+    const active = this.#checkpoints.get(id);
+
+    if (active) {
+      active.latest = snapshot;
+
+      return active.done;
+    }
+
+    if (this.#saving?.snapshot === snapshot && !this.#saving.signal?.aborted) return this.#saving.promise;
+    const pending = { latest: snapshot, done: Promise.resolve() };
+    this.#checkpoints.set(id, pending);
+    pending.done = this.#checkpoint(id, pending);
+
+    return pending.done;
+  }
+
+  async #checkpoint(id: string, pending: Checkpoint) {
+    try {
+      while (this.#checkpoints.get(id) === pending) {
+        const snapshot = pending.latest;
+        const job = this.#encoder.encode(snapshot);
+
+        while (true) {
+          await new Promise<void>((resume) => setTimeout(resume, 1));
+
+          if (this.#checkpoints.get(id) !== pending) return;
+          const step = job.next();
+
+          if (step.done) {
+            await this.#write(snapshot, step.value);
+            break;
+          }
+        }
+
+        if (pending.latest === snapshot) return;
+      }
+    } finally {
+      if (this.#checkpoints.get(id) === pending) this.#checkpoints.delete(id);
+    }
+  }
+
   save(snapshot: ui.ThreadSnapshot): Promise<void> {
     return this.#save(snapshot);
   }
 
   #save(snapshot: ui.ThreadSnapshot, encoded?: Uint8Array): Promise<void> {
-    if (this.#closed || !snapshot.thread) return Promise.resolve();
+    if (snapshot.thread) this.#checkpoints.delete(snapshot.thread.id);
+
+    return this.#write(snapshot, encoded);
+  }
+
+  #write(snapshot: ui.ThreadSnapshot, encoded?: Uint8Array, signal?: AbortSignal): Promise<void> {
+    if (!snapshot.thread || this.#unavailable(snapshot.thread.id)) return Promise.resolve();
     const saved = this.#saving;
 
     // Reducers replace snapshots; periodic saves of the same revision share encoding and disk work.
-    if (saved?.snapshot === snapshot && this.#peek(snapshot.thread.id) === snapshot) return saved.promise;
+    if (saved?.snapshot === snapshot && !saved.signal?.aborted && this.#peek(snapshot.thread.id) === snapshot)
+      return saved.promise;
     this.#saving = undefined;
-    const bytes = encoded ?? toBinary(ui.ThreadSnapshotSchema, snapshot);
+    const bytes = encoded ?? this.#encoder.immediate(snapshot);
     this.#memory.set(snapshot, bytes.byteLength);
 
     const saving = this.#serial(async () => {
-      if (this.#closed) return;
+      if (this.#closed || signal?.aborted) return;
       const id = snapshot.thread!.id;
 
       const canWrite =
         !snapshot.thread!.deletedAt && bytes.byteLength <= this.limits.entry && bytes.byteLength <= this.limits.bytes;
 
       const existing = await this.storage.list();
+
+      if (signal && (signal.aborted || this.#memory.peek(id) !== snapshot)) return;
       const previous = existing.filter((file) => file.id === id);
 
       if (canWrite) await this.storage.write(id, bytes);
@@ -163,13 +287,16 @@ export class PersistentThreadCache {
     });
 
     // Do not retain an oversized snapshot outside the memory budget.
-    if (this.#peek(snapshot.thread.id) === snapshot) this.#saving = { snapshot, promise: saving };
+    if (this.#peek(snapshot.thread.id) === snapshot) this.#saving = { snapshot, promise: saving, signal };
 
     return saving;
   }
 
   close(): Promise<void> {
     this.#closed = true;
+    this.#deleted.clear();
+    this.#checkpoints.clear();
+    this.#encoder = new ThreadSnapshotEncoder();
     this.views.clear();
     this.#memory.clear();
     this.#saving = undefined;
@@ -177,8 +304,24 @@ export class PersistentThreadCache {
     return this.#serial(() => this.storage.clear());
   }
 
+  /** Late checkpoints, including saves from a still-mounted reader, cannot restore a deleted transcript. */
+  reconcile(thread: ui.Thread) {
+    if (this.#closed) return;
+
+    if (!thread.deletedAt) {
+      this.#deleted.delete(thread.id);
+
+      return;
+    }
+
+    this.#deleted.add(thread.id);
+
+    return this.remove(thread.id);
+  }
+
   remove(id: string): Promise<void> {
-    this.views.forget(id);
+    this.#checkpoints.delete(id);
+    this.views.forget(id, this.#deleted.has(id));
     this.#memory.delete(id);
     this.#saving = undefined;
 

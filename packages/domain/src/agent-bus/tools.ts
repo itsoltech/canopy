@@ -1,10 +1,14 @@
 import { Result, Schema } from "effect";
-import { QUESTION_TOOLS, questionsProblem } from "./questions.ts";
+import { browserHandoffProblem, QUESTION_TOOLS, questionsProblem } from "./questions.ts";
 import { BACKGROUND_TASK_TOOLS } from "./background-tasks.ts";
 import { PR_CHECK_TOOLS } from "./pr-checks.ts";
+import { WATCHDOG_TOOLS, createWatchdogProblem } from "./watchdogs.ts";
 import { TASK_TOOLS } from "./tasks.ts";
 import { isEntityId } from "../computers.ts";
+import { MAX_ATTACHMENT_COUNT } from "../attachments/files.ts";
 import { IMAGE_REPLY_LIMITS, IMAGE_TOOLS } from "./images.ts";
+import { showModel } from "./model.ts";
+import { showTimeline } from "./timeline.ts";
 import { SECRET_TOOLS, requestSecretProblem } from "./secrets.ts";
 import { DELEGATING_BOT_MESSAGE_GUIDANCE, SUBAGENT_REPORTING_RULES } from "./communication.ts";
 import { RENDER_VISUAL_MAX_ARGUMENTS, renderVisualProblem, renderHtmlProblem, VISUAL_TOOLS } from "./visuals.ts";
@@ -59,23 +63,36 @@ export const SendMessage = Schema.Struct({
     }),
   ),
   prompt: Prompt.annotate({ description: "Follow-up message for the target thread." }),
+  files: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(4096)))
+      .check(Schema.isMinLength(1), Schema.isMaxLength(MAX_ATTACHMENT_COUNT))
+      .annotate({
+        description:
+          "Regular files inside your workspace, in order. Works across workers on the same gateway. Use files for patches and large results instead of pasting Base64. The owner's attachment limits apply to file size, message size and file count.",
+      }),
+  ),
   delivery: Schema.optionalKey(
     Schema.Literals(["queue", "steer"]).annotate({
       description:
-        "Defaults to steer for a running parent/ancestor or subagent, otherwise queue. Use steer for clarifications to ongoing work; queue explicitly requests a separate next turn. A steer that cannot join falls back to queue. A waiting recipient receives it through wait_threads.",
+        "Defaults to steer for a running parent/ancestor or subagent, otherwise queue. Use steer for clarifications to ongoing work; queue explicitly requests a separate next turn. A steer that cannot join falls back to queue. A waiting recipient receives text-only messages through wait_threads.",
     }),
   ),
   notify: Schema.optionalKey(Notify),
 });
 
 export const WaitThreads = Schema.Struct({
-  thread_ids: Schema.Array(ThreadId).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+  thread_ids: Schema.Array(
+    ThreadId.annotate({
+      description:
+        "Another thread in your tree or one you started directly on this gateway. Preserve any computer suffix.",
+    }),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
   until: Schema.optionalKey(
     Schema.Literals(["any", "all"]).annotate({ description: "Return when any (default) or all threads are idle." }),
   ),
   timeout_seconds: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 300 })).annotate({
-      description: "Max wait (default 120). On timeout you get the current status; call again to keep waiting.",
+      description: "Max wait in seconds (default 120). Use 300 for long tasks. On timeout, call again to keep waiting.",
     }),
   ),
 });
@@ -83,8 +100,25 @@ export const WaitThreads = Schema.Struct({
 export const GetThread = Schema.Struct({ thread_id: AnyThreadId });
 
 export const ReadThread = Schema.Struct({
-  thread_id: AnyThreadId,
-  after_seq: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  thread_id: Schema.optionalKey(
+    AnyThreadId.annotate({
+      description: "Omit for your own messages. For another thread, include its computer suffix if present.",
+    }),
+  ),
+  message_cursor: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+      description:
+        "Use a truncated entry's message_cursor to read from the start, then pass each next_cursor here. Keep the same thread_id and omit view, limit and after_seq.",
+    }),
+  ),
+  after_seq: Schema.optionalKey(
+    Schema.Union([
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
+      Schema.String.check(
+        Schema.makeFilter((value) => /^(0|[1-9]\d{0,18})$/.test(value) && BigInt(value) <= 9223372036854775807n),
+      ),
+    ]).annotate({ description: "Pass nextSeq unchanged. Large sequence numbers are decimal strings." }),
+  ),
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
   view: Schema.optionalKey(
     Schema.Literals(["messages", "items"]).annotate({
@@ -184,6 +218,8 @@ const define = <S extends Schema.Top>(tool: ToolDefinition<S>) => tool;
 export const AGENT_BUS_TOOLS = {
   ...QUESTION_TOOLS,
   ...IMAGE_TOOLS,
+  [showModel.name]: showModel,
+  [showTimeline.name]: showTimeline,
   ...VISUAL_TOOLS,
   [PLUGIN_PROPOSAL_TOOL]: define({
     name: PLUGIN_PROPOSAL_TOOL,
@@ -200,8 +236,8 @@ export const AGENT_BUS_TOOLS = {
   list_agents: define({
     name: "list_agents",
     description:
-      "Find projects, workers and configured workspaces for start_thread. Lists provider instances, models, reasoning efforts and speeds for the current or selected worker. " +
-      "Use spawn_thread for side delegation and start_thread for independent tasks. Also lists linked computers by machine name, their projects, workspaces, workers and bots. " +
+      "Find projects, workers and configured workspaces for start_thread and switch_worktree. Lists provider instances, models, reasoning efforts and speeds for the current or selected worker. " +
+      "Use spawn_thread for side delegation and start_thread for independent tasks. Call without filters for worker_pools available to this turn, including their source, allowed branches, rates and spending limits. Also lists linked computers by machine name, their projects, workspaces, workers and bots. " +
       "Remote operations fail immediately if their computer is unreachable or needs an update.",
     args: ListAgents,
     mutates: false,
@@ -213,7 +249,7 @@ export const AGENT_BUS_TOOLS = {
       "another provider, model and effort (any provider instance from list_agents), with its own instructions " +
       "and the permissions selected by the owner (same as yours by default). Use this whenever you want to delegate, parallelize or get a second opinion; it is the subagent tool here " +
       "(there is no spawn_agent or Task tool). The user sees the thread and can steer it. Returns at once with thread_id and turn_id; " +
-      "its final message is reported to you automatically when it finishes, or call wait_threads to wait for it.",
+      "its final message is reported to you automatically when it finishes, or call wait_threads to wait for it. To delegate to a temporary worker, use start_thread with pool_id.",
     args: SpawnThread,
     mutates: true,
   }),
@@ -223,7 +259,8 @@ export const AGENT_BUS_TOOLS = {
       "Start an independent main thread and queue its first task in one of the user's configured placements. " +
       "Omit project, worker and workspace to use your current placement. Call list_agents to discover destinations and models. " +
       "Include the context the task needs. Returns thread_id and turn_id, and reports the outcome to you when the first turn finishes by default. " +
-      "Use spawn_thread to delegate within your thread tree.",
+      "Continue other work or use wait_threads if blocked on a thread started on this gateway, even on another worker. " +
+      "For an isolated step in a plan, pool_id waits for a temporary worker to start. Copy pools use the project checkout’s committed HEAD. SSH pools clone an allowed git_branch from the saved repository. Local edits and untracked files stay here. Ask the agent to return a patch or publish its work to an authorized destination before the worker expires. Use spawn_thread to delegate within your thread tree.",
     args: StartThread,
     mutates: true,
   }),
@@ -245,7 +282,7 @@ export const AGENT_BUS_TOOLS = {
     description:
       "Send a message to another thread's agent, as the user would: a subagent you spawned, your parent, a sibling, or any other thread " +
       "of the user (find it with list_threads scope all, or one the user mentioned). queue runs it as the target's next turn, steer joins " +
-      "its running turn. A running parent/ancestor or subagent defaults to steer; a waiting recipient receives it in wait_threads. " +
+      "its running turn. A running parent/ancestor or subagent defaults to steer; a waiting recipient receives text in wait_threads. Files arrive with a turn or steer. " +
       "Clarifications belong in the running turn; reserve queue for a separate task. Do not send acknowledgments or requests to finalize work already reported. " +
       "The target sees your thread as sender; with notify you get its reply when that turn ends.\n\n" +
       SUBAGENT_REPORTING_RULES,
@@ -255,24 +292,25 @@ export const AGENT_BUS_TOOLS = {
   wait_threads: define({
     name: "wait_threads",
     description:
-      "Wait for subagents (side threads) to finish their current work: until any (default) or all are done, bounded by timeout_seconds. " +
-      "Returns each thread's status, last turn's outcome and final message (reported automatically). Returns early for questions or messages " +
-      "from a waited-on thread; messages are included in messages and consumed without another input. Call again to keep waiting.",
+      "Wait for any (default) or all threads to finish their current work. Use for other threads in your tree and threads you directly started with start_thread on this gateway, even on another worker. " +
+      "On linked computers only your subagents support waiting. Returns each thread's status, last turn's outcome and final message. Can return early for questions routed to a parent or local text messages. Returned text-only messages are consumed without another input. " +
+      "Pass last_message_cursor to read_thread as message_cursor for the full reply. On timeout, call wait_threads again if still blocked.",
     args: WaitThreads,
     mutates: false,
   }),
   get_thread: define({
     name: "get_thread",
     description:
-      "Status of a thread (yours, in your tree or any other of the user's): running or queued work, pending questions, provider, model and " +
-      "permissions, last turn's outcome and final message. Also returns and consumes pending messages addressed to you from that thread in messages.",
+      "One-time status lookup. Use wait_threads to wait for delegated work. Shows running or queued work, pending questions, provider, model and " +
+      "permissions, last turn's outcome and final message. Pass last_message_cursor to read_thread as message_cursor for the full reply. Within your tree, also returns and consumes pending text-only messages from that thread.",
     args: GetThread,
     mutates: false,
   }),
   read_thread: define({
     name: "read_thread",
     description:
-      "Read part of a thread's transcript. Pending messages addressed to you that the page covers are included in messages and consumed.",
+      "Read your own user and agent messages, or another thread's transcript. Use wait_threads to wait for delegated work. To page through history, pass nextSeq as after_seq. Stop at an empty page. Reading another thread consumes only the pending text messages returned in messages. " +
+      "For the full text of a truncated user or agent message, follow message_cursor and concatenate text pages without separators until next_cursor is null. These reads consume nothing.",
     args: ReadThread,
     mutates: false,
   }),
@@ -336,6 +374,7 @@ export const AGENT_BUS_TOOLS = {
   ...BACKGROUND_TASK_TOOLS,
   // CI checks of the thread's linked pull requests (watch, list, cancel): pr-checks.ts.
   ...PR_CHECK_TOOLS,
+  ...WATCHDOG_TOOLS,
 } as const;
 
 export type AgentBusToolName = keyof typeof AGENT_BUS_TOOLS;
@@ -399,11 +438,22 @@ export function decodeAgentBusCall(name: string, argumentsJson: string): Result.
   // SAFETY: `decoded` came from AGENT_BUS_TOOLS[name].args, and AgentBusArgs[name] is that schema's Type.
   const call = { tool: name, args: decoded.success } as AgentBusCall;
 
+  if (call.tool === "send_message" && call.args.files) {
+    if (call.args.target_kind === "bot") return Result.fail("Files can only be sent to a thread.");
+
+    if (new Set(call.args.files).size !== call.args.files.length) return Result.fail("Attach each file once.");
+  }
+
   const problem =
-    (call.tool === "ask_user" && questionsProblem(call.args.questions)) ||
+    (call.tool === "read_thread" &&
+      call.args.message_cursor !== undefined &&
+      (call.args.after_seq !== undefined || call.args.limit !== undefined || call.args.view !== undefined) &&
+      "Omit view, limit and after_seq when using message_cursor.") ||
+    (call.tool === "ask_user" && (browserHandoffProblem(call.args) || questionsProblem(call.args.questions))) ||
     (call.tool === "request_secret" && requestSecretProblem(call.args)) ||
     (call.tool === "render_visual" && renderVisualProblem(call.args)) ||
-    (call.tool === "render_html" && renderHtmlProblem(call.args));
+    (call.tool === "render_html" && renderHtmlProblem(call.args)) ||
+    (call.tool === "create_watchdog" && createWatchdogProblem(call.args));
 
   if (problem) return Result.fail(`${call.tool}: ${problem}`);
 

@@ -1,19 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { ClaudeEventMapper } from "../../apps/worker/src/providers/claude/mapping.ts";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("main-session context observations through WorkerLink", () => {
-  let gateway: TestGateway;
+describe("main-session context observations through WorkerLink", () => {
+  let gateway: ScriptedTestGateway;
   let threadId: string;
   let projectId: string;
 
   beforeAll(async () => {
-    gateway = await startTestGateway({ watchProbeMs: 100, worker: { claude: true } });
+    gateway = await startScriptedSqliteTestGateway({ watchProbeMs: 100, worker: { claude: true } });
     projectId = (await gateway.api.createProject({ name: "Context observations" })).project!.id;
 
     const workspaceId = (

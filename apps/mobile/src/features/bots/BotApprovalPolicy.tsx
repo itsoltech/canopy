@@ -4,12 +4,14 @@ import { BOT_APPROVAL_OPTIONS, BOT_FULL_ACCESS_CONFIRMATION } from "@canopy/doma
 import { useSession } from "../../state/session";
 import { Button, Notice } from "../../ui/components";
 import { PickerSheet } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { pickPermission } from "../threads/permissions";
 
 /** Update only the policy against the latest bot definition; the gateway decides what still needs approval. */
 export function BotApprovalPolicy({ botId, disabled }: { botId: string; disabled: boolean }) {
   const { client, online } = useSession();
   const [open, setOpen] = useState(false);
+  const anchor = usePickerAnchor();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const confirmFullAccess = useRef(false);
@@ -53,6 +55,7 @@ export function BotApprovalPolicy({ botId, disabled }: { botId: string; disabled
   return (
     <>
       <Button
+        ref={anchor}
         size="sm"
         title="Change approval policy"
         disabled={disabled || !online}
@@ -61,6 +64,7 @@ export function BotApprovalPolicy({ botId, disabled }: { botId: string; disabled
       />
       {error && <Notice error>{error}</Notice>}
       <PickerSheet
+        anchor={anchor}
         title="Ask for approval"
         visible={open}
         onClose={() => setOpen(false)}

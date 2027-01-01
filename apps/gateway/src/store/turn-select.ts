@@ -1,7 +1,7 @@
 import { checkoutReserved } from "./checkout-commands.ts";
 import { isSqlite, uuidSet } from "./storage-sql.ts";
 import { turnRows } from "./turn-record.ts";
-import type { SqlClient } from "effect/sql";
+import type { SqlClient, Statement } from "effect/sql";
 import { Effect } from "effect";
 import type { TurnRow } from "./rows.ts";
 
@@ -34,15 +34,30 @@ export function selectedTurns(sql: SqlClient.SqlClient, ids?: readonly string[])
   return sql`u.id IN (${uuidSet(sql, ids)})`;
 }
 
+/** Reports come from the target turn, while tasks and messages come from the caller.
+ * Keep the sender's selection even after the thread changes its defaults or switches profiles. */
+export function turnsWithSources(sql: SqlClient.SqlClient, chain?: Statement.Fragment) {
+  return sql`SELECT u.*, s.*, su.model AS sender_turn_model, su.effort AS sender_turn_effort,
+      (SELECT CAST(i.first_seq AS TEXT) FROM thread_items i
+        WHERE i.thread_id=u.thread_id AND i.turn_id=u.id
+        ${chain ? sql`AND (c.upto_seq IS NULL OR i.first_seq<=c.upto_seq)` : sql``}
+        ORDER BY i.first_seq LIMIT 1) AS first_item_seq,
+      su.provider AS sender_turn_provider, su.provider_profile_id AS sender_turn_profile_id,
+      ${chain ? sql`` : sql`${sql.literal(DISPATCHED)} AS dispatched,`}
+      (SELECT bt.bot_id FROM bot_tool_calls bc JOIN bot_turns bt ON bt.id=bc.turn_id WHERE bc.id=u.bot_call_id) AS bot_id
+    FROM ${chain ? sql`(${chain}) c CROSS JOIN` : sql``} turns u JOIN turn_sources s ON s.turn_id=u.id
+    LEFT JOIN agent_bus_calls sender_call ON sender_call.id=u.agent_call_id AND s.source_kind IN ('report','task','message')
+    LEFT JOIN turns su ON su.thread_id=s.source_thread_id AND su.id=CASE WHEN s.source_kind='report'
+      THEN sender_call.target_turn_id ELSE sender_call.source_turn_id END`;
+}
+
 /**
  * Only changed turns for mirror deltas; ordinary snapshots keep the complete visible turn list.
  * turn_sources starts from every turn and left-joins optional metadata on unique keys.
  * Joining it by turn ID lets SQLite look up the selected sources without materializing the view.
  */
 export const turnsOf = (sql: SqlClient.SqlClient, threadId: string, ids?: readonly string[]) =>
-  sql<TurnRow>`SELECT u.*, s.*, ${sql.literal(DISPATCHED)} AS dispatched,
-      (SELECT bt.bot_id FROM bot_tool_calls bc JOIN bot_turns bt ON bt.id=bc.turn_id WHERE bc.id=u.bot_call_id) AS bot_id
-      FROM turns u JOIN turn_sources s ON s.turn_id=u.id WHERE u.thread_id=${threadId}
+  sql<TurnRow>`${turnsWithSources(sql)} WHERE u.thread_id=${threadId}
       AND ${selectedTurns(sql, ids)}
       AND NOT EXISTS (SELECT 1 FROM computer_moved_threads m WHERE m.ordinal_turn_id=u.id) ORDER BY u.ordinal`.pipe(
     turnRows(sql),
@@ -57,11 +72,18 @@ export const steerTarget = (sql: SqlClient.SqlClient, threadId: string) =>
     Effect.map((rows) => rows[0]),
   );
 
+// A pre-existing user message or an automatic wake-up cannot acknowledge a later rejection.
+export const policyAdmission = (sql: SqlClient.SqlClient) =>
+  !isSqlite(sql)
+    ? sql`TRUE`
+    : sql`(t.policy_paused_turn_id IS NULL OR
+  (u.trigger='user' AND u.author_user_id=t.owner_user_id AND u.input->>'policyResumeOf'=t.policy_paused_turn_id))`;
+
 /** Nothing else starts while a dispatched turn waits for turn_started. */
 export const nextTurn = (sql: SqlClient.SqlClient, threadId: string) =>
   sql<TurnRow>`
     SELECT u.* FROM turns u JOIN threads t ON t.id = u.thread_id
-     WHERE u.thread_id = ${threadId} AND u.status = 'queued' AND t.provider_thread_id IS NOT NULL
+     WHERE u.thread_id = ${threadId} AND u.status = 'queued' AND t.provider_thread_id IS NOT NULL AND ${policyAdmission(sql)}
        AND NOT ${checkoutReserved(sql, sql`t.worker_id`, sql`t.cwd`)}
        AND t.status IN ('idle', 'interrupted', 'failed') AND t.deleted_at IS NULL AND t.archived_at IS NULL
        AND t.rewind_pending_id IS NULL AND u.rewind_id IS NULL

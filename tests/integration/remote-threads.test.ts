@@ -7,7 +7,6 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { InteractionKind, MentionKind, PermissionMode, Provider, ui, computerLink as link } from "@canopy/contracts";
 import { INLINE_ATTACHMENTS, nodeRef, REMOTE_THREADS, STEER_ATTACHMENTS } from "@canopy/domain/computers";
 import { STEER_ATTACHMENTS_CAPABILITY } from "@canopy/domain/release/protocol";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AsyncChannel } from "@canopy/transport";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { QUEUED_PROMPT_EDIT } from "../../apps/gateway/src/computers/capabilities.ts";
@@ -46,7 +45,7 @@ const freePort = () =>
   });
 
 /** Stage 2 of docs/linked-computers.md: computer A shows and drives threads whose home is computer B. */
-describe.skipIf(!dockerAvailable)("remote threads across two linked gateways", () => {
+describe("remote threads across two linked gateways", () => {
   let a: TestGateway;
   let b: TestGateway;
   let sa: ComputerStore;
@@ -192,13 +191,18 @@ describe.skipIf(!dockerAvailable)("remote threads across two linked gateways", (
 
       const steer = await a.api.sendMessage({
         threadId: thread,
-        text: "also this",
+        text: "also this, swarm it",
+        playfulMode: true,
         clientRequestId: id(),
         delivery: ui.MessageDelivery.STEER,
       });
 
-      expect(steer.steer).toBeDefined();
-      await eventually(async () => [...b.worker.steered.values()].includes("also this"));
+      expect(steer.steer?.text).toBe("also this, swarm it");
+      await eventually(async () =>
+        [...b.worker.steered.values()].includes(
+          "also this, swarm it\n\n[canopy] When it makes sense, split independent parts of this task among subagents or workers and run them in parallel.",
+        ),
+      );
       const queued = (await a.api.sendMessage({ threadId: thread, text: "later", clientRequestId: id() })).turn!;
       expect(queued.status).toBe("queued");
 
@@ -286,12 +290,12 @@ describe.skipIf(!dockerAvailable)("remote threads across two linked gateways", (
       ).toHaveLength(1);
       expect(
         (
-          await sb.query<{ count: string }>(
-            "SELECT count(*)::text AS count FROM turn_steers WHERE thread_id=$1::uuid AND client_request_id=$2",
+          await sb.query<{ count: number }>(
+            "SELECT count(*) AS count FROM turn_steers WHERE thread_id=$1 AND client_request_id=$2",
             [plain, clientRequestId],
           )
         )[0]?.count,
-      ).toBe("1");
+      ).toBe(1);
     } finally {
       b.core.sendMessage = send;
 
@@ -683,7 +687,7 @@ describe.skipIf(!dockerAvailable)("remote threads across two linked gateways", (
     });
 
     await eventually(
-      async () => (await sb.query("SELECT id FROM thread_secrets WHERE id=$1::uuid", [requestId])).length === 1,
+      async () => (await sb.query("SELECT id FROM thread_secrets WHERE id=$1", [requestId])).length === 1,
     );
     const secretSnapshot = await watchUntil(a.api, q(created.id), (u) => u.some((v) => v.change.case === "snapshot"));
     const snapshot = secretSnapshot.find((u) => u.change.case === "snapshot");
@@ -695,10 +699,10 @@ describe.skipIf(!dockerAvailable)("remote threads across two linked gateways", (
     expect(saved.secret?.status).toBe("saved");
     expect(saved.secret?.requestId).toBe(q(requestId));
     expect(JSON.stringify(toJson(ui.ThreadSecretResponseSchema, saved)).includes(value)).toBe(false);
-    expect(await sa.query("SELECT id FROM thread_secrets WHERE id=$1::uuid", [requestId])).toEqual([]);
+    expect(await sa.query("SELECT id FROM thread_secrets WHERE id=$1", [requestId])).toEqual([]);
     expect((await a.api.revokeThreadSecret({ requestId: q(requestId) })).secret?.status).toBe("revoked");
     await waiting;
-    expect(await sb.query("SELECT status,ciphertext FROM thread_secrets WHERE id=$1::uuid", [requestId])).toEqual([
+    expect(await sb.query("SELECT status,ciphertext FROM thread_secrets WHERE id=$1", [requestId])).toEqual([
       { status: "revoked", ciphertext: null },
     ]);
     b.worker.finish(created.id, turnId);

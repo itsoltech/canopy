@@ -38,8 +38,8 @@ export const threadViews = new RetainedThreads<ThreadMemory>({
   settled: (snapshot, bytes) => threadCache.set(snapshot, bytes),
 });
 
-// A pairing change clears everything; a reset thread on screen keeps its view, which reloads from scratch.
-threadCache.onRelease((id) => (id === undefined ? threadViews.clear() : threadViews.forget(id)));
+// Forget a deleted thread even if it is still on screen when the overview delivers the change.
+threadCache.onRelease((id) => (id === undefined ? threadViews.clear() : threadViews.forget(id, true)));
 
 /** The thread's retained state, or new state seeded from the cache (a header from the route load). */
 export function openThreadMemory(id: string, seed: ui.Thread | undefined): ThreadMemory {

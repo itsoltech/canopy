@@ -1,9 +1,9 @@
 import { Match } from "effect";
 import { parseIssueUrl } from "@canopy/domain";
-import { isJsonArray, objectOf, str, type JsonObject, type JsonValue } from "@canopy/domain/json";
+import { isJsonArray, isNumber, objectOf, str, type JsonObject, type JsonValue } from "@canopy/domain/json";
 import { diagnostic } from "../../module-lists/diagnostics.ts";
 import { IssueFilterUnsupported, type IssueReader } from "../issue-read-transport.ts";
-import { issue, projectKey } from "./common.ts";
+import { issue, issueLabel, projectKey } from "./common.ts";
 import {
   authorFilter,
   collectIssues,
@@ -44,6 +44,18 @@ export function linearCreator(row: JsonObject) {
   return linearKey.test(key) ? issueAuthor(key, label) : {};
 }
 
+const priorities = ["No priority", "Urgent", "High", "Medium", "Low"];
+
+function linearPriority(row: JsonObject) {
+  const priority = row["priority"];
+  const label = str(objectOf(priority)["name"]) || str(row["priorityLabel"]) || str(priority);
+
+  if (label) return issueLabel(label);
+  const value = objectOf(priority)["value"] ?? priority;
+
+  return isNumber(value) ? (priorities[value] ?? "") : "";
+}
+
 function linearRow(raw: JsonValue, statusType: string, project: string) {
   const row = objectOf(raw);
   const id = str(row["id"]);
@@ -80,6 +92,8 @@ function linearRow(raw: JsonValue, statusType: string, project: string) {
       ...hit,
       state: classified,
       canonicalKey: `linear:${tenant}:${id}`,
+      priority: linearPriority(row),
+      created: str(row["createdAt"]),
       updated: str(row["updatedAt"]),
       trackerProject: actualProject || project,
       ...issueAssignee(str(row["assigneeId"]) || str(assignee["id"]), assigneeLabel),

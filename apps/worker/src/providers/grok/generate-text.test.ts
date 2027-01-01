@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { tempDir } from "@canopy/testing";
+import { tempDir, waitForProcessStopped } from "@canopy/testing";
 import { generateGrokText } from "./generate-text.ts";
 import type { ResolvedProfile } from "../profiles.ts";
 import { Schema } from "effect";
@@ -233,7 +233,7 @@ for (const phase of ["initialize", "prompt"])
     cleaned(f.dir, f.trace());
   });
 
-test("Grok abort reaps an uncooperative CLI and its child before returning", async () => {
+test("Grok abort reaps an uncooperative CLI and stops its child", async () => {
   const f = fixture();
   const abort = new AbortController();
 
@@ -264,7 +264,7 @@ test("Grok abort reaps an uncooperative CLI and its child before returning", asy
   expect(trace.some((t) => t.event === "child")).toBe(true);
   cleaned(f.dir, trace);
 
-  for (const child of trace.filter((t) => t.event === "child")) expect(() => process.kill(child.childPid, 0)).toThrow();
+  for (const child of trace.filter((t) => t.event === "child")) await waitForProcessStopped(child.childPid);
 });
 
 test.skipIf(!Bun.which("grok"))(

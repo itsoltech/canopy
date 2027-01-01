@@ -17,3 +17,10 @@ export const provideFileLinks = <H extends FileLinkHandler>(handler: H): H => se
 
 /** Undefined outside a thread: paths stay plain code. */
 export const useFileLinks = (): FileLinkHandler | undefined => getContext<FileLinkHandler | undefined>(KEY);
+
+/** Report only the local links that Markdown actually rendered, including streaming edits. */
+type FileObserver = (path: string) => (() => void) | undefined;
+
+const OBSERVER = Symbol("file-observer");
+export const observeFileLinks = (observer: FileObserver) => setContext(OBSERVER, observer);
+export const useFileObserver = () => getContext<FileObserver | undefined>(OBSERVER);

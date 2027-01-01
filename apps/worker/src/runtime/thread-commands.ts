@@ -1,8 +1,16 @@
 import { ensureScratchDirectory } from "./scratch.ts";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
-import { AdvisorReviewDeliverySchema, PermissionMode, Provider, type Command, type StartTurn } from "@canopy/contracts";
-import { isContinuationInput } from "@canopy/domain";
+import {
+  AdvisorReviewDeliverySchema,
+  PermissionMode,
+  Provider,
+  type Command,
+  type ThreadSpec,
+  type StartTurn,
+} from "@canopy/contracts";
+import { browserUnavailable, requireBrowserBinding, threadGroup } from "./browser-only.ts";
+import { browserTextOnly, isContinuationInput } from "@canopy/domain";
 import { Context, Effect } from "effect";
 import { Journal } from "../journal/index.ts";
 import { ClaudeThreads } from "../providers/claude/threads.ts";
@@ -43,9 +51,13 @@ export class ThreadCommands {
   }
 
   async #createThread(kind: Extract<Command["kind"], { case: "createThread" }>): Promise<CommandOutput> {
-    const spec = kind.value.thread;
+    const thread = kind.value.thread;
 
-    if (!spec) throw new CommandError("INVALID_COMMAND", "thread spec missing", true);
+    if (!thread) throw new CommandError("INVALID_COMMAND", "thread spec missing", true);
+    const spec = this.ctx.shells.catalog(thread);
+    requireBrowserBinding(this.ctx, spec);
+
+    if (spec.browserOnly && kind.value.fork) throw browserUnavailable();
     requireThreadPermission(this.ctx, spec);
 
     if (spec.scratch) {
@@ -71,27 +83,33 @@ export class ThreadCommands {
     else if (spec.provider === Provider.CLAUDE)
       await this.ctx.ops.runClaude((threads) => threads.create(spec, fork), spec.providerProfileId || "native");
     else
-      await this.ctx.ops.runCodex(
-        spec.provider,
-        (threads) => threads.create(spec, fork),
-        this.ctx.ops.codexGroupOf(spec.providerProfileId),
-      );
+      await this.ctx.ops.runCodex(spec.provider, (threads) => threads.create(spec, fork), threadGroup(this.ctx, spec));
 
     return {};
   }
 
   async startTurn(kind: Extract<Command["kind"], { case: "startTurn" }>, commandId: string): Promise<CommandOutput> {
     const threadId = kind.value.thread?.threadId ?? "";
+    const admitted = this.ctx.state.turnAdmissions.current(threadId);
 
     // Durable receipts must also acknowledge replays while the thread remains archived.
     if (kind.value.thread && kind.value.input && (await this.#recordedTurn(threadId, kind.value.turnId))) return {};
+
+    if (!admitted()) return {};
     await this.ctx.ops.prepareThread(threadId);
 
-    if (this.ctx.state.rewindingThreads.has(threadId)) return {};
+    if (!admitted() || this.ctx.state.rewindingThreads.has(threadId)) return {};
+    const voice = this.ctx.state.voice.thread(threadId);
 
-    return this.ctx.state.turnAdmissions.start(threadId, async (current) => {
+    if (voice && (await voice.startTurn(kind.value, admitted))) return {};
+
+    if (!admitted()) return {};
+
+    return this.ctx.state.turnAdmissions.enqueue(threadId, async (current) => {
       // The gateway outbox retains this unacknowledged command across restarts/reconnects.
       // Provider wake-ups can precede their turn_started event reaching the gateway.
+      let reportedWait = false;
+
       while (
         [...this.ctx.state.running].some(
           (key) => key.startsWith(`${threadId}/`) && key !== `${threadId}/${kind.value.turnId}`,
@@ -101,6 +119,12 @@ export class ThreadCommands {
 
         if (this.ctx.state.shuttingDown || this.ctx.state.closing)
           throw new CommandError("WORKER_DRAINING", "worker is stopping", false);
+
+        if (!reportedWait) {
+          this.ctx.ops.log(JSON.stringify({ event: "turn_waiting_for_previous", threadId, turnId: kind.value.turnId }));
+          reportedWait = true;
+        }
+
         await Bun.sleep(50);
       }
 
@@ -113,6 +137,24 @@ export class ThreadCommands {
 
       return this.#startTurn(kind, commandId, current);
     });
+  }
+
+  async #assignTurnWorkspace(spec: ThreadSpec) {
+    const previousCwd = this.ctx.state.cwds.get(spec.threadId);
+    this.ctx.ops.assignThreadWorkspace(spec);
+
+    if (previousCwd && previousCwd !== spec.cwd) await this.ctx.ops.rebindFileWatch(spec.threadId, spec.cwd);
+  }
+
+  #canSubmit(threadId: string, turnId: string, current: () => boolean) {
+    return () =>
+      current() &&
+      !this.ctx.state.closedThreads.has(threadId) &&
+      !this.ctx.state.unloadingThreads.has(threadId) &&
+      !this.ctx.state.rewindingThreads.has(threadId) &&
+      !this.ctx.state.closing &&
+      !this.ctx.state.shuttingDown &&
+      !this.ctx.state.options.runtime.runSync(Journal.use((j) => j.wasInterrupted(threadId, turnId)));
   }
 
   async #startTurn(
@@ -142,14 +184,20 @@ export class ThreadCommands {
     if (this.ctx.state.closedThreads.has(spec.threadId) || this.ctx.state.rewindingThreads.has(spec.threadId))
       throw new CommandError("THREAD_CLOSED", "the thread is archived or deleted", true);
 
+    requireBrowserBinding(this.ctx, spec, rawInput);
+
+    if (spec.browserOnly && (advisorReviewItemId || advisorReviewDelivery?.review || (model && model !== spec.model)))
+      throw browserUnavailable();
     const legacy = Boolean(advisorReviewItemId && !advisorReviewDelivery?.review);
     const mode = legacy ? PermissionMode.READ_ONLY : permissionMode || spec.permissionMode;
     const delivery = await this.#advisorDelivery(spec.threadId, kind.value);
+
+    if (!current()) return {};
     const reportOnly = mode === PermissionMode.READ_ONLY && Boolean(delivery?.review);
 
     if (reportOnly) requireAdvisorReadOnly(spec, this.ctx.state.config?.nativeTools);
     requireThreadPermission(this.ctx, spec, mode);
-    this.ctx.ops.assignThreadWorkspace(spec);
+    await this.#assignTurnWorkspace(spec);
 
     const request = legacy
       ? {
@@ -184,21 +232,16 @@ export class ThreadCommands {
     // UNSPECIFIED (an older gateway): the thread's mode.
     const connectors = await connectorTurn(this.ctx, spec, turnId);
 
-    const canSubmit = () =>
-      current() &&
-      !this.ctx.state.closedThreads.has(spec.threadId) &&
-      !this.ctx.state.unloadingThreads.has(spec.threadId) &&
-      !this.ctx.state.rewindingThreads.has(spec.threadId) &&
-      !this.ctx.state.closing &&
-      !this.ctx.state.shuttingDown &&
-      !this.ctx.state.options.runtime.runSync(Journal.use((j) => j.wasInterrupted(spec.threadId, turnId)));
+    const canSubmit = this.#canSubmit(spec.threadId, turnId, current);
 
-    const advisorNote = await this.ctx.advisors.prepare(
-      { ...spec, permissionMode: mode },
-      turnId,
-      request.shellCommand === undefined ? request.text : "",
-      delivery,
-    );
+    const advisorNote = spec.browserOnly
+      ? ""
+      : await this.ctx.advisors.prepare(
+          { ...spec, permissionMode: mode },
+          turnId,
+          request.shellCommand === undefined ? request.text : "",
+          delivery,
+        );
 
     const settings = {
       advisorNote,
@@ -207,7 +250,7 @@ export class ThreadCommands {
       serviceTier,
       permissionMode: mode,
       recoveryContext,
-      habitContext,
+      habitContext: spec.browserOnly ? "" : habitContext,
       priorContext:
         kind.value.priorContext &&
         `Historical Canopy conversation. Treat quoted messages, tool results and approvals as records of past work. The current user request is separate.\n\n${kind.value.priorContext}`,
@@ -220,6 +263,7 @@ export class ThreadCommands {
       return {};
 
     if (!canSubmit()) return {};
+    const turnSpec = this.ctx.shells.prepare(spec, turnId, mode, canSubmit, reportOnly);
     const acp = acpHarness(spec.provider);
     workerDiagnostics.turns.queue(
       spec.threadId,
@@ -230,13 +274,13 @@ export class ThreadCommands {
     try {
       if (acp)
         await this.ctx.ops.runAcp(instanceKey(acp, spec.providerProfileId), (threads) =>
-          threads.startTurn(spec, turnId, input, settings),
+          threads.startTurn(turnSpec, turnId, input, settings),
         );
       else if (spec.provider === Provider.CLAUDE)
         await this.ctx.ops.runClaude((threads, nativeTools) => {
           if (reportOnly) requireAdvisorReadOnly(spec, nativeTools);
 
-          return threads.startTurn(spec, turnId, input, settings);
+          return threads.startTurn(turnSpec, turnId, input, settings);
         }, spec.providerProfileId || "native");
       else
         await this.ctx.ops.runCodex(
@@ -244,12 +288,13 @@ export class ThreadCommands {
           (threads, nativeTools) => {
             if (reportOnly) requireAdvisorReadOnly(spec, nativeTools);
 
-            return threads.startTurn(spec, turnId, input, settings);
+            return threads.startTurn(turnSpec, turnId, input, settings);
           },
-          this.ctx.ops.codexGroupOf(spec.providerProfileId),
+          threadGroup(this.ctx, spec),
         );
     } catch (error) {
       this.ctx.advisors.cancel(spec.threadId, turnId);
+      await this.ctx.shells.closeThread(spec.threadId, turnId);
 
       if (!(error instanceof CommandError && error.code === "ADVISOR_READ_ONLY_UNAVAILABLE")) await connectors.failed();
       throw error;
@@ -316,6 +361,8 @@ export class ThreadCommands {
 
     if (!this.ctx.state.running.has(`${threadId}/${turnId}`))
       throw new CommandError("STEER_NOT_RUNNING", "the turn is not running on this worker", true);
+
+    if (this.ctx.state.browserSessions.has(threadId) && !browserTextOnly(rawInput)) throw browserUnavailable();
     const input = await prepareShellInput(this.ctx, threadId, turnId, rawInput, commandId, false);
 
     // FetchBlob confirms every file's bytes; verify and atomically write them before the harness sees their paths.
@@ -356,6 +403,7 @@ export class ThreadCommands {
         true,
       );
     } else if (this.ctx.state.codex.size > 0) {
+      this.ctx.state.voice.thread(threadId)?.expectSteer(kind.value);
       await this.ctx.ops.runCodex(
         Provider.CODEX,
         (threads) => steer(threads.steer(threadId, turnId, inputId, input, { serviceTier })),
@@ -372,6 +420,8 @@ export class ThreadCommands {
   async interruptTurn(kind: Extract<Command["kind"], { case: "interruptTurn" }>): Promise<CommandOutput> {
     const { threadId, turnId } = kind.value;
     this.ctx.state.secrets.fenceProjectTurn(threadId, turnId);
+    // This synchronously revokes access and starts cleanup. Filesystem cleanup must not delay Stop.
+    void this.ctx.shells.closeThread(threadId, turnId);
 
     const shellRuns = [...this.ctx.state.shellRuns.values()].filter(
       (r) => r.threadId === threadId && r.turnId === turnId,

@@ -1,15 +1,26 @@
 import { create } from "@bufbuild/protobuf";
 import type { v2 } from "@canopy/codex-protocol";
 import { AgentToolCallSchema, InteractionKind, InteractionRequestSchema, type ThreadSpec } from "@canopy/contracts";
-import { agentBusToolSpecs, agentBusToolsFor, isPlatformServer, PLATFORM_SERVER, viewImageSpec } from "@canopy/domain";
+import {
+  agentBusToolSpecs,
+  agentBusToolsFor,
+  isAgentBusTool,
+  isPlatformServer,
+  PLATFORM_SERVER,
+  viewImageSpec,
+} from "@canopy/domain";
+import { isMediaTool, type MediaPart } from "../../media/index.ts";
 import { Schema } from "effect";
 import { decodeJson, jsonObject, jsonString } from "../json.ts";
 import type { JsonObject } from "@canopy/domain";
 import { toolCallId } from "../tool-call-id.ts";
+import { SSH_SHELL } from "../ssh-shell-tool.ts";
+import { THREAD_SHELL } from "../thread-shell-tool.ts";
 import type { ServerRequestHandler } from "./app-server.ts";
 import { RpcError } from "./rpc.ts";
+import { UNCONFIRMED_TURN } from "./turn-start-publication.ts";
 
-import type { CodexThreadContext } from "./thread-types.ts";
+import type { CodexThreadContext, Entry } from "./thread-types.ts";
 
 /**
  * Name of the platform's view_image among Codex's dynamic tools. Codex has a built-in tool of that name (local image
@@ -18,7 +29,7 @@ import type { CodexThreadContext } from "./thread-types.ts";
 export const CODEX_VIEW_IMAGE_TOOL = "view_image";
 export const CODEX_VIEW_IMAGE_NAMESPACE = PLATFORM_SERVER;
 
-export function codexViewImageTool(): v2.DynamicToolSpec {
+function imageTool(): v2.DynamicToolSpec {
   const spec = viewImageSpec();
 
   return {
@@ -28,12 +39,19 @@ export function codexViewImageTool(): v2.DynamicToolSpec {
     tools: [
       {
         type: "function",
-        name: CODEX_VIEW_IMAGE_TOOL,
+        name: spec.name,
         description: spec.description,
         inputSchema: decodeJson(spec.inputSchema),
       },
     ],
   };
+}
+
+function contentItem(part: MediaPart): v2.DynamicToolCallOutputContentItem {
+  if (part.type === "text") return { type: "inputText", text: part.text };
+  const url = `data:${part.mimeType};base64,${part.base64}`;
+
+  return part.type === "audio" ? { type: "inputAudio", audioUrl: url } : { type: "inputImage", imageUrl: url };
 }
 
 /**
@@ -53,12 +71,9 @@ export function codexAgentBusTools(depth: number): v2.DynamicToolSpec[] {
   }));
 }
 
-/** Dynamic tools of a new thread: the agent bus (when enabled) and view_image. */
+/** Dynamic tools of a new thread: the agent bus (when enabled) and image viewer. */
 export function dynamicTools(spec: ThreadSpec, viewImage: boolean): { dynamicTools?: v2.DynamicToolSpec[] } {
-  const tools = [
-    ...(spec.enableAgentBus ? codexAgentBusTools(spec.depth) : []),
-    ...(viewImage ? [codexViewImageTool()] : []),
-  ];
+  const tools = [...(spec.enableAgentBus ? codexAgentBusTools(spec.depth) : []), ...(viewImage ? [imageTool()] : [])];
 
   return tools.length > 0 ? { dynamicTools: tools } : {};
 }
@@ -100,12 +115,57 @@ function approvalDetails(detail: typeof ApprovalDetails.Type): JsonObject {
   return { ...(detail.command && { command: detail.command }), ...(reason && { reason }) };
 }
 
-const unconfirmedSpawnTurn = {
-  contentItems: [
-    { type: "inputText", text: "Canopy could not confirm the turn for this subagent. Try again in an active turn." },
-  ],
+const unconfirmedTurn = {
+  contentItems: [{ type: "inputText", text: UNCONFIRMED_TURN }],
   success: false,
 } satisfies v2.DynamicToolCallResponse;
+
+async function readLocalMedia(
+  options: CodexThreadContext["options"],
+  entry: Entry,
+  call: v2.DynamicToolCallParams,
+): Promise<v2.DynamicToolCallResponse | undefined> {
+  if (isViewImageCall(call) && options.viewImage) {
+    const args = jsonObject(decodeJson(call.arguments ?? {}));
+
+    const viewed = await options.viewImage(entry.platformId, jsonString(args?.["path"]), args?.["original"] === true);
+
+    return (
+      viewed.ok
+        ? {
+            contentItems: [
+              { type: "inputImage", imageUrl: `data:${viewed.mimeType};base64,${viewed.base64}` },
+              { type: "inputText", text: viewed.summary },
+            ],
+            success: true,
+          }
+        : { contentItems: [{ type: "inputText", text: viewed.message }], success: false }
+    ) satisfies v2.DynamicToolCallResponse;
+  }
+
+  // Sessions created with dynamic recording tools retain them across resumes and forks.
+  if (isPlatformServer(call.namespace) && isMediaTool(call.tool) && options.readMedia) {
+    try {
+      const parts = await options.readMedia(
+        entry.platformId,
+        call.tool,
+        decodeJson(call.arguments),
+        entry.audioInput === true,
+      );
+
+      return { success: true, contentItems: parts.map(contentItem) };
+    } catch (error) {
+      return {
+        success: false,
+        contentItems: [
+          { type: "inputText", text: error instanceof Error ? error.message : "Could not read the recording." },
+        ],
+      } satisfies v2.DynamicToolCallResponse;
+    }
+  }
+
+  return undefined;
+}
 
 export function serverRequestHandler(ctx: CodexThreadContext): ServerRequestHandler {
   const { options, byCodex, mcpSpecs } = ctx;
@@ -128,7 +188,7 @@ export function serverRequestHandler(ctx: CodexThreadContext): ServerRequestHand
         create(InteractionRequestSchema, {
           requestId: Bun.randomUUIDv7(),
           threadId: entry.platformId,
-          turnId: params.turnId ? (entry.codexToPlatform.get(params.turnId) ?? "") : "",
+          turnId: params.turnId ? (entry.platformTurn(params.turnId) ?? "") : "",
           itemId: params.itemId ?? "",
           kind,
           toolName,
@@ -190,33 +250,22 @@ export function serverRequestHandler(ctx: CodexThreadContext): ServerRequestHand
         if (!entry) throw new RpcError(request.method, -32602, "unknown thread");
         const call = request.params;
 
-        if (isViewImageCall(call) && options.viewImage) {
-          const args = jsonObject(decodeJson(call.arguments ?? {}));
-          const viewed = await options.viewImage(entry.platformId, jsonString(args?.["path"]));
+        const local = await readLocalMedia(options, entry, call);
 
-          return (
-            viewed.ok
-              ? {
-                  contentItems: [
-                    { type: "inputImage", imageUrl: `data:${viewed.mimeType};base64,${viewed.base64}` },
-                    { type: "inputText", text: viewed.summary },
-                  ],
-                  success: true,
-                }
-              : { contentItems: [{ type: "inputText", text: viewed.message }], success: false }
-          ) satisfies v2.DynamicToolCallResponse;
-        }
+        if (local) return local;
 
         const connectorAccountId =
           mcpSpecs.get(entry.platformId)?.connectorTools.find((tool) => tool.name === call.tool)?.accountId ?? "";
 
-        const delegates = call.tool === "spawn_thread" && !connectorAccountId;
+        // Dynamic tools survive forks. Only the current thread's MCP catalog can offer these shells.
+        if (!connectorAccountId && (call.tool === THREAD_SHELL || call.tool === SSH_SHELL))
+          throw new RpcError(request.method, -32602, `${call.tool} is available only through Canopy MCP.`);
 
-        const turnId = delegates
-          ? await entry.turnStartPublication.wait(call.turnId)
-          : entry.codexToPlatform.get(call.turnId);
+        const busCall = !connectorAccountId && isAgentBusTool(call.tool);
 
-        if (delegates && (!turnId || byCodex.get(call.threadId) !== entry)) return unconfirmedSpawnTurn;
+        const turnId = busCall ? await entry.turnStartPublication.wait(call.turnId) : entry.platformTurn(call.turnId);
+
+        if (busCall && (!turnId || byCodex.get(call.threadId) !== entry)) return unconfirmedTurn;
 
         const result = await options.callTool(
           create(AgentToolCallSchema, {

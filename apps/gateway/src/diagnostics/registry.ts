@@ -8,10 +8,15 @@ import { registered } from "./registered-method.ts";
 
 export { registered, type RegisteredMethod } from "./registered-method.ts";
 
-export const MAX_METHODS = 704;
+export const MAX_METHODS = 736;
 
 export const RPC_METHODS = [
   ui.GatewayService,
+  ui.MobilePairingService,
+  ui.DesktopPairingService,
+  ui.DesktopControlService,
+  ui.DesktopWorkerService,
+  ui.DesktopMigrationService,
   WorkerLinkService,
   WorkerEnrollmentService,
   update.UpdateService,

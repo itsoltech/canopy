@@ -15,7 +15,6 @@ import {
 } from "@canopy/contracts";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { authorizeLocalAutomation } from "../../apps/gateway/src/core/automation-permissions.ts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { SqlClient } from "effect/sql";
@@ -30,7 +29,7 @@ let gateway: TestGateway;
 let revision = 0;
 const unknownTool = 99 as AgentTool;
 
-const query = <A extends object>(statement: string, params: readonly string[] = []) =>
+const query = <A extends object>(statement: string, params: readonly (string | Date)[] = []) =>
   gateway.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe<A>(statement, params)));
 
 const view = async (id = gateway.workerId) =>
@@ -172,7 +171,7 @@ async function outbox() {
   );
 }
 
-describe.skipIf(!dockerAvailable)("automation owner grants and transient gateway commands", () => {
+describe("automation owner grants and transient gateway commands", () => {
   beforeAll(async () => {
     gateway = await startTestGateway({ worker: { hello: { capabilities } } });
   }, 60_000);
@@ -286,7 +285,7 @@ describe.skipIf(!dockerAvailable)("automation owner grants and transient gateway
     await eventually(
       async () =>
         query<{ applied: string | null }>(
-          "SELECT applied_version::text AS applied FROM worker_configs WHERE worker_id = $1",
+          "SELECT CAST(applied_version AS TEXT) AS applied FROM worker_configs WHERE worker_id = $1",
           [foreign.workerId],
         ),
       (rows) => rows[0]?.applied === "1",
@@ -304,14 +303,14 @@ describe.skipIf(!dockerAvailable)("automation owner grants and transient gateway
 
     const processed = await eventually(
       async () =>
-        query<{ processed: boolean }>(
+        query<{ processed: 0 | 1 | null }>(
           "SELECT apply_report->'providers'->0->>'version' = 'automation-report-processed' AS processed FROM worker_configs WHERE worker_id = $1",
           [foreign.workerId],
         ),
-      (rows) => rows[0]?.processed === true,
+      (rows) => rows[0]?.processed === 1,
     );
 
-    expect(processed[0]?.processed).toBe(true);
+    expect(processed[0]?.processed).toBe(1);
     expect(await view(foreign.workerId)).toBeUndefined();
     expect(await code(run("snapshot", foreign.workerId))).toBe(Code.NotFound);
     expect(await code(grant(true, AgentTool.BROWSER, foreign.workerId))).toBe(Code.NotFound);
@@ -457,10 +456,12 @@ describe.skipIf(!dockerAvailable)("automation owner grants and transient gateway
     ];
 
     for (const operation of operations) {
-      await gateway.api.runAgentTool({ workerId: gateway.workerId, operation });
+      // An API caller cannot opt into a visible window on behalf of the owner.
+      const requested = operation.tool === AgentTool.BROWSER ? { ...operation, showBrowserWindow: true } : operation;
+      await gateway.api.runAgentTool({ workerId: gateway.workerId, operation: requested });
       const sent = automation(gateway.worker).at(-1);
       expect(sent?.case).toBe("runAgentTool");
-      expect(sent?.case === "runAgentTool" && sent.value).toMatchObject(operation);
+      expect(sent?.case === "runAgentTool" && sent.value).toMatchObject({ ...operation, showBrowserWindow: false });
     }
 
     const before = automation(gateway.worker).length;
@@ -588,7 +589,7 @@ describe.skipIf(!dockerAvailable)("automation owner grants and transient gateway
     await grant(true);
 
     const before = await query<{ commands: number; attachments: number; events: number }>(
-      "SELECT (SELECT count(*)::int FROM worker_commands) AS commands, (SELECT count(*)::int FROM attachments) AS attachments, (SELECT count(*)::int FROM thread_events) AS events",
+      "SELECT (SELECT count(*) FROM worker_commands) AS commands, (SELECT count(*) FROM attachments) AS attachments, (SELECT count(*) FROM thread_events) AS events",
     );
 
     const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
@@ -605,7 +606,7 @@ describe.skipIf(!dockerAvailable)("automation owner grants and transient gateway
     expect(overview).not.toContain(Buffer.from(png).toString("base64"));
     expect(
       await query<{ commands: number; attachments: number; events: number }>(
-        "SELECT (SELECT count(*)::int FROM worker_commands) AS commands, (SELECT count(*)::int FROM attachments) AS attachments, (SELECT count(*)::int FROM thread_events) AS events",
+        "SELECT (SELECT count(*) FROM worker_commands) AS commands, (SELECT count(*) FROM attachments) AS attachments, (SELECT count(*) FROM thread_events) AS events",
       ),
     ).toEqual(before);
     gateway.worker.handlers.set("runAgentTool", (_command, reply) =>
@@ -695,7 +696,7 @@ describe.skipIf(!dockerAvailable)("automation owner grants and transient gateway
         await grant(true, tool, other.workerId);
         expect((await authorize(other.worker)).isError).toBe(true);
 
-        await query("UPDATE threads SET archived_at = now() WHERE id = $1", [target.threadId]);
+        await query("UPDATE threads SET archived_at = $1 WHERE id = $2", [new Date(), target.threadId]);
         expect((await authorize()).isError).toBe(true);
         await query("UPDATE threads SET archived_at = NULL WHERE id = $1", [target.threadId]);
         gateway.worker.finish(target.threadId, target.turnId);
@@ -903,7 +904,7 @@ describe.skipIf(!dockerAvailable)("automation owner grants and transient gateway
     expect((await view())?.agentTools[0]?.enabled).toBe(true);
 
     const storage = {
-      pg: gateway.pg,
+      db: gateway.db,
       secretsKey: gateway.secretsKey,
       workerId: gateway.workerId,
       workerCredential: gateway.workerCredential,

@@ -6,14 +6,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Client } from "@connectrpc/connect";
 import { InteractionKind, PermissionMode, Provider, TurnOrigin, TurnOutcome, ui } from "@canopy/contracts";
 import { notificationEvent } from "@canopy/domain/thread-notification";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 let gw: TestGateway;
 let api: Client<typeof ui.GatewayService>;
 
-describe.skipIf(!dockerAvailable)("thread read state (gateway)", () => {
+describe("thread read state (gateway)", () => {
   let projectId = "";
   let workspaceId = "";
 
@@ -188,15 +187,15 @@ describe.skipIf(!dockerAvailable)("thread read state (gateway)", () => {
     const query = (text: string, params: unknown[] = []) => gw.core.linkedAgents.query(text, params);
     await query(
       `INSERT INTO thread_reads(user_id,thread_id,seen_seq,marked_unread)
-      VALUES($1::uuid,$2::uuid,0,true)`,
+      VALUES($1,$2,0,true)`,
       [gw.userId, thread.id],
     );
     const foreign = Bun.randomUUIDv7();
     await expect(
       gw.runtime.runPromise(GatewayStore.use((s) => s.markThreadSeen(foreign, thread.id, 100n))),
     ).rejects.toThrow("thread not found");
-    expect(
-      await query(`SELECT seen_seq::text,marked_unread FROM thread_reads WHERE thread_id=$1::uuid`, [thread.id]),
-    ).toEqual([{ seen_seq: "0", marked_unread: true }]);
+    expect(await query(`SELECT seen_seq,marked_unread FROM thread_reads WHERE thread_id=$1`, [thread.id])).toEqual([
+      { seen_seq: 0, marked_unread: 1 },
+    ]);
   });
 });

@@ -1,5 +1,9 @@
+import { forkThread, injectForkHistory } from "./thread-fork.ts";
+import { probeBrowserTools } from "./browser-isolation.ts";
+import { confirmsVoicePermissions, voicePolicy } from "./permissions.ts";
 import { hasCodexSessionHistory } from "./session-state.ts";
 import { codexAdvisorScope, localReadScope } from "./advisor-permissions.ts";
+import { shellScope } from "./shell-access.ts";
 import type { v2 } from "@canopy/codex-protocol";
 import type { ForkSpec, ThreadSpec, RewindThread } from "@canopy/contracts";
 import { Effect, Semaphore } from "effect";
@@ -11,40 +15,24 @@ import { registerThread } from "./thread-registry.ts";
 import { dynamicTools } from "./dynamic-tools.ts";
 import { assertWarmSandbox, codexSandboxProfile, verifySandboxResponse } from "./sandbox-profile.ts";
 import { importedPath, noRollout, previousRollout, rememberCliHome, unsubscribeThread } from "./thread-path.ts";
-import { protectedHistoryUnavailable } from "./project-secret-protection.ts";
 
-const checkProjectSecretHistory = (ctx: CodexThreadContext, threadId: string, nativeId: string) =>
-  Effect.gen(function* () {
-    const protectedHistory = yield* ctx.journal
-      .hasProjectSecretHistory(threadId, nativeId)
-      .pipe(Effect.mapError(fail(threadId, "project secret history")));
+const protectedHistory = (ctx: CodexThreadContext, threadId: string, nativeId: string) =>
+  ctx.journal
+    .hasProjectSecretHistory(threadId, nativeId)
+    .pipe(Effect.mapError(fail(threadId, "project secret history")));
 
-    if (protectedHistory)
-      return yield* new CodexThreadError({
-        threadId,
-        operation: "project secret history",
-        message: "This Codex history may contain a project secret. Choose a different source session.",
-      });
-  });
+const projectFileHistory = (ctx: CodexThreadContext, threadId: string, nativeId: string) =>
+  ctx.journal
+    .hasProjectSecretFileHistory(threadId, nativeId)
+    .pipe(Effect.mapError(fail(threadId, "project secret history")));
 
-function checkProjectSecretResume(ctx: CodexThreadContext, spec: ThreadSpec, nativeId: string) {
-  return Effect.gen(function* () {
-    const fileHistory = yield* ctx.journal
-      .hasProjectSecretFileHistory(spec.threadId, nativeId)
-      .pipe(Effect.mapError(fail(spec.threadId, "project secret history")));
-
-    if (fileHistory && !ctx.projectSecrets?.canContinueFileHistory(ctx, spec, nativeId))
-      return yield* new CodexThreadError({
-        threadId: spec.threadId,
-        operation: "resume",
-        message: protectedHistoryUnavailable,
-      });
-
-    return fileHistory;
-  });
-}
-
-export const prepareThread = (ctx: CodexThreadContext, spec: ThreadSpec, operation: string, entry?: Entry) =>
+export const prepareThread = (
+  ctx: CodexThreadContext,
+  spec: ThreadSpec,
+  operation: string,
+  entry?: Entry,
+  fileHistory = false,
+) =>
   Effect.gen(function* () {
     const profile = yield* codexSandboxProfile(ctx, spec);
 
@@ -55,11 +43,16 @@ export const prepareThread = (ctx: CodexThreadContext, spec: ThreadSpec, operati
       catch: (cause) => fail(spec.threadId, operation)(cause instanceof Error ? cause : new Error(String(cause))),
     });
 
+    if (ctx.options.browser) {
+      yield* probeBrowserTools(ctx, ctx.options.browser, params);
+      yield* ctx.options.browser.auth.login(ctx.codex).pipe(Effect.mapError(fail(spec.threadId, "browser login")));
+    }
+
     const protection = ctx.projectSecrets;
 
     const protectedConfig = protection
       ? yield* Effect.tryPromise({
-          try: (signal) => protection.config(ctx, spec, signal, operation === "create"),
+          try: (signal) => protection.config(ctx, spec, signal, operation === "create", fileHistory),
           catch: (cause) => fail(spec.threadId, operation)(cause instanceof Error ? cause : new Error(String(cause))),
         })
       : undefined;
@@ -86,15 +79,22 @@ const announceThread = (ctx: CodexThreadContext, entry: Entry, replaces = "") =>
 
 function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Entry, operation = "connectors") {
   return Effect.gen(function* () {
-    if (entry.pendingTurns.length || [...entry.codexToPlatform.keys()].some((id) => !entry.finishedTurns.has(id)))
+    if (entry.pendingTurns.size || entry.activeTurns.size)
       return yield* new CodexThreadError({
         threadId: spec.threadId,
         operation,
         message: "A turn is still running",
       });
 
-    const fileHistory = yield* checkProjectSecretResume(ctx, spec, entry.codexId);
-    const { params, profile, protectedSession, advisorPolicy } = yield* prepareThread(ctx, spec, operation, entry);
+    const fileHistory = yield* projectFileHistory(ctx, spec.threadId, entry.codexId);
+
+    const { params, profile, protectedSession, advisorPolicy } = yield* prepareThread(
+      ctx,
+      spec,
+      operation,
+      entry,
+      fileHistory,
+    );
 
     // 0.164 rejoins subscribed sessions and ignores overrides. Unsubscribe first: an idle
     // session with config overrides is then rebuilt from its durable history, retaining its ID.
@@ -104,7 +104,7 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
       ctx,
       spec,
       entry.codexId,
-      { ...params, ...resumeFromPath(params, entry.privateRollout), excludeTurns: true },
+      { ...params, ...resumeFromPath(params, entry.privateRollout) },
       operation,
     );
 
@@ -113,12 +113,18 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
         return yield* fail(spec.threadId, operation)({ message: "Codex returned a different session." });
 
       yield* verifySandboxResponse(ctx, spec, profile, resumed);
+      Object.assign(entry, ctx.mediaForModel?.(resumed.model || spec.model));
       entry.advisorPolicy = advisorPolicy;
+
+      if (profile || confirmsVoicePermissions(spec.permissionMode, resumed)) entry.voicePolicy = voicePolicy(spec);
+      else delete entry.voicePolicy;
+      entry.voicePolicyOverridden = false;
       entry.builtinReadScope = localReadScope(spec.cwd, resumed);
       delete entry.advisorReadTurn;
 
       if (protectedSession) ctx.projectSecrets?.bind(spec.threadId, entry.codexId, ctx.journal);
       else ctx.projectSecrets?.release(spec.threadId);
+      entry.shellScope = shellScope(ctx, spec, resumed);
 
       return entry;
     }
@@ -146,7 +152,7 @@ function requireEmptyRollout(ctx: CodexThreadContext, spec: ThreadSpec, id: stri
       Effect.mapError(fail(spec.threadId, "journal")),
     );
 
-    if (knownHistory || used)
+    if (spec.browserOnly || knownHistory || used)
       return yield* new CodexThreadError({
         threadId: spec.threadId,
         operation: "resume",
@@ -175,7 +181,7 @@ export function startThread(
     .request("thread/start", {
       ...params,
       experimentalRawEvents: true,
-      ...dynamicTools(spec, ctx.options.viewImage !== undefined),
+      ...(!spec.browserOnly && dynamicTools(spec, ctx.options.viewImage !== undefined)),
     })
     .pipe(
       Effect.mapError(fail(spec.threadId, operation)),
@@ -194,8 +200,9 @@ function resumeThread(
   params: Omit<v2.ThreadResumeParams, "threadId">,
   operation = "resume",
 ) {
+  // Codex keeps the full conversation. Registration only needs metadata, even on a cold load.
   return ctx.codex
-    .request("thread/resume", { threadId, ...params })
+    .request("thread/resume", { threadId, ...params, excludeTurns: true })
     .pipe(
       Effect.catch((error) =>
         !params.path && noRollout.test(error.message)
@@ -203,32 +210,6 @@ function resumeThread(
           : Effect.fail(fail(spec.threadId, operation)(error)),
       ),
     );
-}
-
-function forkThread(
-  ctx: CodexThreadContext,
-  spec: ThreadSpec,
-  params: v2.ThreadForkParams & { modelProvider: string },
-  operation: "fork" | "rewind",
-) {
-  return Effect.gen(function* () {
-    const path = yield* previousRollout(ctx, spec, params.threadId, params.modelProvider);
-    const fork = ctx.codex.request("thread/fork", { ...params, ...(path && { path }) });
-
-    return yield* fork.pipe(
-      Effect.catch((error) => {
-        if (path || error.code !== -32600 || !error.message.includes(`session ${params.threadId} is archived.`))
-          return Effect.fail(error);
-
-        // Another fork or a cold resume may restore the rollout before unarchive runs.
-        return ctx.codex
-          .request("thread/unarchive", { threadId: params.threadId })
-          .pipe(Effect.ignore, Effect.andThen(fork));
-      }),
-      Effect.mapError(fail(spec.threadId, operation)),
-      Effect.tap(({ thread }) => rememberCliHome(ctx, spec, thread.id)),
-    );
-  });
 }
 
 function resumeStoredThread(
@@ -276,6 +257,11 @@ function ensureSession(ctx: CodexThreadContext, spec: ThreadSpec, recoveryContex
   return Effect.gen(function* () {
     const loaded = ctx.byPlatform.get(spec.threadId);
 
+    // Check under the loading lock. The first turn can arrive without a native ID
+    // while creation is still in flight. Only the loaded platform session can serve it.
+    if (spec.browserOnly && loaded && spec.providerThreadId && loaded.codexId !== spec.providerThreadId)
+      return yield* fail(spec.threadId, "resume")({ message: "This browser session belongs to another Codex thread." });
+
     if (loaded?.pendingBinding !== undefined) {
       if (loaded.pendingBinding !== spec.providerBindingId || loaded.codexId !== spec.providerThreadId)
         return yield* fail(
@@ -287,13 +273,13 @@ function ensureSession(ctx: CodexThreadContext, spec: ThreadSpec, recoveryContex
     }
 
     const previousId = loaded?.codexId || spec.providerThreadId;
-    const fileHistory = previousId ? yield* checkProjectSecretResume(ctx, spec, previousId) : false;
+    const fileHistory = previousId ? yield* projectFileHistory(ctx, spec.threadId, previousId) : false;
     const moved = loaded && loaded.cwd !== spec.cwd;
 
     if (moved) yield* releaseCodexPlacement(ctx, spec, loaded, fileHistory);
 
     if (loaded && !moved) {
-      if (ctx.projectSecrets && !ctx.projectSecrets.matches(ctx, spec, loaded.codexId))
+      if (ctx.projectSecrets && !ctx.projectSecrets.matches(ctx, spec, loaded.codexId, fileHistory))
         return yield* reconfigureThread(ctx, spec, loaded, "project secrets");
 
       const profile = yield* codexSandboxProfile(ctx, spec);
@@ -310,7 +296,7 @@ function ensureSession(ctx: CodexThreadContext, spec: ThreadSpec, recoveryContex
       });
     }
 
-    const { params, profile, advisorPolicy } = yield* prepareThread(ctx, spec, "resume");
+    const { params, profile, advisorPolicy } = yield* prepareThread(ctx, spec, "resume", undefined, fileHistory);
 
     const resumed = yield* resumeStoredThread(ctx, spec, params, profile, advisorPolicy);
 
@@ -357,7 +343,12 @@ export function threadSessions(ctx: CodexThreadContext) {
       if (request.preview) return {};
       const source = request.restoreProviderThreadId || (!request.empty ? request.sourceProviderThreadId : "");
 
-      if (source) yield* checkProjectSecretHistory(ctx, spec.threadId, source);
+      if (source && (yield* protectedHistory(ctx, spec.threadId, source)))
+        return yield* new CodexThreadError({
+          threadId: spec.threadId,
+          operation: "project secret history",
+          message: "This Codex history may contain a project secret. Choose a different source session.",
+        });
 
       if (!request.restoreProviderThreadId && !request.empty && (!request.afterProviderTurnRef || !source))
         return yield* new CodexThreadError({
@@ -388,6 +379,7 @@ export function threadSessions(ctx: CodexThreadContext) {
               threadId: request.restoreProviderThreadId,
               ...params,
               ...resumeFromPath(params, privatePath),
+              excludeTurns: true,
             })
             .pipe(Effect.mapError(fail(spec.threadId, "restore rewind")));
 
@@ -420,10 +412,16 @@ export function threadSessions(ctx: CodexThreadContext) {
       return yield* ctx.projectSecrets?.replaceRoute(spec.threadId, rewind) ?? rewind;
     }),
     create: Effect.fn("CodexThreads.create")(function* (spec: ThreadSpec, fork?: ForkSpec) {
-      if (fork) yield* checkProjectSecretHistory(ctx, fork.sourceThreadId, fork.sourceProviderThreadId);
+      const protectedFork = fork && (yield* protectedHistory(ctx, fork.sourceThreadId, fork.sourceProviderThreadId));
+
+      if (protectedFork && fork.priorContext === undefined)
+        return yield* fail(
+          spec.threadId,
+          "fork",
+        )({ message: "Canopy couldn’t load the fork history. Update the gateway and try again." });
       const loaded = byPlatform.get(spec.threadId);
 
-      if (loaded && (spec.sandboxProfile || loaded.sandboxProfile)) {
+      if (loaded && (spec.browserOnly || spec.sandboxProfile || loaded.sandboxProfile)) {
         const profile = yield* codexSandboxProfile(ctx, spec);
         yield* assertWarmSandbox(spec, loaded, profile);
 
@@ -432,22 +430,24 @@ export function threadSessions(ctx: CodexThreadContext) {
 
       const { params, profile, advisorPolicy } = yield* prepareThread(ctx, spec, "create");
 
-      const response = fork
-        ? yield* forkThread(
-            ctx,
-            spec,
-            {
-              threadId: fork.sourceProviderThreadId,
-              ...(fork.afterProviderTurnRef && { lastTurnId: fork.afterProviderTurnRef }),
-              ...params,
-            },
-            "fork",
-          )
-        : yield* startThread(ctx, spec, params, "create");
+      const response =
+        fork && !protectedFork
+          ? yield* forkThread(
+              ctx,
+              spec,
+              {
+                threadId: fork.sourceProviderThreadId,
+                ...(fork.afterProviderTurnRef && { lastTurnId: fork.afterProviderTurnRef }),
+                ...params,
+              },
+              "fork",
+            )
+          : yield* startThread(ctx, spec, params, "create");
 
       yield* verifySandboxResponse(ctx, spec, profile, response);
 
-      if (fork) yield* resumeInstructions(ctx, spec, response.thread.id, params.developerInstructions);
+      if (protectedFork) yield* injectForkHistory(ctx, spec, response.thread.id, fork);
+      else if (fork) yield* resumeInstructions(ctx, spec, response.thread.id, params.developerInstructions);
       const entry = register(spec, response, profile, advisorPolicy);
       yield* announceThread(ctx, entry).pipe(Effect.mapError(fail(spec.threadId, "journal")));
 

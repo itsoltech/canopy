@@ -1,3 +1,9 @@
+import { reviewPendingRequests } from "./pending-requests.ts";
+import { checkBrowserReportTool } from "./browser-report.ts";
+import { admitConnectorContinuation } from "./connector-continuation.ts";
+import { admitVaultContinuation, checkVaultTool } from "./vault-continuation.ts";
+import { planBotPoolTool } from "./task-pools.ts";
+import { planDeletion } from "./deletion-scope.ts";
 import { markOwnerContext } from "../messengers/run-context-grant.ts";
 import { authorizeToolOrigin, authorizeStoredTool, sameTool } from "./tool-origin.ts";
 import {
@@ -21,6 +27,7 @@ import { SqlClient } from "effect/sql";
 import { Invalid } from "../store/store.ts";
 import { RequestExpired } from "../store/errors.ts";
 import { routineActivity } from "./routine-activity.ts";
+import { parkThreadChoice } from "./thread-answer.ts";
 import { botQuestionPrompt } from "./ask-user.ts";
 import { proposedBot } from "./creation.ts";
 import type { BotRow, BotTurn, ModelMessage, StoredCall, ToolSpec } from "./types.ts";
@@ -122,7 +129,12 @@ function claimTurn(sql: SqlClient.SqlClient, core: BotCore, user: string, now: D
         now,
       );
 
-      if (!turn) return yield* Effect.as(core.changed(id), undefined);
+      if (
+        !turn ||
+        !(yield* admitConnectorContinuation(sql, user, turn)) ||
+        !(yield* admitVaultContinuation(sql, user, turn))
+      )
+        return yield* Effect.as(core.changed(id), undefined);
 
       yield* routineActivity(sql, turn, "started");
       yield* interruptRemoteCalls(sql, turn.id);
@@ -138,6 +150,8 @@ export function botTurns(sql: SqlClient.SqlClient, core: BotCore) {
   const { changed, active, fenced } = core;
 
   return {
+    reviewPendingRequests: (owner: string, turn: BotTurn, call: StoredCall) =>
+      reviewPendingRequests(sql, owner, turn, call),
     claim: (user: string, now = new Date()) => claimTurn(sql, core, user, now),
     heartbeat: (turn: BotTurn) => renewBotLease(sql, turn),
     status: (turn: BotTurn, text: string, background?: WorkerStatus) => turnStatus(sql, core, turn, text, background),
@@ -153,10 +167,13 @@ export function botTurns(sql: SqlClient.SqlClient, core: BotCore) {
       sql.withTransaction(
         Effect.gen(function* () {
           const live = yield* fenced(turn);
+          yield* checkBrowserReportTool(sql, live);
+          yield* checkVaultTool(sql, live, tool, args, callKey);
           yield* authorizeToolOrigin(sql, live, tool);
 
           if (tool.ownerAccessRequired) yield* markOwnerContext(sql, live.id);
-          yield* sql`INSERT INTO bot_tool_calls(id, turn_id, call_key, tool, arguments) VALUES (${uuid()}, ${turn.id}, ${callKey}, ${JSON.stringify(tool)}, ${JSON.stringify(args)}) ON CONFLICT(turn_id, call_key) DO NOTHING`;
+          const descriptor = yield* planDeletion(sql, live, yield* planBotPoolTool(sql, live, tool, args), args);
+          yield* sql`INSERT INTO bot_tool_calls(id, turn_id, call_key, tool, arguments) VALUES (${uuid()}, ${turn.id}, ${callKey}, ${JSON.stringify(descriptor)}, ${JSON.stringify(args)}) ON CONFLICT(turn_id, call_key) DO NOTHING`;
 
           const [saved] = yield* sql<StoredCall & { has_approval: boolean }>`SELECT c.*,
             EXISTS (SELECT 1 FROM bot_approvals a WHERE a.id=c.id) AS has_approval
@@ -183,7 +200,7 @@ export function botTurns(sql: SqlClient.SqlClient, core: BotCore) {
         .pipe(callRows(sql))
         .pipe(Effect.map((r) => r[0]!)),
     ...platformActions(sql, core),
-    interrupt: (user: string, id: string) => interruptBot(sql, core, user, id),
+    interrupt: (user: string, id: string, expected?: string) => interruptBot(sql, core, user, id, expected),
     retry: (user: string, id: string) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -323,7 +340,8 @@ export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
             !matched &&
             parksTool(call.tool.name) &&
             (call.tool.sourceSlackReply ||
-              (question && parksPrivateQuestion(live)) ||
+              (question &&
+                (parksPrivateQuestion(live) || (yield* parkThreadChoice(sql, bot.owner_user_id, live, call)))) ||
               (yield* parksInteractions(sql, live)));
 
           const deadline =

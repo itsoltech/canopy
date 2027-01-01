@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
+import { PROCESS_WATCHDOGS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, type Statement } from "effect/sql";
 import { botsSuite, reply, tool } from "./support/bots.ts";
 import { eventually } from "./support/gateway.ts";
 import { pollingFixture } from "./support/github-polling.ts";
@@ -19,6 +20,7 @@ describe.each(botTestDatabases)("Slack replies after a private thread callback o
 
   const { suite, add, read, settled } = botsSuite({
     database,
+    worker: { hello: { capabilities: [PROCESS_WATCHDOGS_CAPABILITY] } },
     github: github.options,
     messengerTransport: {
       fetch: async (input, init) => {
@@ -57,7 +59,7 @@ describe.each(botTestDatabases)("Slack replies after a private thread callback o
     ).toBe(status);
   }
 
-  async function slackDelegation(name: string, watchChecks: boolean) {
+  async function startSlackDelegation(name: string, watchChecks = false) {
     const bot = await add(name, { approvalPolicy: "full_access" });
     const { userId } = suite.gw;
     const store = suite.current.messengers;
@@ -144,19 +146,34 @@ describe.each(botTestDatabases)("Slack replies after a private thread callback o
         threadId: work.thread_id,
         turnId: original,
         tool: "watch_pr_checks",
-        args: { pull_request: "#42" },
+        args: { pull_request: "#42", notify_on: ["each", "complete"] },
       });
 
       expect(watch.isError, watch.content).toBe(false);
+      // The first check joins the delegated turn. The last check starts a separate turn below.
+      expect(await deliverCi(work.thread_id, "pending")).toBe(original);
     }
 
-    suite.currentWorker.finish(work.thread_id, original, "Still investigating");
-    await waitForTurn(original, "completed");
-    await suite.current.bots.run((s) => s.deliver(userId));
-    const completion = (await suite.current.bots.run((s) => s.claim(userId)))!;
-    await suite.current.bots.run((s) => s.finish(completion, "completed", ""));
+    return { bot, account, route, threadId: work.thread_id, turnId: original, call, source };
+  }
 
-    return { bot, account, route, threadId: work.thread_id };
+  async function finishDelegation({
+    threadId,
+    turnId,
+    call,
+    source,
+  }: Awaited<ReturnType<typeof startSlackDelegation>>) {
+    const { userId } = suite.gw;
+    suite.currentWorker.finish(threadId, turnId, "Still investigating");
+    await waitForTurn(turnId, "completed");
+    await suite.current.bots.run((s) => s.deliver(userId));
+    const completion = await suite.current.bots.run((s) => s.claim(userId));
+    expect(completion).toMatchObject({
+      client_request_id: `thread:${call.id}`,
+      conversation_id: source.conversation_id,
+      input: expect.stringContaining("Still investigating"),
+    });
+    await suite.current.bots.run((s) => s.finish(completion!, "completed", ""));
   }
 
   async function continueByOwner(threadId: string) {
@@ -169,25 +186,30 @@ describe.each(botTestDatabases)("Slack replies after a private thread callback o
     return turn!.id;
   }
 
-  async function continueByCi(threadId: string) {
+  async function deliverCi(threadId: string, tests: "pending" | "success") {
     github.state.running = false;
+    github.state.tests = tests;
     github.state.version++;
 
-    for (let poll = 0; poll < 12; poll++) {
+    const target = await eventually(async () => {
       github.advance(20_000);
       await suite.current.github.checkWatches.tick();
 
-      const [turn] = await suite.gw.runtime.runPromise(
+      const [note] = await suite.gw.runtime.runPromise(
         SqlClient.SqlClient.use(
-          (sql) => sql<{ id: string }>`SELECT id FROM turns WHERE thread_id=${threadId} AND trigger='pr_checks'
-            ORDER BY ordinal LIMIT 1`,
+          (sql) => sql<{ id: string }>`SELECT coalesce(s.turn_id,n.turn_id) AS id
+              FROM pr_check_notes n LEFT JOIN turn_steers s ON s.id=n.steer_id
+              WHERE n.thread_id=${threadId} AND n.status='delivered'
+                AND (n.steer_id IS NOT NULL)=${tests === "pending"}`,
         ),
       );
 
-      if (turn) return turn.id;
-    }
+      return note?.id;
+    }, Boolean);
 
-    throw new Error("The PR check did not start a follow-up turn");
+    if (!target) throw new Error(`The PR check did not reach the thread with tests ${tests}`);
+
+    return target;
   }
 
   async function waitForApprovedReply(botId: string, approvalId: string) {
@@ -205,11 +227,93 @@ describe.each(botTestDatabases)("Slack replies after a private thread callback o
     ).toBe("completed");
   }
 
+  async function waitForSteer(turnId: string, source: (sql: SqlClient.SqlClient) => Statement.Fragment) {
+    const delivered = await eventually(
+      () =>
+        suite.gw.runtime.runPromise(
+          SqlClient.SqlClient.use(
+            (sql) => sql`SELECT 1 FROM turn_steers s
+              WHERE s.turn_id=${turnId} AND s.status='delivered' AND ${source(sql)}`,
+          ),
+        ),
+      (rows) => rows.length === 1,
+    );
+
+    expect(delivered).toHaveLength(1);
+  }
+
+  async function deliverWatchdog(threadId: string, turnId: string) {
+    const worker = suite.currentWorker;
+    const watch = await worker.callTool({ threadId, turnId, tool: "create_watchdog", args: { command: "bun test" } });
+    expect(watch.isError, watch.content).toBe(false);
+    const { watchdog_id: watchdogId }: { watchdog_id: string } = JSON.parse(watch.resultJson);
+    worker.link.send({
+      case: "watchdogEvent",
+      value: { threadId, watchdogId, eventId: crypto.randomUUID(), kind: "ended", trigger: "exit", exitCode: 0 },
+    });
+    await waitForSteer(
+      turnId,
+      (sql) =>
+        sql`EXISTS (SELECT 1 FROM process_watchdog_notes n WHERE n.steer_id=s.id AND n.watchdog_id=${watchdogId} AND n.status='delivered')`,
+    );
+  }
+
+  test.skipIf(database !== "sqlite")(
+    "watchdog updates in the delegation and its child preserve the Slack reply route",
+    async () => {
+      const work = await startSlackDelegation("Deployment bot");
+      const { threadId, turnId, source } = work;
+      const worker = suite.currentWorker;
+      const { userId } = suite.gw;
+      const { bots } = suite.current;
+      await deliverWatchdog(threadId, turnId);
+
+      const callback = await worker.callTool({
+        threadId,
+        turnId,
+        tool: "message_delegating_bot",
+        args: { text: "Build complete" },
+      });
+
+      expect(callback.isError, callback.content).toBe(false);
+      const update = await bots.run((s) => s.claim(userId));
+
+      if (!update) throw new Error("The callback did not reach the bot");
+      expect(update).toMatchObject({
+        conversation_id: source.conversation_id,
+        input: expect.stringContaining("Build complete"),
+      });
+      await bots.run((s) => s.finish(update, "completed", ""));
+
+      const spawn = await worker.callTool({
+        threadId,
+        turnId,
+        tool: "spawn_thread",
+        args: { title: "Verify build", prompt: "Check the build.", notify: true },
+      });
+
+      expect(spawn.isError, spawn.content).toBe(false);
+      const child: { thread_id: string; turn_id: string } = JSON.parse(spawn.resultJson);
+      await waitForTurn(child.turn_id, "running");
+      await deliverWatchdog(child.thread_id, child.turn_id);
+      worker.finish(child.thread_id, child.turn_id, "Verification complete");
+      await waitForSteer(
+        turnId,
+        (sql) =>
+          sql`EXISTS (SELECT 1 FROM agent_bus_calls c WHERE c.id=s.notification_call_id AND c.target_turn_id=${child.turn_id})`,
+      );
+      await finishDelegation(work);
+      await bots.remove(work.bot.id);
+    },
+  );
+
   test.each(["owner", "ci", "revoked", "wrong reply target"] as const)(
     "%s continuation uses only the original Slack thread",
     async (outcome) => {
-      const { bot, account, route, threadId } = await slackDelegation(`Support bot ${outcome}`, outcome === "ci");
-      const turnId = await (outcome === "ci" ? continueByCi(threadId) : continueByOwner(threadId));
+      const work = await startSlackDelegation(`Support bot ${outcome}`, outcome === "ci");
+      const { bot, account, route, threadId } = work;
+      await finishDelegation(work);
+      const turnId = await (outcome === "ci" ? deliverCi(threadId, "success") : continueByOwner(threadId));
       await waitForTurn(turnId, "running");
 
       const callback = await suite.currentWorker.callTool({

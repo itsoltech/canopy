@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { bots } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { botEntries, layoutChat } from "@canopy/domain/bot-chat";
 import { applyBotConversation } from "@canopy/client-state/bot-snapshot";
 import { prependBotPage } from "@canopy/domain/history-pages";
 import { seedBotChatHistory } from "./support/bot-chat-history.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bot latest messages through the gateway and shared chat projection", () => {
+describe("bot latest messages through the gateway and shared chat projection", () => {
   let gateway: TestGateway;
   let bot: string;
 
@@ -81,10 +80,10 @@ describe.skipIf(!dockerAvailable)("bot latest messages through the gateway and s
     // A transaction that started before the other inputs can acquire the bot lock and commit its reply later.
     await gateway.core.linkedAgents.query(
       `INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text,created_at)
-      VALUES(gen_random_uuid(),$1::uuid,$2::uuid,'answer',$1,'user','Understood, I will not start anything',now()-interval '2 hours')`,
-      [bot, sent.turnId],
+      VALUES($1,$2,$3,'answer',$2,'user','Understood, I will not start anything',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-2 hours'))`,
+      [crypto.randomUUID(), bot, sent.turnId],
     );
-    await gateway.core.linkedAgents.query("UPDATE bot_turns SET status='completed' WHERE id=$1::uuid", [sent.turnId]);
+    await gateway.core.linkedAgents.query("UPDATE bot_turns SET status='completed' WHERE id=$1", [sent.turnId]);
     state = applyBotConversation(state, await open(state.cursor));
     state = prependBotPage(state, page);
     expect(state.historyHasMore).toBe(false);

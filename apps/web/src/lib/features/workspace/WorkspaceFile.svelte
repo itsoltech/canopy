@@ -10,6 +10,8 @@
   import WorkspaceFileToolbar from "./WorkspaceFileToolbar.svelte";
   import type { WorkspaceFile } from "@canopy/domain/workspace-file";
   import { observeWorkspaceFile } from "@canopy/domain/workspace-changes";
+  import { modelFormat } from "@canopy/domain/thread-files";
+  import { isCreativePath } from "@canopy/domain/creative-preview";
   import { fileName } from "@canopy/domain/file-references";
   import { attachmentPreviewKind } from "@canopy/domain/attachment-preview";
   import Alert from "#lib/shared/ui/Alert.svelte";
@@ -18,6 +20,7 @@
   import Dialog from "#lib/shared/ui/Dialog.svelte";
   import Input from "#lib/shared/ui/Input.svelte";
   import CodeEditor from "#lib/features/files/CodeEditor.svelte";
+  import { cachedModelSource } from "#lib/features/files/model/load.ts";
   import FileContentView from "#lib/features/files/FileContentView.svelte";
   import FileLookup from "#lib/features/files/FileLookup.svelte";
   import { workspaceVersion, workspaceStore } from "./workspace.svelte.ts";
@@ -62,9 +65,18 @@
   let line = $state("");
   const name = $derived(fileName(document.path));
   const markdownName = $derived(/\.(md|markdown|mdx)$/i.test(name));
+  const creative = $derived(isCreativePath(name));
 
-  // Markdown opens rendered, unless it opens on a line or with unsaved changes: those need the source.
-  let rendered = $state(untrack(() => markdownName && !document.file?.binary && !document.position && !document.dirty));
+  // A line target or unsaved edits always open on the source.
+  let rendered = $state(
+    untrack(
+      () =>
+        (((markdownName || creative) && !document.file?.binary) || Boolean(modelFormat(document.path))) &&
+        !document.position &&
+        !document.dirty,
+    ),
+  );
+
   let seenPosition = untrack(() => document.positionRevision);
   let foreground = $state(!globalThis.document.hidden);
   let compare = $state<"disk" | "draft" | undefined>();
@@ -125,19 +137,54 @@
     viewer.file !== undefined && attachmentPreviewKind({ name, mimeType: viewer.file.mimeType }) === "video",
   );
 
+  const model = $derived(viewer.file && !video ? modelFormat(viewer.file.path) : undefined);
+  const showingModel = $derived(Boolean(model && (rendered || viewer.file?.binary)));
+
+  const modelText = $derived(
+    model && !showingModel && viewer.file && !viewer.file.content.length
+      ? cachedModelSource(document.target, viewer.file)
+      : undefined,
+  );
+
+  const sourceText = $derived(modelText ?? viewer.text);
+
+  const missingSource = $derived(
+    Boolean(
+      model &&
+      viewer.file &&
+      !viewer.file.binary &&
+      viewer.file.size &&
+      !viewer.file.content.length &&
+      modelText === undefined,
+    ),
+  );
+
+  $effect(() => {
+    document.includeModelSource = Boolean(model && !showingModel);
+
+    if (foreground && missingSource && !showingModel && !viewer.loading && !viewer.error) void document.load();
+  });
+
   const watchPath = $derived(viewer.file?.relativePath);
 
   const notice = $derived.by((): FileNotice | undefined => {
     const position = viewer.position;
 
-    if (viewer.file && !video && position && position.line > viewer.text.split("\n").length)
+    if (
+      viewer.file &&
+      !video &&
+      !showingModel &&
+      !missingSource &&
+      position &&
+      position.line > sourceText.split("\n").length
+    )
       return {
         text: "Line outside the preview",
         detail: "This line is outside the preview. Choose a visible line.",
         action: { label: "Go to line", run: () => (goOpen = true) },
       };
 
-    if (viewer.file?.truncated && !video)
+    if (viewer.file?.truncated && !video && !showingModel && !(creative && rendered))
       return { text: "Showing the first 2 MB", detail: "Showing the first 2 MB. This file is read only." };
 
     if (document.readOnlyReason) return { text: "Read only", detail: document.readOnlyReason };
@@ -145,6 +192,8 @@
     if (viewer.dirty) return { text: "Unsaved changes" };
 
     if (viewer.watchStatus) return { text: viewer.watchStatus };
+
+    if (showingModel) return;
 
     if (viewer.file && !viewer.editable && !viewer.file.binary)
       return { text: "Read only", detail: "This file cannot be edited in Canopy." };
@@ -199,6 +248,7 @@
     if (
       !position ||
       !viewer.file ||
+      missingSource ||
       viewer.loading ||
       viewer.editable ||
       rendered ||
@@ -260,7 +310,7 @@
     const start = Number(match?.[1]);
     const end = Number(match?.[2] ?? start);
 
-    if (!Number.isSafeInteger(start) || start < 1 || end < start || end > document.text.split("\n").length) return;
+    if (!Number.isSafeInteger(start) || start < 1 || end < start || end > sourceText.split("\n").length) return;
     rendered = false;
     document.locate({ line: start, end, column: 1 });
     goOpen = false;
@@ -276,6 +326,8 @@
     {local}
     {preview}
     {markdown}
+    creative={creative && !viewer.file?.binary}
+    model={Boolean(model && !viewer.file?.binary)}
     bind:rendered
     state={{
       path: viewer.file?.relativePath || document.path,
@@ -283,7 +335,7 @@
       busy: viewer.busy,
       loading: viewer.loading,
       editable: viewer.editable,
-      text: viewer.file && !viewer.file.binary ? viewer.draft : undefined,
+      text: viewer.file && !viewer.file.binary && !missingSource ? (modelText ?? viewer.draft) : undefined,
       sha256: viewer.file?.sha256,
       changedOnDisk: viewer.changedOnDisk,
     }}
@@ -371,16 +423,29 @@
         <FileLookup file={viewer.lookup} path={document.path} onselect={(path) => void document.load(path)} />
       {:else if !viewer.file && viewer.loading}
         <Delayed><FileSkeleton /></Delayed>
+      {:else if missingSource && !showingModel}
+        {#if viewer.loading}<Delayed><FileSkeleton /></Delayed>{/if}
       {:else if viewer.file && !viewer.file.binary && !rendered}
         {#if Reader}<Reader
             bind:this={source}
             {document}
-            text={viewer.text}
+            text={sourceText}
             path={viewer.file.relativePath || document.path}
             revision={viewer.positionRevision}
             bind:highlight
             onnotice={(value) => (sourceNotice = value)}
           />{/if}
+      {:else if rendered && creative && viewer.file && !viewer.file.binary}
+        {#await import("#lib/features/files/creative/CreativeFile.svelte") then creativeFile}
+          <creativeFile.default
+            {threadId}
+            file={viewer.file}
+            target={document.target}
+            {oncite}
+            dirty={viewer.dirty}
+            text={viewer.draft}
+          />
+        {/await}
       {:else}
         <FileContentView
           target={document.target}
@@ -388,6 +453,8 @@
           text={viewer.draft}
           {name}
           {video}
+          {model}
+          dirty={viewer.dirty}
           loading={viewer.loading}
           {rendered}
           {local}

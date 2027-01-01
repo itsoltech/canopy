@@ -13,7 +13,6 @@ import {
   type AgentPreviewEvent,
   type AgentPreviewCommand,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AGENT_PREVIEW_FOLLOW_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -119,7 +118,7 @@ async function makeThread(workerId = gateway.workerId) {
   ).thread!;
 
   await eventually(
-    () => query<{ status: string }>("SELECT status FROM threads WHERE id=$1::uuid", [thread.id]),
+    () => query<{ status: string }>("SELECT status FROM threads WHERE id=$1", [thread.id]),
     (rows) => rows[0]?.status === "idle",
   );
 
@@ -184,7 +183,7 @@ const frame = (previewId: string, frameId = 1n, overrides: MessageInitShape<type
     ...overrides,
   });
 
-describe.skipIf(!dockerAvailable)("thread preview streaming and human input", () => {
+describe("thread preview streaming and human input", () => {
   beforeAll(async () => {
     gateway = await startTestGateway({ worker: { hello: { capabilities } } });
   }, 60_000);
@@ -213,7 +212,7 @@ describe.skipIf(!dockerAvailable)("thread preview streaming and human input", ()
   }, 30_000);
 
   test("human mouse and keyboard input uses the owned thread session without requiring an active turn", async () => {
-    const before = await query("SELECT seq FROM thread_events WHERE thread_id=$1::uuid", [threadId]);
+    const before = await query("SELECT seq FROM thread_events WHERE thread_id=$1", [threadId]);
     const watch = await opened();
     const start = ofKind("start")[0]!.kind;
     expect(start.case === "start" && start.value).toMatchObject({
@@ -259,9 +258,9 @@ describe.skipIf(!dockerAvailable)("thread preview streaming and human input", ()
       Boolean,
     );
     expect(gateway.worker.commands.some((command) => command.case === "runAgentTool")).toBe(false);
-    expect(await query("SELECT id FROM worker_commands WHERE kind ILIKE '%preview%'")).toEqual([]);
-    expect(await query("SELECT seq FROM thread_events WHERE thread_id=$1::uuid", [threadId])).toEqual(before);
-    expect(await query("SELECT id FROM attachments WHERE thread_id=$1::uuid", [threadId])).toEqual([]);
+    expect(await query("SELECT id FROM worker_commands WHERE lower(kind) LIKE '%preview%'")).toEqual([]);
+    expect(await query("SELECT seq FROM thread_events WHERE thread_id=$1", [threadId])).toEqual(before);
+    expect(await query("SELECT id FROM attachments WHERE thread_id=$1", [threadId])).toEqual([]);
   });
 
   test("scope, frame-rate, grants, owner and old-worker checks refuse a preview before start", async () => {
@@ -277,7 +276,7 @@ describe.skipIf(!dockerAvailable)("thread preview streaming and human input", ()
       expect(watch.failure()).toBe(Code.InvalidArgument);
     }
 
-    const fps = start(threadId, { tool: AgentTool.BROWSER }, 21);
+    const fps = start(threadId, { tool: AgentTool.BROWSER }, 61);
     await fps.done;
     expect(fps.failure()).toBe(Code.InvalidArgument);
 
@@ -318,8 +317,8 @@ describe.skipIf(!dockerAvailable)("thread preview streaming and human input", ()
     const privateId = crypto.randomUUID();
     await query(
       `INSERT INTO threads (id,project_id,owner_user_id,kind,root_thread_id,depth,runtime,provider,worker_id,workspace_id,cwd,title,status)
-      SELECT $1::uuid,project_id,$2::uuid,'main',$1::uuid,0,runtime,provider,worker_id,workspace_id,cwd,'Private preview','idle'
-      FROM threads WHERE id=$3::uuid`,
+      SELECT $1,project_id,$2,'main',$1,0,runtime,provider,worker_id,workspace_id,cwd,'Private preview','idle'
+      FROM threads WHERE id=$3`,
       [privateId, owner, threadId],
     );
     const foreign = start(privateId);
@@ -778,7 +777,7 @@ describe.skipIf(!dockerAvailable)("thread preview streaming and human input", ()
         gateway.api.sendAgentPreviewInput({ threadId, previewId: live.previewId, inputs: [{ kind: "release" }] }),
       ),
     ).toBe(Code.NotFound);
-    expect(await query("SELECT id FROM worker_commands WHERE kind ILIKE '%preview%'")).toEqual([]);
+    expect(await query("SELECT id FROM worker_commands WHERE lower(kind) LIKE '%preview%'")).toEqual([]);
     gateway.worker.link.close();
     // Restore the fixture's primary source after exercising a real replacement.
     replacement.link.close();
@@ -798,6 +797,10 @@ describe.skipIf(!dockerAvailable)("thread preview streaming and human input", ()
     expect(gateway.core.link.connections.get(gateway.workerId)?.previewWatches.size).toBe(4);
     watches[0]!.abort.abort();
     await watches[0]!.done;
+    await eventually(
+      async () => gateway.core.link.connections.get(gateway.workerId)?.previewWatches.size,
+      (size) => size === 3,
+    );
     const reopened = await opened();
     expect(reopened.events[0]?.state).toBe("ready");
     expect(gateway.core.link.connections.get(gateway.workerId)?.previewWatches.size).toBe(4);
@@ -807,7 +810,9 @@ describe.skipIf(!dockerAvailable)("thread preview streaming and human input", ()
     const watch = await opened();
 
     try {
-      await query("UPDATE workers SET revoked_at=now() WHERE id=$1::uuid", [gateway.workerId]);
+      await query("UPDATE workers SET revoked_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id=$1", [
+        gateway.workerId,
+      ]);
       expect(
         await code(
           gateway.api.sendAgentPreviewInput({ threadId, previewId: watch.previewId, inputs: [{ kind: "release" }] }),
@@ -817,7 +822,7 @@ describe.skipIf(!dockerAvailable)("thread preview streaming and human input", ()
       expect(watch.failure()).toBe(Code.NotFound);
       expect(gateway.core.link.connections.get(gateway.workerId)?.previewWatches.size).toBe(0);
     } finally {
-      await query("UPDATE workers SET revoked_at=NULL WHERE id=$1::uuid", [gateway.workerId]);
+      await query("UPDATE workers SET revoked_at=NULL WHERE id=$1", [gateway.workerId]);
     }
   });
 
@@ -850,6 +855,10 @@ describe.skipIf(!dockerAvailable)("thread preview streaming and human input", ()
     expect(ofKind("start", worker)).toHaveLength(0);
     primary[0]!.abort.abort();
     await primary[0]!.done;
+    await eventually(
+      async () => gateway.core.link.connections.get(gateway.workerId)?.previewWatches.size,
+      (size) => size === 3,
+    );
     expect((await opened(id, worker)).events[0]?.state).toBe("ready");
   }, 30_000);
 

@@ -6,7 +6,14 @@ import { rpcSnapshot } from "./snapshot.ts";
 import type { BucketBudget, Slot } from "./buckets.ts";
 import type { Connection } from "../computers/runtime-context.ts";
 import type { WorkerConnection } from "../worker-link/connection.ts";
-import { workerMeasures, workerStorage, cleanHistogram, validHistogram, reportBytes } from "./worker-report.ts";
+import {
+  hostResources,
+  workerMeasures,
+  workerStorage,
+  cleanHistogram,
+  validHistogram,
+  reportBytes,
+} from "./worker-report.ts";
 
 const METHODS = ["rtt", "jitter", "heartbeat"].map((name, index) => ({
   id: index + 1,
@@ -37,6 +44,9 @@ export class LinkDiagnostics {
   reportedDrops = 0n;
   activeWatches = 0;
   resetAt = 0;
+  #resources:
+    | { value: ui.WorkerHostResources; at: number; source: Connection | WorkerConnection | undefined }
+    | undefined;
   #storage: ui.DiagnosticsStorage | undefined;
   #storageSession = "";
   #storageAt = 0n;
@@ -44,6 +54,7 @@ export class LinkDiagnostics {
 
   reset() {
     this.collector.reset();
+    this.#resources = undefined;
     this.resetAt = Date.now();
 
     for (const pending of this.#pending) this.budget.used -= pending.bytes;
@@ -96,6 +107,7 @@ export class LinkDiagnostics {
       measures,
       workerMeasuresSupported: value.workerMeasuresSupported,
       droppedSamples: value.droppedSamples,
+      hostResources: this.kind === "worker" ? hostResources(value.hostResources) : undefined,
       storage: this.kind === "worker" ? workerStorage(value) : undefined,
     });
 
@@ -149,6 +161,7 @@ export class LinkDiagnostics {
     this.measuresSupported = value.workerMeasuresSupported;
     this.reportedDrops = value.droppedSamples;
     this.#acceptStorage(value, at);
+    this.#resources = value.hostResources && { value: value.hostResources, at, source };
     this.watermark = create(ui.DiagnosticsProcessSchema, {
       processId: `${this.kind}:${this.target}`,
       session: value.session,
@@ -168,6 +181,17 @@ export class LinkDiagnostics {
     for (const at of this.#watermarks.keys()) if (at < minute - 3_600_000) this.#watermarks.delete(at);
 
     return true;
+  }
+
+  currentResources(connection: WorkerConnection | undefined) {
+    const sample = this.#resources;
+
+    if (!connection || !sample || sample.source !== connection) return;
+    const sampleAgeMs = sample.value.sampleAgeMs + Date.now() - sample.at;
+
+    if (sampleAgeMs < 0 || sampleAgeMs > 90_000) return;
+
+    return create(ui.WorkerHostResourcesSchema, { ...sample.value, sampleAgeMs });
   }
 
   #acceptStorage(value: ui.WorkerLinkDiagnostics, at: number) {

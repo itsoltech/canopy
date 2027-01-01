@@ -1,4 +1,5 @@
 import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-access.ts";
+import { exclusiveResearchTree } from "../store/autoresearch-worktrees.ts";
 import { create, fromBinary } from "@bufbuild/protobuf";
 import { currentProcessPriority } from "@canopy/process-governor";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -51,7 +52,12 @@ export function worktreeTarget(
 }
 
 /** Complete a reserved removal, preserving its command id across disconnects and gateway restarts. */
-export async function deliverRemoval(host: WorktreeHost, row: WorktreeLifecycleRow, command: Command) {
+export async function deliverRemoval(
+  host: WorktreeHost,
+  row: WorktreeLifecycleRow,
+  command: Command,
+  delivery: "initial" | "retry" = "initial",
+) {
   if (row.external) throw new InvalidError("Canopy cannot remove worktrees created outside Canopy.");
   const owner = host.userId;
   const connection = host.connection(row.worker_id);
@@ -87,8 +93,17 @@ export async function deliverRemoval(host: WorktreeHost, row: WorktreeLifecycleR
   removal.trackBranchForCleanup &&= supportsCleanup;
   removal.deleteArchivedBranch &&= removal.trackBranchForCleanup && row.branch === removal.target?.branch;
 
-  await host.actions.transaction(async () => {
+  const allowed = await host.actions.transaction(async () => {
     await storeRun(host, (s) => s.requirePendingRemoval(row, command.commandId));
+
+    // A continuation or new dependency can outlive a worker disconnect. A lost acknowledgement
+    // leaves the first attempt's outcome unknown, so a retry must keep its admission fence.
+    if (row.research_managed && removal.requireUnchanged && !(await host.actions.run(exclusiveResearchTree(row)))) {
+      if (delivery === "initial")
+        await storeRun(host, (s) => s.cancelWorktreeRemoval(owner, row.id, command.commandId));
+
+      return false;
+    }
 
     if (removal.deleteArchivedBranch)
       removal.deleteArchivedBranch = await storeRun(host, (s) => s.lockRemovalBranch(row, command.commandId));
@@ -100,8 +115,11 @@ export async function deliverRemoval(host: WorktreeHost, row: WorktreeLifecycleR
       removal.deleteArchivedBranch = false;
       removal.trackBranchForCleanup = false;
     }
+
+    return true;
   });
 
+  if (!allowed) throw new InvalidError("The Autoresearch worktree is no longer available for cleanup.");
   const result = await connection.sendCommand(kind, 90_000, command.commandId);
 
   if (!result.ok) {
@@ -201,6 +219,14 @@ export async function scanEntry(
   if (!entry.detail && status) {
     entry.lastActivityAt = timestampFromDate(lastActivity(row, status));
     entry.confirmationRequired = Boolean(status.dirtyFiles || status.unpushed);
+
+    // Closed-thread policies can discard local changes. Research has its own stricter authorization.
+    if (row.research_managed) {
+      entry.detail = "Autoresearch checks this worktree separately.";
+
+      return { entry, settings };
+    }
+
     entry.wouldRemove =
       !row.busy &&
       (closedThreadCleanup(row, settings) || !entry.confirmationRequired) &&
@@ -283,7 +309,10 @@ export async function removeEntry(
       row,
       command,
       policy
-        ? (state) => matchesCleanup(state, status, settings) && (!closedCleanup || closedThreadCleanup(state, settings))
+        ? (state) =>
+            !state.research_managed &&
+            matchesCleanup(state, status, settings) &&
+            (!closedCleanup || closedThreadCleanup(state, settings))
         : undefined,
     ),
   );

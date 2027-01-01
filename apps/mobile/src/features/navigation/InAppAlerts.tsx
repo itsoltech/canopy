@@ -2,9 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ui } from "@canopy/contracts";
 import { router, useGlobalSearchParams } from "expo-router";
 import { useOverview } from "../../state/overview";
+import { useOverviewEvents } from "../../state/overview-bus";
 import { useOverviewThreads } from "../../state/overview-threads";
 import { useDevicePreferences } from "../settings/device-preferences";
-import { notificationEvent, newInteractionNotice } from "@canopy/domain/thread-notification";
+import {
+  notificationEvent,
+  newInteractionNotice,
+  researchNotifications,
+  threadNotificationTitle,
+} from "@canopy/domain/thread-notification";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
 import { useAppearance } from "../../state/appearance";
 import { useSession } from "../../state/session";
@@ -25,8 +31,9 @@ export function InAppAlerts() {
   const { loaded } = useOverview();
   const { active } = useSession();
   const { threadsEnabled, botsEnabled } = useAppearance();
-  const { values } = useDevicePreferences();
-  const { id } = useGlobalSearchParams<{ id?: string }>();
+  const { values, loaded: preferencesReady } = useDevicePreferences();
+  const { id, run } = useGlobalSearchParams<{ id?: string; run?: string }>();
+  const [finished] = useState(researchNotifications);
   const previous = useRef<Map<string, NoticeBaseline> | null>(null);
   const byId = useMemo(() => new Map(threads.map((thread) => [thread.id, thread])), [threads]);
   const sequence = useRef(0);
@@ -37,6 +44,21 @@ export function InAppAlerts() {
   }, []);
 
   useBotAlerts(id, (threadId) => threadSnoozed(byId, threadId), showAlert);
+
+  useOverviewEvents(({ change }) => {
+    if (
+      change.case !== "autoresearchFinished" ||
+      !active ||
+      !threadsEnabled ||
+      !preferencesReady ||
+      values.inAppNotifications !== "on"
+    )
+      return;
+    const notice = finished(change.value);
+
+    if (notice && run !== change.value.runId)
+      showAlert({ id: change.value.runId, kind: "autoresearch", title: notice.title, status: notice.body });
+  });
 
   useEffect(() => {
     if (!loaded || !active || !threadsEnabled) {
@@ -71,7 +93,7 @@ export function InAppAlerts() {
       showAlert({
         id: target.id,
         kind: "thread",
-        title: target.title || "Untitled thread",
+        title: threadNotificationTitle(target),
         status: event === "answer" || event === "approval" ? "Needs input" : thread.unseenResult,
       });
       break;
@@ -105,7 +127,8 @@ export function InAppAlerts() {
       alert={alert}
       onDismiss={dismiss}
       onOpen={() => {
-        router.push({ pathname: alert.kind === "bot" ? "/bot/[id]" : "/thread/[id]", params: { id: alert.id } });
+        if (alert.kind === "autoresearch") router.push({ pathname: "/autoresearch", params: { run: alert.id } });
+        else router.push({ pathname: alert.kind === "bot" ? "/bot/[id]" : "/thread/[id]", params: { id: alert.id } });
         dismiss();
       }}
     />

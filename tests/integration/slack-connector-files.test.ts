@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { readFile } from "node:fs/promises";
 import sharp from "sharp";
 import { oauthRedirectUrl } from "../../apps/gateway/src/connectors/catalog.ts";
@@ -13,7 +12,7 @@ import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 const slackFileId = "F12345";
 const downloadUrl = "https://files.slack.com/files-pri/T12345-F12345/download/screen.png";
 
-describe.skipIf(!dockerAvailable)("Slack connector attachments through the gateway and worker", () => {
+describe("Slack connector attachments through the gateway and worker", () => {
   const mcp = fakeConnector({ userToken: true });
   let f: HarnessBots;
   let infoReads = 0;
@@ -132,7 +131,7 @@ describe.skipIf(!dockerAvailable)("Slack connector attachments through the gatew
     const paths = await eventually(
       () =>
         f.query<{ path: string; sha256: string }>(
-          "SELECT input->'attachments'->0->>'path' AS path,input->'attachments'->0->>'sha256' AS sha256 FROM turns WHERE thread_id=$1 AND trigger='bot'",
+          "SELECT json_extract(input,'$.attachments[0].path') AS path, json_extract(input,'$.attachments[0].sha256') AS sha256 FROM turns WHERE thread_id=$1 AND trigger='bot'",
           [thread.id],
         ),
       (rows) => !!rows[0]?.path,
@@ -143,11 +142,20 @@ describe.skipIf(!dockerAvailable)("Slack connector attachments through the gatew
 
     expect(forwarded?.subarray(1, 4).toString()).toBe("PNG");
 
+    await f.waitForThreadReport(bot.id, thread.id);
     await f.tool(bot.id, "send_attachment", { attachment_id: imported[0]!.id, caption: "Slack image" });
-    const sent = (await f.settled(bot.id)).messages.find((m) => m.senderId === bot.id && m.text === "Slack image");
-    const copy = sent?.attachments[0];
+
+    const copy = await eventually(
+      async () =>
+        (await f.read(bot.id)).messages.find((m) => m.senderId === bot.id && m.text === "Slack image")?.attachments[0],
+      Boolean,
+      10_000,
+    );
+
     expect(copy).toMatchObject({ name: "screen.png", sha256: imported[0]!.sha256 });
     expect(copy!.id).not.toBe(imported[0]!.id);
+
+    expect((await f.settled(bot.id)).working).toBe(false);
 
     const projectGrant = await api.setConnectorAccess({
       accountId: account.id,
@@ -158,12 +166,13 @@ describe.skipIf(!dockerAvailable)("Slack connector attachments through the gatew
     expect((await findTool(projectScope))?.name).toBe(tool.name);
     const listing = await f.tool(bot.id, "list_attachments");
     await f.settled(bot.id);
-    expect(
-      await f.query(
-        "SELECT jsonb_path_query_array(result,'$[*].id') AS ids FROM bot_tool_calls WHERE turn_id=$1 AND tool->>'name'='list_attachments' AND status='completed'",
-        [listing.turnId],
-      ),
-    ).toEqual([{ ids: [copy!.id] }]);
+
+    const listed = await f.query<{ ids: string }>(
+      "SELECT (SELECT json_group_array(json_extract(e.value,'$.id')) FROM json_each(result) e) AS ids FROM bot_tool_calls WHERE turn_id=$1 AND json_extract(tool,'$.name')='list_attachments' AND status='completed'",
+      [listing.turnId],
+    );
+
+    expect(listed.map((row) => ({ ids: JSON.parse(row.ids) }))).toEqual([{ ids: [copy!.id] }]);
 
     const turn = await api.sendMessage({
       threadId: thread.id,
@@ -172,10 +181,12 @@ describe.skipIf(!dockerAvailable)("Slack connector attachments through the gatew
       permissionMode: PermissionMode.READ_ONLY,
     });
 
-    await eventually(
+    const running = await eventually(
       () => f.query<{ status: string }>("SELECT status FROM turns WHERE id=$1", [turn.turn!.id]),
       (rows) => rows[0]?.status === "running",
     );
+
+    expect(running[0]?.status).toBe("running");
 
     const call = create(AgentToolCallSchema, {
       callId: Bun.randomUUIDv7(),

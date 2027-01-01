@@ -5,6 +5,7 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
+  import LongText from "#lib/shared/ui/LongText.svelte";
   import MenuCheckItem from "#lib/shared/ui/MenuCheckItem.svelte";
   import MenuItem from "#lib/shared/ui/MenuItem.svelte";
   import Textarea from "#lib/shared/ui/Textarea.svelte";
@@ -15,12 +16,16 @@
   import { BOT_APPROVAL_OPTIONS, type ApprovalView, type BotApprovalPolicy } from "@canopy/domain/bot-chat";
   import ChatCard from "./ChatCard.svelte";
   import CreateBotPreview from "./CreateBotPreview.svelte";
+  import { automationAccess } from "../automation-access.ts";
+  import AutomationApprovalActions from "./AutomationApprovalActions.svelte";
 
   /**
    * A bot asks before it acts. The card shows what it wants to do and the details as labelled fields; the
    * longest one (the text it would send) is the preview. Approve runs it; Discard declines; Edit lets you
    * rewrite the preview in place and send your version back (nothing runs, the bot proposes it again).
    * "Needs approval ⌄" chooses when this bot asks at all (`policy`), when the caller can save it.
+   * A thread permission only answers the current request. Bot policy, rules and edits don't apply.
+   * An automation request can also save a rule for this bot and target from the chat.
    * Without `onanswer` (a watched chat, or answered) the card is read-only.
    */
   export type ApprovalAnswer =
@@ -35,6 +40,8 @@
     onanswer,
     policy,
     onpolicy,
+    botName,
+    singleRequest = false,
     class: className,
   }: {
     approval: ApprovalView;
@@ -43,11 +50,20 @@
     onanswer?: ((answer: ApprovalAnswer) => void) | undefined;
     policy?: ApprovalPolicy | undefined;
     onpolicy?: ((policy: ApprovalPolicy) => void) | undefined;
+    botName?: string | undefined;
+    /** Decisions only accepts one-time answers. Keep the options for identifying the request. */
+    singleRequest?: boolean;
     class?: ClassValue;
   } = $props();
 
   const id = $props.id();
   const settings = useSettings();
+
+  const access = $derived(
+    !approval.threadId && approval.ruleOptions?.length === 1 ? automationAccess(approval.ruleOptions[0]) : undefined,
+  );
+
+  const permission = $derived(Boolean(approval.threadId || access));
 
   const preview = $derived(
     approval.fields.reduce<(typeof approval.fields)[number] | undefined>(
@@ -65,12 +81,13 @@
 
   $effect(() => memory?.set(editing && approval.status === "pending" ? draft : undefined));
 
-  const outcome: Record<Exclude<ApprovalView["status"], "pending">, string> = {
-    approved: "Approved",
-    discarded: "Discarded",
+  const outcome: Record<ApprovalView["status"], string> = $derived({
+    pending: permission ? "Waiting for permission." : "Waiting for approval.",
+    approved: permission ? "Allowed" : "Approved",
+    discarded: permission ? "Denied" : "Discarded",
     edited: "Sent back with your edits",
-    expired: "Expired. The bot no longer needs an answer.",
-  };
+    expired: permission ? "This request expired." : "Expired. The bot no longer needs an answer.",
+  });
 
   function edit() {
     draft =
@@ -83,19 +100,24 @@
 </script>
 
 {#if approval.allowedByRule}
+  {@const automaticAccess = automationAccess(approval.allowedByRule)}
   <p class={["px-4 py-2 text-sm wrap-anywhere text-zinc-500 sm:text-xs dark:text-zinc-400", className]}>
-    {approval.action} ·
+    {#if automaticAccess}
+      Allowed by rule · <bdi>{approval.allowedByRule.label}</bdi> ·
+    {:else}
+      {approval.action} ·
+    {/if}
     <a
       class="underline underline-offset-2 focus-ring"
       href="/bots/{approval.askedBy}?rule={encodeURIComponent(approval.allowedByRule.id)}"
-      >Allowed by rule: {approval.allowedByRule.label}</a
+      >{#if automaticAccess}Manage rule{:else}Allowed by rule: {approval.allowedByRule.label}{/if}</a
     >
   </p>
 {:else}
   <ChatCard labelledby="{id}-title" class={className}>
     <header class="px-4 pt-3 text-sm/5 sm:text-xs/5">
       <RequestHeader expiresAt={approval.expiresAt} pending={approval.status === "pending"}>
-        {#if onpolicy && policy && !approval.botProposal && approval.status === "pending"}
+        {#if onpolicy && policy && !permission && !approval.botProposal && approval.status === "pending"}
           <DropdownMenu label="When this bot asks">
             {#snippet trigger(props)}
               <button
@@ -118,9 +140,13 @@
             {/each}
           </DropdownMenu>
         {:else if approval.status === "pending"}
-          <p class="text-sm/5 font-medium text-amber-700 sm:text-xs/5 dark:text-amber-400">Needs approval</p>
+          <p class="text-sm/5 font-medium text-amber-700 sm:text-xs/5 dark:text-amber-400">
+            {approval.threadId ? "Thread permission" : "Needs approval"}
+          </p>
         {:else}
-          <p class="text-sm/5 font-medium text-zinc-500 sm:text-xs/5 dark:text-zinc-400">Approval request</p>
+          <p class="text-sm/5 font-medium text-zinc-500 sm:text-xs/5 dark:text-zinc-400">
+            {approval.threadId ? "Thread permission" : "Approval request"}
+          </p>
         {/if}
       </RequestHeader>
     </header>
@@ -132,30 +158,49 @@
       id="{id}-title"
       class="px-4 pt-1 text-base/6 font-medium text-pretty wrap-anywhere text-zinc-950 sm:text-sm/6 dark:text-white"
     >
-      {approval.action}
+      {#if access}
+        {approval.status === "pending" ? access.question : access.title}
+      {:else}
+        {approval.action}
+      {/if}
     </h3>
-    {#if approval.threadId && settings.moduleEnabled("threads")}<a
-        class="mx-4 mt-1 inline-block text-sm text-zinc-500 underline focus-ring sm:text-xs dark:text-zinc-400"
-        href="/threads/{approval.threadId}">Open thread</a
-      >{/if}
-
     {#if approval.botProposal}
       <CreateBotPreview proposal={approval.botProposal} class="px-4 pt-3" />
     {:else if approval.fields.length > 0}
-      <dl class="grid min-w-0 gap-2 px-4 pt-2 text-base/6 sm:text-sm/6">
+      <dl class={["grid min-w-0 gap-2 px-4 pt-2 text-base/6 sm:text-sm/6", access && "@container"]}>
         {#each approval.fields as field, index (index)}
           {@const path = /path|ref|directory|branch/i.test(field.label)}
           {@const long = field.value.includes("\n") || field.value.length > 50}
-          <RequestField label={field.label || "Detail"} stacked={long}>
+          <RequestField
+            label={field.label || "Detail"}
+            stacked={!!access || long}
+            class={access && "@min-[24rem]:grid-cols-[6rem_minmax(0,1fr)]"}
+          >
             {#if path}<code class="font-mono wrap-anywhere">{field.value}</code>
+            {:else if access && field.label !== "Task"}<bdi class="whitespace-pre-wrap">{field.value}</bdi>
+            {:else if long && permission}<LongText text={field.value} />
             {:else if long}<RequestText text={field.value} />
             {:else}{field.value}{/if}
           </RequestField>
         {/each}
       </dl>
     {/if}
+    {#if approval.threadId && settings.moduleEnabled("threads")}<a
+        class="mx-4 mt-2 inline-block text-sm text-zinc-500 underline focus-ring sm:text-xs dark:text-zinc-400"
+        href="/threads/{approval.threadId}">Open thread</a
+      >{/if}
 
-    {#if editing && open}
+    {#if access && approval.status === "pending" && onanswer}
+      {#key access.rule.id}
+        <AutomationApprovalActions
+          {botName}
+          access={singleRequest ? undefined : access}
+          busy={!!answering}
+          {onanswer}
+          class="px-4 py-3"
+        />
+      {/key}
+    {:else if !permission && editing && open}
       <form
         class="grid gap-2 px-4 pt-3"
         onsubmit={(event) => {
@@ -178,12 +223,12 @@
             variant="ghost"
             disabled={!open}
             loading={answering === "discard"}
-            onclick={() => onanswer({ approve: false })}>Discard</Button
+            onclick={() => onanswer({ approve: false })}>{approval.threadId ? "Deny" : "Discard"}</Button
           >
           {#if !approval.threadId}<Button size="sm" disabled={!open} loading={answering === "edit"} onclick={edit}
               >Edit</Button
             >{/if}
-          {#if approval.ruleOptions?.length}
+          {#if !singleRequest && !approval.threadId && approval.ruleOptions?.length}
             <DropdownMenu label="Always allow an action">
               {#snippet trigger(props)}<Button {...props} size="sm" disabled={!open}>Always allow…</Button>{/snippet}
               {#each approval.ruleOptions as rule (rule.id)}
@@ -198,7 +243,7 @@
             variant="primary"
             disabled={!open}
             loading={answering === "approve"}
-            onclick={() => onanswer({ approve: true })}>Approve</Button
+            onclick={() => onanswer({ approve: true })}>{approval.threadId ? "Allow once" : "Approve"}</Button
           >
         </div>
       {:else}
@@ -210,7 +255,10 @@
               name="check"
               class="size-4 text-emerald-600 dark:text-emerald-400"
             />{/if}
-          {approval.status === "pending" ? "Waiting for approval." : outcome[approval.status]}
+          {outcome[approval.status]}
+          {#if access && approval.status === "approved"}
+            <a class="underline underline-offset-2 focus-ring" href="/bots/{approval.askedBy}?rule">Manage rules</a>
+          {/if}
         </p>
       {/if}
     {/if}

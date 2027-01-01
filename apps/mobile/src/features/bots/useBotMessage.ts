@@ -1,39 +1,50 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import type { ChatMessageView } from "@canopy/domain/bot-chat";
 import { markdownText } from "@canopy/domain/markdown";
 import { QUOTE_LIMITS } from "@canopy/domain";
 import { useSession } from "../../state/session";
+import { useAppActive } from "../../ui/active";
 import { useMessageDraft } from "../composer/useMessageDraft";
 import { useQuoteDraft } from "../quotes/useQuoteDraft";
-import { botComposerState } from "./composer-state";
+import type { BotComposerState } from "./composer-state";
 
 export function useBotMessage(
-  id: string,
+  state: BotComposerState,
   live: boolean,
+  lastSentSeq: bigint,
   onSend: () => void,
   sourceName = "Bot",
-  existing?: ReturnType<typeof botComposerState>,
 ) {
   const { client, online } = useSession();
-  const state = useMemo(() => existing ?? botComposerState(client, id), [existing, client, id]);
+  const { id } = state;
+  const active = useAppActive();
   useSyncExternalStore(state.subscribe, state.snapshot);
-  const draft = useMessageDraft({ value: state.value, files: state.files, botId: id, onChange: state.changed });
+
+  const draft = useMessageDraft({
+    value: state.value,
+    files: state.files,
+    botId: id,
+    onChange: state.changed,
+    filesLocked: () => state.sending,
+  });
+
   const busy = state.sending;
   const [error, setError] = useState("");
   const quoteDraft = useQuoteDraft(() => state.sending, {}, draft);
   const { quotes } = quoteDraft;
   useEffect(() => {
-    if (online) void state.sync.load();
+    if (online && live && active) void state.sync.load();
+  }, [state, online, live, active, lastSentSeq]);
 
-    return () => {
-      void state.sync.flush().catch(() => {});
-    };
-  }, [state, online]);
+  useEffect(() => {
+    if (active) return () => state.sync.flushPending();
+  }, [state, active]);
 
   async function send() {
-    const { text, mentions, attachmentIds, quotes: sentQuotes } = draft.outgoing();
+    const outgoing = draft.outgoing();
+    const { text, attachmentIds } = outgoing;
 
     if (
       (!text && !quotes.length && !attachmentIds.length) ||
@@ -45,35 +56,15 @@ export function useBotMessage(
       !state.sync.loaded
     )
       return;
-    state.persist();
-    state.sending = true;
-    state.notify();
-    onSend();
     setError("");
 
-    try {
-      const saved = await state.sync.outgoing();
-      await client.api.sendBotMessage(
-        {
-          botId: id,
-          text,
-          mentions,
-          quotes: sentQuotes,
-          attachmentIds,
-          clientRequestId: saved.clientRequestId,
-          draftRevision: saved.revision,
-        },
-        { timeoutMs: 20_000 },
-      );
+    const sending = state.send(outgoing, lastSentSeq, () => {
       draft.clear();
       quoteDraft.clear();
-      await state.sync.sent(saved);
-    } catch {
-      setError(state.sync.error || "Could not confirm delivery. Retry this message unchanged to send it only once.");
-    } finally {
-      state.sending = false;
-      state.notify();
-    }
+    });
+
+    onSend();
+    await sending;
   }
 
   function reply(message: ChatMessageView) {
@@ -85,8 +76,7 @@ export function useBotMessage(
       return;
     }
 
-    const text =
-      message.senderId === "me" || message.senderId === "channel" ? message.text : markdownText(message.text);
+    const text = replyText(message);
 
     if (!text.trim()) return;
 
@@ -113,25 +103,42 @@ export function useBotMessage(
     );
   }
 
+  const unconfirmed = state.pending.failed(state.sync.value.clientRequestId);
+
   return {
     draft,
     quotes,
     quoteDraft,
     busy,
-    error: error || state.sync.error,
+    changeText: (next: string) => {
+      if (!state.sending) draft.setText(next);
+    },
+    error:
+      state.sync.error ||
+      error ||
+      (unconfirmed ? "Could not confirm delivery. Send again without editing to avoid duplicates." : ""),
+    draftAction: state.sync.error && (state.sync.conflict ? "Load saved draft" : "Retry"),
     loaded: state.sync.loaded,
     reloadDraft: () => {
       setError("");
-      void state.sync.reload();
+
+      if (state.sync.conflict) void state.sync.reload();
+      else void state.sync.load();
     },
     setError,
     send,
     reply,
-    setReaction:
-      client && online && live
-        ? async (messageId: string, emoji: string, active: boolean) => {
-            await client.api.setBotMessageReaction({ botId: id, messageId, emoji, active }, { timeoutMs: 20_000 });
-          }
-        : undefined,
   };
+}
+
+function replyText(message: ChatMessageView) {
+  const body = message.senderId === "me" || message.senderId === "channel" ? message.text : markdownText(message.text);
+
+  return body.trim()
+    ? body
+    : [
+        ...(message.quotes ?? []).map((q) => q.text),
+        ...(message.attachments ?? []).map((file) => file.name),
+        ...(message.links ?? []).map((link) => link.title || link.url),
+      ].join("\n");
 }

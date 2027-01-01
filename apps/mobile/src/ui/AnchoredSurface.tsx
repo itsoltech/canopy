@@ -14,6 +14,7 @@ import type { EdgeInsets } from "react-native-safe-area-context";
 import type { AnchoredContent } from "./AnchoredOverlay";
 import { useKeyboardFrame } from "./KeyboardWindow";
 import { useMotion } from "./motion";
+import { MENU_GUTTER as gutter, WIDE_OVERLAY } from "./overlay-layout";
 import { useDisclosureMotion } from "./disclosure-motion";
 import { useOverlaySwipe } from "./useOverlaySwipe";
 import { IconButton } from "./Button";
@@ -30,7 +31,9 @@ function useAnchorBounds(
   const keyboard = useKeyboardFrame();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { anchor: anchorRef, anchorLayout, anchorMotion, maxHeight, attached } = content;
-  const bounds = useSharedValue({ left: 0, bottom: 0, width: 0, maxHeight: 0 });
+  const hint = Boolean(content.hint);
+  const fillWidth = !attached && windowWidth < WIDE_OVERLAY;
+  const bounds = useSharedValue({ left: 0, edge: 0, below: false, width: 0, maxHeight: 0 });
   const [positioned, setPositioned] = useState(false);
   const active = useAppActive();
 
@@ -46,13 +49,27 @@ function useAnchorBounds(
       frame.height + keyboard.height.get() - insets.bottom,
     );
 
-    const left = Math.max(insets.left + 8, anchor.pageX - frame.pageX);
+    const start = insets.left + gutter;
+    const left = fillWidth ? start : Math.max(start, anchor.pageX - frame.pageX);
+    const availableWidth = Math.max(0, frame.width - insets.right - gutter - left);
+    // A tall editor in a sheet can leave more room below the input than above it.
+    const above = edge - insets.top - gutter;
+    const lowerEdge = edge + anchor.height + 4;
+    const roomBelow = frame.height - Math.max(insets.bottom, -keyboard.height.get()) - gutter - lowerEdge;
+    const below = hint && above < maxHeight && roomBelow > above;
 
     const next = {
       left,
-      bottom: frame.height - edge + (attached ? -1 : 4),
-      width: Math.max(0, Math.min(anchor.width, frame.width - insets.right - 8 - left)),
-      maxHeight: Math.max(0, Math.min(maxHeight, (frame.height + keyboard.height.get()) * 0.4, edge - insets.top - 8)),
+      edge: below ? lowerEdge : frame.height - edge + (attached ? -1 : 4),
+      below,
+      width: fillWidth ? availableWidth : Math.min(anchor.width, availableWidth),
+      maxHeight: Math.max(
+        0,
+        Math.min(
+          maxHeight,
+          hint ? (below ? roomBelow : above) : Math.min((frame.height + keyboard.height.get()) * 0.4, above),
+        ),
+      ),
     };
 
     const previous = bounds.get();
@@ -61,7 +78,8 @@ function useAnchorBounds(
 
     if (
       next.left !== previous.left ||
-      next.bottom !== previous.bottom ||
+      next.edge !== previous.edge ||
+      next.below !== previous.below ||
       next.width !== previous.width ||
       next.maxHeight !== previous.maxHeight
     )
@@ -72,6 +90,8 @@ function useAnchorBounds(
     host,
     anchorRef,
     attached,
+    hint,
+    fillWidth,
     keyboard.height,
     insets.bottom,
     insets.left,
@@ -82,11 +102,11 @@ function useAnchorBounds(
   ]);
 
   const syncWithRetry = useCallback(
-    (retries: number) => {
+    function retry(retries: number) {
       "worklet";
 
       if (measureOnce() || retries <= 0) return;
-      requestAnimationFrame(() => syncWithRetry(retries - 1));
+      requestAnimationFrame(() => retry(retries - 1));
     },
     [measureOnce],
   );
@@ -107,10 +127,17 @@ function useAnchorBounds(
     scheduleOnUI(syncWithRetry, 8);
   }, [active, syncWithRetry, windowWidth, windowHeight, content]);
 
-  return { style: useAnimatedStyle(() => bounds.get()), positioned };
+  const style = useAnimatedStyle(() => {
+    const { left, width, maxHeight, edge, below } = bounds.get();
+
+    // Reset the opposite edge when a hint flips below its anchor so it can shrink to its content.
+    return { left, width, maxHeight, top: below ? edge : "auto", bottom: below ? "auto" : edge };
+  });
+
+  return { style, positioned };
 }
 
-/** Elevated, opaque, content-sized list. Its backdrop consumes outside taps without forwarding them to the feed. */
+/** The backdrop consumes outside taps for menus. Hints leave the underlying editor interactive. */
 export function AnchoredSurface({
   content,
   host,
@@ -126,41 +153,44 @@ export function AnchoredSurface({
   const { dropdown } = useMotion();
   const disclosure = useDisclosureMotion();
   const bounds = useAnchorBounds(content, host, insets, hostLayout);
-  const swipe = useOverlaySwipe(content.onClose);
+  const { onClose } = content;
+  const swipe = useOverlaySwipe(onClose);
   const heading = useRef<ComponentRef<typeof Text>>(null);
   const focused = useRef(false);
 
   useEffect(() => {
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      content.onClose();
+      onClose();
 
       return true;
     });
 
     // Android can consume Back in the IME before BackHandler sees it.
-    const hidden = Keyboard.addListener("keyboardDidHide", content.onClose);
+    const hidden = Keyboard.addListener("keyboardDidHide", onClose);
 
     return () => {
       back.remove();
       hidden.remove();
     };
-  }, [content.onClose]);
+  }, [onClose]);
 
   // The first UI-thread measurement supplies the width and height limit before a height entrance starts.
   if (content.disclosure && !bounds.positioned) return null;
 
   return (
     <View collapsable={false} pointerEvents="box-none" style={{ position: "absolute", inset: 0 }}>
-      <GestureDetector gesture={swipe.backdropGesture}>
-        <Pressable accessible={false} onPress={content.onClose} style={{ position: "absolute", inset: 0 }} />
-      </GestureDetector>
+      {!content.hint && (
+        <GestureDetector gesture={swipe.backdropGesture}>
+          <Pressable accessible={false} onPress={onClose} style={{ position: "absolute", inset: 0 }} />
+        </GestureDetector>
+      )}
       <Animated.View
         entering={content.disclosure ? disclosure.entering : dropdown.entering}
         exiting={content.disclosure ? disclosure.exiting : dropdown.exiting}
         layout={content.disclosure ? disclosure.layout : undefined}
         accessibilityViewIsModal={content.modal}
         accessibilityLabel={content.label}
-        onAccessibilityEscape={content.onClose}
+        onAccessibilityEscape={onClose}
         onLayout={(event) => {
           swipe.measure(event);
 
@@ -174,7 +204,8 @@ export function AnchoredSurface({
             position: "absolute",
             transformOrigin: "bottom center",
             borderRadius: 16,
-            borderWidth: 1,
+            borderWidth: content.hint ? 0 : 1,
+            padding: content.hint ? 1 : 0,
             borderColor: c.line,
             backgroundColor: c.overlay,
             boxShadow: "0px 4px 16px #00000026",
@@ -190,23 +221,21 @@ export function AnchoredSurface({
           bounds.style,
         ]}
       >
+        {content.hint?.background}
         {!content.attached && (
           <GestureDetector gesture={swipe.headerGesture}>
             <View style={[styles.row, { paddingLeft: 12, paddingRight: 4, minHeight: 40 }]}>
-              <Text
-                ref={heading}
-                accessibilityRole="header"
-                numberOfLines={1}
-                style={[styles.overlayHeading, { color: c.muted, flex: 1 }]}
-              >
-                {content.label}
-              </Text>
-              <IconButton
-                icon="x-mark"
-                label={`Close ${content.label.toLowerCase()}`}
-                size="sm"
-                onPress={content.onClose}
-              />
+              {content.hint?.heading ?? (
+                <Text
+                  ref={heading}
+                  accessibilityRole="header"
+                  numberOfLines={1}
+                  style={[styles.overlayHeading, { color: c.muted, flex: 1 }]}
+                >
+                  {content.label}
+                </Text>
+              )}
+              <IconButton icon="x-mark" label={`Close ${content.label.toLowerCase()}`} size="sm" onPress={onClose} />
             </View>
           </GestureDetector>
         )}

@@ -1,5 +1,13 @@
 # Cele (goals)
 
+Status (2026-12-20, kod źródłowy). W webie i Desktopie [pasek celu](#pasek-celu-nad-kompozytorem)
+pokazuje status i początek treści. Po rozwinięciu miejsce skrótu zajmują dane o celu.
+Na [iOS i Androidzie](mobile.md#cel-wątku) dotknięcie paska otwiera pływający
+panel ze szczegółami i statystykami bez zamykania klawiatury.
+Dostępność w nightly, beta i stable zależy od [promocji wydań](release.md).
+
+Status (2026-12-12, kod źródłowy). W nowym wątku Codexa gateway czeka z wysłaniem pierwszego celu na identyfikator sesji. [Trwałość](#6-trwałość) opisuje kolejność zapisu i wysyłki. Dostępność w nightly, beta i stable zależy od [promocji wydań](release.md).
+
 Aktualizacja (2026-12-02). W klientach web i desktop pasek celu nad kompozytorem rozwija się tak samo jak panele zadań i kolejki. Szczegóły celu można otworzyć także przy zwiniętym kompozytorze, tak jak listę zadań.
 
 Grok i Antigravity nie obsługują natywnego ewaluatora celów. Ustawienie lub wznowienie celu wymaga zgodnego dostawcy. Cel wstrzymany po zmianie dostawcy można usunąć na aktualnym koncie. [Adapter Groka](grok-adapter.md).
@@ -28,6 +36,29 @@ Powiązane: [execution.md](execution.md), [codex-adapter.md](codex-adapter.md), 
 - Najwyżej jeden otwarty cel na wątek (`goals_one_open`). Nowy cel zastępuje otwarty (stary: `cancelled`, „replaced by a new goal”).
 
 Szyna agentów nie ma narzędzi celów: model używa narzędzi harnessu ([agent-bus.md](agent-bus.md#3-narzędzia)).
+
+### Pasek celu nad kompozytorem
+
+W webie i Desktopie ikona i tekst po lewej wskazują stan celu lub trwającą zmianę.
+Zwinięty pasek pokazuje początek treści. Na wąskim pasku zamiast urwanego tekstu
+widać czas pracy, o ile jest znany i mieści się obok akcji. Przy blokadzie lub
+osiągnięciu limitu pod paskiem widać do dwóch wierszy przyczyny. Przy zwiniętym
+kompozytorze przyczynę można przeczytać po rozwinięciu celu.
+
+Po rozwinięciu pełna treść pojawia się pod nagłówkiem. W nagłówku widać, kto
+ustawił cel, czas pracy i zużycie tokenów. Jeśli ustalono budżet, obok zużycia
+widać limit, a pod liczbami pasek wykorzystania budżetu. Liczba tur kontynuacji
+Codexa lub ocen Claude pojawia się dopiero od pierwszej tury lub oceny.
+Na węższym pasku dane, które się nie mieszczą, trafiają pod treść.
+Długą treść i przyczynę zatrzymania można przewijać. Błąd polecenia pozostaje
+widoczny również po zwinięciu celu.
+
+W aplikacji natywnej wąski pasek pokazuje stan i czas pracy. Na szerokim
+pasku obok stanu widać początek treści. Pasek pozostaje dostępny podczas
+pisania. Dotknięcie otwiera przewijany panel z pełną treścią i tymi samymi
+statystykami co w webie. W panelu można też zastąpić cel lub potwierdzić
+jego usunięcie. Po osiągnięciu celu szczegóły pozostają dostępne do chwili
+ukrycia paska. Nowy cel można ustawić z menu wątku.
 
 ## 2. Harnessy
 
@@ -106,7 +137,9 @@ sequenceDiagram
 
 ## 6. Trwałość
 
-- Cel w platformie żyje w PostgreSQL (`goals`, `native_state` = ostatni raport harnessu).
+- Gateway przechowuje cel w tabeli `goals`. Pole `native_state` zawiera ostatni raport harnessu.
+- Przy `/goal` w pierwszej wiadomości Codexa gateway zapisuje cel razem z poleceniem `CreateThread`. Potwierdzenie tego polecenia może dotrzeć przed zdarzeniem `thread_ready`. Dopiero przy pierwszym zapisie `provider_thread_id` gateway w tej samej transakcji dodaje do outboxa `SetGoal` z identyfikatorem sesji, treścią i budżetem aktualnego aktywnego celu. Jeśli właściciel w tym czasie wstrzyma lub usunie cel, gateway pomija wysyłkę. Jeśli zmieni cel, do workera trafia wyłącznie nowa treść.
+- Gdy po aktualizacji w outboxie czeka już komenda dla tego samego celu bez identyfikatora sesji, gateway zachowuje jej `command_id` i uzupełnia identyfikator sesji przy wysyłce. Po błędzie `CreateThread` oczekujący cel otrzymuje stan `blocked` i przyczynę błędu. [Test integracyjny](../tests/integration/initial-codex-goal.test.ts) obejmuje również restart gatewaya oraz ponowne zgłoszenie gotowości.
 - Archiwizacja wstrzymuje aktywny cel, unieważnia oczekujące komendy celu i
   zatrzymuje sesję harnessu; Codex przed zwolnieniem sesji dostaje natywną pauzę.
   Przywrócenie ani kolejna zwykła wiadomość nie wysyłają wznowienia celu.

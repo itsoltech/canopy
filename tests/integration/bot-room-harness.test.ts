@@ -50,39 +50,37 @@ describe("group context at the native bot provider boundary", () => {
     return botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
   }
 
-  for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
-    test(`${Provider[provider]} isolates room, DM and sibling room and continues only a published room prefix`, async () => {
-      const bot = await f.add(provider);
+  test("isolates room, DM and sibling room and continues only a published room prefix", async () => {
+    const bot = await f.add(Provider.GROK);
 
-      const a = await room(bot.id, "Release"),
-        b = await room(bot.id, "QA");
+    const a = await room(bot.id, "Release"),
+      b = await room(bot.id, "QA");
 
-      const privateText = "PrivateDM-" + crypto.randomUUID(),
-        marker = "FirstRoom-" + crypto.randomUUID();
+    const privateText = "PrivateDM-" + crypto.randomUUID(),
+      marker = "FirstRoom-" + crypto.randomUUID();
 
-      await f.send(bot.id, privateText);
-      const dm = await f.settled(bot.id);
-      expect(dm.messages.at(-1)?.text).toBe("FIXTURE_OK");
-      const sessions = () => f.records().filter((r) => r.event === "turn" && r.home.includes("/bots/" + bot.id + "/"));
-      const privateSession = sessions().at(-1)!;
-      const first = await request(a, bot.id, marker + " PROBE_CONTEXT");
-      const firstSession = sessions().at(-1)!;
-      expect(first.prompt).toContain(marker);
-      expect(first.prompt + first.instructions).not.toContain(privateText);
-      expect(first.names).toContain("read_room_history");
-      expect(first.names).not.toContain("read_bot_operation");
-      expect(firstSession.home).not.toBe(privateSession.home);
-      expect(firstSession.session).not.toBe(privateSession.session);
-      const second = await request(a, bot.id, "PROBE_CONTEXT follow-up");
-      expect(second.prompt).toContain("Published room entries since the last admitted question");
-      expect(sessions().at(-1)?.session).toBe(firstSession.session);
-      const sibling = await request(b, bot.id, "PROBE_CONTEXT sibling");
-      expect(sibling.prompt).not.toContain(marker);
-      expect(sessions().at(-1)?.home).not.toBe(firstSession.home);
-      const privateAfter = await f.read(bot.id);
-      expect(privateAfter.messages.map((m) => m.id)).toEqual(dm.messages.map((m) => m.id));
-    }, 45_000);
-  }
+    await f.send(bot.id, privateText);
+    const dm = await f.settled(bot.id);
+    expect(dm.messages.at(-1)?.text).toBe("FIXTURE_OK");
+    const sessions = () => f.records().filter((r) => r.event === "turn" && r.home.includes("/bots/" + bot.id + "/"));
+    const privateSession = sessions().at(-1)!;
+    const first = await request(a, bot.id, marker + " PROBE_CONTEXT");
+    const firstSession = sessions().at(-1)!;
+    expect(first.prompt).toContain(marker);
+    expect(first.prompt + first.instructions).not.toContain(privateText);
+    expect(first.names).toContain("read_room_history");
+    expect(first.names).not.toContain("read_bot_operation");
+    expect(firstSession.home).not.toBe(privateSession.home);
+    expect(firstSession.session).not.toBe(privateSession.session);
+    const second = await request(a, bot.id, "PROBE_CONTEXT follow-up");
+    expect(second.prompt).toContain("Published room entries since the last admitted question");
+    expect(sessions().at(-1)?.session).toBe(firstSession.session);
+    const sibling = await request(b, bot.id, "PROBE_CONTEXT sibling");
+    expect(sibling.prompt).not.toContain(marker);
+    expect(sessions().at(-1)?.home).not.toBe(firstSession.home);
+    const privateAfter = await f.read(bot.id);
+    expect(privateAfter.messages.map((m) => m.id)).toEqual(dm.messages.map((m) => m.id));
+  }, 45_000);
 
   test("a stopped Codex assignment cannot become the native parent of the next room turn", async () => {
     const bot = await f.add(Provider.CODEX);

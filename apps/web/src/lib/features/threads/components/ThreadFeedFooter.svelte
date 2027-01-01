@@ -98,7 +98,7 @@
     view.ownEntries.findLast(({ item }) => item.content.case === "advisorConsultation"),
   );
 
-  const tasks = $derived(shownTaskList(view.ownEntries, view.ownTurns));
+  const tasks = $derived(shownTaskList(view.ownEntries, view.ownTurns, thread?.policyPausedTurnId));
   const composerNote = $derived(composerAvailability(thread, worker, Boolean(away)));
 
   const waitingStart = $derived(
@@ -219,7 +219,8 @@
       {worker}
       oncancelstart={waitingStart ? cancelStart : undefined}
       running={view.running}
-      recoveryQueued={view.ownTurns.some((turn) => turn.trigger === "recovery" && turn.status === "queued")}
+      recoveryQueued={!thread.policyPausedTurnId &&
+        view.ownTurns.some((turn) => turn.trigger === "recovery" && turn.status === "queued")}
       runningTurn={view.ownTurns.find((turn) => turn.status === "running")}
       {advisorConsultation}
       onconsultation={(id) => onreveal(id)}

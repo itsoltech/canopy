@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import type { LayoutChangeEvent, NativeScrollEvent } from "react-native";
+import { Platform, type LayoutChangeEvent, type NativeScrollEvent } from "react-native";
 import {
   useAnimatedScrollHandler,
   useComposedEventHandler,
@@ -9,8 +9,8 @@ import { scheduleOnRN } from "react-native-worklets";
 import type { useFollowingList } from "../../ui/useFollowingList";
 import type { ThreadCreation } from "./thread-creations";
 
-// Both phases keep a header, a single prompt or turn cell, and the same native footer.
-const firstTurnReadingAnchor = { minIndexForVisible: 2 };
+// On iOS, keep the footer above the first turn steady as the reserve changes. FlatList skips the header.
+const firstTurnReadingAnchor = { minIndexForVisible: Platform.OS === "ios" ? 1 : 2 };
 
 /** Both versions of the first prompt start at the oldest edge of the inverted list. */
 export function usePreparationAnchor<Item>(
@@ -37,7 +37,7 @@ export function usePreparationAnchor<Item>(
     const minimum = following.minimum.get();
     const oldest = Math.max(minimum, content - viewport);
     const offset = Math.max(minimum, oldest - anchor.fromOldest);
-    anchor.distance = following.distance(offset);
+    job.preparationAnchor = { ...anchor, distance: following.distance(offset) };
     following.finishReading(offset, replay);
   }, []);
 
@@ -107,9 +107,15 @@ export function usePreparationAnchor<Item>(
   });
 
   return {
+    cancel,
     onTouchStart: job && !staging ? cancel : undefined,
-    maintainVisibleContentPosition:
-      job && !following.atBottom ? firstTurnReadingAnchor : following.listProps.maintainVisibleContentPosition,
+    // In the top-aligned inverted list, a growing first turn moves its native origin.
+    // Anchoring that origin on iOS pushes the prompt past the header while there is still room below.
+    maintainVisibleContentPosition: job
+      ? following.atBottom
+        ? undefined
+        : firstTurnReadingAnchor
+      : following.listProps.maintainVisibleContentPosition,
     onLayout(event: LayoutChangeEvent) {
       dimensions.current.viewport = event.nativeEvent.layout.height;
       align();

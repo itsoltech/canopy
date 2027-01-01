@@ -1,5 +1,43 @@
 # Sekrety projektów i wątków
 
+Status (2026-12-26, kod źródłowy). Przed utworzeniem prywatnego pliku
+worker blokuje [stałe powłoki wątku](execution.md#stała-powłoka-wątku)
+i czeka do dwóch sekund na ich zamknięcie. Gdy nie może go potwierdzić,
+nie zapisuje pliku. Blokada obejmuje również ponawianie nieudanego
+usunięcia pliku po wygaśnięciu lub cofnięciu dostępu. Login przechowywany
+tylko w pamięci nie tworzy pliku. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-23, kod źródłowy). Po zwrocie sterowania worker może
+[odtworzyć filtry po restarcie](#wpisanie-przez-właściciela-w-preview)
+na tej samej stronie. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-23, kod źródłowy). Użycie loginu lub pliku sekretu projektu nie blokuje
+[forka wątku Codexa](codex-adapter.md#sekrety-projektu). Nowy wątek wymaga własnego przydziału. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). Przy ponownym [przejęciu przeglądarki](#wpisanie-przez-właściciela-w-preview)
+worker może odtworzyć zaszyfrowane filtry tekstu. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Gateway [sprawdza wygasanie i dostawy](#kontrakt-i-trwałość)
+jednym odczytem dla właściciela, niezależnie od liczby podłączonych workerów.
+
+Status (2026-12-16, kod źródłowy). [Dostęp do plików sekretów w Codexie](codex-adapter.md#sekrety-projektu)
+wymaga potwierdzenia działania filtra w bieżącej turze. Worker nie wymaga
+konkretnego numeru wydania CLI. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Właściciel widzi historię użycia sejfu. Wypełnianie profilu i [logowanie z sejfu](#sejf-osobisty-botów) wymagają osobnych zgód na użycie danych na wybranym workerze.
+
+Status (2026-12-15, kod źródłowy). [Przejęcie przeglądarki](#wpisanie-przez-właściciela-w-preview) obejmuje sprawdzenie formularzy i ogranicza odczyt oraz działania po zwrocie. [Sejf osobisty botów](#sejf-osobisty-botów) działa lokalnie z SQLite od schematu 33. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-14, kod źródłowy). Utrata wzorców maskowania po użyciu
+pliku sekretu nie blokuje kolejnej wiadomości ani nie zmienia sesji Codexa.
+Nowy przydział nadal wymaga gotowego filtra. [Wznowienie i ograniczenia ochrony historii](codex-adapter.md#sekrety-projektu)
+
+Status (2026-12-14, kod źródłowy). Wątki główne i subagenci Canopy mogą
+korzystać z plików sekretów projektu także przy natywnym logowaniu do Codexa
+na Linuksie i macOS. [Wymagania adaptera](codex-adapter.md#sekrety-projektu)
+
+Aktualizacja (2026-12-13, kod źródłowy). [Poświadczenia infrastruktury pul workerów i klucze SSH do klonowania projektów](worker-pool-isolation.md) korzystają z klucza wyprowadzonego z `CANOPY_SECRETS_KEY`. Polecenie `secrets rotate` obejmuje sekrety i loginy projektów. Klucze dostawców infrastruktury wymienia się w **Edit pool** po zakończeniu przydziałów.
+
 Aktualizacja (2026-12-08, kod źródłowy). Gdy połączony worker podczas aktywnej
 tury odmawia dostępu do pliku sekretu projektu z powodu niegotowego filtra
 wyników, karta narzędzia w web, desktopie i mobile wyjaśnia przyczynę.
@@ -25,6 +63,97 @@ po 15 minutach. Loginy projektu w Agent Browser obsługują także adresy środo
 ze wzorcem `pr-*` w nazwie hosta. Dostępność
 w wydaniach opisują [zasady promocji](release.md).
 
+## Sejf osobisty botów
+
+[Uprawnienia sejfu](bots.md#sejf-osobisty) są niezależne od loginów projektu,
+plików sekretów wątków i kont konektorów. Dane formularza trafiają do lokalnego
+gatewaya przez `UpdatePersonalVault`. Zapisane wartości nie wracają w odpowiedzi
+API. Wybieraj opisowe nazwy bez prywatnych danych. Nazwa, adres witryny, rodzaj
+wpisu, nazwy pól i szczegóły prośby są jawnymi metadanymi. Nie wpisuj do opisu
+ani adresu płatności danych karty, haseł lub jednorazowych linków z tokenem.
+
+Gateway szyfruje wartości pól kopertą v2 z kluczem wyprowadzonym przez HMAC-SHA256
+z `CANOPY_SECRETS_KEY` dla `canopy/personal-vault/v1`. Wiąże szyfrogram z właścicielem,
+wierszem, witryną, rodzajem i uporządkowaną listą pól. Zachowaj klucz instalacji
+wraz z kopią bazy. Polecenie `secrets rotate` dla projektów nie obejmuje sejfu.
+[Sejf pozostaje na tym gatewayu](migracja-sqlite.md), bez replikacji ani konsolidacji.
+
+Bot widzi identyfikator dostępu, adres usługi, rodzaj i nazwy pól oraz identyfikatory
+workera i wątku dla logowania. Wybieraj zaufaną witrynę i zaufany komputer.
+Zgoda `grant_login` lub `save_login_grant` wiąże login z botem i jego workerem.
+Stare akcje `grant` i `save_grant` nie nadają tego uprawnienia. Zmiana workera
+przed decyzją unieważnia kartę. Właściciel może wycofać dostęp w sejfie.
+
+Dla danych dostawy i faktury użycie w przeglądarce wymaga `grant_profile` albo
+`save_profile_grant`. Gateway przekazuje tylko zatwierdzone pola, nawet jeśli
+zapisany wpis zawiera więcej. Połączenie profilu z loginem wymaga wskazania
+obu uprawnień dla tej samej witryny, bota i workera w bieżącym zleceniu.
+Po wypełnieniu formularza właściciel przejmuje kontrolę i decyduje o wysłaniu.
+Skrypty zaufanej witryny mogą poznać dane po wznowieniu interakcji.
+
+Historia korzysta z lokalnego `audit_log`. Zachowuje metadane zakresu, cel z karty
+oraz identyfikatory bota i zadania, bez wpisanej zawartości pól. Zachowuje je także
+po cofnięciu zgody. Widzi ją właściciel. Zdarzenie wydania oznacza przekazanie
+danych do wysyłki do workera. Nie potwierdza odbioru przez witrynę.
+
+Gateway sprawdza uprawnienia przed każdą akcją przeglądarki powiązanej z sejfem.
+Przy wydaniu danych ponownie sprawdza właściciela, zlecenie, aktywną turę, witrynę,
+workera i zgodę. Jednorazowe upoważnienie jest związane z połączeniem workera.
+Dane logowania trafiają do pamięci workera i formularza witryny. Model otrzymuje
+wynik narzędzia. Mechanizm nie tworzy pliku sekretu ani nie zmienia sesji bota.
+[Ograniczenia formularzy](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze)
+dotyczą też kolejnych zadań w tej samej przeglądarce. Cofnięcie zgody blokuje
+następne akcje bota. Nie wylogowuje konta po stronie usługi i nie zatrzyma
+żądania już wysłanego do serwisu.
+
+Dla statystyk odbiorcą klucza jest `https://plausible.io/api/v2/query`. Gateway sprawdza uprawnienie
+przed żądaniem i po odpowiedzi, blokuje przekierowania i zwraca wyłącznie dwie
+liczby oraz okres. Dziennik audytu zapisuje identyfikatory i rodzaj operacji.
+Cofnięcie dostępu blokuje przyszłe użycie. Nie usuwa wyników, które wcześniej
+wróciły do rozmowy.
+
+### Potwierdzenia płatności i rezerwacji przez konektor
+
+Na gatewayu SQLite właściciel może wskazać zaufanego wystawcę potwierdzeń.
+W **Connectors** dodaj jego serwer **Custom MCP server** z transportem
+Streamable HTTP i tokenem Bearer tylko do odczytu. Przetestuj połączenie
+i przyznaj botowi dostęp do konta. W prywatnym czacie podaj dokładną nazwę
+konta w cudzysłowie albo jego identyfikator oraz publiczny numer sprawy,
+np. `Sprawdź rezerwację BOOK-278 w serwisie „Hotel”.`
+Dostawca odpowiada za uwierzytelnienie i ograniczenie odczytu
+do spraw dostępnych dla tego tokena. Wybierz serwer wystawcy, któremu ufasz.
+Jego odpowiedź potwierdza stan w tej usłudze. Canopy nie odpytuje banku.
+
+Dla istniejącej rezerwacji bot używa `verify_booking(account_id, reference)`.
+Przy ręcznej płatności `request_payment` przyjmuje razem `receipt_account_id`
+i `order_reference`. Numer zamówienia musi wystąpić w wiadomości właściciela
+oraz w opisie płatności lub jako osobny segment ścieżki publicznego linku.
+Gateway wiąże kartę z kontem i jego bieżącą wersją. Zmiana konta, danych
+dostępowych lub uprawnień może wymagać ponownego sprawdzenia u wystawcy.
+Po `report_paid` właściciela bieżąca karta z tym powiązaniem pozwala botowi
+wywołać `verify_payment(request_id)` dla tego zamówienia. Status karty
+`reported` pozostaje deklaracją właściciela. Wynik sprawdzenia jest osobny.
+Te odczyty nie zlecają płatności, ponowienia ani utworzenia rezerwacji.
+
+Zgodny serwer udostępnia dokładnie jedno narzędzie `canopy_read_receipt_v1`
+z `readOnlyHint: true` i bez `destructiveHint: true`. Gateway sprawdza katalog
+zapisany przy teście i aktualną deklarację na połączeniu. Wysyła wyłącznie
+`kind` (`payment` lub `booking`), `reference` i jednorazowe `nonce` (UUID).
+W `structuredContent` serwer zwraca to samo `nonce` oraz tablicę `receipts`.
+Każdy rekord ma pola tekstowe `kind`, `reference`, `receipt_id`, `status`.
+Dla płatności obowiązkowe są też `merchant`, `checkout_url`, `amount`
+i `currency`, identyczne jak na karcie, w tym zapis dziesiętny kwoty.
+Numery spraw i potwierdzeń mają od 1 do 80 znaków ASCII. Pierwszy znak to
+litera lub cyfra, kolejne mogą też być łącznikiem lub podkreśleniem.
+Nie przesyłaj w tych polach sekretów. Gateway odrzuca dodatkowe pola
+w danych strukturalnych i pomija tekst odpowiedzi MCP.
+
+Tylko jeden zgodny rekord `paid` dla płatności albo `confirmed` dla rezerwacji
+daje `verified: true`. Pozostałe wyniki rozróżniają oczekiwanie (`pending`),
+sprzeczne dane (`conflicting`), wiele zgodnych rekordów (`duplicate`),
+brak potwierdzenia wpłaty (`self_reported`), brak rezerwacji (`not_found`)
+i niedostępną lub nieprawidłową odpowiedź (`unavailable`).
+
 ## Sekret zapisany w projekcie
 
 W ustawieniach projektu właściciel podaje nazwę i wartość. Gateway szyfruje
@@ -42,6 +171,10 @@ projekt i właściciela na podstawie bieżącego wątku. Uruchomienie wątku
 na innym workerze tego samego gatewaya daje mu możliwość złożenia własnej
 prośby. Żaden worker nie dostaje wartości przy starcie wątku ani przy
 wyświetlaniu listy. Wątek poza projektem nie ma dostępu do sekretów projektu.
+
+Subagent utworzony przez `spawn_thread` wywołuje `list_project_secrets` i
+`request_secret` we własnym wątku. Dostaje osobny przydział na czas swojej tury,
+maksymalnie na 15 minut. Identyfikator prośby rodzica nie działa w wątku bocznym.
 
 Zapis w projekcie upoważnia jego wątki do składania takich próśb bez
 ponownego wpisywania wartości przez człowieka. Prywatna dostawa jest związana
@@ -233,6 +366,75 @@ własną kopię.
 
 ### Wpisanie przez właściciela w Preview
 
+Po **Take control** zaczekaj na potwierdzenie przejęcia i sprawdź adres witryny.
+Ręcznie wpisany tekst trafia do przeglądarki na workerze poza historią czatu
+i sejfem. Zwykły współdzielony podgląd bez przejęcia nie uruchamia tej ochrony.
+Zamknięcie podglądu pozostawia blokadę. Przed **Return control** zakończ albo
+wyczyść prywatne formularze we wszystkich kartach.
+
+Worker sprawdza w izolowanym kontekście Chrome karty, ramki i otwarte drzewa
+Shadow DOM. Rozpoznaje m.in. hasła, dane kart i kody jednorazowe na podstawie
+typów, nazw, etykiet, autouzupełniania i wybranych formatów. Z kontroli pola
+wraca tylko wynik logiczny. Niepewność co do połączenia, zmiana dokumentu
+lub wykrycie wypełnionego pola prywatnego blokuje zwrot.
+
+Po zwrocie narzędzia Browser pozwalają agentowi odczytać filtrowany tekst
+głównego dokumentu aktywnej karty HTTP(S). Worker pomija wartości pól,
+surowe atrybuty i treść obszarów edytowalnych. Osobno udostępnia etykiety
+wybranych kontrolek i jednorazowe odwołania do nich. Wygasają po minucie,
+przy następnym odczycie, działaniu lub przejęciu. Przed działaniem worker
+sprawdza tożsamość elementu i jego właściwości w izolowanym kontekście Chrome.
+Kontroluje też karty, dokumenty i pola przed odczytem lub działaniem i po nim.
+Tylko sprawdzona zmiana strony po akcji w tej samej karcie, z zachowaniem
+protokołu, hosta i portu, pozwala kontynuować w nowym dokumencie.
+
+Zwykły formularz z wpisanym tekstem pozostaje niedostępny, jeśli tekstu nie
+wpisał agent w bieżącym dokumencie po ostatnim zwrocie. Przeglądarka porównuje
+treść na miejscu. Zmiana tekstu przez stronę unieważnia wcześniejsze odwołanie.
+Osobne przyciski sterowane skryptem mogą działać niezależnie od formularza.
+
+Worker odrzuca m.in. rozpoznane formularze prywatne oraz przyciski płatności.
+Ta kontrola wykorzystuje etykiety, adresy i cechy formularza. Skutków kliknięcia
+nie da się zagwarantować na podstawie wyglądu przycisku. Witryna może wykonać
+własny skrypt lub przekierować żądanie. Zatrzymanie dalszych kroków po zmianie
+witryny nie cofa tego, co już się wydarzyło.
+
+Worker nie udostępnia skryptów agenta, pełnego DOM,
+obrazów, PDF, ruchu sieciowego ani pamięci strony. W pamięci workera pozostają
+skróty z losowym kluczem dla fragmentów wpisanego tekstu, używane do maskowania
+powtórzeń w wyniku. Krótka końcówka służy do łączenia kolejnych naciśnięć klawiszy.
+Przy pierwszym przejęciu i przy zwrocie worker z [kluczem od gatewaya](protocol.md#interaktywny-podgląd-wątku)
+zapisuje w lokalnym znaczniku `.private` zaszyfrowany stan filtrów. AES-256-GCM
+chroni losowy klucz HMAC, skróty, długości okien i licznik znaków. Przy zwrocie
+worker dołącza skrót identyfikujący połączenie z Chrome, karty, aktywną kartę,
+dokumenty ramek i adresy stron. Dane uwierzytelniane
+wiążą zapis z wersją formatu i sesją. Worker nie zapisuje wpisanego tekstu, końcówki,
+treści strony ani klucza szyfrującego. Nie odtwarza w ten sposób loginów projektu
+ani danych z sejfu. Zarówno **Reset browser**, jak i archiwizacja usuwają
+znacznik dopiero po potwierdzonym zamknięciu sesji. Jeśli worker nie może
+potwierdzić zamknięcia, utrzymuje ochronę. Agent nie może wywołać resetu.
+
+Przed przekazaniem pierwszego tekstu, naciśnięcia klawisza lub loginu worker
+unieważnia wcześniejszy zapis na dysku. Restart w trakcie wpisywania, starszy
+znacznik bez filtrów, brak właściwego klucza lub uszkodzony zapis wykluczają
+zwrot. Właściciel może sprawdzić wynik w Preview i [zacząć od nowa](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
+
+Po restarcie pierwszy dozwolony odczyt strony przez `agent_browser_snapshot`
+może automatycznie odtworzyć filtry po potwierdzonym zwrocie. Worker sprawdza
+zgodność dokumentów oraz pola prywatne we wszystkich kartach i ramkach.
+Zwraca tylko przefiltrowany tekst i nowe odwołania do kontrolek. Przed wysłaniem
+działania usuwa z zapisu skrót dokumentów, zachowując filtry. Przywraca go
+dopiero po potwierdzeniu wyniku. Brak skrótu, także w starszym zapisie,
+zmiana dokumentu lub wykrycie prywatnego wpisu wymagają ponownego sprawdzenia
+i zwrotu przez właściciela. Worker nie odtwarza kliknięć ani nie zmienia sesji modelu.
+
+Korzystaj wyłącznie z zaufanej witryny i workera. Witryna otrzymuje wpisane
+dane. Nie ma gwarancji wykrycia niestandardowego pola, autouzupełnienia
+ani przekształconego tekstu skopiowanego przez stronę. Filtr może również
+ukryć zwykły tekst. Delegacja Browser bota ogranicza dostępne narzędzia.
+Zwykły wątek z powłoką, inne procesy oraz osoba przy komputerze workera
+mogą mieć niezależny dostęp do przeglądarki.
+
 Browser Preview ma menu **Fill login** z loginami, które pasują do originu otwartej strony.
 Klient wysyła wejście `login` (nazwa i pole: `username`, `password`, `one_time_code`),
 najwyżej jedno w partii. Gateway sprawdza, czy login należy do projektu wątku, i zastępuje
@@ -327,7 +529,7 @@ z zakresu `500–519`.
 Jeżeli człowiek lub worker nadal nie odpowiedział, zwraca `status: pending`
 i `request_id`. Agent odnawia oczekiwanie tym identyfikatorem. Ponowiona prośba
 o tę samą etykietę w tym samym wątku dołącza do istniejącego oczekiwania.
-Żądanie, decyzja i zaszyfrowana wartość są w PostgreSQL; wynik `saved` pojawia się
+Gateway przechowuje żądanie, decyzję i zaszyfrowaną wartość w bazie. Wynik `saved` pojawia się
 dopiero po potwierdzeniu zapisu pliku przez właściwego workera.
 
 Przykładowy wynik: `{status: "saved", request_id, file, expires_at, name?, instructions}`.
@@ -337,9 +539,13 @@ Ponowiony zapis nie nadpisuje zaakceptowanego sekretu. Gateway sprawdza właści
 wątku; agent nie może odnowić requestu innego wątku. Rozmiar wartości to 1–32768
 bajtów UTF-8, bez NUL. Nazwa jest wyłącznie podpowiedzią zgodną z nazwą env.
 
-Gateway co sekundę usuwa wygasłe szyfrogramy właściciela w partiach do 256,
-także przy archiwizacji lub usunięciu wątku. Duża zaległość wymaga kilku przebiegów;
-odczyt wyniku już po TTL zwraca `expired`. Lokalny timer workera egzekwuje expiry
+Gateway co sekundę sprawdza w bazie terminy, zaległe dostawy, zmiany połączeń,
+nieukończone odtwarzanie po restarcie i zmiany oczekujące na publikację.
+Gdy nic nie czeka, wystarcza jedno zapytanie bez zapisów. Gateway uruchamia
+synchronizację tylko dla wskazanych workerów. Nadal sprawdza ważność przydziału
+i uprawnienia przy dostawie. Usuwa wygasłe szyfrogramy właściciela w partiach
+do 256, także przy archiwizacji lub usunięciu wątku. Duża zaległość wymaga kilku przebiegów.
+Odczyt wyniku już po TTL zwraca `expired`. Lokalny timer workera egzekwuje expiry
 również po utracie połączenia.
 Jeżeli sam proces workera nie działa, sprzątanie plików następuje przy jego
 ponownym uruchomieniu; nie ma osobnego demona usuwającego je w czasie awarii.
@@ -347,11 +553,11 @@ Revoke zeruje szyfrogram od razu i wysyła usunięcie; odłączony worker wykona
 ponownym połączeniu albo wcześniej po TTL. Rewizje i potwierdzenia chronią przed
 ponownym zastosowaniem starego przydziału po revoke. Restart gateway odczytuje stan
 z bazy; restart workera usuwa pozostałe materializacje przed synchronizacją.
-Odczyt dostaw rezerwuje do 64 rekordów przez `FOR UPDATE SKIP LOCKED`.
+Odczyt dostaw rezerwuje do 64 rekordów w transakcji zapisu.
 Trwały kursor `worker_secret_delivery_cursors` przesuwa niepotwierdzone dostawy za następne,
 aby brak potwierdzenia jednego pliku nie blokował późniejszych grantów.
 Partia zapisuje jeden kursor zamiast aktualizować każdy grant. Po dojściu do końca
-identyfikatorów kolejka zawija; blokady pominięte przez SKIP LOCKED są ponawiane później.
+identyfikatorów kolejka zawija.
 Reset po ponownym połączeniu zeruje potwierdzenia w partiach do 256;
 `worker_secret_replays` przechowuje kursor także po restarcie gatewaya.
 Do zakończenia resetu wynik nie uznaje starej ścieżki pliku za potwierdzoną.
@@ -397,7 +603,7 @@ ją w tekście przeznaczonym dla modelu. Worker sprawdza gotowość w sesji,
 która prosi o przydział. W Claude i Groku wynik może podmienić synchroniczny
 hook. W obsługiwanych profilach Codexa worker dodatkowo filtruje żądania
 Responses, ponieważ częściowe wyjście polecenia może poprzedzać hook końcowy.
-Zakres obsługi zależy od wersji CLI, transportu i uprawnień wątku.
+Zakres obsługi zależy od funkcji CLI, transportu i uprawnień wątku.
 [Claude](claude-adapter.md#maskowanie-sekretów-w-wynikach-narzędzi),
 [Grok](grok-adapter.md), [Codex](codex-adapter.md).
 
@@ -516,7 +722,7 @@ Pierścień bez aktywnego klucza przepisuje wiersze z powrotem do v1. Potem usu�
   zapisany sekret, kolejne odczytuje plik przez Bash. Test sprawdza treść
   żądania po odczycie oraz usunięcie pliku po turze.
 
-- `thread-secrets.test.ts`: rzeczywisty gateway i PostgreSQL, skryptowany worker
+- `thread-secrets.test.ts`: rzeczywisty gateway i SQLite, skryptowany worker
   z produkcyjnym magazynem plików; zapis, szyfrowanie, `0600`/`0700`, wynik bez
   wartości, maskowanie wartości podzielonej na chunki, revoke, odmowa, kontrola
   wątku, expiry offline oraz nowe instancje gateway i workera. SQL przeszukuje

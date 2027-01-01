@@ -1,11 +1,14 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { rendererDestinationByName } from "@canopy/ui/settings";
+  import { connectorHref, connectorTask, takeConnectorTask } from "#lib/features/connectors/connector-task.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import ModulePage from "#lib/features/navigation/ModulePage.svelte";
   import { provideModuleRoute } from "#lib/features/settings/module-route.svelte.ts";
   import SegmentedLinks from "#lib/shared/ui/SegmentedLinks.svelte";
+  import TextLink from "#lib/shared/ui/TextLink.svelte";
 
   /** The Connectors view at full width: its pages (accounts, GitHub, the MCP server) share the title bar and a switch. */
   let { children }: { children: Snippet } = $props();
@@ -13,19 +16,42 @@
   const capabilities = useGatewayCapabilities();
   const { connectors, github, mcpServer } = rendererDestinationByName;
 
-  const links = $derived([
+  const pages = $derived([
     { href: connectors.href, label: "Accounts" },
     { href: github.href, label: github.label },
     ...(capabilities?.supports(mcpServer.href) === false ? [] : [{ href: mcpServer.href, label: mcpServer.label }]),
   ]);
 
-  const current = $derived(links.find((link) => link.href === page.url.pathname)?.href);
-  const pageLabel = $derived(current === connectors.href ? undefined : links.find((l) => l.href === current)?.label);
+  const task = $derived(connectorTask(page.url.searchParams));
+  const links = $derived(pages.map(({ href, label }) => ({ href: connectorHref(href), label })));
+  const current = $derived(connectorHref(page.url.pathname));
+
+  const pageLabel = $derived(
+    page.url.pathname === connectors.href ? undefined : links.find((l) => l.href === current)?.label,
+  );
 
   provideModuleRoute({ scope: "/connectors" });
+
+  $effect(() => {
+    const scope = capabilities?.clientPreferencesScope;
+
+    if (!scope || page.shallow || page.url.pathname !== connectors.href || page.url.search || page.url.hash) return;
+    const target = takeConnectorTask(scope);
+
+    if (target) void goto(target, { replace: true, reset: false, state: page.state });
+  });
 </script>
 
 <ModulePage title={connectors.label} pageTitle={[connectors.label, pageLabel]}>
-  {#snippet subnav()}<SegmentedLinks label="Connectors pages" {links} {current} />{/snippet}
+  {#snippet subnav()}
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <SegmentedLinks label="Connectors pages" {links} {current} />
+      {#if task}
+        <p class="min-w-0 text-base/6 wrap-anywhere sm:text-sm/6">
+          <TextLink href={task.href}>Back to “{task.title}”</TextLink>
+        </p>
+      {/if}
+    </div>
+  {/snippet}
   {@render children()}
 </ModulePage>

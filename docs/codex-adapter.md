@@ -1,8 +1,74 @@
 # Adapter Codex (app-server)
 
+Status (2026-12-30, kod źródłowy). Po przekroczeniu łącznego limitu audio
+można [kontynuować pracę w tym samym wątku](thread-provider-switching.md#łączny-limit-audio-w-codexie).
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-28, kod źródłowy). Jeśli Codex sam rozpocznie turę podczas
+przygotowywania wiadomości, worker zachowuje jej identyfikator i odracza
+wysłanie wiadomości. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-28, kod źródłowy). Własne hooki ochrony sekretów projektu
+nie odbierają dostępu do [stałych powłok wątku](execution.md#stała-powłoka-wątku)
+przy starcie sesji ani po kompakcji kontekstu. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-25, kod źródłowy). Przy wznowieniu, przywróceniu i rozwidleniu sesji worker
+pomija pobieranie kopii historii w odpowiedzi RPC. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-23, kod źródłowy). Po użyciu pliku sekretu lub loginu projektu
+fork Codexa korzysta z [historii Canopy](#sekrety-projektu). Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-23, kod źródłowy). Worker odczytuje pominięty koniec tury także podczas pracy app-servera.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). [Izolowane sesje przeglądarki bota](#izolacja-sesji-przeglądarki)
+działają z każdą wersją Codex CLI, która potwierdzi wymaganą konfigurację,
+politykę i katalog narzędzi. Przy [plikach sekretów projektu](#sekrety-projektu)
+worker sprawdza działanie ochrony w każdej turze. Oba mechanizmy działają
+bez listy dozwolonych wersji CLI. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-14, kod źródłowy). [Rozmowa głosowa w wątku](#rozmowy-głosowe)
+może rozpocząć się w trakcie pracy agenta. Przyjmuje powiadomienia i odpowiedzi
+na pytania bez rozłączania WebRTC. Pierwsza wypowiedź użytkownika w nowym
+wątku uruchamia [automatyczne nadawanie nazw](thread-titles.md).
+
+Status (2026-12-14, kod źródłowy). Po wznowieniu sesji worker może potwierdzić początek tury na podstawie echa wysłanej wiadomości. Wywołania [szyny agentów](agent-bus.md) czekają na publikację początku tej samej tury. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-14, kod źródłowy). Po użyciu pliku sekretu worker wznawia
+tę samą sesję Codexa także po utracie wzorców maskowania. [Filtrowanie historii](#sekrety-projektu)
+
+Status (2026-12-14, kod źródłowy). [Pliki sekretów projektu](#sekrety-projektu)
+działają także przy natywnym logowaniu na Linuksie i macOS, w tym w wątkach
+bocznych Canopy. Adapter obsługuje również Codex CLI 0.177.4.
+
+Status (2026-12-14, kod źródłowy). W [rozmowie na Discordzie](bots.md#kanał-głosowy-discorda) klientem WebRTC jest gateway. Worker uruchamia izolowaną sesję Realtime V3 i przekazuje zmiany uczestników oraz mówców przez `thread/realtime/appendText`. Wymagany jest Codex CLI od 0.177.4.
+
+Status (2026-12-12, kod źródłowy). Worker zwalnia treść wejścia ze wzmiankami
+po zapisaniu końcowego echa w dzienniku lub po jednoznacznej odmowie RPC.
+
+Status gałęzi rozwojowej (2026-12-13). [Rozmowy głosowe](#rozmowy-głosowe) w wątkach i prywatnych czatach z botami Codex korzystają w webie, Desktopie, na iOS i Androidzie z Realtime V3 przez WebRTC, również przez zgodne proxy. Worker rozpoznaje przekroczenie czasu przy otwieraniu kanału sterującego po odpowiedzi SDP.
+
+Status gałęzi rozwojowej (2026-12-12). Po zakończeniu procesu Codexa worker
+rozlicza również polecenia przyjęte przez `turn/start`, dla których nie dotarło
+`turn/started`. Dzięki temu wątek może wyjść ze stanu „Starting”.
+
+Status gałęzi rozwojowej (2026-12-12). Worker wycenia odpowiedzi modeli takich
+jak `gpt-6.3-astra` również wtedy, gdy plik ze stawkami tekstowymi zawiera
+mnożniki audio i Batch. [Wycena odpowiedzi](#szacunek-równowartości-api-openai)
+
+Status gałęzi rozwojowej (2026-12-12). Dla modeli CLIProxyAPI bez poziomów rozumowania w lokalnym katalogu Codexa worker sprawdza katalog pośrednika dla wersji uruchomionego CLI. [Katalog modeli](protocol.md#modele-effort-i-steer)
+
+Status gałęzi rozwojowej (2026-12-12). Adapter przekazuje krótkie nagrania
+do modeli obsługujących dźwięk. Modele mogą też odczytać fragment filmu
+z klatkami i ścieżką dźwiękową. Narzędzia nagrań działają też po wznowieniu
+starszego wątku i w jego forkach. [Załączniki i obrazy](#załączniki-i-obrazy)
+
+Aktualizacja (2026-12-11, kod źródłowy). Ręczne odświeżenie modeli działa na uruchomionym app-serverze, również podczas tury. Worker oznacza znacznik czasu w rozpoznanym pliku `models_cache.json` w `CODEX_HOME` natywnej instancji jako wygasły i ponawia stronicowane `model/list`. Dane poprzedniego katalogu pozostają w pliku do chwili, gdy Codex zapisze nową listę. Przy współdzielonym katalogu CLI z tego samego pliku korzysta CLI na urządzeniu. Pliki niestandardowe i dowiązania pozostają na miejscu, a Canopy sygnalizuje, że lista może pochodzić z pamięci podręcznej.
+
+W Codex CLI 0.164.0 i 0.177.1 samo `model/list` akceptuje katalog z ostatnich pięciu minut. O pobraniu z sieci decyduje CLI według konfiguracji i dostępu danego konta. Przy błędzie sieci CLI może zwrócić poprzedni katalog. Jeśli sprawdzany plik nadal ma wygasły znacznik czasu, Canopy pokazuje wynik jako niepełny. Test adaptera z lokalnym dostawcą dodaje model podczas aktywnej tury i sprawdza jego odkrycie oraz zakończenie tej samej tury. [Obsługa model/list](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/app-server/src/request_processors/catalog_processor.rs#L308-L322) · [Odczyt katalogu](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/models-manager/src/manager.rs)
+
 Aktualizacja (2026-12-09, kod źródłowy). Codex na Windows obsługuje pliki
-sekretów projektu przez CLIProxyAPI i przy natywnym logowaniu. Kolejna tura
-zachowuje sesję, gdy worker nadal może maskować jej historię.
+sekretów projektu przez CLIProxyAPI i przy natywnym logowaniu.
 [Sekrety projektu](#sekrety-projektu)
 
 Aktualizacja (2026-12-05, kod źródłowy). Wolny katalog pluginów lub aplikacji
@@ -120,6 +186,25 @@ Gotowe:
 
 ## Runtime wątków
 
+- **Stałe powłoki.** Prywatny serwer MCP obsługuje `thread_shell` i `ssh_shell`.
+  Ponieważ żądanie HTTP nie zawiera natywnego ID tury, adapter wymaga jednej
+  jednoznacznej tury z komendy Canopy. Czeka na publikację jej startu. Odrzuca
+  wywołania z tur natywnych, kończonych i przerywanych. Ponownie sprawdza
+  powiązanie po uzyskaniu zgody. Wymaga potwierdzonego środowiska lokalnego,
+  zgodności trybu i odczytu polityki przez app-server. Natywne reguły wykonania,
+  hooki, wymagania administratora, wyłączenie powłoki lub dodatkowa polityka
+  jej środowiska mogą wymagać użycia natywnego narzędzia. Zmiana obserwowanych
+  plików konfiguracji unieważnia dostęp do stałych powłok.
+
+  Codex może ponownie uruchomić `SessionStart` po kompakcji kontekstu.
+  Adapter rozpoznaje synchroniczne hooki `SessionStart` i `PostToolUse`, które
+  sam dodał do ustawień sesji w ramach [ochrony sekretów projektu](#sekrety-projektu).
+  Sprawdza źródło, ścieżkę konfiguracji, rodzaj i zakres hooka. Przy wywołaniu
+  powłoki i ponownie po zgodzie wymaga tego samego filtra przypisanego do wątku
+  i sesji Codexa oraz potwierdzenia, że filtr obsługuje bieżącą turę.
+  Pozostałe hooki nadal unieważniają dostęp. Uruchomienie własnego hooka nie
+  przywraca cofniętych uprawnień. Prywatny plik sekretu nadal blokuje obie powłoki.
+
 - **Start procesu:** na Windows argumenty `-c` (m.in. wybór providera, konfiguracja proxy i selektory skilli)
   zachowują cudzysłowy przy starcie przez `codex.cmd`, także gdy ścieżka zawiera spacje.
   Log workera podaje etap awarii startu i kod wyjścia procesu, jeśli jest dostępny.
@@ -137,15 +222,24 @@ Gotowe:
 
 - **Tury platformy:** `turn/start` dostaje `clientUserMessageId = turn_id`. Wyłącznie odpowiedź tego RPC wiąże ID tury Codexa z turą platformy. Powiadomienia wątku przychodzące przed odpowiedzią czekają w buforze tego wątku (inne wątki działają dalej), a potem trafiają do dziennika w pierwotnej kolejności. Samoczynne `turn/started` (np. kontynuacja celu) dostaje własne ID i `origin = PROVIDER`, nawet gdy wyprzedzi odpowiedź na start użytkownika. Odmowa RPC również zwalnia bufor; pobudka nie przejmuje wtedy odrzuconego wejścia. Ponowny koniec lub późny output modelu zachowuje stare ID tury i daje najwyżej jeden log `codex_late_turn_event` na turę; zwykły output procesów w tle nie ostrzega.
 - **Ponownie dostarczony `StartTurn`** z tym samym `turn_id` nie startuje drugiej tury.
+- **Start celu podczas przygotowania wiadomości.** Tuż przed `turn/start` worker pod blokadą zapisu powiadomień sprawdza, czy trwa tura rozpoczęta samodzielnie przez Codexa. Jeśli tak, worker zgłasza zajętą turę przed wysłaniem RPC. Kolejne itemy, steery i koniec pracy nadal trafiają do pierwotnej tury celu. Gateway [ponawia polecenie](durability.md#42-outbox-komend) z tym samym ID tury użytkownika. Jeśli sprawdzenie pozwala na start, worker włącza buforowanie przed zwolnieniem blokady. Tury zlecone przez Canopy nadal przechodzą przez kolejkę workera.
+- **Brak lub opóźnienie `turn/started`.** Gdy Codex odsyła `userMessage` w `item/started` lub `item/completed`, worker porównuje `turnId` z odpowiedzią `turn/start` i `clientId` z ID tury w Canopy. Przy zgodności obu identyfikatorów w aktywnej turze zapisuje brakujące `turn_started` przed echem wiadomości. Późniejsze `turn/started` pozostaje w surowej historii. Samo przyjęcie RPC, echo steera ani wiadomość zakończonej tury nie uruchamiają tego mechanizmu.
 - **Zerwany strumień Responses:** wspólna konfiguracja app-servera dla wątków i botów ogranicza liczbę prób jednego kroku przez proxy. Ponowienia odbywają się wewnątrz CLI z wynikami narzędzi w historii. Testy `stream-retries.test.ts` i `bots/codex-tools.test.ts` sprawdzają wyczerpanie limitu oraz wznowienie po wywołaniu narzędzia przy użyciu rzeczywistego CLI i lokalnego serwera Responses. [Limity prób i backoff](proxies.md#ponawianie-kroku-codexa)
-- **Regresje granic tur:** `turn-boundaries.test.ts` używa skryptowanego app-servera: pobudka przed odpowiedzią RPC, odmowa startu, późne wiadomości i koniec poprzedniej tury oraz nowe wejście przy zajętych slotach harnessów governor’a. To wymuszone sekwencje protokołu, bez płatnej inferencji; nie są nagraniem incydentu z urządzenia.
+- **Koniec procesu przed powiadomieniem o starcie.** Po potwierdzonym zakończeniu procesu worker odczytuje końcowe odpowiedzi i powiadomienia z jego wyjścia. Jeśli inny proces odziedziczył otwarty potok, worker czeka na dane najwyżej sekundę od zakończenia app-servera. Worker zapisuje przyjęcie polecenia w dzienniku już po odpowiedzi RPC. Po przetworzeniu bufora sprawdza, które tury tego procesu nadal czekają na wynik. Pierwszeństwo ma wynik z `turn/completed`, następnie zapis w rolloucie. Przy braku wyniku worker zapisuje `turn_finished` z kodem `process_exit`. Sam komunikat o limicie pozostawia turę aktywną. Jeśli końcowy błąd limitu określa termin odnowienia, gateway uwzględnia go przy dopuszczaniu kolejnych wiadomości także bez `turn/started`. [Odzyskiwanie starszych wątków](durability.md#34-start-po-awarii)
+- **Regresje granic tur:** `turn-boundaries.test.ts` używa skryptowanego app-servera: pobudka przed odpowiedzią RPC, odmowa startu, koniec procesu po przyjęciu komendy przed `turn/started` z końcowym wynikiem i bez niego, późne wiadomości i koniec poprzedniej tury oraz nowe wejście przy zajętych slotach harnessów governor’a. To wymuszone sekwencje protokołu, bez płatnej inferencji; nie są nagraniem incydentu z urządzenia.
 - **Model i wysiłek:** `turn/start` zawsze dostaje `model` i `effort`: wartości ze `StartTurn`, a bez nich domyślny model katalogu (`model/list`, `isDefault`) i jego domyślny wysiłek: `model_reasoning_effort` z `config.toml` urządzenia (z profilu wybranego przez `profile`, potem główny), jeśli model go oferuje, inaczej `defaultReasoningEffort`. Izolowany `CODEX_HOME` nie ma tych ustawień, więc czyta je worker (tylko odczyt, [protocol.md](protocol.md#modele-effort-i-steer)). Nadpisanie w Codexie obowiązuje „tę i kolejne tury”, więc bez jawnych wartości tura po nadpisaniu zostałaby na poprzednim modelu.
-- **Katalog:** `model/list` zwraca katalog procesu instancji. Metadane poziomów szybkości zależą od jego konta; nie przenosimy uprawnień między instancjami. Dla profilu CLIProxyAPI worker pyta pośrednika (`GET /v1/models`, a o modalności `GET /v1beta/models`): modele katalogu, których pośrednik nie obsługuje, odpadają; jego pozostałe modele agenta dochodzą bez danych o wysiłku, a modele obrazów, wideo, mowy, embeddingów itd. są pomijane (`isAgentModel`). `default_effort` każdego modelu to skonfigurowany domyślny wysiłek, jeśli model go oferuje, inaczej `defaultReasoningEffort`.
+- **Katalog:** `model/list` zwraca katalog procesu instancji. Metadane poziomów szybkości zależą od jego konta; nie przenosimy uprawnień między instancjami. Dla profilu CLIProxyAPI worker pyta pośrednika (`GET /v1/models`, a o modalności `GET /v1beta/models`): modele katalogu, których pośrednik nie obsługuje, odpadają; pozostałe modele agenta pośrednika też trafiają na listę, a modele obrazów, wideo, mowy, embeddingów itd. są pomijane (`isAgentModel`). Gdy brakuje poziomów wysiłku, worker dodatkowo pyta o `GET /v1/models?client_version=<wersja CLI>`. Dla zgodnego `slug` odczytuje `supported_reasoning_levels` i `default_reasoning_level`. Nie dodaje modeli z tej odpowiedzi ani nie zastępuje poziomów znanych z `model/list`. Gdy pośrednik nie udostępnia tych danych, model pozostaje na liście bez suwaka. Po wyzerowaniu wyboru w kolejnej turze worker przywraca domyślny poziom z katalogu instancji. `default_effort` każdego modelu to skonfigurowany domyślny wysiłek, jeśli model go oferuje, inaczej `defaultReasoningEffort`.
 - **Szybkość:** `ModelInfo.service_tiers` kopiuje `model/list.serviceTiers` (identyfikator, nazwa i opis), np. `fast` lub `ultrafast` tylko wtedy, gdy oferuje je konto i model. Przestarzałe `additionalSpeedTiers` nie jest źródłem uprawnień. Katalog pośrednika nie dziedziczy poziomów konta OpenAI; brak potwierdzonego mechanizmu odkrywania poziomów przez proxy daje pustą listę. `thread/start`, `thread/resume`, `thread/fork` oraz każde `turn/start` dostają jawne `serviceTier`: wybór tury, w przeciwnym razie wybór wątku, w przeciwnym razie `default`. Wartość `default` wymusza zwykłą szybkość również po wznowieniu lub forku sesji fast; puste pole tury dziedziczy wybór wątku. Worker odrzuca poziom spoza katalogu bieżącego modelu/konta. Gateway wysyła steer bez nadpisania szybkości, więc `turn/steer` dołącza wejście z ustawieniami aktywnej tury. Przy komendzie ze starszego gatewaya worker nadal rozpoznaje jawne nadpisanie i odmawia, gdy szybkość różni się od aktywnej. Boty przekazują wybór również przy starcie/wznowieniu sesji i przy każdej turze. Przed dopuszczeniem botowej tury z niestandardową szybkością świeże `model/list` procesu potwierdza poziom dla modelu i konta; brak uprawnień kończy ją błędem `SERVICE_TIER_UNAVAILABLE` bez `turn/start`. `service-tiers.test.ts` sprawdza katalog konta, brak zgadywania z `additionalSpeedTiers`, start/resume/fork, reset i steer na granicy procesu.
 - **Steer:** `turn/steer` z `expectedTurnId` (Codex odmawia, gdy aktywna jest inna tura albo żadna) i `clientUserMessageId = input_id`. Codex emituje item `userMessage` z `clientId`, mapowany na `UserMessage.client_id`, i kontynuuje turę z tym wejściem (wejście przyjęte w trakcie odpowiedzi też trafia do tej tury). Tura już zakończona: `STEER_NOT_RUNNING`.
   Eksperymentalne `turn/settings/update` Codexa jest osobnym RPC do ustawień
   kolejnych kroków aktywnej tury. Adapter Canopy go nie wywołuje.
 - **Wznowienie:** wątek nieznany bieżącemu procesowi jest wznawiany przez `thread/resume` z `ThreadSpec.provider_thread_id` (źródłem prawdy jest gateway).
+  Worker przekazuje `excludeTurns: true` w `thread/resume` i `thread/fork`, także przy cofaniu i przywracaniu wątku.
+  Parametr pomija wyłącznie zawartość `thread.turns` w odpowiedzi. Codex nadal wczytuje historię sesji,
+  a przy rozwidleniu zachowuje tury do wskazanego `lastTurnId` włącznie. Worker rejestruje sesję na podstawie
+  metadanych i odczytuje kolejne wpisy od końca istniejącego pliku. Czytnik JSON-RPC szuka końca wiersza
+  tylko w nowym fragmencie strumienia i łączy fragmenty raz na wiersz.
+- **Pominięte zakończenie w działającej sesji.** Co 5 sekund worker sprawdza przyrost rolloutu aktywnych tur. Gdy w dwóch kolejnych odczytach widzi pełny wpis `task_complete` albo `turn_aborted` dla tej samej otwartej tury, odczytuje jej wynik i brakujące itemy z historii. Po odczycie pod blokadą powiadomień sprawdza powiązanie sesji, tury i pliku z dziennikiem. Stosuje ochronę sekretów z [odzyskiwania po restarcie](durability.md), zachowuje działające procesy w tle i publikuje zapisany wynik. Spóźnione `turn/completed` nie kończy tury drugi raz. Cisza, stan `idle`, niepełna linia i wynik innej tury nie uprawniają do zakończenia ani powtórzenia polecenia.
 - **Rekoncyliacja z rolloutu:** każda tura zapisuje w dzienniku workera ścieżkę rolloutu i id tury Codexa (`turn_harness`). Gdy worker przegapi koniec tury (restart, awaria app-servera), czyta rollout (`transcript.ts`): `event_msg item_completed` przez ten sam mapper co na żywo, koniec z `task_complete` (z `error`: błąd harnessu, kod z `codex_error_info`) albo `turn_aborted`. Gdy app-server kończy się sam, jego tury są rozliczane od razu (bez zapisanego końca: `failed`, `process_exit`), a następna komenda startuje nowy app-server. Przerwanie bez `turn/interrupt` od platformy jest systemowe (Codex przerywa turę także, gdy zamknie mu się wejście). Szczegóły: [durability.md](durability.md#35-rekoncyliacja-z-transkryptu-harnessu).
 - **Przeniesiony rollout.** Dla kanonicznej nazwy z identyfikatorem sesji z dziennika worker szuka tej samej nazwy
   w katalogu zapisanym przez Codexa, a następnie w drugim katalogu tego samego domu. W każdym katalogu
@@ -155,7 +249,10 @@ Gotowe:
   przeniesienie w obie strony, jednoczesną obecność obu wersji, uszkodzony plik i dowiązanie.
 - **Wątek bez rolloutu:** Codex zapisuje rollout wątku dopiero z pierwszą turą, więc wątek utworzony tuż przed restartem workera i bez żadnej tury nie da się wznowić (`thread/resume` → `no rollout found for thread id …`). Worker zaczyna wtedy nowy wątek (`thread/start` z tymi samymi parametrami i narzędziami szyny), zapisuje go pod tym samym `thread_id` platformy i zgłasza `thread_ready` z `replaces_provider_thread_id` = stary id; gateway podmienia `provider_thread_id` (dozwolone tylko przed pierwszą turą). Nic nie ginie: stary wątek nie miał historii. Fork bez tury (z historią źródła) wznawia się normalnie. Potwierdzone na żywo (`threads.live.test.ts`, 2026-11-01): pusty wątek i pusty fork po restarcie, potem trzeci proces wznawia nowy wątek.
 - **Przerwanie tury spoza procesu:** `InterruptTurn` dla tury, której ten proces workera nie prowadzi, kończy się `TURN_NOT_RUNNING` (sprawdza `WorkerHost`, wspólnie dla Codexa i Claude).
-- **Wyścig końca z przerwaniem:** adapter sprawdza również `finishedTurns`, zanim wyśle `turn/interrupt`; ponowne Stop tej samej tury nie wysyła drugiego RPC. Otrzymane `turn/completed` oznacza koniec przed odczytem rolloutu i zapisem końcowych zdarzeń. Steer nadal używa wyłącznie `turn/steer`, także dla notatek zadań w tle. Odmowa RPC usuwa znacznik przerwania, aby można było ponowić Stop.
+- **Wyścig końca z przerwaniem:** adapter sprawdza rejestr aktywnych tur, zanim wyśle `turn/interrupt`.
+  Ten sam rejestr służy do obsługi steer i kierowania wywołań konektorów.
+  Powiązania identyfikatorów zakończonych tur pozostają dostępne do obsługi
+  spóźnionych zdarzeń. Ponowne Stop tej samej tury nie wysyła drugiego RPC. Otrzymane `turn/completed` oznacza koniec przed odczytem rolloutu i zapisem końcowych zdarzeń. Steer nadal używa wyłącznie `turn/steer`, także dla notatek zadań w tle. Odmowa RPC usuwa znacznik przerwania, aby można było ponowić Stop.
 - **Uprawnienia:**
 
   | Tryb | Polityka zgód | Sandbox |
@@ -174,6 +271,7 @@ Gotowe:
 
 **Fork od tury** ([threads.md](threads.md#fork-od-tury-fork-from-here)): `thread/fork { threadId: źródło, lastTurnId: provider_turn_ref tury }` (codex-cli 0.164, schemat v2 `ThreadForkParams.lastTurnId`: tury po niej są pominięte; nie z tury w toku, a tury nieudane i przerwane są dozwolone). `thread/rollback` nie jest potrzebny. Bez `after_provider_turn_ref` przy podanej turze worker odmawia (`FORK_POINT_UNKNOWN`) zamiast forkować całą historię. Na żywo: `fork-from-turn.live.test.ts` (trzy tury, fork od drugiej pamięta drugą jako ostatnią).
 
+Po użyciu [sekretu projektu](#sekrety-projektu) worker tworzy fork z wiadomości Canopy.
 Gdy Codex odrzuci `thread/fork` z powodu zarchiwizowanej sesji źródłowej,
 worker przywraca jej rollout przez `thread/unarchive` i raz ponawia żądanie
 z tym samym `lastTurnId`. Dotyczy też cofania historii opartego na `thread/fork`.
@@ -286,6 +384,85 @@ To atrybucja żądanej szybkości, nie dowód rzeczywistego poziomu rozliczeń.
 Odzyskiwanie nie zgaduje tego pola z bieżących ustawień; brakujące dane może
 uzupełnić tylko trwały zapis pierwotnej tury.
 
+## Rozmowy głosowe
+
+Poniższy przebieg dotyczy wątków i prywatnych rozmów. Dla Discorda obowiązują
+[odrębne zasady izolacji](bots-harness.md#rozmowa-głosowa) i
+[sygnalizacji](protocol.md#połączenia-głosowe-codexa). Worker wyłącza
+`flushTranscriptTailOnSessionEnd`. Zmiany kontekstu wysyła po odpowiedzi SDP
+jako `session.context.append` przez CLI. Oczekując na wysłanie, przechowuje tylko
+ostatnią aktualizację. Dane uczestników nie uprawniają do wywołania narzędzi.
+
+[Przewodnik po app-serverze](https://developers.openai.com/codex/app-server/) opisuje sesje i tury.
+Rozmowa korzysta z eksperymentalnego [protokołu Realtime](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/app-server-protocol/src/protocol/v2/realtime.rs)
+i [obsługi WebRTC oraz delegowania zadań](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/app-server/tests/suite/v2/realtime_conversation.rs).
+Worker wymaga Codex CLI od 0.164.0. Dostęp zależy od konta i usługi obsługującej Realtime.
+Obsługa plików audio przez model tekstowy nie przesądza o dostępności rozmów.
+
+Worker jawnie wybiera `version: "v3"` w `thread/realtime/start`.
+[Codex](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/realtime_conversation.rs)
+wysyła wtedy `OpenAI-Alpha: quicksilver=v2` przy tworzeniu rozmowy i otwieraniu WebSocketu.
+Pominięcie wersji przy WebRTC wybiera V1, a Realtime V2 nie obsługuje tego transportu.
+Canopy udostępnia dziewięć głosów z listy `voices.v3` zwracanej przez
+`thread/realtime/listVoices`. Klient zapamiętuje wybór lokalnie na urządzeniu
+i wysyła go przy starcie każdej zgodnej sesji. Worker stosuje go tylko w tej sesji.
+Ustawienia konta pozostają bez zmian. **Default** pomija wybór głosu.
+Przy nieznanej wersji CLI oraz od wersji 0.174 klient pomija wybór bez kasowania preferencji.
+
+- W Codex CLI od 0.164 do 0.173 worker podaje `voice` w [żądaniu startu](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/app-server-protocol/src/protocol/v2/realtime.rs).
+- Od [0.174](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/src/protocol/v2/realtime.rs)
+  app-server nie przyjmuje tego pola. Worker uruchamia rozmowę z głosem domyślnym.
+  Klient nie wysyła `session.update` przez kanał danych WebRTC. W Realtime V3
+  próba zmiany głosu po starcie kończy rozmowę błędem `immutable_field_update`.
+
+1. Worker może dołączyć rozmowę do trwającej tury bez wywołania `thread/resume`.
+   Sprawdza przypisanie sesji, instancję, katalog roboczy i zweryfikowane uprawnienia.
+   Jeśli tura ma inny tryb uprawnień niż wątek, worker odmawia połączenia.
+   Przy bezczynnym wątku odświeża ustawienia otwartej sesji, bo poprzednia tura
+   mogła używać innych uprawnień. Sprawdza politykę zatwierdzania i piaskownicę
+   zwróconą przez Codexa lub zweryfikowany profil piaskownicy.
+2. Worker przekazuje ofertę klienta przez `thread/realtime/start` z `outputModality: "audio"`
+   i transportem `webrtc`. Odpowiedź `thread/realtime/sdp` wraca do klienta.
+   WebRTC przenosi dźwięk bezpośrednio między klientem i usługą. App-server wybiera model
+   głosowy i utrzymuje osobne połączenie WebSocket do obsługi rozmowy.
+   Dla CLIProxyAPI worker ustawia oba [adresy Realtime](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/core/src/realtime_conversation.rs)
+   na bazę API tej instancji. Pośrednik musi obsłużyć `POST /v1/live` i WebSocket
+   `/v1/live/{call_id}` oraz przekazać nagłówek `OpenAI-Alpha` na obu trasach.
+   Sama obsługa `/v1/responses` nie potwierdza zgodności z trybem głosowym.
+   Odpowiedź SDP może nadejść przed otwarciem WebSocketu. Jeśli potem
+   `thread/realtime/error` zgłasza HTTP 504 przy uzgadnianiu tego połączenia,
+   worker [sygnalizuje przekroczenie czasu](protocol.md#połączenia-głosowe-codexa).
+   Nie przekazuje treści błędu dostawcy ani nie wznawia rozmowy.
+3. Worker ustawia `includeStartupContext: false`, bo [automatyczny kontekst Codexa](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/core/src/realtime_context.rs)
+   może obejmować inne lokalne sesje i pliki. Model głosowy otrzymuje instrukcję,
+   żeby zlecać pracę i pytania o historię agentowi w bieżącym wątku.
+   Codex sam uruchamia te tury. W wątku Canopy widać ich narzędzia, pytania o zgodę i wyniki.
+   [Bot](bots-harness.md#rozmowa-głosowa) korzysta z własnej izolowanej sesji.
+4. Zdarzenia `thread/realtime/transcript/done` tworzą w historii osobne wypowiedzi
+   użytkownika i asystenta. Worker oznacza wypowiedzi użytkownika polem
+   `UserMessage.voice_transcript`, żeby gateway mógł nadać tytuł i nazwę
+   gałęzi także bez delegowania zadania. Gdy Codex przekazuje polecenie głosowe do już trwającej
+   tury tekstowej, worker pomija techniczne echo `<realtime_delegation>` bez identyfikatora
+   wiadomości klienta. Canopy nie nagrywa rozmowy. Worker pomija surowe zdarzenia
+   Realtime w dzienniku. Przy rozłączeniu wywołuje `thread/realtime/stop` i czeka do 4 s
+   na `thread/realtime/closed`. Opcja `flushTranscriptTailOnSessionEnd` pozwala Codexowi
+   dopisać końcówkę rozmowy. Po braku potwierdzenia zamknięcia ponowne połączenie
+   z tym samym identyfikatorem sesji wymaga nowego procesu app-servera.
+
+Tekstowe aktualizacje wątku, w tym powiadomienia o konfliktach i wynikach CI,
+trafiają do kontekstu Realtime przez `thread/realtime/appendText`. Nie żądają
+wypowiedzi ani nie otwierają nowego połączenia. W trakcie pracy agent dostaje
+też wiadomość przez `turn/steer`. Worker przekazuje ją do rozmowy po potwierdzeniu
+odbioru przez Codexa. Jeśli aktualizacja wymaga osobnej tury, np. ma załączniki,
+czeka na koniec połączenia.
+
+Pytania dla użytkownika z `ask_user` i `request_user_input` trafiają pojedynczo
+do sesji wątku przez `thread/realtime/appendSpeech`, żeby model mógł je
+wypowiedzieć. Gateway dopasowuje odpowiedź tylko do bieżącego pytania.
+Zestawy z polami poufnymi, zgody i formularze MCP pozostają w interfejsie.
+
+[Obsługa w interfejsie](ui-api.md#tryb-głosowy) · [Sygnalizacja i czas życia połączenia](protocol.md#połączenia-głosowe-codexa)
+
 ## Załączniki i obrazy
 
 - Pliki leżą poza repozytorium (`<data_dir>/attachments/...`); sandbox Codexa (`read-only`, `workspace-write`) czyta cały dysk, więc nic nie trzeba dodawać.
@@ -298,7 +475,51 @@ uzupełnić tylko trwały zapis pierwotnej tury.
   dopiero po wzbogaceniu itemu `raw_json` zastępuje inline URI obiektem
   `{canopyBlob: {sha256, sizeBytes, mimeType}, dataUrlPrefix}`. Szczegóły audytu,
   fallbacku i ochrony plików przed sprzątaniem: [transcript.md](transcript.md#obrazy).
-- Obrazy umieszczone w tekście wiadomości: tekst dzieli się za znacznikiem `[Attachment N: nazwa]`, a tam idzie `localImage {path}` (`codex/input.ts`, [protocol.md](protocol.md#załączniki-w-tekście)). Echo `userMessage` dostaje z powrotem tekst wysłany.
+- Worker sprawdza `inputModalities` w stronicowanym `model/list` instancji.
+  Przy każdej turze, także po wznowieniu, liczy się wybrany model. Dalsze
+  wiadomości w `turn/steer` i wyniki narzędzi korzystają z możliwości aktywnej
+  tury. Adapter uwzględnia też `thread/settings/updated` i `model/rerouted`.
+  Brak danych o obsłudze audio wyłącza wysyłkę dźwięku.
+- Przy `image` i `supports_image_detail_original: true` dla tego samego modelu
+  w rozpoznanym `models_cache.json` worker dodaje `detail: "original"` do
+  `localImage` (załączniki w tekście i wzmianki o plikach). W pozostałych
+  przypadkach szczegółowość wybiera Codex. CLI 0.177.3 pomija tę flagę w
+  `model/list`.
+- Przy `audio` worker przekazuje jako `localAudio` pliki do 2 MiB każdy
+  (`.wav`, `.mp3`, `.m4a`, `.ogg`, `.webm` z typem audio). Przy ogólnym
+  typie MIME sprawdza też nazwę. To limit rozmiaru pliku, a długość nagrania
+  i koszt jego przetworzenia zależą od kodeka. Pozostałe pliki można odczytać
+  ze ścieżek w notatce o załącznikach.
+- Za znacznikiem `[Attachment N: nazwa]` adapter wstawia obraz lub dźwięk.
+  Nagrania bez znacznika trafiają na koniec wejścia. Echo `userMessage`
+  zachowuje wysłany tekst i zakresy wzmianek
+  ([protocol.md](protocol.md#załączniki-w-tekście)).
+  Sam koniec tury, utrata odpowiedzi RPC i nieudany zapis do dziennika
+  pozostawiają treść do obsługi opóźnionego echa. Po udanym zapisie adapter
+  zachowuje identyfikator wejścia do zwolnienia sesji. Powtórzone echo trafia
+  do surowej historii bez nadpisywania zapisanego tekstu i zakresów wzmianek.
+- Worker udostępnia `media_info`, `listen_audio` i `view_video` przez prywatny
+  MCP `canopy_connectors` przy tworzeniu, wznowieniu i forku wątku. Przed turą
+  sprawdza ich obecność w katalogu Codexa. Jeśli sesja zachowała wcześniejsze
+  narzędzia dynamiczne `canopy`, model widzi obie wersje i worker obsługuje
+  obie. Opisy narzędzi zalecają krótkie fragmenty i unikanie powtórzeń, bo
+  model może otrzymać także dźwięk z wcześniejszych wywołań.
+  Opis `listen_audio` w MCP zaleca bezpośredni odsłuch, zgłoszenie
+  problemów z odczytem i transkrypcję tylko na życzenie użytkownika.
+- Dłuższe nagrania, w tym załączniki Opus, model może odsłuchać bez transkrypcji
+  w odcinkach do 60 s. [Odczyt nagrań](agent-bus.md#odczyt-nagrań) wymaga FFmpeg
+  i ffprobe na workerze. Plik spoza katalogu pracy trzeba dołączyć do wątku.
+  Bez obsługi audio model dostaje same klatki filmu, a `listen_audio` zwraca
+  informację o ograniczeniu.
+- W trybie kodu model przekazuje bloki MCP z `result.content` do `audio(block)`
+  i `image(block)` według typu. W rolloucie Codex zapisuje bloki `input_audio`
+  z `audio_url` lub `file_id`.
+  Tekst wyniku zawiera znacznik zamiast danych nagrania.
+- Limit łącznego wejścia audio obejmuje też nagrania z historii sesji.
+  Po błędzie `The combined audio input is too large` samo wznowienie tej
+  sesji może ponownie wysłać te same nagrania nawet przy wiadomości tekstowej.
+  Gateway rozpoznaje ten komunikat w końcowym błędzie tury Codexa. Sam kod
+  `badRequest` nie wystarcza do zmiany sesji.
 
 ## Wzmianki
 
@@ -312,7 +533,44 @@ uzupełnić tylko trwały zapis pierwotnej tury.
 - **Wejście** (`codex/input.ts`): tekst z `text_elements` (zakres bajtów UTF-8 + znacznik, jak zapisuje je kompozytor Codexa), itemy `skill`, `mention` i `localImage` (wspomniany plik obrazu). Plik zostaje jako `@ścieżka` w tekście.
 - **Skille użytkownika:** proces platformowy zachowuje `HOME` i konfigurację narzędzi shella. Przy starcie app-servera worker wyłącza znalezione `~/.agents/skills/**/SKILL.md` przez natywne `skills.config` z selektorami ścieżek. Zachowuje skille biblioteki w izolowanym `$CODEX_HOME/skills`, skille projektu i własne skille systemowe w `$CODEX_HOME/skills/.system`; katalog pokazuje ich źródło. CLI 0.164.0 nadal odkrywa skille, gdy rozszerzenie ich wymaga, mimo `features.skip_host_skill_discovery=true`, więc ta flaga nie wystarcza. Lista wyłączeń jest snapshotem przy starcie procesu; po dodaniu skilli urządzenia trzeba zrestartować app-server (worker).
 
+## Izolacja sesji przeglądarki
+
+Przy tworzeniu [delegacji Browser](bots.md#zakres-izolacji) i przed każdą
+turą worker sprawdza konfigurację uruchomionego procesu przez `config/read`.
+Wymaga m.in. wyłączonych narzędzi lokalnych, hooków, wyszukiwania w sieci
+i instrukcji projektu oraz braku dodatkowych serwerów MCP. Porównuje plik
+`bot-model.json` z katalogiem wygenerowanym dla tej sesji. `model/list`
+ma zwrócić tylko wybrany model, bez trybu wieloagentowego.
+
+Lista MCP pomija narzędzia wbudowane w CLI. Dlatego przed utworzeniem
+lub wznowieniem sesji, jeszcze przed przekazaniem loginu natywnego, worker
+otwiera w tym samym procesie tymczasowy wątek z wybranym modelem i tymi
+samymi serwerami MCP. Jako dostawcę wskazuje jednorazowy lokalny serwer
+HTTP. Dopiero po potwierdzeniu przez Codexa tego dostawcy, trybu tymczasowego
+i ograniczeń sesji worker wysyła stały tekst próbny. Serwer sprawdza narzędzia
+w żądaniu Responses i zwraca pustą odpowiedź. Próba nie wymaga wywołania
+modelu ani treści rozmowy. Sprawdza zachowanie CLI przy otwieraniu sesji.
+Rzeczywiste żądania do dostawcy omijają serwer próbny.
+
+W obu wątkach Codex musi potwierdzić model, dostawcę, prywatny katalog
+roboczy, brak zewnętrznych źródeł instrukcji, tryb tylko do odczytu bez
+sieci i `approvalPolicy: never`. Przed każdą właściwą turą worker sprawdza
+przez `mcpServerStatus/list` oba połączenia, listy narzędzi i brak zasobów
+oraz szablonów. Dopuszcza tylko wybrane funkcje Browser, `ask_user`
+i `message_delegating_bot`. Codex może też pokazać trzy standardowe funkcje
+obsługi zasobów MCP. Brak potwierdzenia zatrzymuje zadanie bez przejścia
+do zwykłego wątku.
+
 ## Sekrety projektu
+
+Status (2026-12-15, testy adaptera). W [teście ciągłości sesji](../apps/worker/src/providers/codex/connections.test.ts)
+worker dwukrotnie zapisuje w dzienniku znacznik logowania w przeglądarce.
+Test sprawdza kolejność wcześniejszych ustaleń i korekty w żądaniu do lokalnej
+atrapy modelu oraz dalsze odpowiedzi w pliku pierwotnej sesji po restartach
+adaptera. Uruchamia ten sam scenariusz osobno dla profilu natywnego i proxy.
+Nie wypełnia formularza w przeglądarce. Zmiana dostawcy modelu jest osobną
+operacją. Codex 0.177.4 może odrzucić bezpośrednie `thread/resume` z innym
+`modelProvider`, również w rozmowie bez sekretów.
 
 Status (2026-12-09, kod źródłowy). Komunikat odmowy dotyczy dostępu do pliku
 sekretu. Przy logowaniu w Agent Browser worker używa przydziału w pamięci
@@ -320,35 +578,49 @@ po sprawdzeniu zgody i originu. Tura po takim logowaniu zachowuje identyfikator
 sesji Codexa i poprzednie odpowiedzi, także po restarcie workera. Dotyczy to obu
 profili Codexa. [Loginy projektu](secrets.md#loginy-projektu)
 
-Status (2026-12-09, kod źródłowy). Tura po przydziale sekretu jako pliku
-korzysta z tej samej sesji Codexa, dopóki dostępna jest ochrona jej historii.
+Status (2026-12-14, kod źródłowy). Po przydziale pliku sekretu kolejne tury
+korzystają z tej samej sesji Codexa. Dotyczy to również starszych wątków,
+w których brak wzorców maskowania blokował wznowienie.
 
 Codex może udostępnić plik sekretu projektu w wątku z włączoną szyną agentów.
-Obsługiwane są sesje CLIProxyAPI oraz na Windows sesje natywne z kluczem API
-lub logowaniem ChatGPT. Adapter dopuszcza CLI 0.164.0, 0.172.0 i 0.174.0.
+Obsługiwane są sesje CLIProxyAPI oraz sesje natywne z kluczem API
+lub logowaniem ChatGPT. Sam numer wydania CLI nie decyduje o dostępie do pliku.
 Mechanizm wymaga lokalnego `curl` (systemowego `curl.exe` na Windows),
 synchronicznych hooków i bezpośredniego połączenia z loopbackiem.
 Chroniona sesja profilu WebSocket przechodzi na HTTP/SSE po odpowiedzi 426
 z listenera. Pliki projektu są niedostępne między innymi przy niestandardowym
-profilu sandboxa, z natywnymi subagentami i przy natywnym logowaniu poza
-Windows. Zwykłe tury i jednorazowe pliki wątku mają odrębne zasady dostępu.
+profilu sandboxa i przy włączonych natywnych subagentach Codexa.
+Subagent Canopy uruchomiony przez `spawn_thread` ma własną sesję i może
+poprosić o osobny przydział. Zwykłe tury i jednorazowe pliki wątku mają
+odrębne zasady dostępu.
 
-Testy na Windows dla CLI 0.164.0, 0.172.0 i 0.174.0 sprawdzają CLIProxyAPI
+Testy adaptera z rzeczywistym CLI sprawdzają CLIProxyAPI
 oraz oba warianty natywnego logowania z lokalną atrapą modelu. Obejmują odczyt
 i usunięcie pliku, maskowanie wyników oraz zachowanie identyfikatora i kontekstu
 sesji w następnej turze.
 
 Worker dodaje wyłącznie w ustawieniach danej sesji dwa hooki z jawnie
-przypiętymi odciskami. Potwierdza wykonanie `SessionStart` i przejście
-pierwszego żądania inferencji przez prywatny listener na loopbackie przed
-udostępnieniem pliku. `PostToolUse` zastępuje ukończony wynik przez
+przypiętymi odciskami. Do wydania pliku potrzebne są potwierdzenie wykonania
+`SessionStart` w tej sesji oraz przejście żądania Responses przez prywatny
+listener na loopbackie w bieżącej turze. Przy zdarzeniu `turn/started` worker
+zeruje gotowość filtra, zachowując wzorce maskowania i identyfikator sesji.
+Listener przy każdym żądaniu `responses` porównuje nagłówek `thread-id`
+z identyfikatorem sesji Codexa i sprawdza model oraz format listy `input`.
+Przy niezgodności zatrzymuje żądanie przed wysłaniem do dostawcy.
+Worker porównuje także `turn_id` z nagłówka `x-codex-turn-metadata`
+z identyfikatorem tury podanym przez app-server. Żądanie bez identyfikatora
+lub spóźnione żądanie poprzedniej tury nie otwiera dostępu do pliku.
+
+`PostToolUse` zastępuje ukończony wynik przez
 `decision: block` z zamaskowaną treścią. Codex pomija ten hook dla części
 wyników podczas działania `exec_command` i `write_stdin` oraz dla pewnych
 błędów. Listener dlatego sprawdza także żądania do modelu, w tym wyniki
 trybu kodu, i przepuszcza rozpoznane żądania JSON inferencji.
 W profilu natywnym listener obsługuje również odczyt katalogu modeli.
 Worker potwierdza trasę na podstawie konfiguracji, polityk i stanu konta
-z app-servera. Dla logowania ChatGPT sprawdza też identyfikator konta
+z app-servera. Przy domyślnym adresie API rozpoznaje starszy sposób wyboru
+adresu sprzed CLI 0.172.0. Dla nowszych i nierozpoznanych wersji uwzględnia
+prefiks klucza FedRAMP. Dla logowania ChatGPT sprawdza też identyfikator konta
 w przekazywanym żądaniu. Zmiana konta unieważnia dotychczasową trasę
 przed następnym użyciem. Ruch związany z logowaniem biegnie poza listenerem.
 
@@ -360,14 +632,37 @@ maskowania przed zapisaniem pliku. Zachowuje je w pamięci ochrony danej sesji
 i maskuje też ponownie wysyłaną historię. Plik i dostęp do niego wygasają według
 reguł przydziału.
 
-Gdy worker utraci wzorce potrzebne do kontynuacji, np. po restarcie procesu
-obsługującego Codexa, kolejna tura zgłasza brak ochrony sesji. Canopy zachowuje
-identyfikator i widoczną historię wątku. Starsze markery bez rodzaju przydziału
-podlegają tej samej regule. Podczas odzyskiwania tury z natywnego zapisu
+Po utracie wzorców worker wywołuje `thread/resume` z dotychczasowym
+identyfikatorem. Nie tworzy nowej sesji ani streszczenia rozmowy. Próbuje
+przywrócić filtr żądań także po usunięciu sekretu z projektu i gdy nie może
+zainstalować hooków do nowych przydziałów. Zmiana konta wymaga ponownego
+potwierdzenia trasy. Wzorce dostępne w pamięci przechodzą na nową trasę
+tylko w obrębie tej samej sesji i wątku.
+
+Dla wyników `function_call_output` i `custom_tool_call_output` w polu `input`
+worker zapisuje w lokalnym dzienniku skrót identyfikatora wywołania, skrót
+zamaskowanego wyniku i pozycje zamian. Zapis obejmuje do 1024 wyników na
+sesję, bez wartości sekretu i treści wyników. Po utracie wzorców filtr
+odtwarza zamiany i sprawdza skrót. W razie braku wpisu lub niezgodności
+przekazuje modelowi `[REDACTED]` w miejscu wyniku. Rozpoznaje bieżące
+wywołania po identyfikatorach ze strumienia Responses. Nie zmienia rolloutu.
+
+Gdy trasa modelu nie obsługuje filtra, zwykła tura nadal wznawia sesję.
+Wtedy surowe wyniki z rolloutu mogą trafić do modelu, jeśli program
+wypisał sekret. Nowy plik sekretu nadal wymaga potwierdzenia hooka
+i filtra żądań. Podczas odzyskiwania przerwanej tury z natywnego zapisu
 worker pomija surowe wyniki także w późniejszych turach tej sesji.
-Markery obu rodzajów chronią
-historię przed ponownym użyciem przy forku, rewindzie, transferze wątku
-i przygotowaniu sesji dla innego profilu. Rewind do pustej sesji jest dostępny.
+Markery obu rodzajów nadal blokują użycie surowej historii przy rewindzie,
+transferze wątku i przygotowaniu sesji dla innego profilu. Rewind do pustej sesji jest dostępny.
+
+Jeżeli dziennik workera wskazuje użycie loginu lub pliku sekretu projektu
+w sesji źródłowej, worker tworzy nową sesję przez `thread/start`. Dotyczy to
+również forka do tury sprzed przydziału. Worker nie otwiera rolloutu źródła.
+Przed ogłoszeniem `thread_ready` zapisuje w nowej sesji przez `thread/inject_items`
+wiadomości z `ForkSpec.prior_context`, dodatkowo maskując znane wartości źródła.
+Osobna instrukcja oznacza cytat jako dane historyczne. Dawne zgody nie uprawniają
+do nowych działań. Fork nie dziedziczy plików sekretów ani przydziałów.
+Bez znacznika worker nadal używa `thread/fork` z wybraną granicą tury.
 
 ## Tryb kodu (code mode)
 
@@ -386,7 +681,7 @@ i przygotowaniu sesji dla innego profilu. Rewind do pustej sesji jest dostępny.
 - `thread/start { experimentalRawEvents: true }` (powiadomienia `rawResponseItem/completed`): mają komórkę i wywołania, ale tylko w wątku utworzonym w tym procesie. Po `thread/fork` i po `thread/resume` w nowym procesie surowych zdarzeń już nie ma, a resume zdarza się po każdym restarcie workera.
 
 **Odtwarzanie z rolloutu:** zachowujemy tryb kodu. Źródłem brakujących itemów jest rollout wątku, czyli własny zapis Codexa (`Thread.path`, `rollout.ts`). Działa tak samo po starcie, forku i wznowieniu:
-- worker czyta przyrost pliku przy `item/started|completed` i przed `turn/completed` (czeka, aż w pliku będzie koniec tury). Linie tur spoza tego procesu (historia forka lub wznowienia) są pomijane,
+- worker czyta przyrost pliku okresowo w aktywnej turze, przy `item/started|completed` i przed `turn/completed` (czeka, aż w pliku będzie koniec tury). Linie tur spoza tego procesu (historia forka lub wznowienia) są pomijane,
 - `ResponseItem` z rolloutu trafia do mappera jako `rawResponseItem/completed` (ten sam kształt co surowe zdarzenia protokołu, `raw_json` w dzienniku),
 - komórka `exec` → item `tool_call` (`name = exec`, `input_json = {"code": ...}`, wynik ze wszystkich `custom_tool_call_output`). Startuje przed zagnieżdżonymi komendami, a jej wynik zawiera każdą komendę, także nieudaną, z `exit_code`. `wait` → `tool_call` z kolejną porcją wyniku,
 - `exec_command` / `shell_command` / `shell`, dla których do końca tury nie przyszedł item Codexa o tym samym id (`call_id`), → `command_execution` z komendą, kodem wyjścia i outputem z wyniku wywołania. Rozstrzygane dopiero na końcu tury, bo rollout bywa przeczytany przed powiadomieniem o itemie tego samego wywołania,
@@ -441,23 +736,28 @@ cennik, brakujące modele i cooldown także po restarcie. To wycena tokenów wed
 API OpenAI, nie rachunek za subskrypcję ani deklaracja kosztu proxy. Kwota
 `usageMetadata.amount` pozostaje niezależnym `reportedCostUsd`.
 
-Przed mapowaniem własnej `rawResponse/completed` adapter przygotowuje cennik
+Przed obsługą własnej odpowiedzi `rawResponse/completed` lub bieżącego licznika
+`thread/tokenUsage/updated` adapter przygotowuje cennik
 dokładnego identyfikatora modelu. Pobiera wyłącznie pliki TOML z katalogu
 `providers/openai/models/` w repozytorium [models.dev](https://github.com/anomalyco/models.dev),
 bez szukania modelu u innych dostawców i bez zgadywania aliasów. Jedno pobranie
 jest współdzielone między równoległymi wywołaniami; cały cache ma najwyżej 256 modeli,
-a odpowiedź HTTP limit 256 kB i timeout 4 s. Świeże ceny i brak modelu są ważne
-dobę. Odświeżanie jest leniwe; błąd HTTP, parsowania lub sieci daje pięciominutowy
-cooldown, zapisany przed żądaniem. Błąd nigdy nie przerywa tury. W tym czasie
-oraz podczas awarii dostępne są ostatnie poprawne ceny. Katalog nie jest pobierany
-przy każdym wywołaniu modelu ani przy licznikach odzyskanych z historii.
+a odpowiedź HTTP limit 256 kB i timeout 4 s. Worker ponawia sprawdzenie przy
+kolejnym użyciu modelu po dobie od pobrania cen lub po godzinie od HTTP 404.
+Błąd parsowania wstrzymuje próby tylko dla danego modelu na pięć minut.
+Pozostałe błędy HTTP i awarie sieci wstrzymują pobieranie dla całego dostawcy
+na pięć minut. Worker zapisuje termin kolejnej próby przed żądaniem.
+Błąd nie przerywa tury. Ostatnie poprawne ceny pozostają dostępne również
+podczas awarii. Liczniki odzyskane z historii nie wywołują pobrania.
 
 Obsługiwany jest schemat 2: ceny tekstowego wejścia i wyjścia, odczyt cache,
 zapis cache oraz nadpisania `when.context.gt`. Próg dotyczy wejścia jednej
 odpowiedzi, nigdy sumy całej tury. Tokeny cache są podzbiorami wejścia; reasoning
 jest już częścią wyjścia i nie jest doliczany drugi raz. Codex nie przekazuje TTL
 zapisu cache: jeżeli stawki zapisu zależą od TTL (np. `30m` i `12h`), odpowiedź
-z zapisami pozostaje bez szacunku. Nie zgadujemy mnożników regionalnych.
+z zapisami pozostaje bez szacunku. Z mnożników obejmujących kilka typów
+tokenów worker odczytuje `factor.text`. Pomija stawki dla zadań wsadowych
+(`batch.equals = true`) i dopłaty regionalne.
 Obsługiwane mnożniki `service_tier` pochodzą z katalogu; `fast` mapuje się na
 `priority` wyłącznie na potrzeby wyceny. Natywne identyfikatory `fast`, `priority`,
 `ultrafast` i `default` zachowują osobną tożsamość w żądaniach i agregatach.

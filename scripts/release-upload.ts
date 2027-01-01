@@ -82,6 +82,8 @@ export interface ReleaseUploadAdapters {
   requireBetaPublication: (repo: string, tag: string) => void;
   requireNightlyPublication: (repo: string, tag: string, sha: string) => void;
   publish: (repo: string, id: number, stable: boolean) => void;
+  sleep?: (ms: number) => Promise<void> | void;
+  retryDelaysMs?: readonly number[];
 }
 
 const github: ReleaseUploadAdapters = {
@@ -237,11 +239,12 @@ async function uploadDraftAsset(
 
       return;
     } catch (error) {
-      const delay = UPLOAD_RETRY_DELAYS_MS[attempt];
+      const retryDelays = adapters.retryDelaysMs ?? UPLOAD_RETRY_DELAYS_MS;
+      const delay = retryDelays[attempt];
 
       if (delay === undefined || !(error instanceof Error) || !transientGitHubError(error)) throw error;
       console.warn(`GitHub upload interrupted for ${asset.name}; checking the draft in ${delay / 1000} s`);
-      await Bun.sleep(delay);
+      await (adapters.sleep ?? Bun.sleep)(delay);
       previous = adapters.assets(repo, releaseId).find((current) => current.name === asset.name);
 
       if (matches(asset, previous)) return;

@@ -7,12 +7,27 @@ import {
   DeviceSharingSchema,
   DeviceSessionDefaultsSchema,
   type AgentToolSessionDefaults,
+  type Item,
   type AgentPreviewEvent,
   type AgentPreviewTarget,
   type RemoteDeviceTarget,
   type ui,
 } from "@canopy/contracts";
+import { activeAgentToolVersion, agentToolVersionMatches } from "./release/agent-tools.ts";
 import { isShareablePhysicalDevice } from "./device-inventory.ts";
+
+export const MAX_PREVIEW_FPS = 60;
+
+// Only stable Agent Browser handles are safe to close. Bare numbers can select a different tab after a reorder.
+export const BROWSER_TAB_ID = /^t[1-9]\d{0,18}$/;
+export const CLOSE_TAB_FAILED = "Canopy couldn’t close the tab. Check the tab list and try again.";
+
+/** Stable return-blocked detail recognized by earlier gateways and clients. */
+export const BROWSER_MASKS_LOST =
+  "Canopy can’t protect private text in this browser. Save your work. Archive the thread, then unarchive it to start a new browser.";
+
+export const BROWSER_RESET_NOTICE =
+  "Canopy can’t protect private text in this browser. Save your work before you reset the browser.";
 
 /** Normalize only this tool so unrelated saves do not interrupt an editor. */
 export function sessionDefaults(value: AgentToolSessionDefaults | undefined, tool: AgentTool) {
@@ -53,8 +68,26 @@ export type ToolWorker = { worker: ui.Worker; computer: string; readOnly: string
 
 export const toolKey = (workerId: string, tool: AgentTool) => `${workerId}/${tool}`;
 
-export const workerTool = (worker: ui.Worker, tool: AgentTool) =>
-  worker.agentTools.find((item) => item.tool?.tool === tool);
+/** Keep the worker report intact so enabling access restores the last check immediately. */
+export function workerTool(worker: ui.Worker, tool: AgentTool): ui.WorkerAgentTool | undefined {
+  const item = worker.agentTools.find((entry) => entry.tool?.tool === tool);
+
+  if (!item?.tool || item.enabled) return item;
+
+  const info = item.tool;
+  // The gateway also uses "update" for a repair of a mismatched binary.
+  const repair = info.installed && !agentToolVersionMatches(info);
+
+  const failedUpdate =
+    info.installed && info.install?.state === "failed" && info.install.targetVersion !== activeAgentToolVersion(info);
+
+  return {
+    ...item,
+    latest: undefined,
+    action: item.action === "update" ? (repair ? "install" : "") : item.action,
+    ...(failedUpdate && { tool: { ...info, install: undefined }, log: [] }),
+  };
+}
 
 export function canPreviewSharedDevice(
   source: ui.Worker | undefined,
@@ -269,3 +302,35 @@ export const devicePlatforms = [
   { value: "android", label: "Android" },
   { value: "apple", label: "Apple" },
 ];
+
+const previewServers = new Map([
+  ["agent_browser", AgentTool.BROWSER],
+  ["agent_desktop", AgentTool.DESKTOP],
+  ["agent_device", AgentTool.DEVICE],
+]);
+
+export function previewWork(item: Item, tool: AgentTool) {
+  const content = item.content;
+
+  if (content.case === "toolCall") {
+    const { server, name } = content.value;
+
+    if (previewServers.get(server) === tool) return "visual";
+
+    // The enclosing Codex call can span consecutive visual operations on the same watch.
+    if ((!server || server === "functions") && ["exec", "wait", "functions.exec", "functions.wait"].includes(name))
+      return undefined;
+  }
+
+  switch (content.case) {
+    case "userMessage":
+    case "agentMessage":
+    case "reasoning":
+    case undefined:
+      return undefined;
+    case "backgroundTask":
+      return "background";
+    default:
+      return "other";
+  }
+}

@@ -1,3 +1,5 @@
+import type { DiscordInvitation } from "./discord-invitation.ts";
+import type { DiscordPresence } from "./discord-presence.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { MessengerError } from "./messenger-error.ts";
 import type { SlackTransport } from "./slack-http.ts";
@@ -5,7 +7,16 @@ import type { MessengerCredentials, MessengerEvent, MessengerIngestOutcome, Outb
 
 export const messengerProviders = ["slack", "telegram", "discord"] as const;
 
+export const subscriptionEditTools = messengerProviders.map((provider) => `edit_${provider}_message`);
+
 export type MessengerProvider = (typeof messengerProviders)[number];
+
+/** A status-only grant never authorizes replacing text. Dispatch checks the stored post type. */
+export function editRuleKinds(provider: MessengerProvider, progress: boolean) {
+  const edit = `${provider}_edit`;
+
+  return progress ? [`${provider}_progress`, edit] : [edit];
+}
 
 export function messengerProvider(value: string): MessengerProvider | undefined {
   return messengerProviders.find((provider) => provider === value);
@@ -13,6 +24,8 @@ export function messengerProvider(value: string): MessengerProvider | undefined 
 
 /** The tool kept its original name across providers; durable tool calls refer to it. */
 export const SKIP_SLACK_REPLY = "skip_slack_reply";
+export const PLAN_SLACK_REPLY_RETRY = "plan_slack_reply_retry";
+export const MAX_REPLY_RETRY_MINUTES = 60;
 
 const labels: Record<MessengerProvider, string> = { slack: "Slack", telegram: "Telegram", discord: "Discord" };
 
@@ -32,6 +45,8 @@ export interface MessengerIdentity {
 export type MessengerStatus = "connecting" | "connected" | "retrying";
 
 export interface MessengerRunOptions {
+  discordPresence?: DiscordPresence;
+  onDiscordJoin?: (input: DiscordInvitation) => Promise<string>;
   accountId: string;
   credentials: MessengerCredentials;
   botUserId: string;

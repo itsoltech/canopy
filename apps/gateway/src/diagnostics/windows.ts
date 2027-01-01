@@ -1,6 +1,8 @@
-import { Aggregate, mergeCoverage, MAX_COUNT } from "@canopy/domain/diagnostics";
+import { Aggregate, mergeCoverage } from "@canopy/domain/diagnostics";
 import type { Slot, BucketBudget } from "./buckets.ts";
 import type { RpcCollector } from "./collector.ts";
+
+const HISTOGRAMS = ["duration", "firstMessage", "requestBytes", "responseBytes"] as const;
 
 /** Closed minutes enter/leave each rolling sum once. Current-minute mutations stay separate. */
 class RollingWindow {
@@ -16,7 +18,8 @@ class RollingWindow {
   constructor(readonly budget: BucketBudget) {}
 
   #reserve(bytes: number) {
-    if (!this.budget.reserve(bytes)) {
+    // Leave room for non-RPC snapshot data. On cache pressure the reader merges the original slots.
+    if (this.budget.available < bytes + 128 * 1024 || !this.budget.reserve(bytes)) {
       this.limited = true;
 
       return false;
@@ -25,6 +28,11 @@ class RollingWindow {
     this.#bytes += bytes;
 
     return true;
+  }
+
+  #release(bytes: number) {
+    this.#bytes -= bytes;
+    this.budget.used -= bytes;
   }
 
   #clear() {
@@ -42,16 +50,7 @@ class RollingWindow {
     if (
       this.limited ||
       this.revision !== collector.historyRevision ||
-      [...this.values.values()].some(
-        (value) =>
-          value.incomplete ||
-          value.started === MAX_COUNT ||
-          value.completed === MAX_COUNT ||
-          value.duration.incomplete ||
-          value.firstMessage.incomplete ||
-          value.requestBytes.incomplete ||
-          value.responseBytes.incomplete,
-      )
+      [...this.values.values()].some((value) => value.limited)
     ) {
       this.#clear();
       this.slots.clear();
@@ -60,7 +59,15 @@ class RollingWindow {
     this.limited = false;
 
     for (const slot of this.slots)
-      if (!next.has(slot)) for (const [id, value] of slot.series) this.values.get(id)?.subtract(value);
+      if (!next.has(slot))
+        for (const [id, value] of slot.series) {
+          const aggregate = this.values.get(id);
+
+          if (!aggregate) continue;
+          const before = aggregate.bytes;
+          aggregate.subtract(value);
+          this.#release(before - aggregate.bytes);
+        }
 
     for (const slot of next)
       if (!this.slots.has(slot))
@@ -68,7 +75,7 @@ class RollingWindow {
           let aggregate = this.values.get(id);
 
           if (!aggregate) {
-            if (!this.#reserve(1600)) continue;
+            if (!this.#reserve(Aggregate.baseBytes)) continue;
             aggregate = new Aggregate(true, (bytes) => this.#reserve(bytes));
             this.values.set(id, aggregate);
           }
@@ -79,16 +86,14 @@ class RollingWindow {
     // Extrema are not additive. Refresh them from bounded sparse minutes at rollover only.
     for (const aggregate of this.values.values()) {
       aggregate.maxInFlight = 0;
-      aggregate.duration.max =
-        aggregate.firstMessage.max =
-        aggregate.requestBytes.max =
-        aggregate.responseBytes.max =
-          0;
-      aggregate.duration.min =
-        aggregate.firstMessage.min =
-        aggregate.requestBytes.min =
-        aggregate.responseBytes.min =
-          Infinity;
+
+      for (const name of HISTOGRAMS) {
+        const histogram = aggregate[name];
+
+        if (!histogram) continue;
+        histogram.max = 0;
+        histogram.min = Infinity;
+      }
     }
 
     const present = new Set<number>();
@@ -101,13 +106,22 @@ class RollingWindow {
         if (!aggregate) continue;
         aggregate.maxInFlight = Math.max(aggregate.maxInFlight, value.maxInFlight);
 
-        for (const name of ["duration", "firstMessage", "requestBytes", "responseBytes"] as const) {
-          aggregate[name].max = Math.max(aggregate[name].max, value[name].max);
-          aggregate[name].min = Math.min(aggregate[name].min, value[name].min);
+        for (const name of HISTOGRAMS) {
+          const target = aggregate[name];
+          const source = value[name];
+
+          if (!target || !source) continue;
+          target.max = Math.max(target.max, source.max);
+          target.min = Math.min(target.min, source.min);
         }
       }
 
-    for (const id of this.values.keys()) if (!present.has(id)) this.values.delete(id);
+    for (const [id, value] of this.values) {
+      if (present.has(id)) continue;
+      this.#release(value.bytes);
+      this.values.delete(id);
+    }
+
     this.coverage = mergeCoverage([...next].flatMap((slot) => slot.coverage));
     this.slots = next;
     this.minute = end;

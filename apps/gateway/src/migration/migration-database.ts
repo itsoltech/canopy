@@ -1,27 +1,27 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { DatabaseMigrationError, sqlitePath } from "@canopy/db/migration-source";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 import {
   pendingSqliteRestore,
   sqliteArchiveVersion,
-  sqlitePostgresMigration,
   sqliteStatus,
+  SQLITE_SCHEMA_VERSION,
 } from "@canopy/db/sqlite-bootstrap";
-import * as postgres from "./postgres.ts";
+import type { capacitySchema } from "@canopy/domain/cutover-protocol";
+import { requiredSqlitePath } from "../database-path.ts";
 import { requireStorageSpace } from "./cutover-files.ts";
-import { sqliteMetadata } from "./sqlite-archive.ts";
+import { sqliteMetadata, type RestoreReceipt } from "./sqlite-archive.ts";
 import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
 import { openRelocationDatabase } from "./sqlite-relocation.ts";
 
-export type DatabaseCapacity =
-  | postgres.DatabaseCapacity
-  | { engine: "sqlite"; sqliteSchemaVersion: number; databaseBytes: number };
+export interface DatabaseCapacity {
+  engine: "sqlite";
+  sqliteSchemaVersion: number;
+  databaseBytes: number;
+}
 
 export async function inspectDatabaseCapacity(env: NodeJS.ProcessEnv): Promise<DatabaseCapacity> {
-  const path = sqlitePath(env);
-
-  if (!path) return postgres.inspectDatabaseCapacity(env);
-  using db = openRelocationDatabase(path, 5000, true);
+  using db = openRelocationDatabase(requiredSqlitePath(env), 5000, true);
 
   const capacity = db
     .query<{ bytes: number }, []>("SELECT page_count*page_size AS bytes FROM pragma_page_count,pragma_page_size")
@@ -33,16 +33,11 @@ export async function inspectDatabaseCapacity(env: NodeJS.ProcessEnv): Promise<D
   return { engine: "sqlite", sqliteSchemaVersion: sqliteArchiveVersion(db), databaseBytes: capacity.bytes };
 }
 
-export async function preflightDatabase(env: NodeJS.ProcessEnv, source: DatabaseCapacity) {
-  const path = sqlitePath(env);
+export async function preflightDatabase(env: NodeJS.ProcessEnv, source: typeof capacitySchema.Type) {
+  const path = requiredSqlitePath(env);
 
-  if (!path && "postgresMajor" in source) {
-    await postgres.preflightDatabase(env, source);
-
-    return;
-  }
-
-  if (!path || !("sqliteSchemaVersion" in source) || sqlitePostgresMigration(source.sqliteSchemaVersion) === undefined)
+  // A source on an older release can still report a PostgreSQL database.
+  if (!("sqliteSchemaVersion" in source) || source.sqliteSchemaVersion > SQLITE_SCHEMA_VERSION)
     throw new DatabaseMigrationError("Use the same database engine and a compatible schema at the destination.");
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   using _offline = acquireSqliteLifecycle(path);
@@ -52,15 +47,8 @@ export async function preflightDatabase(env: NodeJS.ProcessEnv, source: Database
   await requireStorageSpace(dirname(path), BigInt(source.databaseBytes) * 2n);
 }
 
-export async function withTrialDatabase<T>(
-  env: NodeJS.ProcessEnv,
-  runId: string,
-  use: (env: NodeJS.ProcessEnv) => Promise<T>,
-) {
-  const path = sqlitePath(env);
-
-  if (!path) return postgres.withTrialDatabase(env, runId, use);
-  const directory = await mkdtemp(join(dirname(path), ".canopy-trial-"));
+export async function withTrialDatabase<T>(env: NodeJS.ProcessEnv, use: (env: NodeJS.ProcessEnv) => Promise<T>) {
+  const directory = await mkdtemp(join(dirname(requiredSqlitePath(env)), ".canopy-trial-"));
 
   try {
     return await use({ ...env, CANOPY_SQLITE_PATH: join(directory, "gateway.sqlite") });
@@ -70,22 +58,18 @@ export async function withTrialDatabase<T>(
 }
 
 export async function inspectDatabase(env: NodeJS.ProcessEnv) {
-  const path = sqlitePath(env);
-
-  return path ? sqliteMetadata(path, env) : postgres.inspectDatabase(env);
+  return sqliteMetadata(requiredSqlitePath(env), env);
 }
 
 export async function readRestoreReceipt(env: NodeJS.ProcessEnv, runId: string) {
-  const path = sqlitePath(env);
-
-  if (!path) return postgres.readRestoreReceipt(env, runId);
+  const path = requiredSqlitePath(env);
 
   if (pendingSqliteRestore(path, runId) || sqliteStatus(path) === "bootstrap") return undefined;
   using db = openRelocationDatabase(path, 5000, true);
 
   return (
     db
-      .query<postgres.RestoreReceipt, [string]>(
+      .query<RestoreReceipt, [string]>(
         "SELECT run_id AS runId,archive_sha256 AS archiveSha256 FROM gateway_relocation_receipts WHERE run_id=?",
       )
       .get(runId) ?? undefined
@@ -93,13 +77,10 @@ export async function readRestoreReceipt(env: NodeJS.ProcessEnv, runId: string) 
 }
 
 export async function inspectTrialSample(env: NodeJS.ProcessEnv) {
-  const path = sqlitePath(env);
-
-  if (!path) return postgres.inspectTrialSample(env);
-  using db = openRelocationDatabase(path);
+  using db = openRelocationDatabase(requiredSqlitePath(env));
 
   return db
-    .query<Awaited<ReturnType<typeof postgres.inspectTrialSample>>, []>(`SELECT
+    .query<{ threads: number; workers: number; devices: number; attachments: number }, []>(`SELECT
     (SELECT count(*) FROM threads) AS threads,(SELECT count(*) FROM workers) AS workers,
     (SELECT count(*) FROM mobile_devices) AS devices,(SELECT count(*) FROM attachments) AS attachments`)
     .get()!;

@@ -5,6 +5,7 @@
   import Select from "#lib/shared/ui/Select.svelte";
   import Switch from "#lib/shared/ui/Switch.svelte";
   import { devicePreferences as device } from "./device-preferences.svelte.ts";
+  import DeviceChoiceRow from "./DeviceChoiceRow.svelte";
   import PreferenceRow from "./PreferenceRow.svelte";
   import { useSettings } from "./settings-state.svelte.ts";
 
@@ -83,6 +84,15 @@
         />
       </div>{/snippet}
   </PreferenceRow>
+  <DeviceChoiceRow
+    preference="showToday"
+    title="Today priorities"
+    description="Choose threads from any project for your daily plan in the sidebar."
+    options={[
+      { value: "on", label: "On" },
+      { value: "off", label: "Off" },
+    ]}
+  />
   <PreferenceRow
     title="Working section"
     description="Group running and monitoring threads in a collapsible section."
@@ -113,6 +123,19 @@
           disabled={!settings.sidebar.workingSection}
         />
       </div>{/snippet}
+  </PreferenceRow>
+  <PreferenceRow
+    title="Not started by you"
+    description="Group automatic threads by the bot or thread that started them."
+    changed={device.view.automaticSection}
+    onreset={() => device.setView({ automaticSection: false })}
+  >
+    {#snippet control()}<Switch
+        name="automaticSection"
+        label="Not started by you"
+        checked={device.view.automaticSection}
+        onchange={(automaticSection) => device.setView({ automaticSection })}
+      />{/snippet}
   </PreferenceRow>
 </SettingsGroup>
 <SettingsGroup title="Confirmations" description="Account">

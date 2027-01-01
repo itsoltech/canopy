@@ -8,8 +8,12 @@
   import Dialog from "#lib/shared/ui/Dialog.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
+  import TextLink from "#lib/shared/ui/TextLink.svelte";
   import { defaultAppearance, normalizeColor } from "../mascot.ts";
   import AppearanceFields from "./AppearanceFields.svelte";
+  import BotStarterFields from "./BotStarterFields.svelte";
+  import BotStarterPicker from "./BotStarterPicker.svelte";
+  import { starterName, type BotStarter } from "./starters.ts";
   import ProviderModelFields from "./ProviderModelFields.svelte";
   import BotWorkerField from "./BotWorkerField.svelte";
   import { botInstancesOnWorker, defaultBotWorker } from "../live.ts";
@@ -30,6 +34,9 @@
     instances = [],
     existingNames,
     initial,
+    initialStarter,
+    initialInstructions,
+    needsWorker = false,
     oncreate,
     onsave,
     ongeneratemascot,
@@ -44,6 +51,9 @@
     instances?: readonly BotProviderInstance[];
     existingNames: readonly string[];
     initial?: BotAppearanceDraft;
+    initialStarter?: BotStarter | undefined;
+    initialInstructions?: string | undefined;
+    needsWorker?: boolean;
     oncreate?: (draft: CreateBotDraft) => Promise<void>;
     onsave?: (draft: BotAppearanceDraft) => Promise<void>;
     ongeneratemascot?: GenerateDraftMascot | undefined;
@@ -56,7 +66,13 @@
   } = $props();
 
   const editing = $derived(initial !== undefined);
-  let name = $state("");
+  let choosing = $state(false);
+  let starter = $state.raw<BotStarter>();
+  const title = $derived(editing ? "Edit bot appearance" : choosing ? "What should your bot do?" : "Create bot");
+  const edits = new Map<BotStarter["slug"], BotAppearanceDraft & { instructions: string }>();
+  let instructions = $state("");
+  let enteredName = $state<string>();
+  const name = $derived(enteredName ?? (starter ? starterName(starter, existingNames) : ""));
   let shape = $state("round");
   let color = $state(defaultAppearance.color);
   let instanceId = $state("");
@@ -133,35 +149,60 @@
   let form = $state<HTMLFormElement>();
   let session = $state(0);
   let wasOpen = false;
+  let openedWith: BotStarter | undefined;
+
+  async function focusStep() {
+    await tick();
+
+    if (!open || !form) return;
+    form.closest("dialog")?.scrollTo(0, 0);
+    const target = form.querySelector<HTMLElement>("[data-autofocus]") ?? form;
+    target.focus({ preventScroll: !choosing });
+  }
+
+  function chooseRole(next: BotStarter | undefined) {
+    starter = next;
+    choosing = !editing && !next;
+    const saved = next && edits.get(next.slug);
+    enteredName = initial?.name ?? saved?.name;
+    shape = initial?.shape ?? saved?.shape ?? next?.shape ?? defaultAppearance.shape;
+    color = initial?.color ?? saved?.color ?? next?.color ?? defaultAppearance.color;
+    instructions =
+      saved?.instructions ?? (next?.slug === "custom" ? initialInstructions : undefined) ?? next?.instructions ?? "";
+    error = undefined;
+    submitted = false;
+    void focusStep();
+  }
+
+  function changeRole() {
+    if (!starter || busy || generating) return;
+    edits.set(starter.slug, { name, shape, color, instructions });
+    choosing = true;
+    void focusStep();
+  }
 
   $effect(() => {
-    if (open && !wasOpen)
+    if (open && (!wasOpen || openedWith !== initialStarter))
       untrack(() => {
-        name = initial?.name ?? "";
-        shape = initial?.shape ?? defaultAppearance.shape;
-        color = initial?.color ?? defaultAppearance.color;
+        edits.clear();
+        chooseRole(initialStarter);
         instanceId = "";
         chosenWorkerId = undefined;
         option = undefined;
         effort = undefined;
         serviceTier = undefined;
-        error = undefined;
-        submitted = false;
         advanced = false;
         customized = false;
         session += 1;
-        // The keyed fields mount after the draft has been reset.
-        void tick().then(() => {
-          if (open) form?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-        });
       });
+    openedWith = initialStarter;
     wasOpen = open;
   });
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
 
-    if (busy || generating || (!editing && (loading || loadError || needsPinnedWorker))) return;
+    if (busy || generating || choosing || (!editing && (loading || loadError || needsPinnedWorker))) return;
     submitted = true;
     error = undefined;
 
@@ -180,9 +221,11 @@
 
     try {
       if (editing && onsave) await onsave(appearance);
-      else if (oncreate && option)
+      else if (oncreate && option && starter)
         await oncreate({
           ...appearance,
+          instructions,
+          starter: starter.slug,
           providerInstanceId: instanceId,
           workerId,
           model: option.model,
@@ -213,113 +256,138 @@
   }
 </script>
 
-<Dialog
-  bind:open
-  title={editing ? "Edit bot appearance" : "Create bot"}
-  bare
-  dismissible={!busy}
-  class={className}
-  onkeydown={keydown}
->
-  <form bind:this={form} novalidate onsubmit={submit} aria-busy={busy || undefined}>
+<Dialog bind:open {title} bare dismissible={!busy} class={className} onkeydown={keydown}>
+  <form bind:this={form} tabindex="-1" novalidate onsubmit={submit} aria-busy={busy || undefined}>
     <div class="flex items-start justify-between gap-4 px-5 pt-6 pb-4 sm:px-6">
-      <p aria-hidden="true" class="text-xl font-semibold text-balance">
-        {editing ? "Edit bot appearance" : "Create bot"}
-      </p>
+      <p aria-hidden="true" class="text-xl font-semibold text-balance">{title}</p>
       <IconButton icon="x-mark" label="Close" size="sm" disabled={busy} onclick={() => (open = false)} />
     </div>
-    <div class="grid gap-5 px-5 pb-5 sm:px-6">
-      {#key session}
-        <AppearanceFields
-          bind:name
-          bind:shape
-          bind:color
-          {existingNames}
-          originalName={initial?.name}
-          {submitted}
-          creating={!editing}
-          disabled={busy}
-          generation={shapeGeneration}
-          bind:generating
-        />
-        {#if !editing}
-          {#if loading}
-            <p role="status" class="text-sm/6 text-muted">Loading providers and models…</p>
-          {:else if loadError}
-            <Alert tone="error">{loadError}</Alert>
-            {#if onreload}<Button onclick={onreload}>Try again</Button>{/if}
-          {:else}
-            <ProviderModelFields
-              instances={workerInstances}
-              bind:instanceId
-              bind:option
-              bind:effort
-              bind:serviceTier
-              {preferred}
-              onchange={() => {
-                chosenWorkerId = workerId;
-                customized = true;
-              }}
-              disabled={busy}
-            >
-              {#snippet layout(controls)}
-                {#if !option}
-                  <Alert title="No models available">
-                    {#if canChooseWorker}Choose another worker under Advanced options or{/if}
-                    <a href="/settings/providers" class="rounded-md underline focus-ring"
-                      >{canChooseWorker ? "configure a provider" : "Configure a provider"}</a
-                    >.
-                  </Alert>
-                {:else if needsPinnedWorker}
-                  <Alert title="Choose a worker"
-                    >This model is available on specific workers. Choose one under Advanced options.</Alert
-                  >
-                {:else if waitingForWorker}
-                  <Alert title="Waiting for a worker"
-                    >You can create your bot now. Start a worker with this provider to get replies.</Alert
-                  >
-                {/if}
-                <Disclosure bind:open={advanced} align="center" summaryClass="min-h-11">
-                  {#snippet summary()}
-                    <span class="flex flex-wrap items-baseline justify-between gap-x-3">
-                      <span class="text-base/6 font-medium sm:text-sm/6">Advanced options</span>
-                      {#if option}<span class="min-w-0 truncate text-sm/6 text-muted">{option.name}</span>{/if}
-                    </span>
-                  {/snippet}
-                  <div class="grid gap-4 pt-3">
-                    <BotWorkerField
-                      bind:value={() => workerId, (value) => (chosenWorkerId = value)}
-                      {instanceId}
-                      disabled={busy}
-                    />
-                    {#if option}{@render controls()}{/if}
-                  </div>
-                </Disclosure>
-              {/snippet}
-            </ProviderModelFields>
+    {#if choosing}
+      <div class="px-5 pb-[max(--spacing(6),env(safe-area-inset-bottom))] sm:px-6">
+        <BotStarterPicker current={starter} onchoose={chooseRole} />
+      </div>
+    {:else}
+      <div class="grid gap-5 px-5 pb-5 sm:px-6">
+        {#key session}
+          <AppearanceFields
+            bind:name={() => name, (value) => (enteredName = value)}
+            bind:shape
+            bind:color
+            {existingNames}
+            originalName={initial?.name}
+            {submitted}
+            creating={!editing}
+            disabled={busy}
+            generation={shapeGeneration}
+            bind:generating
+          >
+            {#if starter}<BotStarterFields {starter} bind:instructions disabled={busy} />{/if}
+          </AppearanceFields>
+          {#if !editing}
+            {#if loading}
+              <p role="status" class="text-sm/6 text-muted">Loading providers and models…</p>
+            {:else if loadError}
+              <Alert tone="error">{loadError}</Alert>
+              {#if onreload}<Button data-guide="bot-retry" onclick={onreload}>Try again</Button>{/if}
+            {:else}
+              <ProviderModelFields
+                instances={workerInstances}
+                bind:instanceId
+                bind:option
+                bind:effort
+                bind:serviceTier
+                {preferred}
+                onchange={() => {
+                  chosenWorkerId = workerId;
+                  customized = true;
+                }}
+                disabled={busy}
+              >
+                {#snippet layout(controls)}
+                  {#if !option}
+                    <Alert title="No models available">
+                      {#if needsWorker}
+                        <TextLink data-guide="bot-worker" href="/settings/workers?add=1">Add a worker</TextLink> to run the
+                        bot on your computer.
+                      {:else if canChooseWorker}
+                        Choose another worker under Advanced options or
+                        <TextLink href="/settings/providers">configure a provider</TextLink>.
+                      {:else}
+                        <TextLink data-guide="bot-provider" href="/settings/providers">Set up a provider</TextLink> on a worker
+                        to run the bot.
+                      {/if}
+                    </Alert>
+                  {:else if needsPinnedWorker}
+                    <Alert title="Choose a worker"
+                      >This model is available on specific workers. Choose one under Advanced options.</Alert
+                    >
+                  {:else if waitingForWorker}
+                    <Alert title="Waiting for a worker">
+                      You can create your bot now.
+                      {#if needsWorker}
+                        <TextLink href="/settings/workers?add=1">Add a worker</TextLink> to get replies.
+                      {:else}
+                        Start a worker with this <TextLink href="/settings/providers">provider</TextLink> to get replies.
+                      {/if}
+                    </Alert>
+                  {/if}
+                  {#if canChooseWorker}
+                    <Disclosure bind:open={advanced} align="center" summaryClass="min-h-11">
+                      {#snippet summary()}
+                        <span
+                          data-guide={!advanced && (!option || needsPinnedWorker || waitingForWorker)
+                            ? "bot-advanced"
+                            : undefined}
+                          class="flex flex-wrap items-baseline justify-between gap-x-3"
+                        >
+                          <span class="text-base/6 font-medium sm:text-sm/6">Advanced options</span>
+                          {#if option}<span class="min-w-0 truncate text-sm/6 text-muted">{option.name}</span>{/if}
+                        </span>
+                      {/snippet}
+                      <div
+                        data-guide={advanced && (!option || needsPinnedWorker || waitingForWorker)
+                          ? "bot-model"
+                          : undefined}
+                        class="grid gap-4 pt-3"
+                      >
+                        <BotWorkerField
+                          bind:value={() => workerId, (value) => (chosenWorkerId = value)}
+                          {instanceId}
+                          disabled={busy}
+                        />
+                        {#if option}{@render controls()}{/if}
+                      </div>
+                    </Disclosure>
+                  {/if}
+                {/snippet}
+              </ProviderModelFields>
+            {/if}
           {/if}
-        {/if}
-      {/key}
-      {#if error}<Alert tone="error">{error}</Alert>{/if}
-    </div>
-    <div
-      class="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-950/10 bg-surface px-5 pt-3 pb-[max(--spacing(4),env(safe-area-inset-bottom))] sm:px-6 dark:border-white/10"
-    >
-      {#if busy}<p
-          class="mr-auto min-w-0 basis-full text-base/6 text-zinc-500 sm:text-sm/5 dark:text-zinc-400"
-          role="status"
-        >
-          {editing ? "Saving appearance…" : "Creating your bot…"}
-        </p>{/if}
-      {#if editing}<Button disabled={busy} onclick={() => (open = false)}>Cancel</Button>{/if}
-      <Button
-        type="submit"
-        variant="primary"
-        class={editing ? undefined : "w-full"}
-        loading={busy}
-        disabled={generating || (!editing && (loading || !!loadError || !option || !name.trim() || needsPinnedWorker))}
-        >{editing ? "Save changes" : "Create bot"}</Button
+        {/key}
+        {#if error}<Alert tone="error">{error}</Alert>{/if}
+      </div>
+      <div
+        class="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-950/10 bg-surface px-5 pt-3 pb-[max(--spacing(4),env(safe-area-inset-bottom))] sm:px-6 dark:border-white/10"
       >
-    </div>
+        {#if busy}<p class="sr-only" role="status">
+            {editing ? "Saving appearance…" : "Creating your bot…"}
+          </p>{/if}
+        {#if editing}
+          <Button disabled={busy} onclick={() => (open = false)}>Cancel</Button>
+        {:else}
+          <Button disabled={busy || generating} onclick={changeRole}>Change role</Button>
+        {/if}
+        <Button
+          data-guide={editing ? undefined : error ? "bot-error" : "bot-create"}
+          type="submit"
+          variant="primary"
+          class={editing ? undefined : "flex-1"}
+          loading={busy}
+          disabled={generating ||
+            (!editing && (loading || !!loadError || !option || !name.trim() || needsPinnedWorker))}
+          >{editing ? "Save changes" : "Create bot"}</Button
+        >
+      </div>
+    {/if}
   </form>
 </Dialog>

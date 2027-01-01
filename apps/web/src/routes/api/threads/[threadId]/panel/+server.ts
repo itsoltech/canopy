@@ -13,7 +13,9 @@ export const GET: RequestHandler = async ({ params }) => {
   return json(
     encode(
       ui.ThreadPanelSchema,
-      await call((api) => bffSession().reads.read(key, ui.ThreadPanelSchema, () => api.getThreadPanel({ threadId }))),
+      await call((api) =>
+        bffSession().reads.read(key, ui.ThreadPanelSchema, (signal) => api.getThreadPanel({ threadId }, { signal })),
+      ),
     ),
   );
 };

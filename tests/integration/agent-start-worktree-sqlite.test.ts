@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { create } from "@bufbuild/protobuf";
 import { computerLink, Provider, ui } from "@canopy/contracts";
+import { qualifyId } from "@canopy/domain/computers";
 import { THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { tempDir } from "@canopy/testing";
 import { generateIdentity } from "@canopy/transport/computer-identity";
@@ -187,6 +188,12 @@ describe("SQLite admission of agent worktrees", () => {
             sql`SELECT t.id FROM threads t JOIN turns u ON u.thread_id=t.id JOIN computer_agent_calls c ON c.target_turn_id=u.id WHERE t.cwd=${path} AND c.call_id=${call.callId}`,
         ),
       ).toHaveLength(1);
+      const { threads } = await fixture.gw.api.listThreads({ projectId: fixture.project.id });
+      expect(threads.find((thread) => thread.cwd === path)).toMatchObject({
+        startedByThreadId: qualifyId(call.actorId, node),
+        parentThreadId: "",
+        spawnedByAgent: false,
+      });
     } finally {
       resume.resolve();
       await first.catch(() => {});

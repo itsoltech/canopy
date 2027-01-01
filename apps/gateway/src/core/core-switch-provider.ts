@@ -17,6 +17,7 @@ import { coreState, InvalidError } from "./core-context.ts";
 import { coreEnqueueTurn } from "./core-enqueue-turn.ts";
 import { harnessUpdateRequired } from "../worker-link/harness-commands.ts";
 import { coreInstance } from "./core-providers.ts";
+import { ownerMessageInput } from "./owner-message-input.ts";
 import { prepareMessage } from "./core-send-message.ts";
 import type { GatewayCore } from "./core.ts";
 import { messageReceipt, type MessageResponse } from "./message-receipt.ts";
@@ -129,6 +130,8 @@ export async function switchThreadProvider(
 
       if (thread.owner_user_id !== options.userId) throw new InvalidError("Thread not found.");
 
+      if (thread.settings.browserOnly) throw new InvalidError("Browser-only sessions cannot switch providers.");
+
       if (!sameSource(thread, intent)) throw new InvalidError("The thread's agent changed. Refresh it and try again.");
 
       if (provider === sourceProvider && intent.profileId === intent.sourceProfileId)
@@ -181,13 +184,9 @@ export async function switchThreadProvider(
         permissionMode: prepared.permissionMode,
         providerSwitch: intent,
         input:
-          resumed ||
-          !ownerInput ||
-          message.replySuggestionItemId ||
-          !text.trim() ||
-          composed?.shellCommand !== undefined
+          resumed || !ownerInput
             ? (composed ?? { text })
-            : { ...composed, text: composed?.text ?? text, message: text, humanAuthored: true },
+            : ownerMessageInput(composed, text, !!message.replySuggestionItemId),
       });
 
       await coreBroadcastThread(core, thread.id);

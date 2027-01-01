@@ -2,13 +2,15 @@
   import { untrack } from "svelte";
   import { ui } from "@canopy/contracts";
   import { expandProjectIds } from "@canopy/domain/projects";
+  import { retain, sameItems } from "@canopy/domain/same-items";
   import type { Attachment } from "svelte/attachments";
   import type { ClassValue } from "svelte/elements";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { requestJson } from "#lib/shared/http.ts";
-  import { whenIdle } from "#lib/shared/idle.ts";
+  import { whenVisibleIdle } from "#lib/shared/idle.ts";
+  import { useShell } from "./shell.ts";
   import { decode } from "#lib/shared/wire.ts";
   import { duration, expand, reorder, resizeHeightToContent, rise, stagger } from "#lib/shared/ui/motion.ts";
   import Icon from "#lib/shared/ui/Icon.svelte";
@@ -21,6 +23,7 @@
     collapsedArchivedThread,
     isArchivedSidebarThread,
     sidebarChildren,
+    visibleInThreadList,
   } from "@canopy/client-state/sidebar-threads";
 
   let {
@@ -31,9 +34,11 @@
   }: { current?: ui.Thread | undefined; query: string; workerIds: readonly string[]; class?: ClassValue } = $props();
 
   const overview = useOverview();
+  const shell = useShell();
   const settings = useSettings();
   const projectIds = $derived(expandProjectIds(settings.sidebar.projectIds, overview.projectChoices));
-  const filter = $derived({ projectIds, workerIds: [...workerIds], query });
+  const includeAutoresearch = $derived(devicePreferences.view.includeAutoresearch);
+  const filter = $derived({ projectIds, workerIds: [...workerIds], query, includeAutoresearch });
   const id = $props.id();
   const expanded = $derived(devicePreferences.view.archivedThreadsExpanded);
 
@@ -46,15 +51,34 @@
       query,
       (id) => overview.project(id)?.name ?? "",
       workerIds,
+      includeAutoresearch,
     ),
   );
 
+  // Let the pager clear obsolete rows immediately. Only the network read waits for typing to stop.
+  let search = untrack(() => query);
+  let searchReadyAt = 0;
+
   const pager = new ArchivedThreadsPager(
-    async (request) => {
+    async (request, signal) => {
+      if (request.query !== search) {
+        search = request.query;
+        searchReadyAt = search.trim() ? performance.now() + 250 : 0;
+      }
+
+      // A newer revision or disclosure change during the wait uses the same deadline.
+      const delay = searchReadyAt - performance.now();
+
+      if (delay > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, delay));
+        signal?.throwIfAborted();
+      }
+
       const params = new URLSearchParams({
         q: request.query,
         pageToken: request.pageToken,
         countOnly: String(request.countOnly),
+        includeAutoresearch: String(request.includeAutoresearch),
       });
 
       for (const id of request.projectIds) params.append("projectId", id);
@@ -64,9 +88,10 @@
 
       const page = decode(
         ui.ListArchivedThreadsResponseSchema,
-        await requestJson("GET", `/api/threads/archived?${params}`),
+        await requestJson("GET", `/api/threads/archived?${params}`, undefined, undefined, signal),
       );
 
+      signal?.throwIfAborted();
       overview.remember([...page.threads, ...page.sideThreads], before);
 
       return page;
@@ -76,8 +101,15 @@
 
   let pageState: ArchivedPageState = $state.raw(pager.state);
 
+  const retainRoots = retain<ui.Thread[]>(sameItems);
+
   const roots = $derived(
-    pageState.threads.map((thread) => overview.liveThread(thread)).filter(isArchivedSidebarThread),
+    retainRoots(
+      pageState.threads
+        .map((thread) => overview.liveThread(thread))
+        .filter(isArchivedSidebarThread)
+        .filter((thread) => visibleInThreadList(thread, includeAutoresearch)),
+    ),
   );
 
   let revision = $state(0);
@@ -122,9 +154,9 @@
   // Opening should find its first page already here: warm it once the sidebar is idle (again after the
   // count changes) and on intent (hover, focus). The pager skips it while its cached page is fresh.
   $effect(() => {
-    if (expanded || !total) return;
+    if (expanded || !total || shell.sidebarHidden) return;
 
-    return whenIdle(() => pager.prefetch(), 2000);
+    return whenVisibleIdle(() => pager.prefetch(), 2000);
   });
 
   const prefetch = () => {
@@ -223,7 +255,9 @@
               >
                 {#each roots as thread, index (thread.id)}
                   {@const { sides } = sidebarChildren(
-                    pageState.sideThreads.filter((side) => side.parentThreadId === thread.id),
+                    pageState.sideThreads.filter(
+                      (side) => side.parentThreadId === thread.id && visibleInThreadList(side, includeAutoresearch),
+                    ),
                   )}
                   <li
                     class="min-w-0"

@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { ui } from "@canopy/contracts";
+import { InputAttachmentSchema, ui } from "@canopy/contracts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
 import { queryMethods } from "../diagnostics/query-context.ts";
@@ -60,8 +60,16 @@ export interface StoredAttachment {
   readonly path: string;
 }
 
+export const workerAttachmentRoot = (sql: SqlClient.SqlClient, workerId: string) =>
+  sql<{ root: string | null; os: string | null }>`
+    SELECT capabilities->>'attachmentsRoot' AS root, os FROM workers WHERE id = ${workerId}`.pipe(
+    Effect.map((rows) => ({ root: rows[0]?.root ?? "", os: rows[0]?.os ?? "" })),
+  );
+
 /** A bot message keeps its attachments without a worker path. */
-export const storedBotImage = (row: AttachmentRow): StoredAttachment => ({
+export const storedBotImage = (row: AttachmentRow) => storedAttachment(row, "");
+
+export const storedAttachment = (row: AttachmentRow, path: string): StoredAttachment => ({
   id: row.id,
   name: row.name,
   mimeType: row.mime_type,
@@ -72,8 +80,20 @@ export const storedBotImage = (row: AttachmentRow): StoredAttachment => ({
   sha256: row.sha256,
   hasThumbnail: row.thumb_sha256 !== null,
   ...(row.duration_ms && { durationMs: Number(row.duration_ms) }),
-  path: "",
+  path,
 });
+
+export function inputAttachment(file: StoredAttachment) {
+  return create(InputAttachmentSchema, {
+    attachmentId: file.id,
+    sha256: file.sha256,
+    sizeBytes: BigInt(file.sizeBytes),
+    mimeType: file.mimeType,
+    name: file.name,
+    path: file.path,
+    kind: file.kind,
+  });
+}
 
 export interface NewAttachment {
   readonly ownerUserId: string;
@@ -186,6 +206,37 @@ export function bindTurnAttachments(
   });
 }
 
+export function messageUploads(sql: SqlClient.SqlClient, ownerUserId: string, attachmentIds: readonly string[]) {
+  return Effect.gen(function* () {
+    const ids = attachmentIds.map((id) => id.toLowerCase());
+
+    if (ids.length === 0) return [];
+
+    if (new Set(ids).size !== ids.length) return yield* Effect.fail(new Invalid("an attachment is listed twice"));
+
+    if (!ids.every((id) => UUID.test(id))) return yield* Effect.fail(new Invalid("unknown attachment"));
+
+    const rows = yield* sql<AttachmentRow>`
+      SELECT ${attachmentFields(sql)} FROM attachments a
+      WHERE id IN (${uuidSet(sql, ids)}) AND owner_user_id = ${ownerUserId}`;
+
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const ordered: AttachmentRow[] = [];
+
+    for (const id of ids) {
+      const row = byId.get(id);
+
+      if (!row) return yield* Effect.fail(new Invalid("unknown attachment (upload it again)"));
+
+      if (row.thread_id || row.bot_id)
+        return yield* Effect.fail(new Invalid(`${row.name} was already sent with another message`));
+      ordered.push(row);
+    }
+
+    return ordered;
+  });
+}
+
 export class AttachmentStore extends Context.Service<
   AttachmentStore,
   {
@@ -238,35 +289,7 @@ export class AttachmentStore extends Context.Service<
               )
             : Effect.fail(new NotFound("attachment not found")),
 
-        forMessage: (ownerUserId, attachmentIds) =>
-          Effect.gen(function* () {
-            const ids = attachmentIds.map((id) => id.toLowerCase());
-
-            if (ids.length === 0) return [];
-
-            if (new Set(ids).size !== ids.length)
-              return yield* Effect.fail(new Invalid("an attachment is listed twice"));
-
-            if (!ids.every((id) => UUID.test(id))) return yield* Effect.fail(new Invalid("unknown attachment"));
-
-            const rows = yield* sql<AttachmentRow>`
-              SELECT ${attachmentFields(sql)} FROM attachments a WHERE id IN (${uuidSet(sql, ids)}) AND owner_user_id = ${ownerUserId}`;
-
-            const byId = new Map(rows.map((r) => [r.id, r]));
-            const ordered: AttachmentRow[] = [];
-
-            for (const id of ids) {
-              const row = byId.get(id);
-
-              if (!row) return yield* Effect.fail(new Invalid("unknown attachment (upload it again)"));
-
-              if (row.thread_id || row.bot_id)
-                return yield* Effect.fail(new Invalid(`${row.name} was already sent with another message`));
-              ordered.push(row);
-            }
-
-            return ordered;
-          }),
+        forMessage: (ownerUserId, attachmentIds) => messageUploads(sql, ownerUserId, attachmentIds),
 
         blob: (sha256, maxBytes, offset = 0) =>
           SHA256.test(sha256)
@@ -302,11 +325,7 @@ export class AttachmentStore extends Context.Service<
               )
             : Effect.fail(new NotFound("attachment not found")),
 
-        workerRoot: (workerId) =>
-          sql<{ root: string | null; os: string | null }>`
-            SELECT capabilities->>'attachmentsRoot' AS root, os FROM workers WHERE id = ${workerId}`.pipe(
-            Effect.map((rows) => ({ root: rows[0]?.root ?? "", os: rows[0]?.os ?? "" })),
-          ),
+        workerRoot: (workerId) => workerAttachmentRoot(sql, workerId),
       });
 
       return queryMethods("attachments.store", store);

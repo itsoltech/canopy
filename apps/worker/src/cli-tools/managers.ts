@@ -1,6 +1,8 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { CliInstallMethod } from "@canopy/contracts";
+import { windowsBunShim } from "./bun-shim.ts";
+import { macCodexSelection } from "./codex-standalone.ts";
 import type { Env } from "./shell-env.ts";
 
 /**
@@ -128,12 +130,20 @@ function windowsNative(spec: ManagedSpec, path: string, resolved: string, ctx: C
   const codexHome = trim(ctx.env?.["CODEX_HOME"] ?? `${ctx.home}/.codex`)?.toLowerCase();
   const releases = `${codexHome}/packages/standalone/releases/`;
 
+  if (
+    spec.name !== "codex" ||
+    !local ||
+    p !== `${local}/programs/openai/codex/bin/codex.exe` ||
+    !r.startsWith(releases)
+  )
+    return false;
+
+  // The installer links the public bin directory to current/bin (package) or current (platform archive).
+  const target = r.slice(releases.length);
+
   return (
-    spec.name === "codex" &&
-    Boolean(local) &&
-    p === `${local}/programs/openai/codex/bin/codex.exe` &&
-    r.startsWith(releases) &&
-    /^[^/]+\/bin\/codex\.exe$/.test(r.slice(releases.length))
+    /^[^/]+\/bin\/codex\.exe$/.test(target) ||
+    /^\d+\.\d+\.\d+(?:-[a-z0-9.]+)?-(?:x86_64|aarch64)-pc-windows-msvc\/codex\.exe$/.test(target)
   );
 }
 
@@ -167,7 +177,11 @@ export function classify(spec: ManagedSpec, path: string, resolvedPath: string, 
 
   if (node) return node;
 
+  if (windowsBunShim(spec, p, r, ctx)) return { method: CliInstallMethod.BUN };
+
   if (windowsNative(spec, p, r, ctx)) return { method: CliInstallMethod.NATIVE };
+
+  if (spec.name === "codex" && macCodexSelection(p, r, ctx)) return { method: CliInstallMethod.NATIVE };
 
   if (/^(\/opt\/homebrew|\/home\/linuxbrew\/\.linuxbrew|\/usr\/local\/Homebrew)\//.test(r))
     return { method: CliInstallMethod.HOMEBREW };

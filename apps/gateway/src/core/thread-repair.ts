@@ -44,10 +44,12 @@ export function mergeRepairPlan(into: ThreadRepairPlan, from: ThreadRepairPlan):
 export function repairPlanOf(stored: readonly StoredEvent[]): ThreadRepairPlan {
   const plan = emptyRepairPlan();
 
-  for (const { event, advisorFollowupTurnId, quotaTurnIds } of stored) {
+  for (const { event, projectTurnId, advisorFollowupTurnId, quotaTurnIds } of stored) {
     const body = event.body;
 
     if (event.turnId) plan.turns.add(event.turnId);
+
+    if (projectTurnId) plan.turns.add(projectTurnId);
 
     if (advisorFollowupTurnId) plan.turns.add(advisorFollowupTurnId);
 
@@ -131,12 +133,13 @@ export async function repairThread(core: GatewayCore, threadId: string, plan: Th
   await step(() => wakeRecipients(core, threadId, plan));
   await step(() => resendNoteSteers(core, threadId));
   await step(() => core.backgroundTasks.attempt(threadId));
+  await step(() => core.watchdogs.attempt(threadId));
 
   if (plan.started) await step(() => core.github.checkWatches.attempt(threadId));
 
   if (plan.detect) await step(() => core.github.detection.record(threadId));
 
-  if (ended) core.worktrees.nameBranchAfterTurn(threadId);
+  if (ended) core.worktrees.nameBranchFromConversation(threadId);
 
   if (failures.length) throw failures[0];
 }

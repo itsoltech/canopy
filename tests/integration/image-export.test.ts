@@ -11,7 +11,6 @@ import {
   UserInputSchema,
   type AgentToolCall,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -23,11 +22,12 @@ import { claudeBusServer } from "../../apps/worker/src/providers/claude/bus.ts";
 import { CodexThreads } from "../../apps/worker/src/providers/codex/threads.ts";
 import { grokBus } from "../../apps/worker/src/providers/grok/bus.ts";
 import { resolveProfiles } from "../../apps/worker/src/providers/profiles.ts";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 const temp = tempDirs();
 
-describe.skipIf(!dockerAvailable)("scoped image exports and provider tools over WorkerLink", () => {
+describe("scoped image exports and provider tools over WorkerLink", () => {
   const base = temp("canopy-image-export-");
   const parent = join(base, "workspace");
   const root = join(parent, "repo");
@@ -39,7 +39,7 @@ describe.skipIf(!dockerAvailable)("scoped image exports and provider tools over 
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
   );
 
-  let gw: TestGateway;
+  let gw: ScriptedTestGateway;
   let workspaceId: string;
   let projectId: string;
   let source: Pick<AgentToolCall, "threadId" | "turnId">;
@@ -48,7 +48,7 @@ describe.skipIf(!dockerAvailable)("scoped image exports and provider tools over 
     mkdirSync(root, { recursive: true });
     writeFileSync(join(root, "screen.png"), png);
     writeFileSync(join(outside, "private.png"), png);
-    gw = await startTestGateway({
+    gw = await startScriptedSqliteTestGateway({
       worker: { hello: { capabilities: ["thread_image_replies_v1"], attachmentsRoot: attachments } },
     });
     projectId = (await gw.api.createProject({ name: "Image tools" })).project!.id;

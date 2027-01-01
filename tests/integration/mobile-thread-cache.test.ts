@@ -4,7 +4,6 @@ import { Provider, TurnOrigin, TurnOutcome, ui } from "@canopy/contracts";
 import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-node";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { PersistentThreadCache, clearPairingCache } from "../../apps/mobile/src/storage/thread-cache.ts";
@@ -50,6 +49,90 @@ describe("durable bounded thread snapshots", () => {
     await byteCache.save(snapshot("large-b", "b".repeat(1000)));
     expect((await storage.list()).reduce((sum, file) => sum + file.bytes, 0)).toBeLessThanOrEqual(1800);
     expect(await new PersistentThreadCache(storage).load("large-a")).toBeUndefined();
+  });
+
+  test("a mobile restart sees the exact paged history and cursor after editing rows inside cached blocks", async () => {
+    const writes: Uint8Array[] = [];
+
+    class RecordingStorage extends DiskThreadStorage {
+      override async write(id: string, bytes: Uint8Array) {
+        writes.push(bytes);
+        await super.write(id, bytes);
+      }
+    }
+
+    const storage = new RecordingStorage(directory("canopy-cache-checkpoint-"));
+    const cache = new PersistentThreadCache(storage);
+    const id = "stream";
+
+    const base = create(ui.ThreadSnapshotSchema, {
+      thread: { id },
+      turns: [{ id: "a" }, { id: "b", status: "running" }],
+      items: Array.from({ length: 19 }, (_, i) => ({
+        turnId: i < 10 ? "a" : "b",
+        item: { itemId: String(i), content: { case: "agentMessage" as const, value: { text: "a".repeat(16 * 1024) } } },
+        firstSeq: BigInt(i + 1),
+      })),
+      cursor: "range:test:19",
+      syncCursor: { threadId: id, epoch: "test", appliedSeq: 19n },
+      historyItemsHasMore: true,
+      historyBeforeItemId: "0",
+    });
+
+    const first = cache.checkpoint(base);
+
+    const latest = applyThreadUpdate(
+      base,
+      create(ui.ThreadUpdateSchema, {
+        change: {
+          case: "batch",
+          value: {
+            threadId: id,
+            epoch: "test",
+            baseSeq: 19n,
+            appliedSeq: 21n,
+            headSeq: 21n,
+            caughtUp: true,
+            records: [
+              {
+                seq: 20n,
+                key: "item:12",
+                value: {
+                  case: "item",
+                  value: {
+                    turnId: "b",
+                    firstSeq: 13n,
+                    item: { itemId: "12", content: { case: "agentMessage", value: { text: "Updated" } } },
+                  },
+                },
+              },
+              { seq: 21n, key: "turn:b", value: { case: "turn", value: { id: "b", status: "completed" } } },
+            ],
+          },
+        },
+      }),
+    );
+
+    // A busy stream can request new saves before the first encoding slice completes.
+    const intermediate = cache.checkpoint({ ...base, historyHasMore: true });
+    await Promise.all([first, intermediate, cache.checkpoint(latest)]);
+    expect(writes).toHaveLength(2);
+    expect(Buffer.compare(writes[0]!, toBinary(ui.ThreadSnapshotSchema, base))).toBe(0);
+
+    const [entry] = await storage.list();
+    expect(Buffer.compare(await storage.read(entry!.name), toBinary(ui.ThreadSnapshotSchema, latest))).toBe(0);
+    const restored = await new PersistentThreadCache(storage).load(id);
+    expect(restored?.items.map((entry) => entry.item?.itemId)).toEqual(Array.from({ length: 19 }, (_, i) => String(i)));
+    expect(restored?.syncCursor?.appliedSeq).toBe(21n);
+    expect(restored?.historyBeforeItemId).toBe("0");
+    expect(restored?.turns[1]?.status).toBe("completed");
+    expect(restored?.items[12]?.item?.content).toMatchObject({ case: "agentMessage", value: { text: "Updated" } });
+
+    // A reset must fence a queued checkpoint as well as an in-progress disk write.
+    const queued = cache.checkpoint({ ...latest, items: latest.items.slice(1) });
+    await cache.remove(id);
+    await queued;
+    expect(await new PersistentThreadCache(storage).load(id)).toBeUndefined();
   });
 
   test("unpair fences in-flight and late writes before clearing disk and memory", async () => {
@@ -135,6 +218,104 @@ describe("durable bounded thread snapshots", () => {
     expect(await cache.load("after")).toBeUndefined();
   });
 
+  test("a peer skips a large disk history and yields a pending decode to the newly opened reader", async () => {
+    const reads: string[] = [];
+
+    class ObservedDisk extends DiskThreadStorage {
+      override read(name: string) {
+        reads.push(name);
+
+        return super.read(name);
+      }
+    }
+
+    const disk = new ObservedDisk(directory("canopy-cache-peer-load-"));
+    const initial = new PersistentThreadCache(disk);
+    await initial.save(snapshot("large", "x".repeat(150 * 1024)));
+    const base = snapshot("peer");
+    await initial.save(base);
+    const cache = new PersistentThreadCache(disk);
+    const controller = new AbortController();
+    const ready = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+
+    expect(await cache.loadPeer("large", controller.signal, async () => {})).toBeNull();
+    expect(reads).toEqual([]);
+
+    const oversized = create(ui.ThreadSnapshotSchema, {
+      thread: { id: "peer" },
+      cursor: "range:test:18",
+      items: Array.from({ length: 18 }, () => ({
+        item: { content: { case: "agentMessage" as const, value: { text: "x".repeat(8192) } } },
+      })),
+    });
+
+    await cache.savePeer(oversized, false, controller.signal, async () => {});
+    expect(cache.peek("peer")).toBeUndefined();
+    expect((await new PersistentThreadCache(disk).load("peer"))?.cursor).toBe(base.cursor);
+
+    const loading = cache.loadPeer("peer", controller.signal, () => {
+      ready.resolve();
+
+      return release.promise;
+    });
+
+    try {
+      await ready.promise;
+      controller.abort();
+      const foreground = snapshot("peer", "Newer foreground revision");
+      await cache.save(foreground);
+      release.resolve();
+      await loading;
+      expect(cache.peek("peer")).toBe(foreground);
+      expect((await new PersistentThreadCache(disk).load("peer"))?.cursor).toBe(foreground.cursor);
+    } finally {
+      release.resolve();
+      await loading;
+      await cache.close();
+    }
+  });
+
+  test("a queued peer write yields to navigation and cannot suppress a later foreground save", async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const written: string[] = [];
+
+    class BusyDisk extends DiskThreadStorage {
+      override async write(id: string, bytes: Uint8Array) {
+        if (id === "busy") {
+          entered.resolve();
+          await release.promise;
+        }
+
+        await super.write(id, bytes);
+        written.push(id);
+      }
+    }
+
+    const disk = new BusyDisk(directory("canopy-cache-peer-"));
+    const cache = new PersistentThreadCache(disk);
+    const saving = cache.save(snapshot("busy"));
+    const controller = new AbortController();
+    const peer = snapshot("peer");
+    const queued = cache.savePeer(peer, false, controller.signal, async () => {});
+
+    try {
+      await entered.promise;
+      expect(cache.peek("peer")).toBe(peer);
+      controller.abort();
+      release.resolve();
+      await queued;
+      expect(written).toEqual(["busy"]);
+      await cache.checkpoint(peer);
+      expect((await new PersistentThreadCache(disk).load("peer"))?.cursor).toBe(peer.cursor);
+    } finally {
+      release.resolve();
+      await Promise.all([saving, queued]);
+      await cache.close();
+    }
+  });
+
   test("a delayed leave accounts a retained reader without overwriting the warmer's fresh window", async () => {
     const cache = new PersistentThreadCache(new DiskThreadStorage(directory("canopy-cache-views-idle-")));
     const loaded = snapshot("reader", "Loaded older pages");
@@ -152,6 +333,37 @@ describe("durable bounded thread snapshots", () => {
     expect(cache.warming.peek("reader")).toBe(fresh);
     expect(await cache.warming.load("reader")).toBe(fresh);
     await cache.close();
+  });
+
+  test("deletion detaches an open reader and blocks stale background saves after leaving it", async () => {
+    const storage = new DiskThreadStorage(directory("canopy-cache-deleted-reader-"));
+    const idle: Array<() => void> = [];
+
+    const cache = new PersistentThreadCache(storage, undefined, (task) => {
+      idle.push(task);
+
+      return () => {};
+    });
+
+    const saved = snapshot("research");
+    await cache.save(saved);
+    await cache.save(snapshot("other"));
+    const view = cache.open("research");
+    const leave = cache.views.show("research");
+    const stale = snapshot("research", "New turn");
+    view.apply(stale);
+    await cache.reconcile({ ...saved.thread!, deletedAt: timestampFromMs(1000) });
+    expect(cache.peek("research")).toBeUndefined();
+    leave();
+
+    for (const settle of idle) settle();
+    await cache.checkpoint(stale);
+    await cache.warming.save(stale, false);
+    await cache.save(stale);
+    expect(await cache.load("research")).toBeUndefined();
+    const restarted = new PersistentThreadCache(storage);
+    expect(await restarted.load("research")).toBeUndefined();
+    expect((await restarted.load("other"))?.thread?.id).toBe("other");
   });
 
   test("an unchanged revision retries a failed write and can be persisted again after eviction", async () => {
@@ -248,7 +460,7 @@ describe("durable bounded thread snapshots", () => {
   });
 });
 
-describe.skipIf(!dockerAvailable)("paired device cache and real gateway", () => {
+describe("paired device cache and real gateway", () => {
   let gw: TestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
@@ -325,12 +537,12 @@ describe.skipIf(!dockerAvailable)("paired device cache and real gateway", () => 
     const turn = crypto.randomUUID();
     await store.query(
       `INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,first_seq,last_seq,completed_at)
-      VALUES($1::uuid,$2::uuid,1,'completed','user',$3::uuid,'{}'::jsonb,1,1,now())`,
+      VALUES($1,$2,1,'completed','user',$3,'{}',1,1,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`,
       [turn, id, gw.userId],
     );
     await store.query(
       `INSERT INTO thread_secrets(id,thread_id,turn_id,call_id,label,description,placeholder,name,status,ciphertext,key_id,expires_at,revision)
-      VALUES($1::uuid,$2::uuid,$5::uuid,$1::uuid,'Private token','Test','','TOKEN','saved',$3,$4,now()+interval '1 hour',1)`,
+      VALUES($1,$2,$5,$1,'Private token','Test','','TOKEN','saved',$3,$4,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 hour'),1)`,
       [request, id, encryptSecret(gw.secretsKey, secret), SECRETS_KEY_ID, turn],
     );
     const delta = await open(state.cursor);

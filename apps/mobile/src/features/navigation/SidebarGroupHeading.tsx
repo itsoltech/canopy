@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import type { SidebarEntry } from "@canopy/domain/sidebar-entries";
-import { threadRowMarks } from "@canopy/ui/thread-row";
+import { threadRowMarks, threadSourceIcons } from "@canopy/ui/thread-row";
 import { useDevicePreferences } from "../settings/device-preferences";
 import { ProjectMark } from "../../ui/ProjectMark";
 import { Icon } from "../../ui/Icon";
@@ -59,7 +59,11 @@ export function SidebarGroupHeading({
             <ProjectMark project={project} name={entry.heading ?? "?"} size={threadRowMarks.icon} />
           </View>
         ) : (
-          <Icon name="git-fork" size={14} color={c.muted} />
+          <Icon
+            name={entry.groupKind && entry.groupKind !== "worktree" ? threadSourceIcons[entry.groupKind] : "git-fork"}
+            size={14}
+            color={c.muted}
+          />
         )}
         <Text numberOfLines={1} style={[type.meta, { flex: 1, minWidth: 0, color: c.muted }]}>
           {entry.heading}

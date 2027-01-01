@@ -1,5 +1,24 @@
 # Adapter Claude (Agent SDK)
 
+Status (2026-12-29, kod źródłowy). W serwerze MCP `canopy` narzędzia platformy i małe
+konta konektorów (do 64 KiB łącznie) zachowują `alwaysLoad`, a większe konta są ładowane
+z opóźnieniem przez `ToolSearch` ([Szyna agentów](#szyna-agentów)). Dostępność zależy od
+[wydania](release.md).
+
+Status (2026-12-26, kod źródłowy). Adapter sprawdza uprawnienia
+[stałych powłok wątku](execution.md#stała-powłoka-wątku) w sesji Claude.
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Przy [edycji po Stop](threads.md#edycja-od-wiadomości-edit-from-here--kontrakt)
+worker może ustalić granicę rozmowy z UUID wejścia w historii SDK albo z UUID
+zapisanego przed rozpoczęciem tury. Dostępność zależy od [wydania](release.md).
+
+Aktualizacja (2026-12-12, kod źródłowy). Serwer MCP `canopy` udostępnia
+`media_info` i `view_video` niezależnie od szyny agentów. Worker odczytuje
+pliki z katalogu pracy i załączniki wątku. Claude dostaje metadane nagrania
+lub klatki z oznaczeniem czasu, bez dźwięku. Narzędzie `view_image` przyjmuje
+`original: true`, aby zachować wymiary obrazu, gdy mieści się w limicie bajtów.
+
 Aktualizacja (2026-12-05, kod źródłowy). Picker `$` pokazuje nazwę osobistego
 skilla bez prefiksu `canopy-user:`. Nazwa przekazywana przy wywołaniu skilla
 nadal zawiera przestrzeń nazw pluginu.
@@ -124,6 +143,15 @@ Pełne wiadomości nigdy nie giną: bez mapowania trafiają do dziennika jako `r
 - `AskUserQuestion` zawsze trafia do platformy jako pytanie (`QUESTION`), odpowiedź wraca jako `answers`.
 - Różnica względem Codexa: w `READ_ONLY` Codex może uruchamiać komendy w sandboxie tylko do odczytu, Claude nie uruchamia shella.
 
+Dla `thread_shell` i `ssh_shell` worker sprawdza ustawienia projektu i lokalne
+przez SDK. Ograniczenia narzędzi, hooki, reguły odmowy lub wymagające zgody
+i rozpoznana polityka administratora mogą wyłączyć te narzędzia. Natywne
+narzędzia Claude zachowują własne reguły. Hook `PreToolUse` wiąże wywołanie
+z główną sesją SDK, bieżącą turą i trybem. Wykryta zmiana plików ustawień
+unieważnia dostęp. Zmiana trybu anuluje oczekujące zgody powłok. Narzędzia,
+których brakowało w katalogu na początku tury, mogą pojawić się dopiero
+przy następnej turze.
+
 ## Maskowanie sekretów w wynikach narzędzi
 
 Worker uznaje filtr za gotowy po callbacku SDK `UserPromptSubmit` dla oczekiwanej
@@ -155,7 +183,7 @@ transkrypt sprawdzanej sesji oraz wznowienie na Claude Code 2.1.331.
 ## Szyna agentów
 
 - Serwer MCP `canopy` w procesie workera (`createSdkMcpServer`), narzędzia `mcp__canopy__<nazwa>` z tych samych definicji co `dynamicTools` Codexa (`packages/domain`, Effect Schema → JSON Schema → `z.fromJSONSchema`).
-- `alwaysLoad`: bez tego Claude Code chowa narzędzia MCP za wyszukiwaniem narzędzi i model musi je najpierw znaleźć (zaobserwowane na żywo).
+- `alwaysLoad`: narzędzia platformy (`media_info`, `view_image`, szyna agentów) oraz małe konta konektorów mieszczące się łącznie w budżecie 64 KiB dostają `_meta: { "anthropic/alwaysLoad": true }`, żeby Claude Code ładował je od razu bez wyszukiwania (zaobserwowane na żywo). Większe konta konektorów pomijają tę flagę, więc Claude Code odracza je za `ToolSearch` i nie przeciąża żądania dużymi schematami.
 - `show_images` ma limit 15 min; pozostałe wywołania do gatewaya zachowują 330 s, dłużej niż najdłuższe `wait_threads` (300 s). SDK ma wspólny limit serwera 15 min, a worker przekazuje termin konkretnego narzędzia do gatewaya i anuluje oczekiwanie po jego przekroczeniu.
 - `call_id` z id `tool_use` (z `_meta` wywołania albo dopasowany po nazwie i argumentach ze strumienia), więc ponowione wywołanie po ponownym połączeniu dostaje zapisany wynik.
 - Narzędzia szyny są dozwolone w każdym trybie uprawnień (`allowedTools`); autoryzuje je gateway.

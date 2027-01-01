@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, nativeImage, powerMonitor, Tray } from "electron";
+import { app, BrowserWindow, ipcMain, nativeImage, powerMonitor, systemPreferences, Tray } from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { monitorPower } from "./power-events.ts";
 import { registerWorkspaceClose, requestWorkspaceQuit } from "./workspace-close.ts";
@@ -24,6 +24,7 @@ import { updateDesktopMenus } from "./desktop-menu.ts";
 import { AppRoutes } from "./app-routes.ts";
 import { registerAppRouteIpc, showAppRoute } from "./app-route-ipc.ts";
 import { createDesktopWindow, isTrustedDesktopEvent, windowSizeLimits } from "./desktop-window.ts";
+import { attachWindowPermissions } from "./window-permissions.ts";
 import { registerHtmlViewer } from "./html-viewer-launcher.ts";
 import { flushWindowPlacement, windowPlacement } from "./window-state.ts";
 import { DocumentPolicy } from "./document-policy.ts";
@@ -31,7 +32,7 @@ import { DesktopWebSession } from "./web-session.ts";
 import type { RemoteAppUpdate } from "./remote-app-update.ts";
 import { acceptRemoteUpdate, remoteAppUpdate, registerUpdateIpc } from "./update-ipc.ts";
 import { desktopHistory, registerHistoryIpc } from "./history-ipc.ts";
-import { registerFontsIpc } from "./fonts-ipc.ts";
+import { registerSystemIpc } from "./system-ipc.ts";
 import { startupFailure } from "./startup-error.ts";
 import { sendWindowMessage, sendWindowsMessage, windowContents } from "./window-message.ts";
 import { relaunchAfterQuit } from "./relaunch.ts";
@@ -39,7 +40,7 @@ import { configureDesktopApplication, registerDesktopLifecycle } from "./desktop
 import { desktopResourcePaths } from "./desktop-resources.ts";
 import { showShutdownWindow } from "./shutdown-window.ts";
 import { shutdownDesktop } from "./shutdown.ts";
-import { PreviewWindows } from "./preview-windows.ts";
+import { DetachedWindows } from "./detached-windows.ts";
 import { registerMigrationIpc } from "./migration-ipc.ts";
 import { NotificationBadge } from "./notification-badge.ts";
 import { DesktopOverlays } from "./desktop-overlays.ts";
@@ -82,7 +83,7 @@ const history = desktopHistory();
 const configurationLock = new ConfigurationLock();
 const quitSettings = new QuitSettings(app.getPath("userData"));
 const notificationBadge = new NotificationBadge();
-const overlays = new DesktopOverlays(openRoute, app.getPath("userData"));
+const overlays = new DesktopOverlays(openRoute, app.getPath("userData"), showMain, broadcast);
 const quitLog = (decision: string) => logs.write("desktop", `quit-guard ${decision}`);
 const quitKey = quitKeyEvent(quitLog);
 
@@ -93,8 +94,9 @@ const quitGuard = createDesktopQuitGuard(quitSettings.read(), quitKey.timing, qu
 const webSession = new DesktopWebSession(() => setupOrigin);
 const policy = new DocumentPolicy(webSession);
 const appRoutes = new AppRoutes();
-const previews = new PreviewWindows(iconPath, quitGuard, () => openRoute("/settings/agent-tools"));
-const appContents = () => [windowContents(window), windowContents(settingsWindow), ...previews.contents()];
+const detached = new DetachedWindows(iconPath, quitGuard, openRoute, webSession, policy);
+const mainContents = () => (quitting || controllerExited ? undefined : windowContents(window));
+const appContents = () => [windowContents(window), windowContents(settingsWindow), ...detached.contents()];
 
 function rpc(action: string, args: ControllerArguments = {}) {
   return connection
@@ -123,6 +125,7 @@ function broadcast() {
   sendWindowsMessage([window, settingsWindow], (contents) => contents.send("canopy:updates", updates.status()));
 
   updateDesktopMenus({
+    deckItems: overlays.deck.menu(),
     status,
     tray,
     productName: identity.displayName,
@@ -214,7 +217,7 @@ async function openApplication() {
     settingsWindow?.close();
   } catch {
     if (quitting) return;
-    previews.closeAll();
+    detached.closeAll();
     startupError = "Gateway unavailable. Check your connection and the Canopy web address, then try again.";
     status = { ...status, phase: "error", error: startupError };
     logs.write("desktop", "Web application unavailable; showing startup recovery");
@@ -245,9 +248,7 @@ function enrollment(link: string) {
   }
 
   openSettings();
-  const target = settingsWindow ?? window;
-
-  sendWindowMessage(target, (contents) => {
+  sendWindowMessage(settingsWindow ?? window, (contents) => {
     if (!enrollmentReady.has(contents.id)) return;
     pendingLink = undefined;
     contents.send("canopy:enrollment", parsed.enrollment);
@@ -269,7 +270,7 @@ app.on("before-quit", (event) => {
   notificationBadge.clear();
   overlays.clear();
   webSession.revoke(appContents());
-  previews.closeAll();
+  detached.closeAll();
   stopPower();
   quitGuard.cancel();
 
@@ -316,14 +317,14 @@ function startController() {
     logs,
     (next) => {
       if (next.needsPairing && !status.needsPairing) void history.clear();
-      previews.statusChanged(status, next);
+      detached.statusChanged(status, next);
       status = startupError ? { ...next, phase: "error", error: startupError } : next;
       broadcast();
     },
     () => {
       controllerExited = true;
       webSession.revoke(appContents());
-      previews.closeAll();
+      detached.closeAll();
 
       if (!quitting) {
         status = { ...status, phase: "error", worker: "offline", error: "Desktop services stopped. Restart Canopy." };
@@ -337,13 +338,9 @@ function startController() {
 }
 
 function registerIpc() {
-  previews.register(
-    authorize,
-    () => windowContents(window),
-    () => status,
-  );
+  detached.register(authorize, mainContents, () => status);
   registerHtmlViewer(authorize);
-  registerFontsIpc(authorize, () => status.webUrl);
+  registerSystemIpc(authorize, mainContents, () => status);
   registerHistoryIpc(history, authorize, () => status.phase === "running" && !status.needsPairing);
   registerWindowPreferencesIpc(authorize, iconPath);
   notificationBadge.register(authorize);
@@ -372,7 +369,7 @@ function registerIpc() {
     avoidRestart: () => configurationLock.active || updates.installing || !!remoteUpdate?.active,
     onSwitch: async (client) => {
       overlays.invalidate();
-      previews.closeAll();
+      detached.closeAll();
       await history.clear();
       startupError = "";
       logs.protect(client.token);
@@ -399,7 +396,7 @@ function registerIpc() {
       openSettings,
       closeSettings: () => closeModeChooser(settingsWindow, window),
       apply: async (config, client) => {
-        previews.closeAll();
+        detached.closeAll();
         await history.clear();
         startupError = "";
         await rpc("configure", { configuration: config, remoteClient: client });
@@ -433,12 +430,15 @@ async function start() {
   sendUsagePing();
   registerIpc();
   window = createWindow(true);
-  webSession.attach(window.webContents.session, appContents);
+  const session = window.webContents.session;
+  const mac = process.platform === "darwin" ? systemPreferences : undefined;
+  attachWindowPermissions(session, setupOrigin, () => status, mainContents, mac);
+  webSession.attach(session, appContents);
   await policy.prepare(`${setupOrigin}/desktop`);
 
   if (quitting) return;
 
-  policy.attach(window.webContents.session, () => [setupOrigin, status.webUrl]);
+  policy.attach(session, () => [setupOrigin, status.webUrl]);
   tray = new Tray(nativeImage.createFromPath(iconPath).resize({ width: 20, height: 20 }));
   tray.on("click", showMain);
   app.setAsDefaultProtocolClient(identity.scheme);
@@ -447,7 +447,7 @@ async function start() {
   await window.loadURL(`${setupOrigin}/desktop`);
 
   if (quitting) return;
-  // The local startup screen stays visible while restoring services or downloading PostgreSQL.
+  // The local startup screen stays visible while restoring services.
   configurationLock.active = true;
 
   try {

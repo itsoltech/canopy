@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { probeRecords } from "./fixtures/instance-probe.ts";
 import { treeFingerprint } from "../../apps/worker/src/import/fixtures/install.ts";
@@ -9,7 +8,7 @@ import { eventually } from "./support/gateway.ts";
 import { importFixture } from "./support/imports.ts";
 
 /** CLI import, stage 5 (docs/import.md, "Grok"): Grok sessions into threads that continue in Canopy. */
-describe.skipIf(!dockerAvailable)("CLI import: Grok", () => {
+describe("CLI import: Grok", () => {
   const dir = tempDir("canopy-import-grok-");
   let f: Awaited<ReturnType<typeof importFixture>>;
 
@@ -75,7 +74,7 @@ describe.skipIf(!dockerAvailable)("CLI import: Grok", () => {
     const sessionId = (
       await f.sql(
         (sql) => sql<{ native_id: string }>`
-      SELECT native_id FROM thread_imports WHERE thread_id = ${main.threadId}::uuid`,
+      SELECT native_id FROM thread_imports WHERE thread_id = ${main.threadId}`,
       )
     )[0]!.native_id;
 

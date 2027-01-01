@@ -1,16 +1,20 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AttachmentStore, GatewayStore } from "@canopy/gateway/store";
 import { qualifyId } from "@canopy/domain/computers";
 import sharp from "sharp";
 import { attachmentResponse } from "../../apps/web/src/lib/server/attachment-response.ts";
-import { readVideoRequest, type VideoWrite } from "../../apps/mobile/src/features/attachments/video-read.ts";
+import {
+  PosterPages,
+  readVideoRequest,
+  type VideoWrite,
+} from "../../apps/mobile/src/features/attachments/video-read.ts";
 import { configComputer, pairConfig } from "./support/config-sync.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { mp4, webm } from "./support/video-fixtures.ts";
 
-describe.skipIf(!dockerAvailable)("video attachments through the gateway and BFF", () => {
+describe("video attachments through the gateway and BFF", () => {
   let gw: TestGateway;
 
   beforeAll(async () => {
@@ -25,6 +29,54 @@ describe.skipIf(!dockerAvailable)("video attachments through the gateway and BFF
 
     return attachmentResponse(gw.api, id, url, null, new Request(url.href, { headers, method }));
   }
+
+  async function nativeRead(id: string, range: string, method = "GET", signal = new AbortController().signal) {
+    const writes: { status: number; headers: Record<string, string>; data: Uint8Array; end: boolean }[] = [];
+
+    const write: VideoWrite = async (status, headers, data, end) => {
+      writes.push({ status, headers, data, end });
+    };
+
+    await readVideoRequest(gw.api, id, { serverId: "test", requestId: "test", method, range }, write, signal);
+
+    return writes;
+  }
+
+  test("audio keeps its file kind and supports seeks without trusting an audio extension", async () => {
+    // Mono signed 16-bit PCM, 8 kHz, with four samples.
+    const data = Buffer.from(
+      "524946462c00000057415645666d74201000000001000100401f0000803e00000200100064617461080000000000010002000300",
+      "hex",
+    );
+
+    // A previous upload on an older gateway left these same bytes with a generic MIME.
+    const hash = createHash("sha256").update(data).digest("hex");
+    await gw.runtime.runPromise(AttachmentStore.use((store) => store.putBlob(hash, data, "application/octet-stream")));
+    const file = (await gw.api.uploadAttachment({ name: "voice.dat", data })).attachment!;
+    expect(file).toMatchObject({ kind: "file", mimeType: "audio/wav", hasThumbnail: false });
+    const http = await read(file.id, { range: "bytes=46-49" });
+    expect(http.status).toBe(206);
+    expect(http.headers.get("content-disposition")).toStartWith("inline;");
+    expect(http.headers.get("content-type")).toBe("audio/wav");
+    expect(http.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(new Uint8Array(await http.arrayBuffer())).toEqual(new Uint8Array([1, 0, 2, 0]));
+
+    const native = await nativeRead(file.id, "bytes=46-49");
+    expect(native[0]).toMatchObject({ status: 206, headers: { "Content-Type": "audio/wav" } });
+    expect(native[1]?.data).toEqual(new Uint8Array([1, 0, 2, 0]));
+
+    const download = await read(file.id, {}, "?download");
+    expect(download.headers.get("content-disposition")).toStartWith("attachment;");
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(new Uint8Array(data));
+
+    const fake = (await gw.api.uploadAttachment({ name: "voice.wav", data: Buffer.from("<html>fake</html>") }))
+      .attachment!;
+
+    const rejected = await read(fake.id);
+    expect(rejected.headers.get("content-disposition")).toStartWith("attachment;");
+    await rejected.arrayBuffer();
+    expect(await failure(nativeRead(fake.id, ""))).toContain("Update the computer");
+  });
 
   test("container bytes classify MP4, WebM and MOV, never disguised HTML or SVG", async () => {
     const mov = Buffer.from(mp4);
@@ -146,18 +198,6 @@ describe.skipIf(!dockerAvailable)("video attachments through the gateway and BFF
   test("native player reads use the authenticated gateway for seeks, denial and cancellation", async () => {
     const file = (await gw.api.uploadAttachment({ name: "native.mp4", data: mp4 })).attachment!;
 
-    async function nativeRead(id: string, range: string, method = "GET", signal = new AbortController().signal) {
-      const writes: { status: number; headers: Record<string, string>; data: Uint8Array; end: boolean }[] = [];
-
-      const write: VideoWrite = async (status, headers, data, end) => {
-        writes.push({ status, headers, data, end });
-      };
-
-      await readVideoRequest(gw.api, id, { serverId: "test", requestId: "test", method, range }, write, signal);
-
-      return writes;
-    }
-
     const partial = await nativeRead(file.id, "bytes=8-31");
     expect(partial[0]).toMatchObject({
       status: 206,
@@ -233,92 +273,135 @@ describe.skipIf(!dockerAvailable)("video attachments through the gateway and BFF
   });
 });
 
-test.skipIf(!dockerAvailable)(
-  "native streaming reads a multi-chunk video without losing bytes",
-  async () => {
-    const gw = await startTestGateway();
+test("native streaming reads a multi-chunk video without losing bytes", async () => {
+  const gw = await startTestGateway();
 
-    try {
-      const data = Buffer.concat([mp4, Buffer.alloc(700_000, 42)]);
-      const file = (await gw.api.uploadAttachment({ name: "long.mp4", data })).attachment!;
+  try {
+    const data = Buffer.concat([mp4, Buffer.alloc(700_000, 42)]);
+    const file = (await gw.api.uploadAttachment({ name: "long.mp4", data })).attachment!;
+    const chunks: Uint8Array[] = [];
+
+    await readVideoRequest(
+      gw.api,
+      file.id,
+      { serverId: "test", requestId: "test", method: "GET", range: "bytes=1024-690000" },
+      async (status, headers, bytes, end) => {
+        if (status) {
+          expect(status).toBe(206);
+          expect(headers["Content-Length"]).toBe("688977");
+        }
+
+        if (bytes.length) chunks.push(bytes);
+
+        if (end) expect(Buffer.concat(chunks)).toEqual(data.subarray(1024, 690001));
+      },
+      new AbortController().signal,
+    );
+    expect(chunks).toHaveLength(3);
+    expect(Math.max(...chunks.map((chunk) => chunk.length))).toBeLessThanOrEqual(256 * 1024);
+  } finally {
+    await gw.close();
+  }
+}, 60_000);
+
+test("poster seeks share a bounded transfer and leave the original available for playback", async () => {
+  const gw = await startTestGateway();
+
+  try {
+    const data = Buffer.concat([mp4, Buffer.alloc(3 * 1024 ** 2, 42), Buffer.from("tail")]);
+    const file = (await gw.api.uploadAttachment({ name: "seek.mp4", data })).attachment!;
+    const pages = new PosterPages();
+    const signal = new AbortController().signal;
+    let transferred = 0;
+
+    const api = {
+      getAttachment: async (...args: Parameters<typeof gw.api.getAttachment>) => {
+        const response = await gw.api.getAttachment(...args);
+        transferred += response.data.length;
+
+        return response;
+      },
+    };
+
+    async function read(range: string, poster?: PosterPages) {
       const chunks: Uint8Array[] = [];
 
       await readVideoRequest(
-        gw.api,
+        api,
         file.id,
-        { serverId: "test", requestId: "test", method: "GET", range: "bytes=1024-690000" },
-        async (status, headers, bytes, end) => {
-          if (status) {
-            expect(status).toBe(206);
-            expect(headers["Content-Length"]).toBe("688977");
-          }
-
-          if (bytes.length) chunks.push(bytes);
-
-          if (end) expect(Buffer.concat(chunks)).toEqual(data.subarray(1024, 690001));
+        { serverId: "test", requestId: "frame", method: "GET", range },
+        async (_status, _headers, bytes) => {
+          chunks.push(bytes);
         },
-        new AbortController().signal,
+        signal,
+        poster,
       );
-      expect(chunks).toHaveLength(3);
-      expect(Math.max(...chunks.map((chunk) => chunk.length))).toBeLessThanOrEqual(256 * 1024);
-    } finally {
-      await gw.close();
+
+      return Buffer.concat(chunks);
     }
-  },
-  60_000,
-);
 
-test.skipIf(!dockerAvailable)(
-  "video ranges preserve linked home routing and ownership",
-  async () => {
-    const home = await configComputer("Video home");
-    const viewer = await configComputer("Video viewer");
+    expect(await read("bytes=0-1", pages)).toEqual(mp4.subarray(0, 2));
+    const initial = transferred;
+    expect(await read("bytes=8-31", pages)).toEqual(mp4.subarray(8, 32));
+    expect(transferred).toBe(initial);
+    const prefix = await read("bytes=0-", pages);
+    expect(prefix.length).toBeGreaterThan(mp4.length);
+    expect(prefix.length).toBeLessThan(data.length);
+    // The decoder can discover a trailing index after its speculative read hit the limit.
+    expect(await read("bytes=-4", pages)).toEqual(Buffer.from("tail"));
+    expect(transferred).toBeLessThanOrEqual(2 * 1024 ** 2);
+    expect(await read("bytes=0-15", pages)).toEqual(mp4.subarray(0, 16));
+    expect(await read("bytes=2500000-2500015")).toEqual(Buffer.alloc(16, 42));
+  } finally {
+    await gw.close();
+  }
+}, 60_000);
 
-    try {
-      home.links.options.heartbeatMs = 1500;
-      viewer.links.options.heartbeatMs = 1500;
-      await pairConfig(home, viewer);
-      await eventually(async () => viewer.links.reachable().includes(home.node), Boolean, 15_000);
-      const file = (await home.gateway.api.uploadAttachment({ name: "linked.webm", data: webm })).attachment!;
-      const id = qualifyId(file.id, home.node);
-      const url = new URL(`http://localhost/api/attachments/${id}`);
+test("video ranges preserve linked home routing and ownership", async () => {
+  const home = await configComputer("Video home");
+  const viewer = await configComputer("Video viewer");
 
-      const response = await attachmentResponse(
-        viewer.gateway.api,
-        id,
-        url,
-        null,
-        new Request(url.href, { headers: { range: "bytes=8-31" } }),
-      );
+  try {
+    home.links.options.heartbeatMs = 1500;
+    viewer.links.options.heartbeatMs = 1500;
+    await pairConfig(home, viewer);
+    await eventually(async () => viewer.links.reachable().includes(home.node), Boolean, 15_000);
+    const file = (await home.gateway.api.uploadAttachment({ name: "linked.webm", data: webm })).attachment!;
+    const id = qualifyId(file.id, home.node);
+    const url = new URL(`http://localhost/api/attachments/${id}`);
 
-      expect(response.status).toBe(206);
-      expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array(webm.subarray(8, 32)));
-      expect((await viewer.gateway.api.getAttachment({ attachmentId: id, thumbnail: true })).mimeType).toBe(
-        "image/webp",
-      );
-      expect(await failure(viewer.gateway.api.getAttachment({ attachmentId: file.id, metadataOnly: true }))).toContain(
-        "not found",
-      );
+    const response = await attachmentResponse(
+      viewer.gateway.api,
+      id,
+      url,
+      null,
+      new Request(url.href, { headers: { range: "bytes=8-31" } }),
+    );
 
-      const stranger = await home.gateway.runtime.runPromise(
-        GatewayStore.use((s) => s.ensureUser("linked-video-stranger@test", "Stranger")),
-      );
+    expect(response.status).toBe(206);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array(webm.subarray(8, 32)));
+    expect((await viewer.gateway.api.getAttachment({ attachmentId: id, thumbnail: true })).mimeType).toBe("image/webp");
+    expect(await failure(viewer.gateway.api.getAttachment({ attachmentId: file.id, metadataOnly: true }))).toContain(
+      "not found",
+    );
 
-      await home.store.query("UPDATE attachments SET owner_user_id=$1::uuid WHERE id=$2::uuid", [stranger, file.id]);
+    const stranger = await home.gateway.runtime.runPromise(
+      GatewayStore.use((s) => s.ensureUser("linked-video-stranger@test", "Stranger")),
+    );
 
-      const denied = await attachmentResponse(
-        viewer.gateway.api,
-        id,
-        url,
-        null,
-        new Request(url.href, { headers: { range: "bytes=8-31" } }),
-      );
+    await home.store.query("UPDATE attachments SET owner_user_id=$1 WHERE id=$2", [stranger, file.id]);
 
-      expect(denied.status).toBe(404);
-    } finally {
-      await viewer.close();
-      await home.close();
-    }
-  },
-  60_000,
-);
+    const denied = await attachmentResponse(
+      viewer.gateway.api,
+      id,
+      url,
+      null,
+      new Request(url.href, { headers: { range: "bytes=8-31" } }),
+    );
+
+    expect(denied.status).toBe(404);
+  } finally {
+    await viewer.close();
+    await home.close();
+  }
+}, 60_000);

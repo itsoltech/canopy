@@ -1,9 +1,9 @@
 import { ItemDeltaField, ItemStatus } from "@canopy/contracts";
-import type { TestGateway } from "./gateway.ts";
+import type { ScriptedTestGateway } from "./gateway.ts";
 import { eventually } from "./gateway.ts";
 
 /** A thirty-second turn with token deltas, tool results and background command progress. */
-export async function syncActivity(gateway: TestGateway, thread: string) {
+export async function syncActivity(gateway: ScriptedTestGateway, thread: string) {
   gateway.worker.holdTurns = true;
 
   const turn = (

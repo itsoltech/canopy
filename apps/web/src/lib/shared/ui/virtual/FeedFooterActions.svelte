@@ -3,7 +3,19 @@
   import Button from "../Button.svelte";
   import { rise } from "../motion.ts";
 
-  let { accessory, showJump, onjump }: { accessory?: Snippet; showJump: boolean; onjump: () => void } = $props();
+  let {
+    accessory,
+    showJump,
+    onjump,
+    cardSpace,
+    sidebarWidth,
+  }: {
+    accessory?: Snippet;
+    showJump: boolean;
+    onjump: () => void;
+    cardSpace?: string | undefined;
+    sidebarWidth?: string | undefined;
+  } = $props();
 
   let row = $state<HTMLDivElement>();
   let jump = $state<HTMLSpanElement>();
@@ -43,6 +55,8 @@
 {#if accessory || showJump}
   <div
     class="chat-column pointer-events-none absolute inset-x-0 bottom-[calc(var(--feed-edge)+--spacing(2))] z-10 px-4 sm:px-6"
+    style:--chat-card-space={cardSpace}
+    style:--sidebar-width={sidebarWidth}
   >
     <!-- The jump stays centred; the status shares its row only when it clears that centre slot. -->
     <div bind:this={row} class="grid grid-cols-1 items-end gap-2" data-shared={shared || undefined}>
@@ -52,7 +66,7 @@
           class="pointer-events-auto col-start-1 row-start-1 flex w-max justify-self-center rounded-md bg-surface shadow-md ring-1 ring-divider"
           transition:rise
         >
-          <Button size="sm" icon="arrow-down" onclick={onjump}>Jump to latest</Button>
+          <Button data-guide="feed-latest" size="sm" icon="arrow-down" onclick={onjump}>Jump to latest</Button>
         </span>
       {/if}
       {#if accessory}

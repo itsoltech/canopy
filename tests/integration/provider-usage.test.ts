@@ -2,17 +2,17 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { Provider, ProviderProfileKind, ProviderUsageReportSchema, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { failurePresentation } from "@canopy/client-state/failure-presentation";
 import { noticePresentation } from "@canopy/domain/notice-presentation";
 import { usageBillingNotice, usageFailureHeading, usageWarningWindows } from "@canopy/domain/provider-usage";
 import { eventually, watchUntil } from "./support/gateway.ts";
+import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 import { startInstanceFixture } from "./support/instance-fixture.ts";
 import { usageReset } from "./fixtures/provider-usage.ts";
 import { providerUsageGate } from "./support/provider-usage-gate.ts";
 
-describe.skipIf(!dockerAvailable)("official harness account limits over WorkerLink", () => {
+describe("official harness account limits over WorkerLink", () => {
   let f: Awaited<ReturnType<typeof startInstanceFixture>>;
   let gate: ReturnType<typeof providerUsageGate>;
 
@@ -157,7 +157,7 @@ describe.skipIf(!dockerAvailable)("official harness account limits over WorkerLi
       GatewayStore.use((store) => store.ensureUser("usage-foreign@example.test", "Foreign")),
     );
 
-    await f.query("UPDATE workers SET owner_user_id=$2::uuid WHERE id=$1::uuid", [f.workerId, foreign]);
+    await f.query("UPDATE workers SET owner_user_id=$2 WHERE id=$1", [f.workerId, foreign]);
     expect((await f.gw.core.usage.read()).size).toBe(0);
     report.configVersion = current.configVersion;
     await f.gw.core.usage.report(connection, report);
@@ -168,7 +168,7 @@ describe.skipIf(!dockerAvailable)("official harness account limits over WorkerLi
     );
 
     expect(rows[0]?.account_key).not.toBe(report.accountKey);
-    await f.query("UPDATE workers SET owner_user_id=$2::uuid WHERE id=$1::uuid", [f.workerId, f.gw.userId]);
+    await f.query("UPDATE workers SET owner_user_id=$2 WHERE id=$1", [f.workerId, f.gw.userId]);
   });
 
   test("an account refresh reads limits again after notifications and a changed runtime starts fresh", async () => {
@@ -236,4 +236,33 @@ describe.skipIf(!dockerAvailable)("official harness account limits over WorkerLi
       ]),
     ).toEqual([]);
   }, 60_000);
+});
+
+describe("dedicated bot harness account limits", () => {
+  let f: HarnessBots;
+  beforeAll(async () => {
+    f = await harnessBots();
+  }, 60_000);
+  afterAll(async () => {
+    await f?.close();
+  });
+
+  for (const provider of [Provider.CODEX, Provider.CLAUDE])
+    test(`${Provider[provider]} bot reports limits for its source account over WorkerLink`, async () => {
+      const bot = await f.add(provider);
+      await f.send(bot.id, provider === Provider.CLAUDE ? "LIMIT:credits" : "LIMIT:warning");
+      await f.settled(bot.id);
+
+      const snapshot = await eventually(
+        async () =>
+          (await f.gw.api.getOverview({})).workers
+            .find((w) => w.id === f.workerId)
+            ?.providerInstances.find((i) => i.harness === provider && i.id === "native")?.usage,
+        (u) => u?.windows.some((w) => w.key === "seven_day" && w.usedPercent === 92) ?? false,
+      );
+
+      expect(snapshot?.windows.some((w) => w.key === "seven_day" && w.usedPercent === 92)).toBe(true);
+
+      if (provider === Provider.CLAUDE) expect(snapshot?.usingExtraUsage).toBe(true);
+    }, 30_000);
 });

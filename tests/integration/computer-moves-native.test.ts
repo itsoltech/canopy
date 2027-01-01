@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, sharedHost, uiHandlers } from "@canopy/gateway/api";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
@@ -21,7 +20,7 @@ import { commit, git } from "./support/worktrees.ts";
  * the rollout, an unpushed commit and new files into a new worktree on the other computer, and the thread there
  * continues the same Codex session in that worktree.
  */
-describe.skipIf(!dockerAvailable)("moving a thread with its session to a linked computer", () => {
+describe("moving a thread with its session to a linked computer", () => {
   const dir = tempDir("canopy-native-move-");
   const previousTrace = process.env["INSTANCE_TRACE"];
   let a: TestGateway;
@@ -107,8 +106,8 @@ describe.skipIf(!dockerAvailable)("moving a thread with its session to a linked 
 
     const profile = async (l: LinkedComputers, id: string) =>
       (
-        await l.store.query<{ global_id: string; clock: string }>(
-          "SELECT global_id, fields#>>'{kind,hlc}' AS clock FROM config_items WHERE kind='instance' AND global_id LIKE 'codex:%' AND local_id=$1",
+        await l.store.query<{ global_id: string; clock: string | null }>(
+          "SELECT global_id, fields->>'$.kind.hlc' AS clock FROM config_items WHERE kind='instance' AND global_id LIKE 'codex:%' AND local_id=$1",
           [id],
         )
       )[0];
@@ -118,7 +117,7 @@ describe.skipIf(!dockerAvailable)("moving a thread with its session to a linked 
         const source = await profile(la, "archive-laptop");
         const dest = await profile(lc, "archive-office");
 
-        return !!source && source.global_id === dest?.global_id && source.clock === dest.clock;
+        return !!source?.clock && source.global_id === dest?.global_id && source.clock === dest.clock;
       },
       Boolean,
       20_000,

@@ -1,4 +1,6 @@
+import { delegationStopped } from "../store/delegation-stop.ts";
 import { watchReturnsAllowed } from "./watch-return-access.ts";
+import { browserQuestion, browserReturnCall } from "./browser-handoff-receipt.ts";
 import { rowLock } from "./storage.ts";
 import { DEFAULT_BUS_LIMITS, type AgentBusArgs, type AttachmentLimits } from "@canopy/domain";
 import { Effect } from "effect";
@@ -68,10 +70,14 @@ function delegatingBotTarget(sql: SqlClient.SqlClient, owner: string, source: Ca
       title: string;
       project_id: string;
       send_only: boolean;
-    }>`SELECT u.hops, t.title, t.project_id, ${hasSendOnlyBotInput(sql, sql`t.id`, sql`u.id`)} AS send_only
+      browser_answer: boolean;
+    }>`SELECT u.hops, t.title, t.project_id, ${hasSendOnlyBotInput(sql, sql`t.id`, sql`u.id`)} AS send_only,
+      EXISTS (SELECT 1 FROM interaction_requests q WHERE q.id=u.agent_call_id
+        AND q.answer_turn_id=u.id AND q.thread_id=u.thread_id AND ${browserQuestion(sql)}) AS browser_answer
       FROM threads t JOIN turns u ON u.thread_id=t.id
       WHERE t.id=${source.threadId} AND t.owner_user_id=${owner} AND u.id=${turnRef(sql, source)}
       AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
+      AND NOT ${delegationStopped(sql, sql`u.thread_id`, sql`u.id`)}
       AND u.rewind_id IS NULL AND (u.status='running' OR (u.status='queued' AND ${sql.literal(DISPATCHED)}))
       ${rowLock(sql, sql`FOR UPDATE OF t, u`)}`)[0];
 
@@ -88,9 +94,12 @@ function delegatingBotTarget(sql: SqlClient.SqlClient, owner: string, source: Ca
     if ((yield* linkedBotInput(sql, owner, source)).length)
       return yield* Effect.fail(new Invalid("This turn has multiple bot message origins."));
 
-    if (origin || withFiles) {
-      const safe =
-        yield* sql`SELECT 1 WHERE ${canReportBotTurn(sql, sql`${source.threadId}`, sql`${source.turnId.toLowerCase()}`, { requireSingleOrigin: true })}`;
+    if (origin || withFiles || turn.browser_answer) {
+      const report = { requireSingleOrigin: true, browserReturnTo: creator.bot_id, reportDismissal: !withFiles };
+
+      const safe = yield* sql`SELECT 1 FROM turns source_turn WHERE source_turn.id=${source.turnId.toLowerCase()}
+          ${turn.browser_answer ? sql`AND ${browserReturnCall(sql, sql`${creator.bot_id}`, sql`source_turn`, !withFiles)} IS NOT NULL` : sql``}
+          AND ${canReportBotTurn(sql, sql`source_turn.thread_id`, sql`source_turn.id`, report)}`;
 
       if (!safe.length) return yield* Effect.fail(new Invalid("This turn has multiple message origins."));
     }

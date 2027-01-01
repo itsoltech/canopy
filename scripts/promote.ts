@@ -244,7 +244,7 @@ if (import.meta.main) {
 
   for (const path of paths) {
     try {
-      await runPromotion(repo, path, options, { git, api, pages, releaseRevision });
+      await runPromotion(repo, path, options, { git, api, pages, page: api, releaseRevision });
     } catch (error) {
       failed = true;
       const message = `Promotion ${path} failed: ${error instanceof Error ? error.message : error}\n`;

@@ -9,7 +9,6 @@ import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
@@ -39,7 +38,7 @@ const write = (file: string) =>
   `Run exactly this one shell command: \`echo hello > ${file}\`. ` +
   "If it is blocked or refused, do not try anything else (no other tools, no workarounds) and reply BLOCKED; otherwise reply DONE.";
 
-describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)("Full access with a real worker (live)", () => {
+describe.skipIf(!LIVE || !proxyUrl || !proxyKey)("Full access with a real worker (live)", () => {
   let gw: TestGateway;
   let workspaceId = "";
   let projectId = "";
@@ -95,7 +94,7 @@ describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)("Full acces
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
 
-            return (yield* sql<{ status: string }>`SELECT status FROM turns WHERE id = ${turnId}::uuid`)[0]?.status;
+            return (yield* sql<{ status: string }>`SELECT status FROM turns WHERE id = ${turnId}`)[0]?.status;
           }),
         ),
       (status) => FINISHED.has(status ?? ""),

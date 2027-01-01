@@ -8,7 +8,6 @@ import { useAndroidKeyboardFallback } from "./useAndroidKeyboardFallback";
 interface KeyboardFrame {
   readonly height: SharedValue<number>;
   readonly progress: SharedValue<number>;
-  readonly moving: SharedValue<boolean>;
 }
 
 const ios = Platform.OS === "ios";
@@ -19,7 +18,7 @@ function KeyboardFrames({ children }: { children: ReactNode }) {
   const height = useSharedValue(0);
   const progress = useSharedValue(0);
   const moving = useSharedValue(false);
-  const frame = useMemo(() => ({ height, progress, moving }), [height, progress, moving]);
+  const frame = useMemo(() => ({ height, progress }), [height, progress]);
 
   const track = (event: NativeEvent) => {
     "worklet";
@@ -49,18 +48,22 @@ function KeyboardFrames({ children }: { children: ReactNode }) {
 }
 
 /** Each native window owns its provider and frame stream, including searchable modal windows. */
-export function KeyboardWindow({ children, preload = true }: { children: ReactNode; preload?: boolean }) {
+export function KeyboardWindow({
+  children,
+  preload = true,
+  gestureRoot = !ios,
+}: {
+  children: ReactNode;
+  preload?: boolean;
+  gestureRoot?: boolean;
+}) {
   const window = (
     <KeyboardProvider statusBarTranslucent navigationBarTranslucent preload={preload}>
       <KeyboardFrames>{children}</KeyboardFrames>
     </KeyboardProvider>
   );
 
-  return Platform.OS === "android" ? (
-    <GestureHandlerRootView style={{ flex: 1 }}>{window}</GestureHandlerRootView>
-  ) : (
-    window
-  );
+  return gestureRoot ? <GestureHandlerRootView style={{ flex: 1 }}>{window}</GestureHandlerRootView> : window;
 }
 
 export function useKeyboardFrame() {
@@ -72,7 +75,7 @@ export function useKeyboardFrame() {
 }
 
 /** Distance the keyboard lifts content that already reserves the bottom safe area. */
-export function keyboardLift(frame: Pick<KeyboardFrame, "height" | "progress">, bottom: number) {
+export function keyboardLift(frame: KeyboardFrame, bottom: number) {
   "worklet";
 
   const reserved = ios ? bottom : bottom * frame.progress.get();

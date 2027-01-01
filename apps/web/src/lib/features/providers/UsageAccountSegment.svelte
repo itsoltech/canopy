@@ -1,5 +1,7 @@
 <script lang="ts">
   import { segmentUsageLabel, segmentValueText, type SummarySegment } from "@canopy/domain/usage-summary";
+  import { paceTargetLabel } from "./UsagePaceLabel.svelte";
+  import UsagePaceMarker from "./UsagePaceMarker.svelte";
 
   let {
     segment,
@@ -14,16 +16,19 @@
   } = $props();
 
   const value = $derived(segmentValueText(segment));
+  const label = $derived(segmentUsageLabel(segment, index, period));
 </script>
 
 <div
   role={segment.summary ? undefined : "img"}
-  aria-label={segmentUsageLabel(segment, index, period)}
+  aria-label={label && segment.expectedLeft !== undefined
+    ? `${label}, ${paceTargetLabel(segment.expectedLeft)}`
+    : label}
   style:flex-grow={segment.units}
   class="@container flex min-w-0 basis-0 flex-col items-stretch gap-0.5 py-1 text-center text-xs/4 text-zinc-500 dark:text-zinc-400"
 >
   {#if segment.percentLeft !== undefined}
-    <span class="h-1.5 overflow-hidden rounded-full bg-zinc-950/10 dark:bg-white/10">
+    <span class="relative h-1.5 rounded-full bg-zinc-950/10 dark:bg-white/10">
       <span
         class={[
           "block h-full rounded-full",
@@ -35,6 +40,7 @@
         ]}
         style:width={`${segment.percentLeft}%`}
       ></span>
+      {#if segment.expectedLeft !== undefined}<UsagePaceMarker expectedLeft={segment.expectedLeft} />{/if}
     </span>
   {:else if segment.noLimit}
     <span class="no-limit h-1.5 rounded-full bg-zinc-950/5 text-zinc-500 dark:bg-white/5 dark:text-zinc-400"></span>

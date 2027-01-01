@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code } from "@connectrpc/connect";
 import { InteractionKind, ItemStatus, Provider, ui, type AgentMessageSchema } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { parseObject, str } from "@canopy/domain/json";
 import { answerText, currentAnswer } from "@canopy/domain/questions";
 import { SqlClient } from "effect/sql";
@@ -57,7 +56,7 @@ function mobileWork(state: ui.ThreadSnapshot, turnId: string) {
   );
 }
 
-describe.skipIf(!dockerAvailable)("mobile answers over paired Network access", () => {
+describe("mobile answers over paired Network access", () => {
   let gw: TestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
@@ -325,7 +324,10 @@ describe.skipIf(!dockerAvailable)("mobile answers over paired Network access", (
       await answerQuestions(phone, request, [currentAnswer(form[0]!, [jsonOption], "")!]);
       await view.until((s) => !s.interactions.length && s.steers.some((steer) => steer.status === "delivered"));
       expect(view.state.turns).toMatchObject([{ id: turnId, status: "running" }]);
-      expect(view.state.steers).toMatchObject([{ turnId, status: "delivered" }]);
+      expect(view.state.steers).toMatchObject([
+        { turnId, status: "delivered", sourceKind: "answer", sourceThreadId: "" },
+      ]);
+      expect(view.state.steers[0]?.sender).toBeUndefined();
       expect(gw.worker.steered.get(view.state.steers[0]!.id)).toContain(`${choice.title}\n${jsonOption}`);
 
       const checkpoint = view.state;
@@ -354,14 +356,33 @@ describe.skipIf(!dockerAvailable)("mobile answers over paired Network access", (
       expect(lateForm).toMatchObject([{ question: notes, kind: "text", other: true }]);
       gw.worker.holdTurns = false;
       const reply = "Include only the November records.";
-      await answerQuestions(phone, late, [currentAnswer(lateForm[0]!, [], reply)!]);
+
+      const file = (
+        await phone.uploadAttachment({ name: "november.csv", data: new TextEncoder().encode("id,date\n1,11-12") })
+      ).attachment!;
+
+      const answer = currentAnswer(lateForm[0]!, [], reply)!;
+      await answerQuestions(
+        phone,
+        late,
+        [answer],
+        false,
+        {
+          [answer.id]: { text: reply, mentions: [], quotes: [], attachments: [file] },
+        },
+        { provider: Provider.CODEX, providerProfileId: "", model: "gpt-5.5", effort: "high", serviceTier: "" },
+      );
       await view.until(
         (s) => !s.interactions.length && s.turns.some((turn) => turn.id !== turnId && turn.status === "completed"),
       );
       expect(view.state.turns).toHaveLength(2);
       const next = view.state.turns.find((turn) => turn.id !== turnId)!;
       expect(next.sourceKind).toBe("answer");
-      expect(gw.worker.started.get(next.id)?.text).toContain(`${notes}\n${reply}`);
+      expect(gw.worker.turnSettings.get(next.id)).toEqual({ model: "gpt-5.5", effort: "high" });
+      const input = gw.worker.started.get(next.id);
+      expect(input?.text).toContain(`${notes}\n${reply}`);
+      expect(input?.attachments.map((upload) => upload.attachmentId)).toEqual([file.id]);
+      expect(input?.text).toContain(`/${file.id}/november.csv`);
       expect(view.state.steers).toHaveLength(1);
     } finally {
       await view.close();
@@ -494,15 +515,15 @@ describe.skipIf(!dockerAvailable)("mobile answers over paired Network access", (
     const foreignRequest = Bun.randomUUIDv7();
     await query(
       `INSERT INTO threads(id,root_thread_id,owner_user_id,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status)
-       SELECT $1::uuid,$1::uuid,$2::uuid,project_id,'main',runtime,provider,worker_id,workspace_id,cwd,'idle'
-       FROM threads WHERE id=$3::uuid`,
+       SELECT $1,$1,$2,project_id,'main',runtime,provider,worker_id,workspace_id,cwd,'idle'
+       FROM threads WHERE id=$3`,
       foreignThread,
       ownerId,
       source.threadId,
     );
     await query(
       `INSERT INTO interaction_requests(id,thread_id,kind,tool_name,request,routed_to)
-       SELECT $1::uuid,$2::uuid,kind,tool_name,request,'human' FROM interaction_requests WHERE id=$3::uuid`,
+       SELECT $1,$2,kind,tool_name,request,'human' FROM interaction_requests WHERE id=$3`,
       foreignRequest,
       foreignThread,
       interaction.requestId,
@@ -588,7 +609,10 @@ describe.skipIf(!dockerAvailable)("mobile answers over paired Network access", (
       { status: "cancelled" },
     ]);
     const expiring = await ask("request_user_input", source);
-    await query("UPDATE interaction_requests SET expires_at=now()-interval '1 second' WHERE id=$1", expiring.requestId);
+    await query(
+      "UPDATE interaction_requests SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE id=$1",
+      expiring.requestId,
+    );
     await expect(answerQuestions(client(), expiring, [], true)).rejects.toMatchObject({
       code: Code.FailedPrecondition,
     });
@@ -609,7 +633,7 @@ describe.skipIf(!dockerAvailable)("mobile answers over paired Network access", (
     }
 
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,

@@ -1,14 +1,17 @@
+import { useThreadModels } from "../models3d/ThreadModels";
+import { useThreadCreative } from "../creative/TimelineActions";
 import { useState } from "react";
 import type { ui } from "@canopy/contracts";
 import { useOverviewThread } from "../../state/overview-threads";
 import { ThreadSearchSheet } from "./ThreadSearchSheet";
 import { ThreadActionControls, type ThreadMenuAction } from "./ThreadActionControls";
+import { PickerAnchorContext, usePickerAnchor } from "../../ui/PickerPopover";
 import { ThreadHeaderMenu } from "./ThreadHeaderMenu";
 import type { PickerSection } from "../../ui/Picker";
 import { ThreadHeaderBar } from "./ThreadHeaderBar";
 import { ConnectionBanner, type StreamState } from "../navigation/ConnectionStatus";
 
-type NavigationAction = "details" | "search" | "files" | "preview";
+type NavigationAction = "details" | "search" | "files" | "preview" | "model" | "creative";
 
 export function ThreadHeader({
   thread,
@@ -41,6 +44,10 @@ export function ThreadHeader({
   readOnly?: boolean;
   history: { loading: boolean; error: string; load: () => Promise<void> };
 }) {
+  const models = useThreadModels();
+  const creative = useThreadCreative();
+  const latest = models?.history.at(-1);
+  const menuAnchor = usePickerAnchor();
   const [search, setSearch] = useState<boolean>();
   const sidebar = useOverviewThread(thread?.id);
 
@@ -59,6 +66,12 @@ export function ThreadHeader({
       ...(onPreview
         ? [{ value: "preview" as const, label: "Open preview", icon: "eye" as const, disabled: removed }]
         : []),
+      ...(latest
+        ? [{ value: "model" as const, label: "Open 3D model", icon: "square-2-stack" as const, disabled: removed }]
+        : []),
+      ...(creative?.latest
+        ? [{ value: "creative" as const, label: "Open timeline", icon: "play" as const, disabled: removed }]
+        : []),
       { value: "search", label: "Search thread", icon: "magnifying-glass" },
     ],
   };
@@ -71,7 +84,11 @@ export function ThreadHeader({
           if (action === "details") onDetails();
           else if (action === "files") onFiles();
           else if (action === "preview") onPreview?.();
-          else if (action === "search") setSearch(true);
+          else if (action === "model") {
+            if (latest) models?.open(latest);
+          } else if (action === "creative") {
+            if (creative?.latest) creative.open(creative.latest);
+          } else if (action === "search") setSearch(true);
           else select?.(action);
         }}
       />
@@ -89,15 +106,17 @@ export function ThreadHeader({
             syncStatus={noticeVisible ? undefined : syncStatus}
             menu={
               actionThread ? (
-                <ThreadActionControls
-                  thread={actionThread}
-                  readOnly={readOnly}
-                  onSideThread={onSideThread}
-                  onGoal={onGoal}
-                  goalOpen={goalOpen}
-                >
-                  {menu}
-                </ThreadActionControls>
+                <PickerAnchorContext value={menuAnchor}>
+                  <ThreadActionControls
+                    thread={actionThread}
+                    readOnly={readOnly}
+                    onSideThread={onSideThread}
+                    onGoal={onGoal}
+                    goalOpen={goalOpen}
+                  >
+                    {menu}
+                  </ThreadActionControls>
+                </PickerAnchorContext>
               ) : (
                 menu()
               )
@@ -107,6 +126,7 @@ export function ThreadHeader({
       </ConnectionBanner>
       {search !== undefined && (
         <ThreadSearchSheet
+          thread={thread}
           visible={search}
           turns={turns}
           items={snapshot?.items ?? []}

@@ -4,20 +4,18 @@
 
   let {
     title,
-    description,
+    action,
     children,
     class: className,
-  }: { title: string; description?: string; children: Snippet; class?: ClassValue } = $props();
+  }: { title: string; action?: Snippet; children: Snippet; class?: ClassValue } = $props();
 
   const id = $props.id();
 </script>
 
-<section aria-labelledby={id} class={["grid gap-3", className]}>
-  <div class="grid gap-1">
-    <h3 {id} class="text-base font-medium text-zinc-950 sm:text-sm dark:text-white">{title}</h3>
-    {#if description}<p class="text-base/6 text-pretty text-zinc-500 sm:text-sm/5 dark:text-zinc-400">
-        {description}
-      </p>{/if}
+<section aria-labelledby={id} class={["grid min-w-0 gap-2 border-b border-divider py-4 last:border-b-0", className]}>
+  <div class="flex items-center justify-between gap-2">
+    <h3 {id} class="font-semibold">{title}</h3>
+    {@render action?.()}
   </div>
   {@render children()}
 </section>

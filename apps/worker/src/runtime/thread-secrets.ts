@@ -17,7 +17,7 @@ import {
   secretPatterns,
 } from "./project-secret-guard.ts";
 import { ProjectSecretTurns } from "./project-secret-turns.ts";
-import { loginRedactionValues } from "./project-login-values.ts";
+import { loginRedactionValues, profileRedactionValues } from "./project-login-values.ts";
 import { isWithin } from "../git/worktrees.ts";
 import { canonicalPath } from "../git/checkout-paths.ts";
 import { ThreadSecretDisk } from "./thread-secret-disk.ts";
@@ -78,6 +78,7 @@ export class ThreadSecretFiles {
   readonly #closed = new Set<string>();
   readonly #withoutSecrets = new Set<string>();
   readonly #entries = new Map<string, SecretFile>();
+  readonly #pendingWrites = new Set<{ threadId: string }>();
   readonly #browser = new Map<string, BrowserValues>();
   readonly #turns = new ProjectSecretTurns((threadId, turnId) => this.#removeProjectFiles(threadId, turnId));
   readonly #projectThreads = new Set<string>();
@@ -227,7 +228,8 @@ export class ThreadSecretFiles {
     receipt: ThreadSecretReceipt,
     beforeProjectWrite?: () => boolean,
   ): ThreadSecretReceipt {
-    const values = loginRedactionValues(delivery.value);
+    const login = loginRedactionValues(delivery.value);
+    const values = delivery.login || login.length ? login : profileRedactionValues(delivery.value);
 
     if (!delivery.turnId || !values.length || (beforeProjectWrite && !beforeProjectWrite())) return receipt;
     const previous = this.#entries.get(key);
@@ -318,6 +320,24 @@ export class ThreadSecretFiles {
     return this.#closed.has(threadId) ? undefined : this.#turns.requestSignal(threadId, turnId);
   }
 
+  async beforePrivateWrite<T>(threadId: string, write: () => Promise<T>) {
+    const pending = { threadId };
+    this.#pendingWrites.add(pending);
+
+    try {
+      return await write();
+    } finally {
+      this.#pendingWrites.delete(pending);
+    }
+  }
+  hasPrivateFile(threadId: string): boolean {
+    if ([...this.#pendingWrites].some((entry) => entry.threadId === threadId)) return true;
+
+    // A revoked file can still exist while a failed removal is awaiting retry.
+    return [...this.#entries.values()].some(
+      (entry) => entry.threadId === threadId && entry.file && (entry.timer || this.#disk.hasFile(entry.file)),
+    );
+  }
   projectFileAvailable(threadId: string, turnId: string, file: string): boolean {
     if (!this.projectTurnSignal(threadId, turnId)) return false;
 

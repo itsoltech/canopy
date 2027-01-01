@@ -5,8 +5,9 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { coreState } from "../core/core-context.ts";
 import type { GatewayCore } from "../core/core.ts";
-import { ownerModule } from "../store/module-access.ts";
+import { lockedOwnerModule, ownerModule } from "../store/module-access.ts";
 import { reflectionGenerate, textGenerationTarget } from "./reflection-generation.ts";
+import { tickNoteReview } from "./note-review-job.ts";
 import { saveReflectionProposal } from "./reflection-job-evidence.ts";
 import { reflectionBatch, reflectionProposals } from "./reflection-prompt.ts";
 import { checkSources, recordSources, reflectionSources, type ReflectionSettings } from "./reflection-source.ts";
@@ -171,7 +172,7 @@ function finish(sql: SqlClient.SqlClient, run: Attempt, id: string, result: Gene
 }
 
 /** Resolves after the owner's attempt, accounting and evidence commit. The injected clock also drives lease recovery. */
-export async function tickReflection(core: GatewayCore, now = new Date()) {
+async function tickMessages(core: GatewayCore, now: Date) {
   const { runtime, userId, relocation } = core[coreState].options;
 
   if (relocation?.draining) return;
@@ -196,14 +197,18 @@ export async function tickReflection(core: GatewayCore, now = new Date()) {
   if (!id || !target) return;
   const currentTime = () => new Date(+now + performance.now() - started);
 
-  const result = await reflectionGenerate(
-    core,
-    target,
-    run.settings,
-    id,
-    run.batch.prompt,
-    [...run.batch.sources.values()],
-    currentTime(),
+  const result = await reflectionGenerate(core, target, run.settings, id, run.batch.prompt, (sql) =>
+    Effect.gen(function* () {
+      if (!(yield* lockedOwnerModule(sql, userId, "threads"))) return false;
+      const time = currentTime();
+
+      const [live] =
+        yield* sql`SELECT 1 FROM memory_reflection_settings s JOIN memory_reflection_runs r USING(owner_user_id)
+        WHERE s.owner_user_id=${userId} AND s.enabled AND s.revision=${run.settings.revision}
+        AND r.id=${id} AND r.state='running' AND r.lease_until>${time} ${rowLock(sql, sql`FOR SHARE OF s,r`)}`;
+
+      return !!live && (yield* checkSources(sql, run.settings, time, [...run.batch.sources.values()]));
+    }),
   );
 
   const finished = currentTime();
@@ -213,6 +218,12 @@ export async function tickReflection(core: GatewayCore, now = new Date()) {
   );
 
   if (result.state === "completed") core.feeds.habitsChanged();
+}
+
+export async function tickReflection(core: GatewayCore, now = new Date()) {
+  const started = performance.now();
+  await tickMessages(core, now);
+  await tickNoteReview(core, new Date(+now + performance.now() - started));
 }
 
 export class ReflectionJob {

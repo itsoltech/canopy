@@ -1,13 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { computerLink as link, ui } from "@canopy/contracts";
 import { nodeRef, REMOTE_APP_UPDATE, REMOTE_THREADS } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -40,14 +38,6 @@ const failure = (call: Promise<unknown>) =>
 async function eventually(predicate: () => Promise<boolean>, timeoutMs = 10_000) {
   expect(await poll(predicate, Boolean, timeoutMs)).toBe(true);
 }
-
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const server = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = server.address() as AddressInfo;
-      server.close(() => resolve(port));
-    });
-  });
 
 /** B's Canopy app: the real control channel and update policy around a scripted updater. */
 class FakeApp {
@@ -117,7 +107,7 @@ class FakeApp {
 }
 
 /** docs/updates.md, "Połączone komputery": computer A sees and updates computer B's Canopy app over the link. */
-describe.skipIf(!dockerAvailable)("linked computers' app updates", () => {
+describe("linked computers' app updates", () => {
   let a: TestGateway;
   let b: TestGateway;
   let la: LinkedComputers;
@@ -125,6 +115,8 @@ describe.skipIf(!dockerAvailable)("linked computers' app updates", () => {
   let app: FakeApp;
   let localApp: FakeApp | undefined;
   let overview: { abort: AbortController; done: Promise<void> } | undefined;
+  let aAddress = "";
+  let bAddress = "";
   let bNode = "";
   let journal = "";
 
@@ -158,12 +150,10 @@ describe.skipIf(!dockerAvailable)("linked computers' app updates", () => {
     overview = undefined;
   }
 
-  const linkedB = (port: number, capable = true) =>
+  const linkedB = (capable = true) =>
     linkedComputers({
       store: new ComputerStore(b.runtime, b.userId, b.secretsKey),
       host: "127.0.0.1",
-      port,
-      heartbeatMs: 100,
       serve: remoteServe(uiHandlers(b.core), b.core),
       ...(capable && { updates: (nodeId, method, request) => serveComputerUpdates(b.core, nodeId, method, request) }),
       capabilities: ["presence", "unlink", REMOTE_THREADS, ...(capable ? [REMOTE_APP_UPDATE] : [])],
@@ -175,26 +165,25 @@ describe.skipIf(!dockerAvailable)("linked computers' app updates", () => {
     void app.coordinator.publish();
   }
 
-  /** B quits for its update (presence "updating") and starts again on the same port. */
+  /** B quits for its update (presence "updating") and starts again on the same persisted port. */
   async function restartB(capable = true) {
-    const port = Number(new URL(lb.addresses[0]!).port);
     await lb.close("updating");
     await eventually(async () => (await computer())?.presence === "updating");
-    lb = linkedB(port, capable);
+    lb = linkedB(capable);
     b.core.computers = lb;
     b.core.network = lb.options.network;
     await lb.start();
+    expect(lb.addresses[0]).toBe(bAddress);
     await eventually(async () => la.reachable().includes(bNode), 15_000);
   }
 
   const computer = async () => (await a.api.getUpdates({})).computers.find((c) => c.nodeId === bNode);
 
   const audit = async (gateway: TestGateway, action: string) =>
-    (
-      await new ComputerStore(gateway.runtime, gateway.userId, gateway.secretsKey).query<{
-        details: { node?: string };
-      }>("SELECT details FROM audit_log WHERE action=$1 ORDER BY created_at", [action])
-    ).map((row) => row.details);
+    new ComputerStore(gateway.runtime, gateway.userId, gateway.secretsKey).query<{ node: string | null }>(
+      "SELECT details->>'node' AS node FROM audit_log WHERE action=$1 ORDER BY created_at",
+      [action],
+    );
 
   beforeAll(async () => {
     a = await startTestGateway({ role: "desktop" });
@@ -202,19 +191,21 @@ describe.skipIf(!dockerAvailable)("linked computers' app updates", () => {
     la = linkedComputers({
       store: new ComputerStore(a.runtime, a.userId, randomBytes(32)),
       host: "127.0.0.1",
-      port: await freePort(),
-      heartbeatMs: 100,
       serve: remoteServe(uiHandlers(a.core), a.core),
       updates: (nodeId, method, request) => serveComputerUpdates(a.core, nodeId, method, request),
       capabilities: ["presence", "unlink", REMOTE_THREADS, REMOTE_APP_UPDATE],
     });
-    lb = linkedB(await freePort());
+    lb = linkedB();
     a.core.computers = la;
     a.core.network = la.options.network;
     b.core.computers = lb;
     b.core.network = lb.options.network;
     await la.start();
     await lb.start();
+    expect(la.addresses.length).toBeGreaterThan(0);
+    expect(lb.addresses.length).toBeGreaterThan(0);
+    aAddress = la.addresses[0]!;
+    bAddress = lb.addresses[0]!;
     bNode = lb.hello().nodeId;
     const invitation = await a.api.createComputerPairing({});
     await b.api.linkComputer({ address: la.addresses[0]!, code: invitation.code });
@@ -233,7 +224,11 @@ describe.skipIf(!dockerAvailable)("linked computers' app updates", () => {
   }, 20_000);
 
   test("A sees B's app version, its available update and B's workers under B's node", async () => {
-    await eventually(async () => (await computer())?.updates?.app?.connected === true);
+    await eventually(async () => {
+      const current = (await computer())?.updates?.app;
+
+      return current?.connected === true && current.availableVersion === "1.1.0";
+    });
     const b1 = (await computer())!;
     expect([b1.presence, b1.remoteUpdate, b1.reason]).toEqual(["connected", true, ""]);
     expect([b1.updates?.app?.version, b1.updates?.app?.availableVersion, b1.updates?.app?.channel]).toEqual([
@@ -390,16 +385,16 @@ describe.skipIf(!dockerAvailable)("linked computers' app updates", () => {
 
     expect(app.restarted).toBe(true);
     await app.stop();
-    const port = Number(new URL(lb.addresses[0]!).port);
     await lb.close("updating");
     await eventually(async () => (await computer())?.presence === "updating");
     // Offline during the restart: the step keeps waiting, the run does not fail.
     await a.core.updateCenter.tick();
     expect((await computerStep())?.state).toBe("running");
-    lb = linkedB(port);
+    lb = linkedB();
     b.core.computers = lb;
     b.core.network = lb.options.network;
     await lb.start();
+    expect(lb.addresses[0]).toBe(bAddress);
     app = new FakeApp(b, journal, "1.2.0");
     await eventually(async () => {
       await a.core.updateCenter.tick();
@@ -442,17 +437,14 @@ describe.skipIf(!dockerAvailable)("linked computers' app updates", () => {
     await new UpdateRunStore(a.runtime, a.userId).write(run);
     expect((await a.api.getUpdates({})).run?.state).toBe("failed");
     const key = la.options.store.key;
-    const port = Number(new URL(la.addresses[0]!).port);
     await stopWatchingUpdates();
     await la.close();
-    const storage = { pg: a.pg, secretsKey: a.secretsKey, workerId: a.workerId, workerCredential: a.workerCredential };
+    const storage = { db: a.db, secretsKey: a.secretsKey, workerId: a.workerId, workerCredential: a.workerCredential };
     await a.close(true);
     a = await startTestGateway({ role: "desktop", storage });
     la = linkedComputers({
       store: new ComputerStore(a.runtime, a.userId, key),
       host: "127.0.0.1",
-      port,
-      heartbeatMs: 100,
       serve: remoteServe(uiHandlers(a.core), a.core),
       updates: (nodeId, method, request) => serveComputerUpdates(a.core, nodeId, method, request),
       capabilities: ["presence", "unlink", REMOTE_THREADS, REMOTE_APP_UPDATE],
@@ -460,6 +452,7 @@ describe.skipIf(!dockerAvailable)("linked computers' app updates", () => {
     a.core.computers = la;
     a.core.network = la.options.network;
     await la.start();
+    expect(la.addresses[0]).toBe(aAddress);
     await eventually(async () => la.reachable().includes(bNode), 15_000);
     await watchLinkedUpdates();
     expect((await a.api.getUpdates({})).run?.state).toBe("failed");
@@ -538,7 +531,7 @@ describe.skipIf(!dockerAvailable)("linked computers' app updates", () => {
       a.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE users SET role = ${role} WHERE id = ${a.userId}::uuid`;
+          yield* sql`UPDATE users SET role = ${role} WHERE id = ${a.userId}`;
         }),
       );
 

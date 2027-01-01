@@ -1,5 +1,9 @@
 # Import z CLI agentów
 
+Aktualizacja (2026-12-26, kod źródłowy). Web i Desktop pokazują automatyczną
+propozycję importu przy włączonych [wskazówkach](onboarding.md#wskazówki-i-przykłady).
+Ręczny import w ustawieniach jest dostępny niezależnie. Dostępność zależy od [wydania](release.md).
+
 Aktualizacja (2026-12-05, kod źródłowy). Nowe skille importowane ze wspólnego
 katalogu `~/.agents/skills` trafiają także do sesji Antigravity na wybranych
 komputerach. [Skille i pluginy](#skille-i-pluginy)
@@ -440,7 +444,7 @@ Etap 9:
   Podaje nazwę komputera i wspólny katalog skilli. **Preview import** otwiera podgląd na wybranym workerze
   lub na innym dostępnym workerze właściciela obsługującym import. Można przejrzeć również same ustawienia.
   Przy braku odpowiedniego workera wprowadzenie podpowiada, jak go przygotować. [Onboarding](onboarding.md)
-- **Pusty kompozytor.** Zwykły **New thread** bez historii raz na załadowanie strony skanuje w tle
+- **Pusty kompozytor.** Przy włączonych **Tips and examples** pusty **New thread** bez historii raz na załadowanie strony skanuje w tle
   dostępny worker właściciela z `cli_import_v1`. Po wykryciu wątków karta na dole podaje ich liczbę,
   nazwy CLI i komputera. Gdy skan znajduje tylko projekty T3, karta prowadzi do ich wyboru. **Preview import** otwiera wybór danych. Zamknięcie sugestii zapamiętuje przeglądarka.
   Karta nie przesuwa kompozytora i znika przy wysokości okna poniżej 600 px.
@@ -792,9 +796,9 @@ Migracja `0238_cli_import_agents` dopuszcza identyfikatory źródeł Antigravity
   `fixtures/instance-claude.ts`): import natywny, tura w Canopy uruchamia `--resume` importowanej sesji
   w `<data_dir>/claude-home`; Continue in a new thread niesie notatkę w instrukcjach; nowe tury CLI trafiają
   do tego samego wątku i kopii; Undo usuwa kopie nieużyte i zostawia kopię wątku z turą z Canopy.
-- **Blokady** (`tests/integration/import-locks.test.ts`, PostgreSQL): 40 rund, w każdej naraz i w losowej
+- **Blokady** (`tests/integration/import-locks.test.ts`, SQLite): 40 rund, w każdej naraz i w losowej
   kolejności utworzenie dopisania, Undo, Cancel, Resume, zapis strony, błąd i koniec pozycji oraz zwolnienie usuniętych
-  wątków na tych samych wątkach; żadnego `40P01`, każdy wątek ma dokładnie jedną żywą pozycję, a `last_seq`
+  wątków na tych samych wątkach; żadnego błędu blokady, każdy wątek ma dokładnie jedną żywą pozycję, a `last_seq`
   zgadza się ze zdarzeniami. Undo przebiegu, którego wątek kontynuował późniejszy import, jest odrzucane bez zmian.
 - **Adapter Codex** (`apps/worker/src/import/codex-history.test.ts`): tury, komenda z wynikiem i te same id
   przy podziale na strony; syntetyczny starszy rollout (bez `item_completed`): wiadomości, rozumowanie,
@@ -818,6 +822,6 @@ Migracja `0238_cli_import_agents` dopuszcza identyfikatory źródeł Antigravity
 - **Integracja Grok** (`tests/integration/import-grok.test.ts`, atrapa ACP `fixtures/instance-grok.ts`, która
   ładuje też prawdziwy układ katalogów sesji): historia z poleceniem i wynikiem, nietknięte sesje; import
   natywny z kopią i `session/load` przy turze w Canopy.
-- **Wydajność** (`apps/worker/src/import/performance.test.ts`): wygenerowana sesja Claude
+- **Wydajność** (`scripts/bench/import-performance.test.ts`, poza wymaganym CI): wygenerowana sesja Claude
   (`CANOPY_IMPORT_PERF_MB`, domyślnie 160 MB, głównie cache żądań): skan poniżej 2 s, kilka stron, przyrost
   pamięci poniżej 400 MB. Lokalnie: 160 MB w 2,5 s, +68 MB (maskowanie z widokami zdekodowanymi i sprawdzaniem złączonych pól).

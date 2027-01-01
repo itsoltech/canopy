@@ -156,8 +156,12 @@ export function githubMutationsStore(sql: SqlClient.SqlClient) {
       WHERE r.owner_user_id=${owner} AND r.account_id=${account} AND r.repository_id=${repo} AND NOT i.suspended`.pipe(
         githubRows(sql),
       ),
-    mutationPace: (user: string) => sql`UPDATE github_api_budgets SET last_mutation_at=${databaseNow(sql)}
-      WHERE github_user_id=${user} AND resource='graphql' AND (last_mutation_at IS NULL OR last_mutation_at<${secondsFromNow(sql, -1)}) RETURNING github_user_id`,
+    mutationPace: (user: string, paceMs = 1_000) =>
+      paceMs <= 0
+        ? sql`UPDATE github_api_budgets SET last_mutation_at=${databaseNow(sql)}
+            WHERE github_user_id=${user} AND resource='graphql' RETURNING github_user_id`
+        : sql`UPDATE github_api_budgets SET last_mutation_at=${databaseNow(sql)}
+            WHERE github_user_id=${user} AND resource='graphql' AND (last_mutation_at IS NULL OR last_mutation_at<${secondsFromNow(sql, -paceMs / 1_000)}) RETURNING github_user_id`,
     mutationDenied: (owner: string, client: string, pr: string, request: string, action: string) =>
       sql`INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
         VALUES (${Bun.randomUUIDv7()},${owner},'github.mutation_denied',${action === "create_pr" ? "thread" : "github_pull_request"},${pr.toLowerCase()},

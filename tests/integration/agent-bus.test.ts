@@ -6,7 +6,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { JsonObject } from "@canopy/domain";
 import { InteractionKind, PermissionMode, Provider, type AgentToolResult } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -30,11 +29,11 @@ const query = <A extends object>(text: string, ...params: unknown[]) =>
 
 const turns = (threadId: string) =>
   query<{ id: string; ordinal: number; status: string; trigger: string; hops: number; text: string }>(
-    "SELECT id, ordinal, status, trigger, hops, input->>'text' AS text FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+    "SELECT id, ordinal, status, trigger, hops, input->>'text' AS text FROM turns WHERE thread_id = $1 ORDER BY ordinal",
     threadId,
   );
 
-describe.skipIf(!dockerAvailable)("agent bus (gateway + scripted worker)", () => {
+describe("agent bus (gateway + scripted worker)", () => {
   beforeAll(async () => {
     gw = await startTestGateway();
     projectId = (await gw.api.createProject({ name: "Bus" })).project!.id;
@@ -127,7 +126,7 @@ describe.skipIf(!dockerAvailable)("agent bus (gateway + scripted worker)", () =>
     });
 
     expect(json(again)).toEqual(json(first)); // jsonb may reorder keys
-    const rows = await query<{ n: number }>("SELECT count(*)::int AS n FROM threads WHERE title = 'Once'");
+    const rows = await query<{ n: number }>("SELECT count(*) AS n FROM threads WHERE title = 'Once'");
     expect(rows[0]?.n).toBe(1);
   });
 
@@ -147,7 +146,7 @@ describe.skipIf(!dockerAvailable)("agent bus (gateway + scripted worker)", () =>
 
     // Refusals are stored too (audit, idempotency), without hops: they started nothing.
     const refused = await query<{ status: string; hops: number | null }>(
-      "SELECT status, hops FROM agent_bus_calls WHERE source_thread_id = $1::uuid AND tool = 'spawn_thread'",
+      "SELECT status, hops FROM agent_bus_calls WHERE source_thread_id = $1 AND tool = 'spawn_thread'",
       sideId,
     );
 
@@ -260,7 +259,7 @@ describe.skipIf(!dockerAvailable)("agent bus (gateway + scripted worker)", () =>
       )
     ).at(-1)!;
 
-    await query("UPDATE turns SET hops = 100 WHERE id = $1::uuid", source.id);
+    await query("UPDATE turns SET hops = 100 WHERE id = $1", source.id);
     gw.worker.ask({
       requestId,
       turnId: source.id,
@@ -274,7 +273,7 @@ describe.skipIf(!dockerAvailable)("agent bus (gateway + scripted worker)", () =>
     const forwarded = await eventually(
       () =>
         query<{ id: string; text: string; hops: number }>(
-          "SELECT id, input->>'text' AS text, hops FROM turns WHERE interaction_request_id = $1::uuid",
+          "SELECT id, input->>'text' AS text, hops FROM turns WHERE interaction_request_id = $1",
           requestId,
         ),
       (rows) => rows.length === 1,
@@ -303,7 +302,7 @@ describe.skipIf(!dockerAvailable)("agent bus (gateway + scripted worker)", () =>
     expect(gw.worker.interactionAnswers.find((x) => x.requestId === requestId)?.allow).toBe(true);
 
     const row = await query<{ answered_by_thread_id: string; answered_by: string | null }>(
-      "SELECT answered_by_thread_id, answered_by FROM interaction_requests WHERE id = $1::uuid",
+      "SELECT answered_by_thread_id, answered_by FROM interaction_requests WHERE id = $1",
       requestId,
     );
 
@@ -329,7 +328,7 @@ describe.skipIf(!dockerAvailable)("agent bus (gateway + scripted worker)", () =>
     ).thread!;
 
     await eventually(
-      () => query<{ status: string }>("SELECT status FROM threads WHERE id = $1::uuid", side.id),
+      () => query<{ status: string }>("SELECT status FROM threads WHERE id = $1", side.id),
       (r) => r[0]?.status === "idle",
     );
     const requestId = Bun.randomUUIDv7();
@@ -342,7 +341,7 @@ describe.skipIf(!dockerAvailable)("agent bus (gateway + scripted worker)", () =>
     });
 
     const rows = await eventually(
-      () => query<{ routed_to: string }>("SELECT routed_to FROM interaction_requests WHERE id = $1::uuid", requestId),
+      () => query<{ routed_to: string }>("SELECT routed_to FROM interaction_requests WHERE id = $1", requestId),
       (r) => r.length === 1,
     );
 
@@ -434,7 +433,7 @@ describe.skipIf(!dockerAvailable)("agent bus (gateway + scripted worker)", () =>
     expect(await gw.core.scheduler.tick(new Date(Date.now() + 3 * 3600_000))).toBe(1);
 
     const after = await query<{ status: string; runs: number }>(
-      "SELECT status, runs FROM schedules WHERE id = $1::uuid",
+      "SELECT status, runs FROM schedules WHERE id = $1",
       recurring["schedule_id"],
     );
 

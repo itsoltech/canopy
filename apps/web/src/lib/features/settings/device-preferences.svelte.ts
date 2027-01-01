@@ -1,4 +1,6 @@
+import { playfulPreference } from "@canopy/client-state/playful";
 import { toast } from "#lib/shared/ui/toast.svelte.ts";
+import { codexVoices } from "@canopy/domain/codex-voices";
 import { localFontFamily } from "@canopy/ui/fonts";
 import {
   DeviceViewPreferences,
@@ -9,12 +11,25 @@ import {
 
 /** Values are strings at the storage boundary; only declared choices are accepted. */
 export const deviceChoices = {
+  codexVoice: ["default", ...codexVoices],
   attachmentMarkdown: ["rendered", "source"],
   threadNotifications: ["off", "notifications", "sound"],
   botNotifications: ["off", "notifications", "sound"],
   claudeLimitResetNotifications: ["off", "on"],
   codexLimitResetNotifications: ["off", "on"],
   inAppNotifications: ["on", "off"],
+  showToday: ["off", "on"],
+  showDecisions: ["off", "on"],
+  showActivity: ["on", "off"],
+  showConnectors: ["on", "off"],
+  showIssues: ["on", "off"],
+  showPullRequests: ["on", "off"],
+  showProjects: ["on", "off"],
+  showSkills: ["on", "off"],
+  showAutomations: ["on", "off"],
+  showAutoresearch: ["on", "off"],
+  navigationLabels: ["auto", "icons", "labels"],
+  showNavigationLabelToggle: ["on", "off"],
   activityNotch: ["off", "on"],
   showFinishedSubagents: ["off", "on"],
   subagentsExpanded: ["off", "on"],
@@ -33,7 +48,9 @@ export const deviceChoices = {
   contextDisplay: ["off", "circle", "text", "bar", "percentage"],
   providerLimitsLayout: ["grouped", "separate"],
   renderMath: ["on", "off"],
+  linkIcons: ["on", "off"],
   seasonalAccents: ["on", "off"],
+  playfulMode: playfulPreference.choices,
   interfaceFont: ["canopy", "system", "serif"],
   interfaceSize: ["12", "14", "16", "18"],
   monoFont: ["system", "menlo", "consolas"],
@@ -50,12 +67,25 @@ export const deviceChoices = {
 export type DeviceKey = keyof typeof deviceChoices;
 
 export const deviceDefaults: Record<DeviceKey, string> = {
+  codexVoice: "default",
   attachmentMarkdown: "rendered",
   threadNotifications: "off",
   botNotifications: "off",
   claudeLimitResetNotifications: "off",
   codexLimitResetNotifications: "off",
   inAppNotifications: "on",
+  showToday: "off",
+  showDecisions: "off",
+  showActivity: "on",
+  showConnectors: "on",
+  showIssues: "on",
+  showPullRequests: "on",
+  showProjects: "on",
+  showSkills: "on",
+  showAutomations: "on",
+  showAutoresearch: "on",
+  navigationLabels: "auto",
+  showNavigationLabelToggle: "on",
   activityNotch: "off",
   showFinishedSubagents: "off",
   subagentsExpanded: "off",
@@ -74,7 +104,9 @@ export const deviceDefaults: Record<DeviceKey, string> = {
   contextDisplay: "off",
   providerLimitsLayout: "separate",
   renderMath: "on",
+  linkIcons: "on",
   seasonalAccents: "on",
+  playfulMode: playfulPreference.defaultValue,
   interfaceFont: "canopy",
   interfaceSize: "14",
   monoFont: "system",
@@ -94,7 +126,8 @@ const viewKey = prefix + "view";
 export class DevicePreferences {
   values = $state<Record<DeviceKey, string>>({ ...deviceDefaults });
   view = $state<DeviceViewValues>({ ...deviceViewDefaults });
-  viewLoaded = $state(false);
+  viewScope = $state("");
+  readonly viewLoaded = $derived(Boolean(this.viewScope));
   #viewKey = "";
   #view = this.#createView();
 
@@ -123,7 +156,7 @@ export class DevicePreferences {
       this.#view.load(null);
     }
 
-    this.viewLoaded = true;
+    this.viewScope = scope;
 
     const read = (event: StorageEvent) => {
       if (event.key !== this.#viewKey && event.key !== null) return;
@@ -139,7 +172,7 @@ export class DevicePreferences {
 
     return () => {
       window.removeEventListener("storage", read);
-      this.viewLoaded = false;
+      this.viewScope = "";
     };
   }
 
@@ -218,6 +251,17 @@ export const notificationDeviceKeys = [
 ] as const;
 
 export const appearanceDeviceKeys = [
+  "showDecisions",
+  "showActivity",
+  "showConnectors",
+  "showIssues",
+  "showPullRequests",
+  "showProjects",
+  "showSkills",
+  "showAutomations",
+  "showAutoresearch",
+  "navigationLabels",
+  "showNavigationLabelToggle",
   "animations",
   "animationSpeed",
   "reduceMotion",
@@ -226,7 +270,9 @@ export const appearanceDeviceKeys = [
   "effortDisplay",
   "contextDisplay",
   "renderMath",
+  "linkIcons",
   "seasonalAccents",
+  "playfulMode",
   "interfaceFont",
   "interfaceSize",
   "monoFont",

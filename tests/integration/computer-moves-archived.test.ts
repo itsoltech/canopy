@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { qualifyId } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { restoreArchived } from "../../apps/gateway/src/computers/move-state.ts";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
@@ -13,7 +12,7 @@ import { thread } from "./support/thread-move.ts";
  * Stage 8 of docs/linked-computers.md with an archived thread: its side threads arrive before the main thread is
  * archived on the new computer (a side thread can't be created under an archived parent).
  */
-describe.skipIf(!dockerAvailable)("moving an archived thread between linked computers", () => {
+describe("moving an archived thread between linked computers", () => {
   let a: TestGateway;
   let c: TestGateway;
   let la: LinkedComputers;
@@ -76,14 +75,14 @@ describe.skipIf(!dockerAvailable)("moving an archived thread between linked comp
     const archived = (gw: TestGateway) =>
       gw.core.computers!.store.query<{
         id: string;
-        archived_at: Date | null;
+        archived_at: string | null;
         status: string;
         archived_by: string | null;
         archived_by_thread_id: string | null;
       }>(
         `SELECT id, archived_at, status, archived_by, archived_by_thread_id FROM threads
-        WHERE id = ANY($1::uuid[]) ORDER BY id`,
-        [[parent, child, closed]],
+        WHERE id IN (SELECT value FROM json_each($1)) ORDER BY id`,
+        [JSON.stringify([parent, child, closed])],
       );
 
     const before = await archived(a);
@@ -128,8 +127,8 @@ describe.skipIf(!dockerAvailable)("moving an archived thread between linked comp
     await la.store.query(
       `INSERT INTO threads(id,kind,parent_thread_id,root_thread_id,depth,project_id,owner_user_id,
         runtime,provider,provider_profile_id,provider_thread_id,worker_id,workspace_id,cwd,title,status)
-      SELECT $1::uuid,'side',id,root_thread_id,depth+1,project_id,owner_user_id,runtime,'acp','private-agent',
-        'private-session',worker_id,workspace_id,cwd,'Private agent','idle' FROM threads WHERE id=$2::uuid`,
+      SELECT $1,'side',id,root_thread_id,depth+1,project_id,owner_user_id,runtime,'acp','private-agent',
+        'private-session',worker_id,workspace_id,cwd,'Private agent','idle' FROM threads WHERE id=$2`,
       [child, parent],
     );
     const request = { nodeId: lc.hello().nodeId, items: [{ kind: "thread", id: parent }] };
@@ -146,7 +145,11 @@ describe.skipIf(!dockerAvailable)("moving an archived thread between linked comp
     });
 
     expect(move.moves[0]).toMatchObject({ state: "aborted", error: expect.stringContaining("configured ACP agent") });
-    expect(await lc.store.query("SELECT id FROM threads WHERE id=ANY($1::uuid[])", [[parent, child]])).toEqual([]);
+    expect(
+      await lc.store.query("SELECT id FROM threads WHERE id IN (SELECT value FROM json_each($1))", [
+        JSON.stringify([parent, child]),
+      ]),
+    ).toEqual([]);
   }, 30_000);
 
   test("an archive reason the target doesn't know arrives as the owner's", async () => {
@@ -160,11 +163,12 @@ describe.skipIf(!dockerAvailable)("moving an archived thread between linked comp
     const store = c.core.computers!.store;
     await restoreArchived(store, [{ id, archived_at: at, archived_by: "robot", archived_by_thread_id: null }]);
 
-    const [row] = await store.query<{ archived_at: Date; archived_by: string }>(
-      `SELECT archived_at, archived_by FROM threads WHERE id = $1::uuid`,
+    const [row] = await store.query<{ archived_at: string; archived_by: string }>(
+      `SELECT archived_at, archived_by FROM threads WHERE id = $1`,
       [id],
     );
 
-    expect(row).toEqual({ archived_at: at, archived_by: "user" });
+    expect(row?.archived_by).toBe("user");
+    expect(Date.parse(row!.archived_at)).toBe(at.getTime());
   }, 30_000);
 });

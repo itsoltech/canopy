@@ -6,10 +6,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { JsonObject } from "@canopy/domain";
 import { ItemStatus, PermissionMode, Provider, ui, type AgentToolResult } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 let gw: TestGateway;
 let projectId = "";
@@ -26,13 +26,13 @@ const query = <A extends object>(text: string, ...params: unknown[]) =>
 
 const turns = (threadId: string) =>
   query<{ id: string; ordinal: number; status: string; trigger: string; model: string; effort: string; text: string }>(
-    "SELECT id, ordinal, status, trigger, model, effort, input->>'text' AS text FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+    "SELECT id, ordinal, status, trigger, model, effort, input->>'text' AS text FROM turns WHERE thread_id = $1 ORDER BY ordinal",
     threadId,
   );
 
 const steers = (threadId: string) =>
   query<{ id: string; status: string; reason: string | null; queued_turn_id: string | null }>(
-    "SELECT id, status, reason, queued_turn_id FROM turn_steers WHERE thread_id = $1::uuid ORDER BY created_at",
+    "SELECT id, status, reason, queued_turn_id FROM turn_steers WHERE thread_id = $1 ORDER BY created_at",
     threadId,
   );
 
@@ -65,7 +65,52 @@ async function runningThread(title: string) {
   return { thread, turnId: turn!.id };
 }
 
-describe.skipIf(!dockerAvailable)("models, effort and steering (gateway + scripted worker)", () => {
+test("refreshing an instance updates its saved models and preserves sibling catalogs", async () => {
+  const native = { provider: Provider.CODEX, profileId: "native" };
+  const alternate = { provider: Provider.CODEX, profileId: "alternate" };
+  const claude = { provider: Provider.CLAUDE, profileId: "native" };
+
+  const gateway = await startScriptedSqliteTestGateway({
+    worker: {
+      models: [
+        { ...native, profileId: "", models: [{ id: "original" }] },
+        { ...alternate, models: [{ id: "alternate-original" }] },
+        { ...claude, models: [{ id: "claude-original" }] },
+      ],
+    },
+  });
+
+  try {
+    const request = { workerId: gateway.workerId, refresh: true, unfiltered: true };
+    const ids = (worker: ui.WorkerModels) => worker.profiles.map((p) => p.models.map((m) => m.id));
+    gateway.worker.models = [
+      { ...native, models: [{ id: "new-model" }] },
+      { ...alternate, models: [{ id: "alternate-new" }] },
+      { ...claude, models: [{ id: "claude-new" }] },
+    ];
+    const refreshed = await gateway.api.listModels({ ...request, ...native });
+    expect(gateway.worker.commands.filter((c) => c.case === "listModels").at(-1)?.value).toMatchObject(native);
+    expect(ids(refreshed.workers[0]!)).toEqual([["new-model"], ["alternate-original"], ["claude-original"]]);
+
+    gateway.worker.handlers.set("listModels", (_, reply) =>
+      reply(false, { errorMessage: "model service unavailable" }),
+    );
+    expect(await failure(gateway.api.listModels({ ...request, ...native }))).toContain("model service unavailable");
+    const retained = (await gateway.api.listModels({ workerId: gateway.workerId })).workers[0]!;
+    expect(ids(retained)).toEqual([["new-model"], ["alternate-original"], ["claude-original"]]);
+    gateway.worker.handlers.delete("listModels");
+
+    gateway.worker.models[0] = { ...native, models: [], detail: "freshness unconfirmed" };
+    await Promise.all([native, alternate].map((target) => gateway.api.listModels({ ...request, ...target })));
+    const saved = (await gateway.api.listModels({ workerId: gateway.workerId })).workers[0]!;
+    expect(saved.profiles[0]!.detail).toBe("freshness unconfirmed");
+    expect(ids(saved)).toEqual([[], ["alternate-new"], ["claude-original"]]);
+  } finally {
+    await gateway.close();
+  }
+}, 30_000);
+
+describe("models, effort and steering (gateway + scripted worker)", () => {
   beforeAll(async () => {
     gw = await startTestGateway();
     projectId = (await gw.api.createProject({ name: "Models" })).project!.id;
@@ -456,7 +501,7 @@ describe.skipIf(!dockerAvailable)("models, effort and steering (gateway + script
       },
     });
     await eventually(
-      () => query("SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1::uuid", thread.id),
+      () => query("SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1", thread.id),
       (rows) => rows.length === 2,
     );
     const [update] = await watchUntil(gw.api, thread.id, (updates) => updates.length > 0);
@@ -572,7 +617,7 @@ describe.skipIf(!dockerAvailable)("models, effort and steering (gateway + script
 
     const modes = (threadId: string) =>
       query<{ id: string; status: string; permission_mode: string }>(
-        "SELECT id, status, permission_mode FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+        "SELECT id, status, permission_mode FROM turns WHERE thread_id = $1 ORDER BY ordinal",
         threadId,
       );
 

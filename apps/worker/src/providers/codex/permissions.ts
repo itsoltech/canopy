@@ -1,4 +1,4 @@
-import { PermissionMode } from "@canopy/contracts";
+import { PermissionMode, type ThreadSpec } from "@canopy/contracts";
 import type { v2 } from "@canopy/codex-protocol";
 
 interface ThreadPermissions {
@@ -9,6 +9,27 @@ interface ThreadPermissions {
 interface TurnPermissions {
   approvalPolicy: v2.AskForApproval;
   sandboxPolicy: v2.SandboxPolicy;
+}
+
+export function voicePolicy(spec: ThreadSpec) {
+  const { providerBindingId, providerProfileId, permissionMode } = spec;
+
+  return { providerBindingId, providerProfileId, permissionMode };
+}
+
+/** Native realtime delegations inherit session settings without a Canopy turn/start override. */
+export function confirmsVoicePermissions(
+  mode: PermissionMode,
+  response: Pick<v2.ThreadStartResponse, "approvalPolicy" | "sandbox">,
+) {
+  const expected = codexTurnPermissions(mode);
+  const sandbox = response.sandbox;
+
+  return (
+    response.approvalPolicy === expected.approvalPolicy &&
+    sandbox?.type === expected.sandboxPolicy.type &&
+    (sandbox.type === "dangerFullAccess" || (sandbox.type !== "externalSandbox" && sandbox.networkAccess === false))
+  );
 }
 
 /**

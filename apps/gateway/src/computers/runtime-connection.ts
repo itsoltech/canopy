@@ -1,4 +1,5 @@
 import { backgroundFailure } from "../background-failure.ts";
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -32,6 +33,19 @@ export function computersBroadcast(hostContext: LinkedComputers, frame: MessageI
           ? { body: { case: "presence", value: { ...frame.body.value, state: "updating" } } }
           : frame,
       );
+}
+
+/** Stop previews before allowing the control channel to flush the unlink notification. */
+export async function computersRevokePeer(hostContext: LinkedComputers, nodeId: string) {
+  for (const connection of hostContext[computersState].active.get(nodeId) ?? []) {
+    connection.remote?.close();
+    connection.send({ body: { case: "unlinked", value: {} } });
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, 100));
+
+  for (const connection of hostContext[computersState].active.get(nodeId) ?? []) connection.close();
+  hostContext[computersState].dialing.get(nodeId)?.abort();
 }
 
 /** Dial unlinked partners on the next tick: drop backed-off retries and open read circuits. A dial controller
@@ -89,22 +103,45 @@ export function computersTrack(hostContext: LinkedComputers, nodeId: string, con
   };
 }
 
-/**
- * Frames are handled one after another: a heartbeat must not wait for the database each time, or a slow
- * database holds up the frames behind it until the link looks dead.
- */
-export async function computersHeartbeat(hostContext: LinkedComputers, nodeId: string, connection: Connection) {
+/** Only liveness belongs on the ordered frame reader. A busy writer must not delay replies or cancellations. */
+export function computersHeartbeat(hostContext: LinkedComputers, nodeId: string, connection: Connection) {
   connection.seen = Date.now();
+  const state = hostContext[computersState];
 
-  if (connection.seen - (connection.stored ?? 0) < LAST_SEEN_WRITE_MS) return;
-  connection.stored = connection.seen;
+  if (
+    state.stopped ||
+    connection.lastSeenWritePending ||
+    connection.seen - (connection.lastSeenWriteAt ?? 0) < LAST_SEEN_WRITE_MS
+  )
+    return;
+  connection.lastSeenWriteAt = connection.seen;
+  connection.lastSeenWritePending = true;
+  const received = new Date(connection.seen);
+  const active = () => !state.stopped && !connection.retiring && state.active.get(nodeId)?.has(connection);
 
-  const known = await hostContext.store.dialectQuery(
-    (d) => `UPDATE computer_peers SET last_seen=${d.now} WHERE owner_user_id=$1 AND node_id=$2 RETURNING node_id`,
-    [hostContext.store.owner, nodeId],
-  );
+  const task = detachDatabaseScope(async () => {
+    try {
+      // Another link may have already stored a newer timestamp while this one waited for the writer.
+      const known = await hostContext.store.dialectQuery(
+        (d) => {
+          const at = d.sqlite ? "$3" : "$3::timestamptz";
 
-  if (!known.length) connection.send({ body: { case: "unlinked", value: {} } });
+          return `UPDATE computer_peers SET last_seen=CASE WHEN last_seen>${at} THEN last_seen ELSE ${at} END
+            WHERE owner_user_id=$1 AND node_id=$2 AND via_node_id IS NULL RETURNING node_id`;
+        },
+        [hostContext.store.owner, nodeId, received],
+      );
+
+      if (!known.length && active()) connection.send({ body: { case: "unlinked", value: {} } });
+    } catch {
+      if (active()) connection.close(new ConnectError("Computer link heartbeat failed", Code.Internal));
+    } finally {
+      connection.lastSeenWritePending = false;
+    }
+  });
+
+  state.tasks.add(task);
+  void task.finally(() => state.tasks.delete(task));
 }
 
 /**

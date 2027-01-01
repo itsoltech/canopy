@@ -15,6 +15,7 @@ import { claudeQueryConfiguration } from "./query-configuration.ts";
 import { TurnAdmissionCancelled } from "../turn-input.ts";
 import { threadInstructions } from "../thread-instructions.ts";
 import { claudeSessionMcp } from "./session-mcp.ts";
+import { claudeShellGuard } from "./shell-access.ts";
 import { invalidateSessionPermissions } from "./live-permissions.ts";
 import { checkClaudeSandboxStartup, claudeSandboxProfile, preflightClaudeSandbox } from "./sandbox-profile.ts";
 import { claudeSecretHooks } from "./secret-hooks.ts";
@@ -86,13 +87,12 @@ async function openClaudeSession(
 
   const instructions = await sessionInstructions(configuration, spec, runtime.home, resume ? "" : recoveryContext);
 
-  const mcp = role.allowlist ? undefined : claudeSessionMcp(options, spec, turnId, busCalls);
+  const current = () => (sessions.get(spec.threadId) === session ? session : undefined);
+  const guard = await claudeShellGuard(spec, configuration.options, current, runtime.home, inHome);
+  const mcp = role.allowlist ? undefined : claudeSessionMcp(options, spec, turnId, busCalls, guard);
 
-  const secretHooks = claudeSecretHooks(
-    spec.threadId,
-    sessionId,
-    () => (session?.mode ?? mode) === PermissionMode.READ_ONLY,
-  );
+  const readOnly = () => (session?.mode ?? mode) === PermissionMode.READ_ONLY;
+  const secretHooks = claudeSecretHooks(spec.threadId, sessionId, readOnly);
 
   const close = () => closeSessionResources(secretHooks.close, mcp?.close, configuration.close);
 
@@ -108,7 +108,7 @@ async function openClaudeSession(
     spawnClaudeCodeProcess: (options) => spawnClaude(options, (scope) => (backgroundScope = scope)),
     ...(resume ? { resume: sessionId } : { sessionId }),
     includePartialMessages: true,
-    hooks: secretHooks.hooks,
+    hooks: { ...secretHooks.hooks, PreToolUse: [...secretHooks.hooks.PreToolUse, guard.hook] },
     enableFileCheckpointing: true,
     canUseTool: canUseTool(spec, turnId, () => session?.autoAllow ?? "none", secretHooks.protectBash),
     // dontAsk denies whatever is not pre-approved. Gateway enforces connector grants and permission modes.

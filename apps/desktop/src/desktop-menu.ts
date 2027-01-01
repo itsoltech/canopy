@@ -7,6 +7,7 @@ import { windowViewMenu } from "./window-chrome.ts";
 import { settingsMenu } from "./settings-menu.ts";
 
 interface MenuOptions {
+  deckItems: Electron.MenuItemConstructorOptions[];
   status: DesktopStatus;
   tray: Tray | undefined;
   productName: string;
@@ -57,6 +58,7 @@ export function updateDesktopMenus(options: MenuOptions) {
         enabled: false,
       },
       ...settingsMenu(openAppSettings, openSettings),
+      ...options.deckItems,
       updates.item(),
       { type: "separator" },
       { label: `Quit ${productName}`, click: () => updates.requestQuit("tray") },
@@ -84,6 +86,7 @@ export function updateDesktopMenus(options: MenuOptions) {
           ? [{ role: "about" as const, label: `About ${productName}` }, { type: "separator" as const }]
           : []),
         ...settingsMenu(openAppSettings, openSettings),
+        ...options.deckItems,
         updates.item(),
         { label: "Open logs folder", click: () => void shell.openPath(logsDirectory) },
         ...(process.platform === "darwin"

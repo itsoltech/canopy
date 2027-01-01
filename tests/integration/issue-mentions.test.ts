@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { MentionKind, MentionSchema, Provider, type connectors, type ui, type Mention } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { issueMention, mentionPlaceholder } from "@canopy/domain";
 import { qualifyId, splitId } from "@canopy/domain/computers";
 import { configComputer, pairConfig, type ConfigComputer } from "./support/config-sync.ts";
@@ -22,7 +21,7 @@ function messageWithMentions(prefix: string, values: Mention[]) {
   return { text: text.trimEnd(), mentions };
 }
 
-describe.skipIf(!dockerAvailable)("issue mentions through the home gateway", () => {
+describe("issue mentions through the home gateway", () => {
   let home: ConfigComputer;
   let client: ConfigComputer;
   let fake: ReturnType<typeof fakeConnector>;
@@ -123,13 +122,13 @@ describe.skipIf(!dockerAvailable)("issue mentions through the home gateway", () 
 
     const other = crypto.randomUUID();
     const privateAccount = crypto.randomUUID();
-    await home.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other owner','user')", [
+    await home.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other owner','user')", [
       other,
       `${other}@test`,
     ]);
     await home.store.query(
       `INSERT INTO connector_accounts(id,owner_user_id,connector_type,name,namespace,url,transport,auth_kind,status,all_projects,no_project)
-        VALUES ($1::uuid,$2::uuid,'linear','Private account',$1::text,$3,'http','headers','connected',true,true)`,
+        VALUES ($1,$2,'linear','Private account',$1,$3,'http','headers','connected',true,true)`,
       [privateAccount, other, fake.url],
     );
   }, 90_000);
@@ -391,7 +390,7 @@ describe.skipIf(!dockerAvailable)("issue mentions through the home gateway", () 
         .sort(),
     ).toEqual(["search_issues", "search_issues", "search_pull_requests"]);
     expect(
-      await home.store.query("SELECT 1 FROM thread_pull_requests WHERE thread_id=$1::uuid", [destination.id]),
+      await home.store.query("SELECT 1 FROM thread_pull_requests WHERE thread_id=$1", [destination.id]),
     ).toHaveLength(0);
   }, 30_000);
 });

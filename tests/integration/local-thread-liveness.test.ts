@@ -5,12 +5,11 @@ import { Effect } from "effect";
 import { startSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { SqlClient } from "effect/sql";
 import { startTestGateway, eventually, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("local thread durable liveness", () => {
+describe("local thread durable liveness", () => {
   let gateway: TestGateway;
   let thread: string;
   let project: string;
@@ -113,8 +112,8 @@ describe.skipIf(!dockerAvailable)("local thread durable liveness", () => {
 
     const revisions = () =>
       runSql<{ revision: string; entity_id: string | null }>(
-        `SELECT revision::text,entity_id FROM computer_thread_changes
-         WHERE owner_user_id=$1::uuid AND thread_id=$2::uuid AND entity_kind='thread_controls' ORDER BY revision`,
+        `SELECT CAST(revision AS TEXT) AS revision,entity_id FROM computer_thread_changes
+         WHERE owner_user_id=$1 AND thread_id=$2 AND entity_kind='thread_controls' ORDER BY revision`,
         gateway.userId,
         thread,
       );
@@ -167,8 +166,8 @@ describe.skipIf(!dockerAvailable)("local thread durable liveness", () => {
       ).toBe("running");
       await runSql(
         `INSERT INTO project_secret_leases(id,owner_user_id,project_id,thread_id,turn_id,worker_id,worker_epoch,name)
-         SELECT $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,c.worker_id,c.epoch,$6
-         FROM worker_connections c WHERE c.worker_id=$7::uuid`,
+         SELECT $1,$2,$3,$4,$5,c.worker_id,c.epoch,$6
+         FROM worker_connections c WHERE c.worker_id=$7`,
         requestId,
         gateway.userId,
         project,
@@ -182,8 +181,8 @@ describe.skipIf(!dockerAvailable)("local thread durable liveness", () => {
       expect(beforeAck).toEqual([{ revision: expect.any(String), entity_id: null }]);
 
       await runSql(
-        `UPDATE project_secret_leases SET last_delivery_at=now(),applied_revision=revision,file_path='/private/synthetic'
-         WHERE id=$1::uuid`,
+        `UPDATE project_secret_leases SET last_delivery_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'),applied_revision=revision,file_path='/private/synthetic'
+         WHERE id=$1`,
         requestId,
       );
       expect(await revisions()).toEqual(beforeAck);

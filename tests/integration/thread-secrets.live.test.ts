@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
@@ -18,7 +17,7 @@ import { liveProxyReady, useLiveProxy } from "./support/live.ts";
 const tempDir = tempDirs();
 const proxyUrl = process.env["CANOPY_LIVE_CLIPROXYAPI_URL"];
 const proxyKey = process.env["CANOPY_LIVE_CLIPROXYAPI_KEY"];
-const enabled = process.env["CANOPY_LIVE"] === "1" && !!proxyUrl && !!proxyKey && dockerAvailable;
+const enabled = process.env["CANOPY_LIVE"] === "1" && !!proxyUrl && !!proxyKey;
 
 describe.skipIf(!enabled)("thread secrets (Codex + Claude, live CLIProxyAPI)", () => {
   let gw: TestGateway;
@@ -33,7 +32,7 @@ describe.skipIf(!enabled)("thread secrets (Codex + Claude, live CLIProxyAPI)", (
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* sql.unsafe<A>(text, params as never[]);
+        return yield* sql.unsafe<A>(text, params);
       }),
     );
 
@@ -112,7 +111,7 @@ describe.skipIf(!enabled)("thread secrets (Codex + Claude, live CLIProxyAPI)", (
         const request = await eventually(
           () =>
             query<{ id: string; status: string }>(
-              "SELECT id, status FROM thread_secrets WHERE thread_id = $1::uuid ORDER BY created_at",
+              "SELECT id, status FROM thread_secrets WHERE thread_id = $1 ORDER BY created_at",
               thread.id,
             ),
           (rows) => rows[0]?.status === "pending",
@@ -124,13 +123,13 @@ describe.skipIf(!enabled)("thread secrets (Codex + Claude, live CLIProxyAPI)", (
         const done = await eventually(
           async () => {
             // ASK keeps the usual shell approval. Only this test's hash command is approved.
-            const permissions = await query<{ id: string; request: unknown }>(
-              "SELECT id, request FROM interaction_requests WHERE thread_id = $1::uuid AND status = 'pending' AND kind = 'permission'",
+            const permissions = await query<{ id: string; request: string }>(
+              "SELECT id, request FROM interaction_requests WHERE thread_id = $1 AND status = 'pending' AND kind = 'permission'",
               thread.id,
             );
 
             for (const permission of permissions) {
-              const text = JSON.stringify(permission.request);
+              const text = permission.request;
 
               if (text.includes("sha256sum") && !text.includes(value))
                 await gw.api.answerInteraction({ requestId: permission.id, allow: true });
@@ -145,14 +144,14 @@ describe.skipIf(!enabled)("thread secrets (Codex + Claude, live CLIProxyAPI)", (
         expect(done?.lastTurnStatus).toBe("completed");
 
         const messages = await query<{ text: string }>(
-          "SELECT content->'agentMessage'->>'text' AS text FROM thread_items WHERE thread_id = $1::uuid AND type = 'agent_message' ORDER BY first_seq DESC",
+          "SELECT content->'agentMessage'->>'text' AS text FROM thread_items WHERE thread_id = $1 AND type = 'agent_message' ORDER BY first_seq DESC",
           thread.id,
         );
 
         expect(messages[0]?.text.trim()).toBe("SECRET_HASH_MATCH");
 
-        const calls = await query<{ result: unknown }>(
-          "SELECT result FROM agent_bus_calls WHERE source_thread_id = $1::uuid AND tool = 'request_secret'",
+        const calls = await query<{ result: string | null }>(
+          "SELECT result FROM agent_bus_calls WHERE source_thread_id = $1 AND tool = 'request_secret'",
           thread.id,
         );
 
@@ -163,16 +162,22 @@ describe.skipIf(!enabled)("thread secrets (Codex + Claude, live CLIProxyAPI)", (
           "turns",
           "thread_items",
           "thread_events",
+          "thread_event_storage",
           "agent_bus_calls",
           "worker_commands",
           "interaction_requests",
         ]) {
-          const rows = await query<{ n: number }>(
-            `SELECT count(*)::int AS n FROM ${table} r WHERE row_to_json(r)::text LIKE $1`,
-            `%${value}%`,
+          const rows = await query<Record<string, string | number | bigint | Uint8Array | null>>(
+            `SELECT * FROM ${table}`,
           );
 
-          expect(rows[0]?.n, table).toBe(0);
+          const leaked = rows.some((row) =>
+            Object.values(row).some((cell) =>
+              (cell instanceof Uint8Array ? Buffer.from(cell).toString("utf8") : String(cell)).includes(value),
+            ),
+          );
+
+          expect(leaked, table).toBe(false);
         }
 
         expect(logs.join("\n")).not.toContain(value);

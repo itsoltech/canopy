@@ -56,6 +56,7 @@ const copy: Record<MessengerProvider, ProviderCopy> = {
       "In the Discord Developer Portal, add a bot to your application.",
       "Turn on Message Content Intent, then reset and copy the bot token.",
       "Invite the bot with View Channels, Send Messages, Send Messages in Threads and Read Message History.",
+      "For voice calls, give the bot View Channel, Connect and Speak permissions in the chosen voice channel.",
     ],
     tokenPlaceholder: "Bot token",
   },
@@ -67,9 +68,8 @@ export function providerOf(account: Pick<ui.MessengerAccount, "provider"> | unde
 
 export const providerCopy = (provider: MessengerProvider) => copy[provider];
 
-/** Parses comma-separated IDs in the account provider's format. */
-export function messengerIds(text: string, kind: "channel" | "author", provider: MessengerProvider): string[] {
-  const values = [
+export function splitMessengerIds(text: string): string[] {
+  return [
     ...new Set(
       text
         .split(",")
@@ -77,7 +77,11 @@ export function messengerIds(text: string, kind: "channel" | "author", provider:
         .filter(Boolean),
     ),
   ];
+}
 
+/** Parses comma-separated IDs in the account provider's format. */
+export function messengerIds(text: string, kind: "channel" | "author", provider: MessengerProvider): string[] {
+  const values = splitMessengerIds(text);
   const { label, channelPattern, userPattern } = copy[provider];
   const pattern = kind === "channel" ? channelPattern : userPattern;
 

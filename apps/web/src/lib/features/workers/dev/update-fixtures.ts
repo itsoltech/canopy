@@ -182,6 +182,7 @@ export function binaryUpdateSnapshot(gatewayState: string): ui.UpdatesSnapshot {
 
   const workers = [
     worker("prepare", "Build server in the rack room · linux-x64 · 64 GB", "0.41.0", "preparing"),
+    { ...worker("waiting", "Build worker", "0.41.0", "waiting_idle"), forceUpdateCommandId: "waiting-update" },
     worker("download", "CI runner", "0.41.0", "downloading"),
     { ...worker("restart", "Render worker", "0.41.0", "restarting"), connected: false },
     { ...worker("reconnect", "Release worker", version, "reconnecting"), connected: false },

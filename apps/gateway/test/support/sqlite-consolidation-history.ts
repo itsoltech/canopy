@@ -1,11 +1,30 @@
 import { expect } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { Effect } from "effect";
+import { sqliteLayer } from "@canopy/db/sqlite-client";
+import { compactStorage } from "../../src/maintenance/storage-compaction.ts";
 import { openRelocationDatabase } from "../../src/migration/sqlite-relocation.ts";
 
 interface Gateway {
   path: string;
   project: string;
   owner: string;
+}
+
+export async function seedPackedEvent(source: Gateway, thread: string) {
+  using db = openRelocationDatabase(source.path);
+  const image = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), randomBytes(2048)]);
+  const hash = Bun.SHA256.hash(image, "hex");
+  const raw = JSON.stringify({ text: "historia 🌿".repeat(256), image: image.toString("base64") });
+  db.query("INSERT INTO blobs(sha256,size_bytes,data) VALUES(?,?,?)").run(hash, image.length, image);
+  db.query("INSERT INTO thread_blobs(thread_id,sha256,retained_history) VALUES(?,?,true)").run(thread, hash);
+  db.query(`INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,payload,raw,occurred_at)
+    VALUES(?,1,?,'worker','provider_raw','{}',?,'2026-01-02T03:04:05.123456Z')`).run(thread, randomUUID(), raw);
+  db.query("UPDATE threads SET last_seq=1 WHERE id=?").run(thread);
+  db.query("UPDATE thread_storage_compaction SET ready_at='' WHERE thread_id=?").run(thread);
+  await Effect.runPromise(compactStorage(source.owner).pipe(Effect.provide(sqliteLayer(source.path))));
+
+  return raw;
 }
 
 export function seedHistoricalJoin(source: Gateway, target: Gateway, messengerEnvelope: Uint8Array) {

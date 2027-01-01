@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { create } from "@bufbuild/protobuf";
+import { ItemSchema, ItemStatus } from "@canopy/contracts";
 import { Result } from "effect";
 import type { JsonObject } from "../json.ts";
 import { agentBusToolSpecs } from "./tool-specs.ts";
 import { AGENT_BUS_TOOLS, decodeAgentBusCall, type AgentBusArgs } from "./tools.ts";
 import { agentBusToolsFor } from "./policy.ts";
+import { modelViewOf } from "./model.ts";
+import { timelineViewOf } from "./timeline.ts";
 
 const THREAD = "0196f0c1-0000-7000-8000-000000000000";
 
@@ -87,6 +91,8 @@ describe("tool sets per level", () => {
       "ask_user",
       "cancel_pr_watch",
       "cancel_schedule",
+      "cancel_watchdog",
+      "create_watchdog",
       "find_canopy_settings",
       "get_answers",
       "get_background_task",
@@ -99,6 +105,7 @@ describe("tool sets per level", () => {
       "list_project_secrets",
       "list_schedules",
       "list_threads",
+      "list_watchdogs",
       "read_provider_history",
       "read_thread",
       "render_html",
@@ -108,6 +115,8 @@ describe("tool sets per level", () => {
       "schedule_wakeup",
       "send_message",
       "show_images",
+      "show_model",
+      "show_timeline",
       "show_video",
       "stop_background_task",
       "update_tasks",
@@ -119,10 +128,85 @@ describe("tool sets per level", () => {
   });
 });
 
+test.each([
+  { toolName: "show_model", viewOf: modelViewOf, path: "./part.obj", invalid: { zoom: 20 } },
+  { toolName: "show_timeline", viewOf: timelineViewOf, path: "./out/main.creative.json", invalid: { end: 1 } },
+])(
+  "replayed $toolName requests require valid arguments and a successful top-level receipt",
+  ({ toolName, viewOf, path, invalid }) => {
+    const call = { toolName, argumentsJson: JSON.stringify({ path }), resultJson: '{"updated":true}' };
+    const item = create(ItemSchema, { status: ItemStatus.COMPLETED, content: { case: "agentBusCall", value: call } });
+    expect(viewOf(item)).toEqual({ path });
+    expect(viewOf({ ...item, parentItemId: "nested" })).toBeUndefined();
+    expect(viewOf({ ...item, status: ItemStatus.FAILED })).toBeUndefined();
+
+    for (const change of [
+      { isError: true },
+      { toolName: "update_tasks" },
+      { resultJson: "{}" },
+      { resultJson: '{"updated":"true"}' },
+      { argumentsJson: JSON.stringify({ path: path.slice(1) }) },
+      { argumentsJson: JSON.stringify({ path, ...invalid }) },
+      { argumentsJson: JSON.stringify({ path, thread_id: "other" }) },
+    ]) {
+      const changed = create(ItemSchema, {
+        status: ItemStatus.COMPLETED,
+        content: { case: "agentBusCall", value: { ...call, ...change } },
+      });
+
+      expect(viewOf(changed)).toBeUndefined();
+    }
+  },
+);
+
 describe("decodeAgentBusCall", () => {
+  test("timeline previews reject unsafe paths, revisions and invalid global frame ranges", () => {
+    const path = "./out/main.creative.json";
+
+    for (const invalid of ["main.creative.json", "./../main.creative.json", "./.git/main.creative.json", "./main.json"])
+      expect(failure("show_timeline", { path: invalid })).toContain("exact ./ path");
+
+    for (const revision of ["a".repeat(31), "A".repeat(32), "../" + "0".repeat(29)])
+      expect(failure("show_timeline", { path, revision })).toContain("revision");
+
+    for (const frame of [-1, 0.25, Number.MAX_SAFE_INTEGER + 1])
+      expect(failure("show_timeline", { path, frame })).toContain("frame");
+
+    expect(failure("show_timeline", { path, frame: 0, end: Number.MAX_SAFE_INTEGER + 1 })).toContain("end");
+    expect(failure("show_timeline", { path, end: 2 })).toContain("greater than frame");
+    expect(failure("show_timeline", { path, frame: 2, end: 2 })).toContain("greater than frame");
+    expect(failure("show_timeline", { path, frame: 3, end: 2 })).toContain("greater than frame");
+  });
+
+  test("model previews accept only bounded measurements and exact paths in the current workspace", () => {
+    const path = "./part.stl";
+    const check = { axis: "x", label: "Bore", x: 0, y: 1, z: 2, expected: 6 };
+
+    for (const invalid of ["part.stl", "/tmp/part.obj", "./../part.stl", "./.git/part.3mf", "./part.zip"])
+      expect(failure("show_model", { path: invalid })).toContain("exact ./ path");
+
+    expect(failure("show_model", { path, thread_id: THREAD })).toContain("excess property");
+    expect(failure("show_model", { path, expected: { x: 1, extra: 2 } })).toContain("excess property");
+    expect(failureOf("show_model", '{"path":"./part.obj","expected":{"z":1e309}}')).toContain("finite");
+    expect(failure("show_model", { path, tolerance: -1 })).toContain("tolerance");
+    expect(failure("show_model", { path, azimuth: -361 })).toContain("azimuth");
+    expect(failure("show_model", { path, elevation: 91 })).toContain("elevation");
+    expect(failure("show_model", { path, zoom: 0.24 })).toContain("zoom");
+    const scene = "./walk.glb";
+    expect(failure("show_model", { path: scene, animation: { speed: 0 } })).toContain("speed");
+    expect(failure("show_model", { path: scene, animation: { time: -1 } })).toContain("time");
+    expect(failure("show_model", { path: scene, animation: { url: "remote" } })).toContain("excess property");
+    expect(failure("show_model", { path: scene, hidden: Array(65).fill("hand") })).toContain("hidden");
+    expect(failure("show_model", { path: scene, intensity: 4 })).toContain("intensity");
+    expect(failure("show_model", { path, caption: "a".repeat(161) })).toContain("caption");
+    expect(failure("show_model", { path, checks: [{ ...check, label: "x".repeat(49) }] })).toContain("label");
+    expect(failure("show_model", { path, checks: Array.from({ length: 7 }, () => check) })).toContain("checks");
+  });
+
   test("switch_worktree accepts one destination, with an optional bounded continuation", () => {
     for (const args of [
       { branch: "feat/über" },
+      { workspace_id: THREAD, branch: "fix/misplaced", continuation: "Finish the fix." },
       { branch: "alternate", continuation: "Implement the other approach here." },
       { path: "/work/space with spaces" },
       { path: "C:\\worktrees\\alternate", continuation: "Run the tests." },
@@ -132,6 +216,7 @@ describe("decodeAgentBusCall", () => {
       expect(Result.isSuccess(result) && result.success).toEqual({ tool: "switch_worktree", args });
     }
 
+    expect(failure("switch_worktree", { workspace_id: THREAD, branch: "alt" })).toContain("continuation");
     expect(failure("switch_worktree", {})).toContain("exactly one");
     expect(failure("switch_worktree", { branch: "alt", path: "/work" })).toContain("exactly one");
     expect(failure("switch_worktree", { continuation: "Continue" })).toContain("exactly one");

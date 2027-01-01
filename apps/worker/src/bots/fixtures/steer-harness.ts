@@ -12,12 +12,13 @@ if (process.argv[2] === "debug") {
 
 const trace = process.env["STEER_TRACE"]!;
 const claude = process.argv.includes("--output-format");
-const session = crypto.randomUUID();
+let session: string = crypto.randomUUID();
 const nativeTurn = crypto.randomUUID();
 const send = (value: JsonObject) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const notify = (method: string, params: JsonObject) => send({ method, params });
 const turn = (status: string) => ({ id: nativeTurn, status, items: [], error: null });
 let initial = true;
+let voiceHistoryFailure = false;
 
 function usage(threadId = session, turnId = nativeTurn) {
   notify("rawResponse/completed", {
@@ -41,6 +42,35 @@ function finish() {
   if (claude)
     send({ type: "result", subtype: "success", result: "DONE", is_error: false, session_id: session, usage: {} });
   else notify("turn/completed", { threadId: session, turn: turn("completed") });
+}
+
+function voice(params: JsonObject) {
+  const threadId = session;
+  voiceHistoryFailure = jsonObject(params["transport"])?.["sdp"] === "fail-flush";
+  const { prompt, includeStartupContext } = params;
+  appendFileSync(
+    trace,
+    `${JSON.stringify({ method: "thread/realtime/start", threadId: params["threadId"], prompt, includeStartupContext })}\n`,
+  );
+  notify("thread/realtime/sdp", { threadId, sdp: "fixture-answer" });
+  notify("thread/realtime/transcript/done", { threadId, role: "user", text: "Check my tasks" });
+  notify("thread/realtime/transcript/done", { threadId, role: "developer", text: "private instructions" });
+
+  for (const turnId of [nativeTurn, crypto.randomUUID()]) {
+    notify("turn/started", { threadId, turn: { ...turn("inProgress"), id: turnId } });
+    usage(threadId, turnId);
+    notify("item/completed", {
+      threadId,
+      turnId,
+      item: { type: "agentMessage", id: crypto.randomUUID(), text: "private delegation", phase: "final_answer" },
+    });
+    const failed = turnId !== nativeTurn && jsonObject(params["transport"])?.["sdp"] === "fail-delegation";
+    notify("turn/completed", { threadId, turn: { ...turn(failed ? "failed" : "completed"), id: turnId } });
+
+    if (failed) return;
+  }
+
+  notify("thread/realtime/transcript/done", { threadId, role: "assistant", text: "One task left" });
 }
 
 function consume(id: string, text: string) {
@@ -138,7 +168,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (id === undefined) continue;
   let result: JsonObject = {};
 
-  if (method === "initialize") result = { userAgent: "steer-fixture" };
+  if (method === "initialize") result = { userAgent: "steer-fixture/0.177.3" };
   else if (method === "getAuthStatus")
     result = { authMethod: "apikey", authToken: "steering-fixture", requiresOpenaiAuth: true };
   else if (method === "account/login/start") result = { type: "apiKey" };
@@ -154,8 +184,18 @@ for await (const line of createInterface({ input: process.stdin })) {
       layers: null,
     };
   else if (method === "configRequirements/read") result = { requirements: null };
-  else if (method === "thread/start" || method === "thread/resume") result = { thread: { id: session, path: null } };
-  else if (method === "turn/start") {
+  else if (method === "thread/start" || method === "thread/resume") {
+    if (method === "thread/resume") session = jsonString(params["threadId"]);
+    result = {
+      thread: { id: session, path: null },
+      approvalPolicy: "never",
+      sandbox: { type: "readOnly", networkAccess: false },
+    };
+  } else if (method === "thread/inject_items") {
+    appendFileSync(trace, `${JSON.stringify({ method, params })}\n`);
+
+    if (JSON.stringify(params["items"]).includes("HOLD_INJECTION")) continue;
+  } else if (method === "turn/start") {
     result = { turn: turn("inProgress") };
     appendFileSync(trace, `${JSON.stringify({ method, text: textOf(params) })}\n`);
   } else if (method === "turn/steer") {
@@ -177,6 +217,16 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
 
   send({ id, result });
+
+  if (method === "thread/realtime/start") voice(params);
+
+  if (method === "thread/realtime/stop") {
+    notify("thread/realtime/transcript/done", { threadId: session, role: "user", text: "Thanks" });
+    notify("thread/realtime/closed", {
+      threadId: session,
+      reason: voiceHistoryFailure ? "history_recovery_required" : "requested",
+    });
+  }
 
   if (method === "turn/start") {
     notify("turn/started", { threadId: session, turn: turn("inProgress") });

@@ -6,12 +6,13 @@ import { CopyTargets } from "./target.ts";
 import { copyError } from "./safety.ts";
 import { CommandError } from "../runtime/host-types.ts";
 
-const EXCLUSIVE = new Set(["prepare", "finish", "cancel"]);
+const EXCLUSIVE = new Set(["prepare", "finish", "poolCloneFinish", "cancel"]);
 const SHARED = new Set(["write", "writeBatch"]);
 const READS = new Set(["read", "readBatch"]);
 
 /** Per transfer: frames run side by side; prepare, finish and cancel wait for them and run alone. */
 class TransferLock {
+  pending = 0;
   #shared = 0;
   #exclusive: Promise<void> = Promise.resolve();
   #drained: (() => void) | undefined;
@@ -42,25 +43,23 @@ class TransferLock {
       resolve();
     }
   }
-
-  get idle() {
-    return this.#shared === 0;
-  }
 }
 
 /** File bytes never pass through the worker journal, provider runtimes or diagnostics. */
 export class WorkspaceCopies {
-  readonly source = new CopySources();
+  readonly source: CopySources;
   readonly target: CopyTargets;
   readonly #locks = new Map<string, TransferLock>();
   readonly #reads = new Map<string, number>();
   constructor(dataDir: string) {
+    this.source = new CopySources(dataDir);
     this.target = new CopyTargets(dataDir);
   }
 
   async close() {
     await Promise.all([...this.#locks.values()].map((lock) => lock.exclusive(async () => {})));
     await this.target.close();
+    await this.source.close();
   }
 
   async execute(operation: WorkspaceCopyOperation) {
@@ -71,13 +70,15 @@ export class WorkspaceCopies {
       const token = tokenOf(operation);
       const lock = this.#locks.get(token) ?? new TransferLock();
       this.#locks.set(token, lock);
+      lock.pending++;
 
       try {
         return EXCLUSIVE.has(kind)
           ? await lock.exclusive(() => this.perform(operation))
           : await lock.shared(() => this.perform(operation));
       } finally {
-        if (lock.idle && (kind === "cancel" || kind === "finish")) this.#locks.delete(token);
+        // Keep the same lock while another action is queued, even after a finish or cancel.
+        if (--lock.pending === 0) this.#locks.delete(token);
       }
     }
 
@@ -104,6 +105,8 @@ export class WorkspaceCopies {
 
     try {
       switch (action.case) {
+        case "poolSnapshot":
+          return create(WorkspaceCopyResultSchema, await this.source.poolSnapshot(action.value));
         case "scan":
           return create(WorkspaceCopyResultSchema, { manifest: await this.source.scan(action.value.rootPath) });
         case "read":
@@ -122,12 +125,13 @@ export class WorkspaceCopies {
           await this.target.writeBatch(action.value);
           break;
         case "finish":
+        case "poolCloneFinish":
           return create(WorkspaceCopyResultSchema, { directory: await this.target.finish(action.value) });
         case "cancel":
           await this.target.cancel(action.value);
           break;
         case "release":
-          this.source.release(action.value);
+          await this.source.release(action.value);
           break;
         default:
           throw copyError("Choose a copy operation.");
@@ -151,6 +155,7 @@ function tokenOf(operation: WorkspaceCopyOperation): string {
     case "release":
       return action.value;
     case "scan":
+    case "poolSnapshot":
     case undefined:
       return "";
     default:

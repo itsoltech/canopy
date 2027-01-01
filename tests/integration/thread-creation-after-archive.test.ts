@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { AgentToolSessionDefaultsSchema, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { startInstanceFixture } from "./support/instance-fixture.ts";
 
-describe.skipIf(!dockerAvailable)("first session creation after archive", () => {
+describe("first session creation after archive", () => {
   let gw: TestGateway;
   beforeAll(async () => {
     gw = await startTestGateway();
@@ -105,16 +104,15 @@ describe.skipIf(!dockerAvailable)("first session creation after archive", () => 
       const reconnected = await gw.connect(added.workerId, added.credential);
       await eventually(
         () =>
-          query<{ status: string }>(
-            "SELECT status FROM worker_commands WHERE thread_id=$1::uuid AND kind='unloadThread'",
-            [target.id],
-          ),
+          query<{ status: string }>("SELECT status FROM worker_commands WHERE thread_id=$1 AND kind='unloadThread'", [
+            target.id,
+          ]),
         (rows) => rows[0]?.status === "completed",
       );
       expect(
         reconnected.commands.some((c) => c.case === "createThread" && c.value.thread?.threadId === target.id),
       ).toBe(false);
-      expect(await query("SELECT provider_thread_id FROM threads WHERE id=$1::uuid", [target.id])).toEqual([
+      expect(await query("SELECT provider_thread_id FROM threads WHERE id=$1", [target.id])).toEqual([
         { provider_thread_id: null },
       ]);
 
@@ -151,48 +149,44 @@ describe.skipIf(!dockerAvailable)("first session creation after archive", () => 
 });
 
 for (const provider of [Provider.CLAUDE, Provider.CODEX]) {
-  test.skipIf(!dockerAvailable)(
-    `${Provider[provider]} creates a never-started archived session only for a fresh message`,
-    async () => {
-      const f = await startInstanceFixture();
+  test(`${Provider[provider]} creates a never-started archived session only for a fresh message`, async () => {
+    const f = await startInstanceFixture();
 
-      try {
-        await f.save(provider, "lazy-creation");
-        const placement = await f.thread(provider);
-        await f.disconnect();
+    try {
+      await f.save(provider, "lazy-creation");
+      const placement = await f.thread(provider);
+      await f.disconnect();
 
-        const target = (
-          await f.gw.api.createThread({
-            projectId: placement.projectId,
-            workspaceId: placement.workspaceId,
-            provider,
-            initialMessage: "Cancelled initial work",
-          })
-        ).thread!;
+      const target = (
+        await f.gw.api.createThread({
+          projectId: placement.projectId,
+          workspaceId: placement.workspaceId,
+          provider,
+          initialMessage: "Cancelled initial work",
+        })
+      ).thread!;
 
-        await f.gw.api.setThreadArchived({ threadId: target.id, archived: true });
-        await f.gw.api.setThreadArchived({ threadId: target.id, archived: false });
-        await f.reconnect();
-        await eventually(
-          () =>
-            f.query<{ status: string }>(
-              "SELECT status FROM worker_commands WHERE thread_id=$1::uuid AND kind='unloadThread'",
-              [target.id],
-            ),
-          (rows) => rows[0]?.status === "completed",
-        );
-        expect(await f.query("SELECT provider_thread_id FROM threads WHERE id=$1::uuid", [target.id])).toEqual([
-          { provider_thread_id: null },
-        ]);
-        const next = await f.send(target.id, "Create the session now");
-        expect((await f.finished(target.id, next.id)).status).toBe("completed");
-        expect(
-          await f.query("SELECT status FROM turns WHERE thread_id=$1::uuid ORDER BY ordinal", [target.id]),
-        ).toEqual([{ status: "cancelled" }, { status: "completed" }]);
-      } finally {
-        await f.close();
-      }
-    },
-    90_000,
-  );
+      await f.gw.api.setThreadArchived({ threadId: target.id, archived: true });
+      await f.gw.api.setThreadArchived({ threadId: target.id, archived: false });
+      await f.reconnect();
+      await eventually(
+        () =>
+          f.query<{ status: string }>("SELECT status FROM worker_commands WHERE thread_id=$1 AND kind='unloadThread'", [
+            target.id,
+          ]),
+        (rows) => rows[0]?.status === "completed",
+      );
+      expect(await f.query("SELECT provider_thread_id FROM threads WHERE id=$1", [target.id])).toEqual([
+        { provider_thread_id: null },
+      ]);
+      const next = await f.send(target.id, "Create the session now");
+      expect((await f.finished(target.id, next.id)).status).toBe("completed");
+      expect(await f.query("SELECT status FROM turns WHERE thread_id=$1 ORDER BY ordinal", [target.id])).toEqual([
+        { status: "cancelled" },
+        { status: "completed" },
+      ]);
+    } finally {
+      await f.close();
+    }
+  }, 90_000);
 }

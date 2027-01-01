@@ -15,6 +15,7 @@ import { Invalid, NotFound } from "../store/errors.ts";
 import { INSTANCE_ID, NATIVE_ID } from "../store/instance-config.ts";
 import { SettingsConflict } from "../store/index.ts";
 import { uuid } from "./model.ts";
+import { noteReviewSnapshot, resolveNoteSuggestion } from "./note-review-ui.ts";
 import { cancelReflection } from "./reflection-generation.ts";
 import { reflectionProfiles } from "./reflection-profiles.ts";
 import { resolveHabit, suggestionsFor } from "./reflection-review.ts";
@@ -25,6 +26,8 @@ const INTERVALS = new Set([60, 360, 720, DEFAULT_INTERVAL_MINUTES, 4_320, 10_080
 interface SettingsRow {
   worker_id: string | null;
   enabled: boolean;
+  review_notes: boolean;
+  review_thread_history: boolean;
   interval_minutes: number;
   project_ids: string[];
   provider: Provider;
@@ -38,10 +41,16 @@ interface SettingsRow {
 }
 
 function settingsMessage(row: SettingsRow | undefined): ui.MemoryReflectionSettings {
-  if (!row) return create(ui.MemoryReflectionSettingsSchema, { intervalMinutes: DEFAULT_INTERVAL_MINUTES });
+  if (!row)
+    return create(ui.MemoryReflectionSettingsSchema, {
+      intervalMinutes: DEFAULT_INTERVAL_MINUTES,
+      reviewThreadHistory: false,
+    });
 
   return create(ui.MemoryReflectionSettingsSchema, {
     enabled: Boolean(row.enabled),
+    reviewNotes: Boolean(row.review_notes),
+    reviewThreadHistory: Boolean(row.review_thread_history),
     intervalMinutes: row.interval_minutes,
     projectIds: row.project_ids,
     workerId: row.worker_id ?? "",
@@ -57,7 +66,13 @@ function settingsMessage(row: SettingsRow | undefined): ui.MemoryReflectionSetti
 }
 
 function settingsRows(sql: SqlClient.SqlClient, owner: string, lock = false) {
-  return sql<SettingsRow>`SELECT * FROM memory_reflection_settings WHERE owner_user_id=${owner}
+  const review = isSqlite(sql)
+    ? sql`coalesce(r.enabled,0) AS review_notes,coalesce(r.thread_history,0) AS review_thread_history`
+    : sql`false AS review_notes,false AS review_thread_history`;
+
+  const join = isSqlite(sql) ? sql`LEFT JOIN memory_note_reviews r USING(owner_user_id)` : sql``;
+
+  return sql<SettingsRow>`SELECT s.*,${review} FROM memory_reflection_settings s ${join} WHERE s.owner_user_id=${owner}
     ${lock ? rowLock(sql, sql`FOR UPDATE`) : sql``}`.pipe(Effect.map(jsonRows(sql, "project_ids")));
 }
 
@@ -91,7 +106,17 @@ function reflectionModels(sql: SqlClient.SqlClient, owner: string) {
 
 type SettingsInput = Pick<
   ui.MemoryReflectionSettings,
-  "enabled" | "intervalMinutes" | "projectIds" | "workerId" | "provider" | "profileId" | "model" | "effort" | "revision"
+  | "enabled"
+  | "reviewNotes"
+  | "reviewThreadHistory"
+  | "intervalMinutes"
+  | "projectIds"
+  | "workerId"
+  | "provider"
+  | "profileId"
+  | "model"
+  | "effort"
+  | "revision"
 >;
 
 function checkedSettings(input: ui.MemoryReflectionSettings | undefined): SettingsInput {
@@ -103,7 +128,7 @@ function checkedSettings(input: ui.MemoryReflectionSettings | undefined): Settin
 
   if (
     provider === Provider.UNSPECIFIED
-      ? enabled || profileId || model || effort
+      ? enabled || input.reviewNotes || profileId || model || effort
       : !supportsIsolatedRuns(provider) || !profileId
   )
     throw new Invalid("Choose a reflection provider profile.");
@@ -118,6 +143,8 @@ function checkedSettings(input: ui.MemoryReflectionSettings | undefined): Settin
 
   return {
     enabled,
+    reviewNotes: input.reviewNotes,
+    reviewThreadHistory: input.reviewThreadHistory,
     intervalMinutes,
     projectIds,
     workerId: input.workerId ? uuid(input.workerId) : "",
@@ -154,7 +181,8 @@ function validateSelection(
     // Allow turning reflection off when a saved project or provider has become unavailable.
     if (input.provider === Provider.UNSPECIFIED) return null;
 
-    if (!input.enabled && sameModel(input, old)) return input.workerId === old?.worker_id ? input.workerId : null;
+    if (!input.enabled && !input.reviewNotes && sameModel(input, old))
+      return input.workerId === old?.worker_id ? input.workerId : null;
     const models = yield* reflectionModels(sql, owner);
 
     const eligible = models.filter(
@@ -183,7 +211,19 @@ function writeSettings(sql: SqlClient.SqlClient, owner: string, input: SettingsI
       const [old] = yield* settingsRows(sql, owner, true);
 
       if (input.revision !== (old?.revision ?? 0)) return yield* Effect.fail(conflict);
-      const workerHint = yield* validateSelection(sql, owner, input, old);
+
+      const unaware =
+        (input.reviewNotes === undefined && old?.review_notes) ||
+        (input.reviewThreadHistory === undefined && old?.review_thread_history);
+
+      if (unaware && !sameModel(input, old))
+        return yield* Effect.fail(new Invalid("Update the app to change the model for note reviews."));
+
+      if (input.reviewNotes && !isSqlite(sql))
+        return yield* Effect.fail(new Invalid("Update the gateway to review notes."));
+      const reviewNotes = input.reviewNotes ?? Boolean(old?.review_notes);
+      const history = reviewNotes && (input.reviewThreadHistory ?? Boolean(old?.review_thread_history));
+      const workerHint = yield* validateSelection(sql, owner, { ...input, reviewNotes }, old);
       const { enabled, intervalMinutes, projectIds, provider, profileId, model, effort, revision } = input;
 
       const [row] = yield* sql<{ owner_user_id: string }>`
@@ -205,12 +245,29 @@ function writeSettings(sql: SqlClient.SqlClient, owner: string, input: SettingsI
 
       if (!row) return yield* Effect.fail(conflict);
 
+      if (isSqlite(sql) && (reviewNotes || old?.review_notes)) {
+        yield* sql`INSERT INTO memory_note_reviews AS r(owner_user_id,enabled,thread_history,next_run_at)
+          VALUES(${owner},${reviewNotes},${history},${wallTime(sql)})
+          ON CONFLICT(owner_user_id) DO UPDATE SET enabled=excluded.enabled,thread_history=excluded.thread_history,next_run_at=CASE
+            WHEN r.state IN ('running','unavailable') THEN NULL
+            WHEN (NOT r.enabled AND excluded.enabled) OR (NOT r.thread_history AND excluded.thread_history) THEN excluded.next_run_at
+            WHEN ${intervalMinutes}<>${old?.interval_minutes ?? intervalMinutes} THEN canopy_timestamp_add(${wallTime(sql)},${intervalMinutes * 60_000})
+            ELSE r.next_run_at END`;
+
+        if (!history && old?.review_thread_history)
+          yield* sql`DELETE FROM memory_note_suggestions WHERE owner_user_id=${owner} AND history_turn_id IS NOT NULL AND NOT dismissed`;
+      }
+
       return settingsMessage((yield* settingsRows(sql, owner))[0]);
     }),
   );
 }
 
 function reflectionUsage(sql: SqlClient.SqlClient, owner: string) {
+  const noteRuns = isSqlite(sql)
+    ? sql`UNION ALL SELECT id,owner_user_id,created_at FROM memory_note_review_runs`
+    : sql``;
+
   return sql<{
     attempts: number;
     input_tokens: bigint;
@@ -223,7 +280,7 @@ function reflectionUsage(sql: SqlClient.SqlClient, owner: string) {
       sum(coalesce(CAST(c.totals->>'reportedCostUsd' AS double precision),0)) FILTER (
         WHERE CAST(c.totals->>'reports' AS bigint) > coalesce(CAST(c.totals->>'unknownCostReports' AS bigint),0)
       ) AS reported_cost
-    FROM memory_reflection_runs r LEFT JOIN usage_counters c
+    FROM (SELECT id,owner_user_id,created_at FROM memory_reflection_runs ${noteRuns}) r LEFT JOIN usage_counters c
       ON c.owner_user_id=r.owner_user_id AND c.subject_id='generation:' || CAST(r.id AS text)
     WHERE r.owner_user_id=${owner} AND r.created_at>=${secondsFromNow(sql, -2592000)}`.pipe(
     Effect.map(([row]) =>
@@ -256,7 +313,10 @@ async function reflectionGuard<A>(run: () => Promise<A>): Promise<A> {
 
 export function reflectionHandlers(
   core: GatewayCore,
-): Pick<UiHandlers, "getMemoryHabits" | "updateMemoryReflection" | "resolveMemoryHabit"> {
+): Pick<
+  UiHandlers,
+  "getMemoryHabits" | "updateMemoryReflection" | "resolveMemoryHabit" | "resolveMemoryNoteSuggestion"
+> {
   const { userId } = core[coreState].options;
   const { actions } = core[coreState];
 
@@ -271,6 +331,7 @@ export function reflectionHandlers(
             const models = yield* reflectionModels(sql, userId);
             const suggestions = yield* suggestionsFor(sql, userId);
             const usage = yield* reflectionUsage(sql, userId);
+            const notes = yield* noteReviewSnapshot(sql, userId);
 
             return create(ui.MemoryHabitsSnapshotSchema, {
               settings: settingsMessage(settings),
@@ -279,6 +340,7 @@ export function reflectionHandlers(
               models,
               suggestions: [...suggestions],
               usage,
+              ...notes,
             });
           }),
         ),
@@ -289,6 +351,7 @@ export function reflectionHandlers(
         const updated = await actions.run(SqlClient.SqlClient.use((sql) => writeSettings(sql, userId, input)));
 
         const cancel = () => {
+          core.feeds.habitsChanged();
           // The saved revision fences stale results even if the worker misses cancellation.
           void cancelReflection(core).catch(
             coreBackgroundFailure(core, "Could not check cancellation of memory reflection"),
@@ -298,6 +361,18 @@ export function reflectionHandlers(
         if (!actions.defer(cancel)) cancel();
 
         return updated;
+      }),
+    resolveMemoryNoteSuggestion: (request) =>
+      reflectionGuard(async () => {
+        const resolved = await actions.run(
+          SqlClient.SqlClient.use((sql) => resolveNoteSuggestion(sql, userId, request)),
+        );
+
+        const refresh = () => core.feeds.habitsChanged();
+
+        if (!actions.defer(refresh)) refresh();
+
+        return resolved;
       }),
     resolveMemoryHabit: (request) =>
       reflectionGuard(async () => {

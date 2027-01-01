@@ -6,21 +6,7 @@ interface Activity {
 }
 
 const activities = new Map<Element, Activity>();
-const focusedElements = new Set<Element>();
 let observer: IntersectionObserver | undefined;
-let windowFocused = true;
-
-function syncFocus(focused: boolean): void {
-  windowFocused = focused;
-
-  for (const element of focusedElements) {
-    if (focused) element.removeAttribute("data-motion-unfocused");
-    else element.setAttribute("data-motion-unfocused", "true");
-  }
-}
-
-const onWindowFocus = () => syncFocus(true);
-const onWindowBlur = () => syncFocus(false);
 
 export function refreshActivities(): void {
   for (const [element, activity] of activities)
@@ -57,7 +43,7 @@ export function observeActivity(element: Element, update: (active: boolean) => v
   };
 }
 
-/** Pause CSS loops, including their decorative children, without a per-frame JS callback. */
+/** Keep visible loops running even when another window has focus. */
 export const runningAnimation: Attachment<Element> = (element) => {
   const stop = observeActivity(element, (active) => {
     element.setAttribute("data-motion-paused", String(!active));
@@ -66,33 +52,5 @@ export const runningAnimation: Attachment<Element> = (element) => {
   return () => {
     stop();
     element.removeAttribute("data-motion-paused");
-  };
-};
-
-/**
- * Like `runningAnimation`, and marks the element while the window is unfocused so heavy
- * GPU-masked shimmers can drop their offscreen layers when Canopy is in the background.
- */
-export const focusedAnimation: Attachment<Element> = (element) => {
-  const stop = runningAnimation(element);
-
-  if (!focusedElements.size) {
-    windowFocused = typeof document === "undefined" ? true : document.hasFocus();
-    window.addEventListener("focus", onWindowFocus);
-    window.addEventListener("blur", onWindowBlur);
-  }
-
-  focusedElements.add(element);
-
-  if (!windowFocused) element.setAttribute("data-motion-unfocused", "true");
-
-  return () => {
-    stop?.();
-    focusedElements.delete(element);
-    element.removeAttribute("data-motion-unfocused");
-
-    if (focusedElements.size) return;
-    window.removeEventListener("focus", onWindowFocus);
-    window.removeEventListener("blur", onWindowBlur);
   };
 };

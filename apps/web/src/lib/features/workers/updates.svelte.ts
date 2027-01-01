@@ -65,7 +65,8 @@ export class UpdatesState {
     this.#snapshot = value;
   }
   error = $state("");
-  cancelError = $state("");
+  /** Failures of actions during an update must survive progress polling. */
+  actionError = $state("");
   pending = $state("");
   optimistic = $state<Optimistic>();
   /** The run rows follow: the gateway's while it runs, otherwise the one just requested. */
@@ -260,7 +261,8 @@ export class UpdatesState {
   async manage(input: ManageInput, target = ""): Promise<void> {
     if (!this.writable || this.pending || this.gatewayTransition) return;
 
-    if (input.confirmRestart && hasUnsentWork()) {
+    // Restarting a standalone worker leaves the app and its drafts open.
+    if (input.confirmRestart && input.action !== "force_worker" && hasUnsentWork()) {
       this.error = "Send or discard your drafts and files before updating this computer.";
 
       return;
@@ -269,7 +271,7 @@ export class UpdatesState {
     this.#generation++;
     this.pending = input.workerId || input.nodeId || input.action || "update";
     this.error = "";
-    this.cancelError = "";
+    this.actionError = "";
     this.optimistic = this.#expect(input, target);
     const action = canopyUpdateAction(input.action);
 
@@ -289,7 +291,7 @@ export class UpdatesState {
       const message = error instanceof Error ? error.message : "Update action failed";
       const detail = updateGatewayMessage(action, message) || message;
 
-      if (input.action === "cancel_update_run") this.cancelError = detail;
+      if (input.action === "cancel_update_run" || input.action === "force_worker") this.actionError = detail;
       else this.error = detail;
       this.#recovering = !!updateControlMessage(message);
     } finally {

@@ -3,7 +3,9 @@ import type { TimelineEntry, TimelineNotice, TurnResult } from "./thread-types.t
 import { buildTimeline, type ItemNode, type TimelineRow } from "./timeline.ts";
 import { foldTurns, type WorkSummary } from "./work-groups.ts";
 import { FeedPrefix } from "./feed-prefix.ts";
-import { workHistoryGaps } from "./work-history.ts";
+import { linkedGoalWork } from "./goal-work.ts";
+import { timestampMs } from "@bufbuild/protobuf/wkt";
+import { workHistoryGaps, type WorkHistoryGaps } from "./work-history.ts";
 import { turnNotices } from "@canopy/domain/turn-notices";
 import { rewindRows, type RewindFeedRow } from "./rewind-feed.ts";
 
@@ -57,6 +59,7 @@ export interface FeedInput {
   readonly turns: readonly ui.Turn[];
   readonly notices: readonly TimelineNotice[];
   readonly results: ReadonlyMap<string, TurnResult>;
+  readonly steers: readonly ui.Steer[];
   /** Steers not yet in the transcript (pending or accepted). */
   readonly steering: readonly ui.Steer[];
   readonly working: boolean;
@@ -163,49 +166,52 @@ export class FeedBuilder {
     );
 
     input = { ...input, notices };
+    const linked = linkedGoalWork(input);
+
+    if (linked) input = { ...input, turns: linked.turns };
     const next: FeedRow[] = [];
     const open = (fold: string) => input.openWork.has(fold);
     const groupOpen = (key: string) => input.openGroups?.has(key) ?? false;
     const sourceId = input.forkSourceId;
 
     if (sourceId && input.inheritedTurns.length > 0) {
-      const parts = historyParts(sourceId, input.inheritedEntries, input.inheritedTurns, input.results, this.#nodes);
+      const threadIds = historyThreadIds(sourceId, input.inheritedTurns, input.inheritedEntries);
       next.push({
         kind: "history-head",
         key: "history",
         sourceId,
-        threadIds: parts.map((p) => p.threadId),
+        threadIds,
         turns: input.inheritedTurns.length,
         open: input.historyOpen,
       });
 
       if (input.historyOpen) {
-        parts.forEach((part, p) => {
-          if (parts.length > 1)
-            next.push({ kind: "history-part", key: `history:${part.threadId}`, threadId: part.threadId });
+        threadIds.forEach((threadId, p) => {
+          if (threadIds.length > 1) next.push({ kind: "history-part", key: `history:${threadId}`, threadId });
+
+          const turns = input.inheritedTurns.filter((turn) => (turn.fromThreadId || sourceId) === threadId);
+          const entries = input.inheritedEntries.filter((entry) => (entry.fromThreadId || sourceId) === threadId);
+
+          const gaps = workHistoryGaps(turns, entries, input.historyItemsHasMore ?? false);
 
           const folded = foldTurns(
-            part.rows,
+            buildTimeline(entries, turns, [], input.results, this.#nodes, undefined, gaps),
             open,
             groupOpen,
-            workHistoryGaps(
-              input.inheritedTurns.filter((turn) => (turn.fromThreadId || sourceId) === part.threadId),
-              input.inheritedEntries.filter((entry) => (entry.fromThreadId || sourceId) === part.threadId),
-              input.historyItemsHasMore ?? false,
-            ),
+            gaps,
             this.report,
             input.threadTitle,
           );
 
           folded.forEach((fold, r) => {
-            const last = p === parts.length - 1 && r === folded.length - 1;
+            const last = p === threadIds.length - 1 && r === folded.length - 1;
 
             if (fold.kind !== "row")
-              next.push({ ...fold, key: `history:${part.threadId}:${fold.key}`, history: true, last });
+              next.push({ ...fold, key: `history:${threadId}:${fold.key}`, history: true, last });
             else
               next.push({
                 kind: "timeline",
-                key: `history:${part.threadId}:${fold.row.key}`,
+                key: `history:${threadId}:${fold.row.key}`,
                 row: fold.row,
                 history: true,
                 last,
@@ -228,12 +234,31 @@ export class FeedBuilder {
           input.turns,
           input.openRewinds ?? new Set(),
         )
-      : this.#prefix.build(input, (part, context) => ownRows(part, this.#nodes, gaps, context, this.report));
+      : this.#prefix.build(input, (part, context) => ownRows(part, this.#nodes, gaps, context, this.report), gaps);
 
-    next.push(...own);
+    let showWorking = input.working;
 
-    if (input.working && !next.some((r) => r.kind === "work" && r.summary.live))
-      next.push({ kind: "working", key: "working" });
+    for (const row of own) {
+      if (row.kind === "work" && row.summary.live) {
+        showWorking = false;
+
+        if (row.compacting) continue;
+
+        // Keep the goal's clock and locked desktop status, with the prompt's fold key and work.
+        if (linked && row.turn === linked.work && linked.goal.startedAt) {
+          next.push({
+            ...row,
+            turn: linked.goal,
+            summary: { ...row.summary, startMs: timestampMs(linked.goal.startedAt) },
+          });
+          continue;
+        }
+      }
+
+      next.push(row);
+    }
+
+    if (showWorking) next.push({ kind: "working", key: "working" });
 
     for (const steer of input.steering) next.push({ kind: "steer", key: `steer:${steer.id}`, steer });
 
@@ -265,7 +290,7 @@ export class FeedBuilder {
 function ownRows(
   input: FeedInput,
   nodes: WeakMap<TimelineEntry, ItemNode>,
-  gaps: ReadonlySet<string>,
+  gaps: WorkHistoryGaps,
   context?: { readonly lastDay: string; readonly withdrawn: readonly number[] },
   report?: (count: number) => void,
 ): FeedRow[] {
@@ -277,6 +302,7 @@ function ownRows(
       input.results,
       nodes,
       context,
+      gaps,
     ),
     (fold) => input.openWork.has(fold),
     (key) => input.openGroups?.has(key) ?? false,
@@ -298,28 +324,15 @@ function ownRows(
   );
 }
 
-/** The inherited history per thread it came from (a fork of a fork inherits from several), oldest first. */
-function historyParts(
-  sourceId: string,
-  entries: readonly TimelineEntry[],
-  turns: readonly ui.Turn[],
-  results: ReadonlyMap<string, TurnResult>,
-  nodes: WeakMap<TimelineEntry, ItemNode>,
-): { threadId: string; rows: TimelineRow[] }[] {
-  const order = [
-    ...new Set([...turns.map((t) => t.fromThreadId || sourceId), ...entries.map((e) => e.fromThreadId || sourceId)]),
-  ];
+/** A collapsed fork needs only the source ids, including sources present solely in the item window. */
+function historyThreadIds(sourceId: string, turns: readonly ui.Turn[], entries: readonly TimelineEntry[]): string[] {
+  const ids = new Set<string>();
 
-  return order.map((threadId) => ({
-    threadId,
-    rows: buildTimeline(
-      entries.filter((e) => (e.fromThreadId || sourceId) === threadId),
-      turns.filter((t) => (t.fromThreadId || sourceId) === threadId),
-      [],
-      results,
-      nodes,
-    ),
-  }));
+  for (const turn of turns) ids.add(turn.fromThreadId || sourceId);
+
+  for (const entry of entries) ids.add(entry.fromThreadId || sourceId);
+
+  return [...ids];
 }
 
 /** Same kind and values one level down, including the timeline row's fields. */

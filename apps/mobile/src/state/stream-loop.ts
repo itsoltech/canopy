@@ -1,6 +1,8 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { ConnectionRecovery } from "@canopy/client-state/connection-recovery";
 
+const STREAM_SLICE_MS = 5;
+
 export interface StreamClock {
   now: () => number;
   /** Resolves after `ms` or as soon as `signal` aborts. */
@@ -50,22 +52,39 @@ export async function runStream<T>(options: {
 
     let received = false;
     const started = clock.now();
+    let sliceStart = started;
+    let lastFrameEnd = started;
     options.started();
 
     try {
       for await (const value of options.start(signal)) {
         if (signal.aborted) return;
+        const now = clock.now();
+
+        if (now - lastFrameEnd >= STREAM_SLICE_MS) sliceStart = now;
         const ready = options.receive(value);
 
-        if (ready === null && (received || !options.thread)) continue;
-        received = true;
+        if (ready !== null || (!received && options.thread)) {
+          received = true;
 
-        if (ready === false || ready === null) {
-          recovery.receiving();
-          publish("syncing");
-        } else {
-          recovery.succeeded(clock.now());
-          publish();
+          if (ready === false || ready === null) {
+            recovery.receiving();
+            publish("syncing");
+          } else {
+            recovery.succeeded(clock.now());
+            publish();
+          }
+        }
+
+        // Buffered Connect frames can drain as a single chain of microtasks.
+        // Give native input a turn without releasing the iterator or reordering frames.
+        lastFrameEnd = clock.now();
+
+        if (lastFrameEnd - sliceStart >= STREAM_SLICE_MS) {
+          await clock.sleep(1, signal);
+
+          if (signal.aborted) return;
+          sliceStart = clock.now();
         }
       }
 

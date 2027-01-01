@@ -1,5 +1,6 @@
 import { maxSidebarWidth, NAV_RAIL_WIDTH, SIDEBAR_WIDTH, sidebarWidthFor } from "@canopy/domain";
 import { MediaQuery } from "svelte/reactivity";
+import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
 import type { ResizeChange } from "#lib/shared/ui/resize-handle.ts";
 import { duration } from "#lib/shared/ui/motion.ts";
 import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -33,6 +34,8 @@ export class SidebarLayout {
   #width = $state<number | undefined>(undefined);
   #collapsed = $state<boolean | undefined>(undefined);
   #desktopPointer = new MediaQuery("(min-width: 64rem) and (not (any-pointer: coarse))");
+  #roomForLabels = new MediaQuery("(min-width: 80rem)");
+  #capabilities = useGatewayCapabilities();
   #pending: LayoutChange = {};
   #saveTimer: ReturnType<typeof setTimeout> | undefined;
   #settleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -53,8 +56,23 @@ export class SidebarLayout {
     return this.#compact ? 240 : SIDEBAR_WIDTH.default;
   }
 
+  get railExpanded(): boolean {
+    const choice = devicePreferences.values.navigationLabels;
+
+    if (choice !== "auto") return choice === "labels";
+
+    return (
+      this.#capabilities?.offerOnboarding === true &&
+      this.#roomForLabels.current &&
+      devicePreferences.values.interfaceDensity === "standard"
+    );
+  }
+
   get railWidth(): number {
-    return this.#compact ? 40 : NAV_RAIL_WIDTH;
+    if (!this.railExpanded) return this.#compact ? 40 : NAV_RAIL_WIDTH;
+
+    // Scale the space for names with Interface size, including the sidebar's window cap.
+    return Number(devicePreferences.values.interfaceSize) * (this.#compact ? 11 : 12);
   }
 
   /** The width the sidebar has when open, px. */

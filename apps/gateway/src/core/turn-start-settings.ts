@@ -13,6 +13,7 @@ import { permissionGuidance, supportsThreadPermission } from "@canopy/domain/har
 import { permissionModeOf } from "../store/ui-mappers.ts";
 import { findModel, modelProblem } from "../store/models.ts";
 import { providerHistoryBudget } from "../store/provider-history.ts";
+import { workerPrompt } from "../store/playful-prompt.ts";
 import { claimProviderContext } from "../store/provider-context-delivery.ts";
 import {
   sandboxGoalText,
@@ -31,7 +32,21 @@ function sandboxTurnProblem(threadMode: string, turnMode: string, turn: TurnRow)
   return undefined;
 }
 
-export function queuedTurnSettings(current: ThreadRow, spec: ThreadSpec, turn: TurnRow, models?: ProfileModels) {
+function queuedModelSettings(current: ThreadRow, spec: ThreadSpec, turn: TurnRow, models?: ProfileModels) {
+  if (turn.trigger === "agent_bus" && turn.input.answerModels) {
+    const profile = current.provider_profile_id || "native";
+
+    for (const choice of turn.input.answerModels) {
+      if (choice.provider !== current.provider || choice.profile !== profile) continue;
+
+      if (modelProblem(models, spec.provider, profile, choice.model, choice.effort)) continue;
+
+      if (serviceTierProblem(models, choice.model, choice.tier)) continue;
+
+      return { model: choice.model, effort: choice.effort, serviceTier: choice.tier };
+    }
+  }
+
   const recovery = turn.trigger === "recovery";
   const model = turn.model || spec.model;
 
@@ -45,6 +60,11 @@ export function queuedTurnSettings(current: ThreadRow, spec: ThreadSpec, turn: T
       : turn.service_tier ||
         inheritedServiceTier(models, model, current.settings.model ?? "", current.settings.serviceTier ?? "");
 
+  return { model, effort, serviceTier };
+}
+
+export function queuedTurnSettings(current: ThreadRow, spec: ThreadSpec, turn: TurnRow, models?: ProfileModels) {
+  const { model, effort, serviceTier } = queuedModelSettings(current, spec, turn, models);
   const threadPermissionMode = permissionModeName(spec.permissionMode) || "ASK";
   const requestedMode = turn.permission_mode || threadPermissionMode;
   const ceiling = turn.input.permissionCeiling;
@@ -95,7 +115,7 @@ export function queuedTurnSettings(current: ThreadRow, spec: ThreadSpec, turn: T
 export function turnStartContext(turn: TurnRow, models: ProfileModels | undefined, model: string) {
   const budget = providerHistoryBudget(
     (models && findModel(models, model)?.contextWindowTokens) || undefined,
-    turn.input.text ?? "",
+    workerPrompt(turn.input),
   );
 
   return claimProviderContext(turn.thread_id, turn.id, budget);

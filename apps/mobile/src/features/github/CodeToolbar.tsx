@@ -3,6 +3,7 @@ import type { github } from "@canopy/contracts";
 import { useDevicePreferences } from "../settings/device-preferences";
 import { Icon } from "../../ui/Icon";
 import { PickerSheet } from "../../ui/Picker";
+import type { PickerAnchor } from "../../ui/PickerPopover";
 import { useColors, useTypography } from "../../ui/theme";
 import { IconAction } from "./IconAction";
 import { PageControls } from "./PageControls";
@@ -11,6 +12,7 @@ import { wrapReviewDiff } from "./ReviewDiffLines";
 
 export function CodeToolbar({
   commit,
+  commitAnchor,
   count,
   viewed,
   tree,
@@ -18,6 +20,7 @@ export function CodeToolbar({
   onCommit,
 }: {
   commit: string;
+  commitAnchor: PickerAnchor;
   count: string;
   viewed: string;
   tree: boolean;
@@ -42,6 +45,7 @@ export function CodeToolbar({
       }}
     >
       <Pressable
+        ref={commitAnchor}
         accessibilityRole="button"
         accessibilityLabel="Commit filter"
         onPress={onCommit}
@@ -82,12 +86,14 @@ export function CodeToolbar({
 }
 
 export function CommitFilter({
+  anchor,
   open,
   value,
   pages,
   onClose,
   onSelect,
 }: {
+  anchor: PickerAnchor;
   open: boolean;
   value: string;
   pages: ReturnType<typeof usePages<github.PullRequestCommitsPage>>;
@@ -96,6 +102,7 @@ export function CommitFilter({
 }) {
   return (
     <PickerSheet
+      anchor={anchor}
       title="Commit filter"
       visible={open}
       value={value}

@@ -6,7 +6,7 @@ import {
   type StartAgentPreview,
 } from "@canopy/contracts";
 import type { AgentTools } from "../agent-tools/index.ts";
-import { BROWSER_MAX_FPS } from "./types.ts";
+import { MAX_PREVIEW_FPS } from "@canopy/domain/agent-tool-settings";
 import { PreviewGroup } from "./group.ts";
 import { PreviewWatch } from "./watch.ts";
 import { previewScope, validatePreviewInputs } from "./validation.ts";
@@ -57,7 +57,7 @@ export class AgentPreviews {
 
           if (!entry) return;
           validatePreviewInputs(kind.value.inputs, kind.value.previewId);
-          entry.group.input.enqueue(kind.value.previewId, kind.value.inputs);
+          entry.group.enqueue(kind.value.previewId, kind.value.inputs);
           break;
         }
       }
@@ -118,6 +118,7 @@ export class AgentPreviews {
       start.followAgent,
       start.deviceLeaseId,
       start.agentToolDefaults,
+      start.browserHandoffId ? start.previewId : "",
     ]);
 
     let group = this.#groups.get(key);
@@ -136,9 +137,25 @@ export class AgentPreviews {
             }
           }
         },
+        (source) => {
+          let count = 1;
+
+          for (const other of this.#groups.values()) {
+            if (other !== group && other.pacing.competesWith(source)) count++;
+          }
+
+          return count;
+        },
         start.agentToolDefaults,
         start.followAgent,
         Boolean(start.deviceLeaseId),
+        start.browserHandoffId
+          ? {
+              id: start.browserHandoffId,
+              maskKey: start.browserMaskKey,
+              returned: () => this.#stop(start.previewId, start.browserHandoffId),
+            }
+          : undefined,
       );
       this.#groups.set(key, group);
     }
@@ -146,7 +163,7 @@ export class AgentPreviews {
     const watch = new PreviewWatch({
       id: start.previewId,
       threadId: start.threadId,
-      maxFps: Math.min(start.maxFps, scope.tool === AgentTool.BROWSER ? BROWSER_MAX_FPS : 12),
+      maxFps: Math.min(start.maxFps, MAX_PREVIEW_FPS),
       capacityChanged: () => group.demand.changed(),
       send: (event) => {
         if (deviceFence?.aborted && event.state !== "closed") return;
@@ -178,13 +195,13 @@ export class AgentPreviews {
       .catch(() => undefined);
   }
 
-  #stop(id: string): void {
+  #stop(id: string, returnedId?: string): void {
     const entry = this.#watches.get(id);
 
     if (!entry) return;
     entry.dispose();
     this.#watches.delete(id);
-    entry.watch.close();
+    entry.watch.close(returnedId);
     const closing = entry.group.remove(id);
 
     if (!entry.group.watches.size) this.#groups.delete(entry.key);

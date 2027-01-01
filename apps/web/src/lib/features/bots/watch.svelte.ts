@@ -5,6 +5,7 @@ import { applyBotConversation } from "@canopy/client-state/bot-snapshot";
 import { botViewKey } from "@canopy/client-state/bot-cache";
 import { liveSource } from "#lib/shared/live-source.ts";
 import { decode } from "#lib/shared/wire.ts";
+import { BotPreviews } from "./bot-previews.svelte.ts";
 import { botCache } from "./cache.ts";
 import { botList } from "./bot-list.svelte.ts";
 import { prependBotPage } from "@canopy/domain/history-pages";
@@ -24,6 +25,9 @@ export function watchBot(botId: () => string) {
   });
 
   return {
+    get previews() {
+      return active?.previews.active ?? [];
+    },
     get snapshot() {
       return active?.snapshot;
     },
@@ -44,6 +48,7 @@ function openBotWatch(id: string) {
   const key = botViewKey("chat", id);
   const url = `/api/bots/${id}`;
   const abort = new AbortController();
+  const previews = new BotPreviews();
   let snapshot = $state.raw(botCache.get(key)?.conversation);
   let live = $state(false);
   let loadingOlder = $state(false);
@@ -73,8 +78,16 @@ function openBotWatch(id: string) {
 
   function connect() {
     return liveSource(`${url}/events`, {
-      url: () => `${url}/events?incremental=1&cursor=${encodeURIComponent(snapshot?.cursor ?? "")}`,
+      url: () => `${url}/events?incremental=1&routineHistory=1&cursor=${encodeURIComponent(snapshot?.cursor ?? "")}`,
+      onopen: (_, signal) => {
+        signal.addEventListener("abort", () => previews.reset(), { once: true });
+      },
       ondrop: () => (live = false),
+      events: {
+        preview: (data) => {
+          if (live && snapshot) previews.receive(data, snapshot.previewTurns);
+        },
+      },
       onmessage: (json) => {
         let next: bots.BotConversation;
 
@@ -91,6 +104,7 @@ function openBotWatch(id: string) {
           return;
         }
 
+        previews.retain(next.previewTurns);
         remember(next);
         live = true;
       },
@@ -114,7 +128,12 @@ function openBotWatch(id: string) {
 
   async function readOlder(base: bots.BotConversation, version: number) {
     try {
-      const query = new URLSearchParams({ before: String(base.historyBeforeSeq), cursor: base.cursor });
+      const query = new URLSearchParams({
+        routineHistory: "1",
+        before: String(base.historyBeforeSeq),
+        cursor: base.cursor,
+      });
+
       const response = await fetch(`${url}/history?${query}`, { signal: abort.signal });
 
       if (!response.ok) throw new Error("History unavailable");
@@ -133,6 +152,7 @@ function openBotWatch(id: string) {
 
   return {
     id,
+    previews,
     get snapshot() {
       return snapshot;
     },

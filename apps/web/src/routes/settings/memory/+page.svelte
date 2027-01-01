@@ -10,6 +10,7 @@
   import MemoryFilterPicker from "#lib/features/memory/MemoryFilterPicker.svelte";
   import MemoryNoteDialog from "#lib/features/memory/MemoryNoteDialog.svelte";
   import MemoryNoteList from "#lib/features/memory/MemoryNoteList.svelte";
+  import { queries } from "#lib/shared/queries.svelte.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import HabitSettings from "#lib/features/memory/HabitSettings.svelte";
@@ -40,7 +41,7 @@
     filters.scope !== "all" || !!filters.projectId || !!filters.workerId || !!filters.query.trim(),
   );
 
-  // Review habits explicitly opens the panel even if the settings search currently matches Notes.
+  // Review suggestions opens the panel even if the settings search currently matches Notes.
   $effect(() => {
     if (route.url.hash === habitsTopicHash && topics) untrack(() => topics?.selectTopic("habits"));
   });
@@ -126,6 +127,8 @@
 
   function changeNote(id: string, updated?: ui.MemoryNote) {
     notes = updated ? notes.map((note) => (note.id === id ? updated : note)) : notes.filter((note) => note.id !== id);
+
+    if (habitRead.data?.noteReview) queries.invalidate(habitRead.key);
     // Edits can change whether a note matches and move it to another page.
     void load();
   }
@@ -161,7 +164,8 @@
         />
       {/if}
       <Select
-        aria-label={`Scope — ${memoryScopes.find((item) => item.value === filters.scope)?.label ?? "All scopes"}`}
+        aria-label={`Scope, ${memoryScopes.find((item) => item.value === filters.scope)?.label ?? "All scopes"}`}
+        data-guide={notes.length && !filtered && !loading && failedPage === undefined ? "memory-scope" : undefined}
         options={memoryScopes}
         value={filters.scope}
         onchange={(scope) => applyFilters({ ...filters, scope })}
@@ -184,7 +188,12 @@
           onchange={(workerId) => applyFilters({ ...filters, workerId })}
         />
         <div class="justify-self-end">
-          <Button variant="ghost" disabled={!filtered} onclick={clearFilters}>Clear filters</Button>
+          <Button
+            data-guide={filtered && !notes.length && !loading && failedPage === undefined ? "memory-clear" : undefined}
+            variant="ghost"
+            disabled={!filtered}
+            onclick={clearFilters}>Clear filters</Button
+          >
         </div>
       {/if}
     </div>
@@ -205,17 +214,22 @@
     {:else if failedPage !== undefined}
       <Alert tone="error" title="Could not load notes">
         Check your connection and try again.
-        {#snippet actions()}<Button size="sm" onclick={() => load(failedPage)}>Try again</Button>{/snippet}
+        {#snippet actions()}<Button size="sm" data-guide="memory-retry" onclick={() => load(failedPage)}
+            >Try again</Button
+          >{/snippet}
       </Alert>
     {:else if !notes.length}
       {#if filtered && filterOptions}
         <EmptyState title="No matching notes" description="Try a different search or clear the filters." />
       {:else if filtered}
         <EmptyState title="No notes in this scope">
-          {#snippet action()}<Button size="sm" onclick={clearFilters}>Show all notes</Button>{/snippet}
+          {#snippet action()}<Button data-guide="memory-all" size="sm" onclick={clearFilters}>Show all notes</Button
+            >{/snippet}
         </EmptyState>
       {:else}
-        <EmptyState title="No memory notes yet" description="Ask an agent or bot to remember something." />
+        <div data-guide="memory-empty" class="rounded-xl">
+          <EmptyState title="No memory notes yet" description="Ask an agent or bot to remember something." />
+        </div>
       {/if}
     {/if}
 
@@ -234,7 +248,7 @@
 {/snippet}
 
 {#snippet habits()}
-  <HabitSettings onapproved={() => void load()} />
+  <HabitSettings onnoteschange={() => void load()} />
 {/snippet}
 
 <MemoryNoteDialog bind:this={dialog} onchange={changeNote} onreload={() => load()} />

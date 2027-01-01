@@ -18,6 +18,9 @@ export const ACP_THREADS_CAPABILITY = "generic_acp_v1";
 /** Mid-turn steering for Antigravity and steering-capable ACP agents. */
 export const ACP_STEER_CAPABILITY = "acp_steer_v1";
 
+/** Exact-version updates for Canopy-managed automation tools. */
+export const AGENT_TOOL_UPDATES_CAPABILITY = "agent_tool_updates_v1";
+
 /** Worker-scoped updates for configured ACP tools and the native Antigravity CLI. */
 export const ACP_CLI_UPDATES_CAPABILITY = "cli_acp_updates_v1";
 
@@ -32,6 +35,7 @@ export const SKILL_INSTALLER_CAPABILITY = "skill_installer_pty_v1";
 
 /** Owner-requested, durable conversation replacement with a preserved source session. */
 export const THREAD_REWIND_CAPABILITY = "thread_rewind_v1";
+export const THREAD_REWIND_BEFORE_CAPABILITY = "thread_rewind_before_v1";
 
 /** Owner-requested permission and sandbox changes on the exact running Claude turn. */
 export const CLAUDE_LIVE_PERMISSIONS_CAPABILITY = "claude_live_permissions_v1";
@@ -55,6 +59,9 @@ export const MIN_WORKER_LINK_PROTOCOL = 1;
 /** Additive WorkerLink capability: write and verify attachments before invoking a running turn's steer. */
 export const STEER_ATTACHMENTS_CAPABILITY = "steer_attachments_v1";
 
+/** Fetch files accompanying native questions and ask_user/get_answers before returning an answer. */
+export const QUESTION_ATTACHMENTS_CAPABILITY = "question_attachments_v1";
+
 /** Receive automatic advisor findings separately from the turn request. */
 export const ADVISOR_REVIEW_DELIVERY_CAPABILITY = "advisor_review_delivery_v1";
 
@@ -76,14 +83,47 @@ export const BOT_ROOM_MEMBERS_CAPABILITY = "bot_room_members_v1";
 /** Accept the request_room_reply tool for bounded bot-to-bot replies in a group discussion. */
 export const BOT_ROOM_REPLIES_CAPABILITY = "bot_room_replies_v1";
 
+/** Resume a private vault decision without replacing the provider session or exposing withheld tools. */
+export const BOT_VAULT_RESUME_CAPABILITY = "bot_vault_resume_v1";
+
 /** Invalidate native bot sessions after reading scoped operation receipts. */
 export const BOT_OPERATION_RECOVERY_CAPABILITY = "bot_operation_recovery_v1";
 
 /** Automatic Desktop Preview captures the window targeted by the thread. */
 export const AGENT_PREVIEW_FOLLOW_CAPABILITY = "agent_preview_follow_window_v1";
 
+/** Preview images and the watch's ACK/input use a separate HTTP/2 session. */
+export const AGENT_PREVIEW_STREAM_CAPABILITY = "agent_preview_stream_v1";
+
+/** Exclusive browser control via the owner’s live Preview. */
+export const AGENT_BROWSER_HANDOFF_CAPABILITY = "agent_browser_handoff_v3";
+
+/** Worker-managed command and PID process watchdogs with stdout/exit wake-ups. */
+export const PROCESS_WATCHDOGS_CAPABILITY = "process_watchdogs_v1";
+
+/** Deliver the mask key to an authorized browser takeover. */
+export const AGENT_BROWSER_MASKS_CAPABILITY = "agent_browser_masks_v1";
+
+/** Admitted snapshots can resume a previously returned browser on the same document. */
+export const AGENT_BROWSER_RESUME_CAPABILITY = "agent_browser_resume_v1";
+
+/** Owner-confirmed replacement of a blocked private browser without archiving its thread. */
+export const AGENT_BROWSER_RESET_CAPABILITY = "agent_browser_reset_v1";
+
 /** The worker reports when an admitted local automation MCP call settles on its original link. */
 export const LOCAL_AUTOMATION_COMPLETION_CAPABILITY = "local_automation_completion_v1";
+
+/** Desktop authorizations bind background operations to the observed macOS lock state. */
+export const DESKTOP_LOCKED_USE_CAPABILITY = "desktop_locked_use_v1";
+
+/** Private bot replies can reserve and release isolated Browser and Device sessions. */
+export const BOT_AUTOMATION_CAPABILITY = "bot_automation_v1";
+
+/** Owner-approved Desktop calls from a thread on another worker. */
+export const REMOTE_DESKTOP_CAPABILITY = "remote_desktop_v1";
+
+/** A worker supports the extended Desktop MCP both as a thread host and as the target. */
+export const REMOTE_DESKTOP_MCP_CAPABILITY = "remote_desktop_mcp_v1";
 
 /** Project-scoped device sharing, remote reservations and bounded app artifact transfers. */
 export const REMOTE_DEVICE_CAPABILITY = "remote_device_v1";
@@ -135,6 +175,9 @@ export const THREAD_FILE_PREVIEW_CAPABILITY = "thread_file_preview_v1";
 
 export const THREAD_EXACT_FILE_PATH_CAPABILITY = "thread_exact_file_path_v1";
 
+/** Explicit Creative edits on the live link, separate from preview reads. */
+export const CREATIVE_EDIT_CAPABILITY = "creative_edit_v1";
+
 export const THREAD_FILE_DOWNLOAD_CAPABILITY = "thread_file_download_v1";
 
 /** Bounded, nonrecursive cwd/worktree enumeration; additive to WorkerLink protocol 1. */
@@ -146,6 +189,9 @@ export const THREAD_FILES_WATCH_CAPABILITY = "thread_files_watch_v1";
 
 /** Durable image replies, with bounded thread-scoped exports; additive to protocol 1. */
 export const THREAD_IMAGE_REPLIES_CAPABILITY = "thread_image_replies_v1";
+
+/** The existing workspace export command accepts the full configurable attachment size. */
+export const THREAD_FILE_EXPORT_CAPABILITY = "thread_file_export_v1";
 
 /** Interactive visuals: render_visual on the worker, GetVisual and the visual item on gateways and clients. */
 export const THREAD_VISUALS_CAPABILITY = "thread_visuals_v1";
@@ -181,3 +227,17 @@ export function workerLinkCompatible(min: number, max: number): boolean {
 
 /** Tool-free, journaled finish checks under a source-specific visibility and time fence. */
 export const FINISH_CHECK_CAPABILITY = "finish_check_v1";
+
+/** Ephemeral WebRTC signaling with Codex app-server. */
+export const CODEX_VOICE_CAPABILITY = "codex_voice_v1";
+
+export const DISCORD_VOICE_CAPABILITY = "discord_voice_v1";
+
+/** First connection after journal recovery, before this worker process has accepted commands. */
+export const WORKER_COLD_START = "worker_cold_start_v1";
+
+export const DOCKER_POOL_CAPABILITY = "docker_pool_host_v1";
+export const DOCKER_POOL_TAILSCALE_CAPABILITY = "docker_pool_tailscale_v1";
+
+/** Restricted runtime for browser tasks delegated by a bot. */
+export const BROWSER_ONLY_CAPABILITY = "browser_only_v3";

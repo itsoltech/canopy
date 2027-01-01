@@ -8,7 +8,13 @@
     "./connector-marks": "./src/connector-marks.ts",
     "./icons": "./src/icons.ts",
     "./video-controls": "./src/video-controls.ts",
+    "./autoresearch": "./src/autoresearch.ts",
+    "./autoresearch-plans": "./src/autoresearch-plans.ts",
+    "./autoresearch-client": "./src/autoresearch-client.ts",
+    "./autoresearch-explorer": "./src/autoresearch-explorer.ts",
+    "./audio-analysis": "./src/audio-analysis.ts",
     "./agent-cursor": "./src/agent-cursor.ts",
+    "./prompt-art": "./src/prompt-art.ts",
     "./file-icons": "./src/file-icons.ts",
     "./acp-agent": "./src/acp-agent.ts",
     "./acp-agent-marks": "./src/acp-agent-marks.ts",
@@ -27,6 +33,7 @@
     "./settings": "./src/settings.ts",
     "./server-migration": "./src/server-migration.ts",
     "./desktop": "./src/desktop.ts",
+    "./stream-deck": "./src/stream-deck.ts",
     "./fonts": "./src/fonts.ts",
     "./themes": "./src/themes.ts",
     "./theme-builder": "./src/theme-builder.ts",
@@ -42,7 +49,8 @@
   "dependencies": {
     "@canopy/contracts": "workspace:*",
     "@canopy/domain": "workspace:*",
-    "points-on-path": "0.2.1"
+    "points-on-path": "0.2.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "tailwindcss": "4.3.5"

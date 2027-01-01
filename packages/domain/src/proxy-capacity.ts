@@ -1,6 +1,7 @@
 import { ui, type ProviderUsageWindow } from "@canopy/contracts";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { proxyAccountMark, proxyPlanName } from "./proxy-accounts.ts";
+import { paceAtTarget, usagePace, type UsagePace } from "./provider-usage.ts";
 
 const Plan = ui.ProxyAccountPlan;
 
@@ -99,6 +100,7 @@ export const unsupportedProxyAccountText = (count: number) =>
 export interface CapacitySegment {
   readonly units: number;
   readonly percentLeft: number;
+  readonly expectedLeft: number | undefined;
   /** The account itself, so its windows can be lined up across bars. */
   readonly account: ui.ProxyAccount;
 }
@@ -112,6 +114,7 @@ export interface CapacityWindow {
   readonly reporting: number;
   readonly unknown: number;
   readonly resetsAt: ProviderUsageWindow["resetsAt"];
+  readonly pace: UsagePace | undefined;
   /** The reporting accounts, in account order; their units add up to `total`. */
   readonly segments: readonly CapacitySegment[];
 }
@@ -164,6 +167,7 @@ function capacityWindow(
 ): CapacityWindow {
   let total = 0;
   let remaining = 0;
+  let weightedTarget: number | undefined = 0;
   let reporting = 0;
   let unknown = 0;
   let resetsAt: ProviderUsageWindow["resetsAt"];
@@ -184,11 +188,19 @@ function capacityWindow(
           (w.reached || (w.usedPercent ?? 0) >= 100),
       );
 
-    const left = blocked ? 0 : 100 - Math.max(0, Math.min(100, window.usedPercent ?? 100));
+    const reportedLeft = window.reached ? 0 : 100 - Math.max(0, Math.min(100, window.usedPercent ?? 100));
+    const left = blocked ? 0 : reportedLeft;
+
+    // A block on a different window can remove capacity without consuming this allowance.
+    const expectedLeft = left === reportedLeft ? usagePace(window, now)?.expectedLeft : undefined;
 
     total += weight.units;
     remaining += (weight.units * left) / 100;
-    segments.push({ units: weight.units, percentLeft: left, account });
+    weightedTarget =
+      weightedTarget !== undefined && expectedLeft !== undefined
+        ? weightedTarget + weight.units * expectedLeft
+        : undefined;
+    segments.push({ units: weight.units, percentLeft: left, expectedLeft, account });
     reporting++;
 
     if (weight.unknown) unknown++;
@@ -197,12 +209,15 @@ function capacityWindow(
       resetsAt = window.resetsAt;
   }
 
+  const percentLeft = total ? (remaining / total) * 100 : 0;
+
   return {
     key: sample.key,
     windowMinutes: sample.key === "duration" ? sample.windowMinutes : 0,
     total,
     remaining,
-    percentLeft: total ? (remaining / total) * 100 : 0,
+    percentLeft,
+    pace: total && weightedTarget !== undefined ? paceAtTarget(percentLeft, weightedTarget / total) : undefined,
     reporting,
     unknown,
     resetsAt,

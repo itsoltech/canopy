@@ -397,17 +397,39 @@ test("thread verification reports a recorded failure after a later edit and drop
     const history = await gw.api.listBotFinishFindings({ scope: { target: { case: "projectId", value: project.id } } });
     expect(history.findings.map((f) => f.sourceId)).toContain(source);
     expect(await previous(Bun.randomUUIDv7(), true)).toBeUndefined();
-    await gw.core.interrupt(thread.id);
+
+    const status = () =>
+      gw.runtime.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql`SELECT state,reaction,decision FROM finish_checks WHERE source_id=${stopped}`,
+        ),
+      );
+
+    // The worker is still handling the check. Stop the new StartTurn before it reports turnStarted.
+    gw.worker.handlers.set("startTurn", (_, reply) => reply(true));
+    const { turn } = await gw.api.sendMessage({ threadId: thread.id, text: "Check another command." });
+    expect(turn).toMatchObject({ status: "queued", dispatched: true });
+    await gw.api.interruptThread({ threadId: thread.id, expectedTurnId: turn!.id });
+    expect(await status()).toMatchObject([{ state: "checking" }]);
+    expect(
+      await gw.runtime.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql`SELECT u.status, c.status AS command FROM turns u JOIN worker_commands c ON c.turn_id=u.id
+            WHERE u.id=${turn!.id} AND c.kind='startTurn'`,
+        ),
+      ),
+    ).toEqual([{ status: "cancelled", command: "expired" }]);
+
+    await gw.api.interruptThread({ threadId: thread.id });
     release.resolve();
     await gw.core.bots.stop();
-
-    const status = await gw.runtime.runPromise(
-      SqlClient.SqlClient.use(
-        (sql) => sql`SELECT state,reaction,decision FROM finish_checks WHERE source_id=${stopped}`,
+    expect(await status()).toEqual([{ state: "cancelled", reaction: "", decision: "stopped" }]);
+    expect(
+      await eventually(
+        async () => gw.worker.commands.some((c) => c.case === "interruptTurn" && c.value.turnId === turn!.id),
+        Boolean,
       ),
-    );
-
-    expect(status).toEqual([{ state: "cancelled", reaction: "", decision: "stopped" }]);
+    ).toBe(true);
     expect(await notices(stopped)).toHaveLength(0);
   } finally {
     release.resolve();

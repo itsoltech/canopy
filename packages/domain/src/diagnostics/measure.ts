@@ -32,7 +32,7 @@ export class Measure {
     return 256 + (this.histogram ? 144 + this.histogram.indices.length * 48 : 0);
   }
 
-  timing(value: number, error: boolean, at: number) {
+  timing(value: number, error: boolean, at: number, timeIndex?: number) {
     this.counter(1, error, at);
 
     if (!this.histogram) {
@@ -45,7 +45,7 @@ export class Measure {
       this.histogram = new Histogram(false, true, this.reserve);
     }
 
-    this.histogram.record(value);
+    this.histogram.record(value, timeIndex);
   }
 
   counter(count: number, error: boolean, at: number) {

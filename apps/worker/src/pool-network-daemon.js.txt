@@ -1,0 +1,11 @@
+// Run in the worker's embedded Bun. Even SIGKILL of the relay must not leave a tailnet node behind.
+import { dlopen } from "bun:ffi";
+const { prctl, getppid } = dlopen("libc.so.6", {
+  prctl: { args: ["i32", "i32", "i32", "i32", "i32"], returns: "i32" },
+  getppid: { args: [], returns: "i32" },
+}).symbols;
+
+// PR_SET_PDEATHSIG, SIGKILL. Check the parent after arming to cover death during startup.
+if (prctl(1, 9, 0, 0, 0) !== 0 || getppid() !== Number(process.argv[1])) process.exit(1);
+const [daemon, ...args] = process.argv.slice(2);
+process.execve(daemon, [daemon, ...args], { HOME: process.cwd(), PATH: "/usr/local/bin:/usr/bin:/bin" });

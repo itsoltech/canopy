@@ -1,3 +1,5 @@
+import { inputAttachment } from "../store/attachments.ts";
+import { canDetachFromSource } from "../store/thread-starts.ts";
 import { checkDelegatedPermission } from "./thread-permission-default.ts";
 import { checkAdvisorPlacement } from "./thread-advisor.ts";
 import { storeAdvisor } from "../store/thread-advisor.ts";
@@ -13,6 +15,7 @@ import { create, type JsonValue } from "@bufbuild/protobuf";
 import { Provider, ui, type CommandResult } from "@canopy/contracts";
 import { Effect, Match } from "effect";
 import { mentionsFromJson } from "../store/mentions.ts";
+import { workerPrompt } from "../store/playful-prompt.ts";
 import { interruptTarget } from "../store/interrupt-target.ts";
 import { NotFound, SteerStore, toUiDelivery, toUiSteer, turnEffort } from "../store/index.ts";
 import { coreDispatch } from "./core-commands.ts";
@@ -91,7 +94,7 @@ export async function coreSendSteer(hostContext: GatewayCore, steerId: string): 
           turnId: steer.turn_id,
           inputId: steer.id,
           input: {
-            text: steer.input.text,
+            text: workerPrompt(steer.input),
             shellCommand: steer.input.shellCommand,
             shellInputId: steer.input.shellInputId ?? "",
             shellResult: storedShellResult(steer.input.shellResult),
@@ -99,15 +102,7 @@ export async function coreSendSteer(hostContext: GatewayCore, steerId: string): 
             authorAgentId: steer.source_thread_id ?? "",
             // A malformed stored mention can be skipped while delivering the text and remaining mentions.
             mentions: mentionsFromJson(steer.input.delivered),
-            attachments: (steer.input.attachments ?? []).map((a) => ({
-              attachmentId: a.id,
-              sha256: a.sha256,
-              sizeBytes: BigInt(a.sizeBytes),
-              mimeType: a.mimeType,
-              name: a.name,
-              path: a.path,
-              kind: a.kind,
-            })),
+            attachments: (steer.input.attachments ?? []).map(inputAttachment),
           },
         },
       },
@@ -180,6 +175,7 @@ export async function coreQueueSteer(hostContext: GatewayCore, steerId: string, 
       reason || current.reason || "the turn ended before the note could join it",
     );
     await hostContext.github.checkWatches.release(current.thread_id, steerId);
+    await hostContext.watchdogs.release(current.thread_id, steerId);
 
     if (current.status === "pending" || current.status === "accepted" || current.status === "dropped")
       threadDiagnostic(hostContext, "steer_delivery", {
@@ -270,7 +266,7 @@ export interface CoreMessagesMethods {
     ownerInput?: boolean,
   ): Promise<MessageResponse>;
   updateThread(request: ui.UpdateThreadRequest, source?: "owner" | "delegated"): Promise<ui.Thread>;
-  interrupt(threadId: string): Promise<void>;
+  interrupt(threadId: string, expectedTurnId?: string): Promise<void>;
 }
 
 const messageActions: Omit<CoreMessagesMethods, "sendMessage"> = {
@@ -280,6 +276,9 @@ const messageActions: Omit<CoreMessagesMethods, "sendMessage"> = {
     request: ui.UpdateThreadRequest,
     source?: "owner" | "delegated",
   ): Promise<ui.Thread> {
+    if (request.detachedFromSource !== undefined && source !== "owner")
+      throw new InvalidError("Only the owner can detach or reattach a thread.");
+
     const row = await withSandboxUpdate(this, request, source === "owner", (binding) =>
       updateThreadDefaults(this, request, binding, source === "delegated"),
     );
@@ -289,10 +288,10 @@ const messageActions: Omit<CoreMessagesMethods, "sendMessage"> = {
     return coreUiThread(this, row);
   },
 
-  async interrupt(this: GatewayCore, threadId: string): Promise<void> {
+  async interrupt(this: GatewayCore, threadId: string, expectedTurnId?: string): Promise<void> {
     const { actions, options } = this[coreState];
     await actions.transaction(async () => {
-      const target = await actions.run(interruptTarget(options.userId, threadId));
+      const target = await actions.run(interruptTarget(options.userId, threadId, expectedTurnId));
 
       if (!target) return;
       const { workerId, turnId } = target;
@@ -305,7 +304,15 @@ const messageActions: Omit<CoreMessagesMethods, "sendMessage"> = {
           { threadId, turnId, ttlSeconds: TTL.interruptTurn },
         );
 
-      if (target.cancelled) actions.defer(() => coreBroadcastTurn(this, threadId, turnId, "finished"));
+      if (target.cancelled)
+        actions.defer(async () => {
+          await coreBroadcastTurn(this, threadId, turnId, "finished");
+
+          if (expectedTurnId) {
+            await coreBroadcastThread(this, threadId);
+            await this.pump(threadId);
+          }
+        });
     });
   },
 };
@@ -321,6 +328,9 @@ async function updateThreadDefaults(
   if (thread.owner_user_id !== thisCore[coreState].options.userId || thread.archived_at)
     throw new InvalidError("thread not found");
 
+  if (request.detachedFromSource !== undefined && !canDetachFromSource(thread))
+    throw new InvalidError("Only independent automatic threads can change groups.");
+
   if (request.resetAutoArchiveOnMerge && request.autoArchiveOnMerge !== undefined)
     throw new InvalidError("Choose an override or reset automatic archiving, not both.");
   const title = request.title?.trim();
@@ -328,6 +338,11 @@ async function updateThreadDefaults(
   if (title !== undefined && (!title || title.length > 200 || /[\r\n\p{Cc}]/u.test(title)))
     throw new InvalidError("title must be one line with 1–200 characters");
   const model = request.model ?? thread.settings.model ?? "";
+
+  if (thread.settings.browserOnly && (model !== thread.settings.model || request.advisor || binding !== undefined))
+    throw new InvalidError(
+      "Browser-only sessions keep the selected model and cannot use an advisor or custom sandbox.",
+    );
   // The requested effort is judged; the current default follows a new model (none without efforts, else the
   // model's default when it does not offer it).
   const current = thread.settings.effort ?? "";
@@ -358,6 +373,7 @@ async function updateThreadDefaults(
     s.updateThreadSettings(
       request.threadId,
       {
+        ...(request.detachedFromSource !== undefined && { detachedFromSource: request.detachedFromSource }),
         ...(request.model !== undefined && { model: request.model }),
         ...(request.serviceTier !== undefined && { serviceTier: request.serviceTier }),
         ...((request.effort !== undefined || effort !== current) && { effort }),

@@ -1,4 +1,5 @@
 import type { ThreadRow } from "../store/index.ts";
+import { renameResearchTree } from "../store/autoresearch-worktrees.ts";
 import type { WorktreeRow } from "../store/worktrees.ts";
 import { branchPrompt, semanticBranch, unclearBranch } from "./branch-names.ts";
 import { storeRun, type WorktreeHost } from "./ports.ts";
@@ -40,6 +41,8 @@ function namingState(host: WorktreeHost) {
 
 /** The conversation as the prompt shows it: the user's requests and the agent's latest answer. */
 function conversation(context: { requests: readonly string[]; answer: string }): string {
+  if (!context.requests.length) return "";
+
   return [...context.requests.map((r) => `User: ${r}`), ...(context.answer ? [`Agent: ${context.answer}`] : [])].join(
     "\n\n",
   );
@@ -133,7 +136,12 @@ async function rename(host: WorktreeHost, worktree: WorktreeRow, name: string, p
     return;
   }
 
-  const threads = await storeRun(host, (s) => s.renameWorktree(worktree.id, worktree.branch, renamed));
+  const threads = await host.actions.transaction(async () => {
+    const ids = await storeRun(host, (s) => s.renameWorktree(worktree.id, worktree.branch, renamed));
+    await host.actions.run(renameResearchTree(worktree, renamed));
+
+    return ids;
+  });
 
   for (const id of threads) await host.broadcastThread(id);
 }
@@ -171,9 +179,9 @@ export function nameBranchLater(
   launch(host, thread, worktree.id, async () => conversation({ requests: [message], answer: "" }));
 }
 
-/** After a turn of a thread in a worktree that still has a provisional name: the conversation so far. */
-export function nameBranchAfterTurn(host: WorktreeHost, threadId: string): void {
-  if (host.actions.defer(() => nameBranchAfterTurn(host, threadId))) return;
+/** After a turn or spoken request, check the conversation if the branch still has a provisional name. */
+export function nameBranchFromConversation(host: WorktreeHost, threadId: string): void {
+  if (host.actions.defer(() => nameBranchFromConversation(host, threadId))) return;
   void (async () => {
     const thread = await storeRun(host, (s) => s.thread(threadId));
 

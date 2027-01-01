@@ -1,10 +1,13 @@
 import type { JsonValue } from "@bufbuild/protobuf";
+import type { PromptShortcut } from "@canopy/domain/playful-prompts";
 import type { SpawnPermissionMode } from "@canopy/domain";
-import type { PrChecksNote } from "@canopy/domain";
+import type { PrChecksNote, ProcessWatchdogNote } from "@canopy/domain";
+import type { StoredAnswerAttachment } from "./question-attachments.ts";
 import type { StoredAttachment } from "./attachments.ts";
 import type { StoredQuote } from "./quotes.ts";
 import type { StoredMentions } from "./mentions.ts";
 import type { ComposerChoiceColumns } from "./composer-choice-select.ts";
+import type { AnswerModel } from "./answer-models.ts";
 
 export function hasDelegatingBot(
   row: Pick<ThreadRow, "started_by_bot" | "remote_parent_ref" | "remote_parent_kind" | "remote_parent_detached">,
@@ -44,6 +47,12 @@ export interface ThreadRow {
   kind: "main" | "side";
   parent_thread_id: string | null;
   started_by_bot?: boolean;
+  started_automatically?: boolean;
+  detached_from_source?: boolean;
+  autoresearch_id?: string | null;
+  autoresearch_role?: string | null;
+  started_by_thread_id?: string | null;
+  started_by_bot_id?: string | null;
   memory_audience?: string;
   remote_parent_ref?: string | null;
   remote_parent_kind?: string | null;
@@ -68,6 +77,8 @@ export interface ThreadRow {
   /** Joined: the fork point's number in the thread it belongs to (fork_source_thread_id). */
   fork_after_turn_ordinal?: number | null;
   settings: {
+    browserOnly?: boolean;
+    vaultGrantId?: string;
     model?: string;
     effort?: string;
     serviceTier?: string;
@@ -106,6 +117,7 @@ export interface ThreadRow {
   pending_interactions?: bigint | number;
   has_pending_requests?: boolean;
   /** Joined from the outbox: a queued turn has been dispatched. */
+  policy_paused_turn_id?: string | null;
   turn_starting?: boolean;
   last_activity_at?: Date | null;
   /** Joined: status of the open goal, running background tasks. */
@@ -167,7 +179,22 @@ export interface ThreadWorktreeColumns {
   branch_source?: string;
 }
 
-export interface TurnRow {
+/** Joined columns describing the thread an agent's steer or turn came from (ui.AgentSender). */
+export interface SenderColumns {
+  source_thread_id?: string | null;
+  source_title?: string | null;
+  source_provider?: string | null;
+  source_profile_id?: string | null;
+  source_model?: string | null;
+  source_project_id?: string | null;
+  source_worker_id?: string | null;
+  sender_turn_model?: string | null;
+  sender_turn_effort?: string | null;
+  sender_turn_provider?: string | null;
+  sender_turn_profile_id?: string | null;
+}
+
+export interface TurnRow extends SenderColumns {
   provider_switch?: import("./provider-switch-intent.ts").ProviderSwitchIntent | null;
   resumes_turn_id?: string | null;
   resume_reason?: string | null;
@@ -181,6 +208,8 @@ export interface TurnRow {
   bot_id?: string | null;
   /** Joined from turn_sources: the bot that answered this turn's ask_user on the user's behalf. */
   answer_bot_id?: string | null;
+  /** NULL for an empty turn, absent on reads without the timeline projection. */
+  first_item_seq?: string | null;
   thread_id: string;
   ordinal: number;
   status: string;
@@ -188,15 +217,26 @@ export interface TurnRow {
   /** Derived from the worker outbox, including the gap before turn_started. */
   dispatched?: boolean;
   /**
-   * text = what the model got; note + message = the same split for the UI (platform-queued turns, a message with
+   * text = composed input before dispatch; note + message = the same split for the UI (platform-queued turns, a message with
    * attachments or quotes: the note lists them); attachments = the files of the message, with their paths on the
    * worker; quotes = the passages of the thread it quotes (shown to the model in the note).
    */
   input: {
     /** Direct owner text admitted by the UI API. Automation can also create turns with trigger='user'. */
     humanAuthored?: boolean;
+    /** Fixed per-message guidance appended only to the worker command. */
+    playfulHint?: string;
+    /** Original UTF-16 ranges with the effective instruction for each highlighted phrase. */
+    playfulShortcuts?: PromptShortcut[];
+    /** Direct UI submission without owner-authored prose, e.g. a suggested reply or a file. */
+    ownerSubmitted?: boolean;
+    /** Owner message admitted after this specific policy rejection. */
+    policyResumeOf?: string;
     roomDelegatingBotId?: string;
+    /** A gateway-resolved use_desktop task. Restricts platform tools even after the bot's history is cleared. */
+    desktopTask?: boolean;
     providerSelection?: { provider: string; profileId: string; bindingId: string };
+    answerModels?: AnswerModel[];
     /** Highest mode granted to the agent that queued its own continuation. */
     permissionCeiling?: SpawnPermissionMode;
     shellCommand?: string;
@@ -214,6 +254,7 @@ export interface TurnRow {
     sourceStatus?: string;
     /** sourceKind pr_checks: the CI check notes the turn or steer delivered (store/pr-check-notes.ts). */
     prChecks?: readonly PrChecksNote[];
+    watchdogs?: readonly ProcessWatchdogNote[];
     advisorReview?: { question: string; advice: string };
     advisorReviewOf?: string;
     advisorReviewItemId?: string;
@@ -245,13 +286,6 @@ export interface TurnRow {
   goal_id?: string | null;
   /** Joined from turn_sources (with the sender's thread: SenderColumns). */
   source_kind?: string | null;
-  source_thread_id?: string | null;
-  source_title?: string | null;
-  source_provider?: string | null;
-  source_profile_id?: string | null;
-  source_model?: string | null;
-  source_project_id?: string | null;
-  source_worker_id?: string | null;
   source_status?: string | null;
   question_kind?: string | null;
   question_tool?: string | null;
@@ -274,6 +308,9 @@ export interface OutboxRow {
 
 /** jsonb written when an interaction is answered (`answerInteraction`). */
 export interface InteractionResponse {
+  answerModels?: AnswerModel[];
+  attachments?: StoredAnswerAttachment[];
+  automatic?: boolean;
   answeredByBotId?: string;
   allow?: boolean;
   allowForSession?: boolean;

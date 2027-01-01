@@ -1,3 +1,6 @@
+import { registerPackedBytes } from "./packed-bytes.ts";
+import { registerStoredImages } from "./stored-images.ts";
+import { messageExcerpt } from "../sqlite-client/message-excerpt.ts";
 import { applyRawRefs, restoreEventRaw } from "./transcript-raw.ts";
 import { createHash, randomUUID } from "node:crypto";
 import type { Database } from "bun:sqlite";
@@ -13,6 +16,7 @@ import {
   remapSecretRefs,
   threadListSettings,
   validArray,
+  validStringArray,
   workerProfileNames,
 } from "./json.ts";
 
@@ -114,9 +118,15 @@ export function registerSqliteSchemaFunctions(db: Database, currentSetting?: (na
     value === null ? null : createHash("sha256").update(value).digest("hex"),
   );
   db.function("canopy_lower", deterministic, (text: string | null) => text?.toLowerCase() ?? null);
+  db.function("canopy_message_excerpt", deterministic, (value: string | null, phrase: string) => {
+    const excerpt = messageExcerpt(value, phrase);
+
+    return excerpt ? JSON.stringify(excerpt) : null;
+  });
   db.function("canopy_utf16_length", deterministic, (text: string | null) => text?.length ?? null);
   db.function("regexp", deterministic, regexp);
   db.function("canopy_valid_array", deterministic, validArray);
+  db.function("canopy_string_array", deterministic, validStringArray);
   db.function("canopy_array_cardinality", deterministic, (text: string) => {
     const array: (string | null)[] = JSON.parse(text);
 
@@ -148,6 +158,8 @@ export function registerSqliteSchemaFunctions(db: Database, currentSetting?: (na
   db.function("thread_creation_order", deterministic, threadCreationOrder);
   db.function("thread_order_integer", deterministic, threadOrderInteger);
   registerThreadFunctions(db, threadOrderInteger);
+  registerPackedBytes(db);
+  registerStoredImages(db);
   registerSqliteReplication(db);
   registered.add(db);
 }

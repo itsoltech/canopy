@@ -28,6 +28,7 @@ const Body = Schema.Struct({
   draftRevision: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d+$/))),
   // Empty only with attachments (the gateway checks).
   text: Schema.String.check(Schema.isMaxLength(100_000)),
+  playfulMode: Schema.optionalKey(Schema.Boolean),
   clientRequestId: Schema.String.check(Schema.isUUID()),
   replySuggestionItemId: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
   // This turn only; missing or "" = the thread's defaults.
@@ -98,6 +99,7 @@ export const POST: RequestHandler = async ({ request, params }) => {
     const message = {
       threadId: params.threadId,
       ...body,
+      playfulMode: !providerSwitch?.continueTurnId && body.playfulMode === true,
       draftRevision: BigInt(body.draftRevision ?? "0"),
       attachmentIds: [...(attachmentIds ?? [])],
       mentions,

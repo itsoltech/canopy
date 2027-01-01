@@ -82,6 +82,14 @@ export function githubAttempts(
           return rows[0]!;
         }),
       ),
+    nextAttempt: (owner: string) =>
+      sql<{ next_poll_at: Date | null }>`SELECT min(CASE
+        WHEN expires_at<=coalesce(lease_until,next_poll_at) THEN expires_at
+        ELSE coalesce(lease_until,next_poll_at) END) AS next_poll_at
+        FROM github_device_auth WHERE owner_user_id=${owner} AND state='pending'`.pipe(
+        githubRows(sql),
+        Effect.map(([row]) => row?.next_poll_at),
+      ),
     expireAttempts: (owner: string, now: number) =>
       sql`UPDATE github_device_auth SET state=CASE WHEN expires_at<=${new Date(now)} THEN 'expired' ELSE 'failed' END,
         device_code=NULL,key_id=NULL,lease_id=NULL,lease_until=NULL,revision=revision+1

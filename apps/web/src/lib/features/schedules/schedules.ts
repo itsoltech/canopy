@@ -4,8 +4,21 @@ import { formatDateTime } from "#lib/shared/format.ts";
 import { humanizeEnum } from "@canopy/domain/humanize";
 import type { Tone } from "#lib/shared/ui/tone.ts";
 import { describeCron } from "@canopy/client-state/schedule-display";
+import type { PlanTiming } from "./schedule-plan.ts";
 
 export { describeCron } from "@canopy/client-state/schedule-display";
+
+/** A reviewed recurrence starts with the owner's plain message in its original thread. */
+export interface ThreadSchedulePreset {
+  frequency: PlanTiming["frequency"];
+  time?: string;
+  weekday?: string;
+  prompt: string;
+  /** Local weekday of the latest of 3 matching actions. Absent for a single report. */
+  observedWeekday?: number;
+}
+
+export { weekdays } from "./schedule-plan.ts";
 
 /** A schedule that will not run again (it ran out or was cancelled). */
 export const isFinished = (schedule: ui.Schedule): boolean =>

@@ -9,6 +9,8 @@ import { styles, useColors } from "../../ui/theme";
 import { AgentMessageView } from "./AgentMessageView";
 import { ItemChildren } from "./ItemFrame";
 import { AdvisorConsultationView } from "./items/AdvisorConsultationView";
+import { ModelRequestAction } from "../models3d/ThreadModels";
+import { TimelineRequestAction } from "../creative/TimelineActions";
 import { AgentBusCallView } from "./items/AgentBusCallView";
 import { BackgroundTaskView } from "./items/BackgroundTaskView";
 import { ChecklistView } from "./items/ChecklistView";
@@ -108,7 +110,11 @@ export function ItemView({ node, turnEnded = false }: { node: ItemNode; turnEnde
       view = tasks ? (
         <ChecklistView title="Tasks" steps={tasks.steps} status={item.status} />
       ) : (
-        <AgentBusCallView call={content.value} status={item.status} />
+        <>
+          <AgentBusCallView call={content.value} status={item.status} />
+          {content.value.toolName === "show_model" && <ModelRequestAction itemId={item.itemId} />}
+          {content.value.toolName === "show_timeline" && <TimelineRequestAction itemId={item.itemId} />}
+        </>
       );
       break;
     }
@@ -129,7 +135,7 @@ export function ItemView({ node, turnEnded = false }: { node: ItemNode; turnEnde
       view = <VisualView visual={content.value} />;
       break;
     case "contextCompaction":
-      view = <CompactionView compaction={content.value} />;
+      view = <CompactionView compaction={content.value} status={item.status} turnEnded={turnEnded} />;
       break;
     case "modelChange":
       view = <ModelChangeView change={content.value} />;

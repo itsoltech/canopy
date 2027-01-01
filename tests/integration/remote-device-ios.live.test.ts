@@ -16,7 +16,6 @@ import {
   iosSimulatorEnvironment,
   type IosSimulatorEnvironment,
 } from "./support/ios-simulator.ts";
-import { nativePostgres } from "./support/native-postgres.ts";
 import { deviceTurn } from "./support/remote-device-turn.ts";
 import { deviceInfo, deviceWorker } from "./support/remote-device-worker.ts";
 
@@ -77,7 +76,7 @@ async function installDevice(gw: TestGateway, workerId: string, executable: stri
   expect(realpathSync(report.path)).toBe(realpathSync(executable));
 }
 
-// On a macOS arm64 host with Xcode, an iOS runtime, Node/npm and native PostgreSQL on PATH.
+// On a macOS arm64 host with Xcode, an iOS runtime and Node/npm on PATH.
 test.skipIf(process.env["CANOPY_LIVE_REMOTE_IOS"] !== "1")(
   "a thread on a worker without Device installs and opens its own app on a remote iPhone simulator and receives its screen",
   async () => {
@@ -85,10 +84,8 @@ test.skipIf(process.env["CANOPY_LIVE_REMOTE_IOS"] !== "1")(
       throw new Error("The iOS Simulator check requires macOS arm64.");
     await using cleanup = new AsyncDisposableStack();
     const root = realpathSync(temp("canopy-ios-"));
-    const pg = await timed("Initialize PostgreSQL", () => nativePostgres(root));
-    cleanup.defer(pg.stop);
-    const gw = await timed("Migrate and start gateway", () => startTestGateway({ postgres: pg }));
-    cleanup.defer(() => gw.close(true));
+    const gw = await timed("Start gateway", () => startTestGateway());
+    cleanup.defer(() => gw.close());
     const source = await deviceWorker(gw, join(root, "a"), "Source");
     cleanup.defer(source.close);
 

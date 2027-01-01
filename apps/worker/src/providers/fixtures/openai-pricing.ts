@@ -14,9 +14,11 @@ price = 10
 [[cost.text.output.overrides]]
 when = { context = { gt = 272000 } }
 price = 15
+[cost.audio.input]
+price = 2
 [[cost.multipliers]]
 when = { service_tier = { equals = "priority" } }
-factor = { text = 2 }
+factor = { text = 2, audio = 2 }
 [[cost.multipliers]]
 when = { service_tier = { equals = "ultrafast" } }
 factor = { text = 6 }
@@ -25,5 +27,8 @@ when = { service_tier = { equals = "flex" } }
 factor = { text = 0.5 }
 [[cost.multipliers]]
 when = { not = { region = { equals = "global" } } }
-factor = { text = 1.1 }
+factor = { text = 1.1, audio = 1.1 }
+[[cost.multipliers]]
+when = { batch = { equals = true } }
+factor = { text = 0.5, audio = 0.5 }
 `;

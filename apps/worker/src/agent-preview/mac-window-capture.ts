@@ -25,7 +25,7 @@ interface MacWindowFrame {
 const HELPER_EXIT_MS = 4000;
 
 export interface MacWindowCapture {
-  next(signal: AbortSignal): Promise<MacWindowFrame | undefined>;
+  next(signal: AbortSignal, unique: boolean): Promise<MacWindowFrame | undefined>;
   close(): Promise<void>;
 }
 
@@ -83,32 +83,40 @@ class WindowCapture implements MacWindowCapture {
   readonly #reader: ReadableStreamDefaultReader<Uint8Array>;
   readonly #lifetime: AbortSignal;
   readonly #released: Promise<void>;
-  readonly #stopped = Promise.withResolvers<undefined>();
+  readonly #waiters = new Set<() => void>();
+  #kill: ReturnType<typeof setTimeout> | undefined;
   #buffer: Uint8Array = new Uint8Array();
   #closed = false;
-  #pending: Promise<MacWindowFrame> | undefined;
 
   constructor(child: ReturnType<typeof launch>, signal: AbortSignal) {
     this.#child = child;
     this.#reader = child.stdout.getReader();
     this.#lifetime = signal;
     signal.addEventListener("abort", this.#stop, { once: true });
-    this.#released = child.exited.then(async () => {
-      this.#closed = true;
-      this.#lifetime.removeEventListener("abort", this.#stop);
+
+    const release = async () => {
+      clearTimeout(this.#kill);
+      this.#finishReads();
       this.#buffer = new Uint8Array();
       await Promise.allSettled([this.#reader.cancel(), Promise.resolve().then(() => child.stdin.end())]);
-    });
+    };
+
+    this.#released = child.exited.then(release, release);
+  }
+
+  #finishReads(): void {
+    this.#closed = true;
+    this.#lifetime.removeEventListener("abort", this.#stop);
+
+    for (const wake of this.#waiters) wake();
+    this.#waiters.clear();
   }
 
   #stop = (): void => {
     if (this.#closed) return;
-    this.#closed = true;
-    this.#lifetime.removeEventListener("abort", this.#stop);
-    this.#stopped.resolve(undefined);
+    this.#finishReads();
     // Ending input lets the helper finish an outstanding frame and leave once macOS has checked it.
-    const kill = setTimeout(() => this.#child.kill("SIGKILL"), HELPER_EXIT_MS);
-    void this.#child.exited.finally(() => clearTimeout(kill));
+    this.#kill = setTimeout(() => this.#child.kill("SIGKILL"), HELPER_EXIT_MS);
     Promise.resolve()
       .then(() => this.#child.stdin.end())
       .catch(() => this.#child.kill("SIGKILL"));
@@ -127,7 +135,7 @@ class WindowCapture implements MacWindowCapture {
       if (!this.#buffer.length) {
         const chunk = await this.#reader.read();
 
-        if (chunk.done) throw new Error("Desktop window capture ended");
+        if (chunk.done || this.#closed) throw new Error("Desktop window capture ended");
         this.#buffer = chunk.value;
       }
 
@@ -144,13 +152,17 @@ class WindowCapture implements MacWindowCapture {
     if (signal.aborted || this.#lifetime.aborted) this.#stop();
 
     if (this.#closed) return undefined;
+    // A shared stop promise would retain every winning frame until the helper exits.
+    const stopped = Promise.withResolvers<undefined>();
+    const wake = () => stopped.resolve(undefined);
+    this.#waiters.add(wake);
     const cancelRead = () => this.#stop();
     signal.addEventListener("abort", cancelRead, { once: true });
     const timer = setTimeout(this.#stop, timeout);
 
     try {
       // A stopped helper may still deliver its outstanding frame; callers do not wait for it.
-      const result = await Promise.race([read(), this.#stopped.promise]);
+      const result = await Promise.race([read(), stopped.promise]);
 
       return this.#closed ? undefined : result;
     } catch {
@@ -158,6 +170,7 @@ class WindowCapture implements MacWindowCapture {
 
       return undefined;
     } finally {
+      this.#waiters.delete(wake);
       clearTimeout(timer);
       signal.removeEventListener("abort", cancelRead);
     }
@@ -167,18 +180,13 @@ class WindowCapture implements MacWindowCapture {
     return Boolean(await this.#bounded(this.#lifetime, 3500, async () => (await this.#read(1))[0] === 1));
   }
 
-  next(signal: AbortSignal): Promise<MacWindowFrame | undefined> {
-    return this.#bounded(signal, 2000, () => {
-      this.#pending ??= this.#frame().finally(() => {
-        this.#pending = undefined;
-      });
-
-      return this.#pending;
-    });
+  next(signal: AbortSignal, unique: boolean): Promise<MacWindowFrame | undefined> {
+    // The follow loop drains one response at a time, including discarded frames from a previous scope.
+    return this.#bounded(signal, 2000, () => this.#frame(unique));
   }
 
-  async #frame(): Promise<MacWindowFrame> {
-    await this.#child.stdin.write(Uint8Array.of(1));
+  async #frame(unique: boolean): Promise<MacWindowFrame> {
+    await this.#child.stdin.write(Uint8Array.of(unique ? 2 : 1));
     await this.#child.stdin.flush();
     const header = await this.#read(24);
 

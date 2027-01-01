@@ -4,7 +4,7 @@ import { useOverviewEvents, useOverviewStream } from "../../state/overview-bus";
 import { useSession } from "../../state/session";
 import { toast } from "../../ui/Toast";
 import { useDevicePreferences } from "./device-preferences";
-import { MEMORY_HABITS, useMemoryHabits } from "./memory-habits";
+import { MEMORY_HABITS, reviewableNotes, useMemoryHabits } from "./memory-habits";
 import { useOpenSettingsSection } from "./navigation";
 
 type Baseline = { ids?: Set<string>; changed: boolean };
@@ -41,8 +41,8 @@ export function HabitReviewNotice() {
   const notify = useEffectEvent((count: number) => {
     if (!canNotify) return;
     dismiss.current?.();
-    dismiss.current = toast(count === 1 ? "New habit suggestion" : "New habit suggestions", {
-      label: "Review habits",
+    dismiss.current = toast(count === 1 ? "New memory suggestion" : "New memory suggestions", {
+      label: "Review suggestions",
       run: () => openSettingsSection("memory", { topic: "habits" }),
       failure: "Could not open Memory. Open it from Settings.",
     });
@@ -57,7 +57,10 @@ export function HabitReviewNotice() {
 
     if (data === undefined || loading || stale) return;
     const prior = baseline.current;
-    const ids = new Set(data?.suggestions.map(({ id, suspended }) => `${id}:${suspended}`));
+    const ids = new Set(data?.suggestions.map(({ id, suspended }) => `habit:${id}:${suspended}`));
+
+    for (const { id } of reviewableNotes(data)) ids.add(`note:${id}`);
+
     baseline.current = { ids, changed: false };
 
     const previous = prior.ids;
@@ -69,8 +72,8 @@ export function HabitReviewNotice() {
   }, [data, error, live, loading, stale]);
 
   useEffect(() => {
-    if (!canNotify || !data?.suggestions.length) dismiss.current?.();
-  }, [canNotify, data?.suggestions.length]);
+    if (!canNotify || (!data?.suggestions.length && !reviewableNotes(data).length)) dismiss.current?.();
+  }, [canNotify, data]);
 
   useEffect(() => () => dismiss.current?.(), []);
 

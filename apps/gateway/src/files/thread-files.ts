@@ -1,7 +1,9 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { ui, type CommandResult } from "@canopy/contracts";
+import { PermissionMode, ui, type CommandResult } from "@canopy/contracts";
+import { isCreativePath, parseCreativeAction, type CreativeAction } from "@canopy/domain/creative-preview";
 import {
+  CREATIVE_EDIT_CAPABILITY,
   THREAD_EXACT_FILE_PATH_CAPABILITY,
   THREAD_FILES_CAPABILITY,
   THREAD_FILE_DOWNLOAD_CAPABILITY,
@@ -13,6 +15,8 @@ import type { GatewayCore } from "../core/core.ts";
 import { coreRun } from "../core/core-broadcast.ts";
 import { coreState, InvalidError, UnavailableError } from "../core/core-context.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
+import { coreCheckFullAccess } from "../core/full-access.ts";
+import { SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
 import { referencePaths } from "./reference-paths.ts";
 
 const TIMEOUT_MS = 30_000;
@@ -30,6 +34,7 @@ const threadFile = ({ file }: CommandResult): ui.ThreadFile =>
         truncated: file.truncated,
         relativePath: file.relativePath,
         mimeType: file.mimeType,
+        modelRevision: file.modelRevision,
         imageWidth: file.imageWidth,
         imageHeight: file.imageHeight,
         imagePreviewError: file.imagePreviewError,
@@ -87,6 +92,7 @@ export class ThreadFiles {
     }
 
     return {
+      thread,
       workerId: thread.worker_id,
       cwd: thread.cwd,
       preview: connection.hello.capabilities.includes(THREAD_FILE_PREVIEW_CAPABILITY),
@@ -107,17 +113,20 @@ export class ThreadFiles {
     workerId: string,
     kind: Parameters<typeof coreWorkerQuery>[2],
     requiredCapability?: string,
+    signal?: AbortSignal,
   ): Promise<CommandResult> {
-    return coreWorkerQuery(
-      this.core,
-      workerId,
-      kind,
-      TIMEOUT_MS,
-      requiredCapability ? { requiredCapability } : undefined,
-    );
+    try {
+      return await coreWorkerQuery(this.core, workerId, kind, TIMEOUT_MS, {
+        ...(requiredCapability && { requiredCapability }),
+        signal,
+      });
+    } catch (cause) {
+      if (signal?.aborted) throw new ConnectError("File read cancelled.", Code.Canceled);
+      throw cause;
+    }
   }
 
-  async read(request: ui.ThreadFileRequest): Promise<ui.ThreadFile> {
+  async read(request: ui.ThreadFileRequest, signal: AbortSignal): Promise<ui.ThreadFile> {
     const target = await this.#target(request.threadId, request.path);
     const download = request.downloadRange;
 
@@ -148,10 +157,12 @@ export class ThreadFiles {
           }),
           ...(download && { downloadRange: download }),
           omitVideoContent: request.omitVideoContent,
+          omitLargeModelContent: request.omitLargeModelContent && target.download,
           expectedSha256: request.expectedSha256,
         },
       },
       target.exact ? THREAD_EXACT_FILE_PATH_CAPABILITY : undefined,
+      signal,
     );
 
     const file = threadFile(result);
@@ -187,6 +198,47 @@ export class ThreadFiles {
     );
   }
 
+  async creativeEdit({ threadId, path, actionJson }: ui.CreativeEditRequest): Promise<ui.CreativeEditResponse> {
+    if (!isExactThreadFilePath(path) || !isCreativePath(path))
+      throw new InvalidError("Open a .creative.json preview in this thread’s workspace.");
+    const target = await this.#target(threadId, path);
+    let action: CreativeAction;
+
+    try {
+      action = parseCreativeAction(actionJson);
+    } catch (error) {
+      throw new InvalidError(error instanceof Error ? error.message : "Check the preview settings and try again.");
+    }
+
+    const send = () => {
+      // Check the live worker after write admission. A render runs project code outside a harness.
+      if (action.kind === "start") coreCheckFullAccess(this.core, target.workerId, PermissionMode.FULL_ACCESS);
+
+      return this.#query(
+        target.workerId,
+        { case: "creativeEdit", value: { threadId: target.thread.id, workspace: target.cwd, path, actionJson } },
+        CREATIVE_EDIT_CAPABILITY,
+      );
+    };
+
+    if (action.kind === "start" && threadSandbox(target.thread))
+      throw new ConnectError(SANDBOX_DERIVATION_UNAVAILABLE, Code.FailedPrecondition);
+
+    if (action.kind === "start" && target.thread.settings.browserOnly)
+      throw new ConnectError("Browser-only sessions cannot run project code.", Code.FailedPrecondition);
+
+    // The source and output can be in different directories. Fence the checkout until the start reply.
+    const result =
+      action.kind === "start"
+        ? await this.core.threadTransfers.writes.admit(target.workerId, target.cwd, send)
+        : await send();
+
+    if (!result.creativeEdit?.resultJson)
+      throw new ConnectError("The computer sent no edit result. Check the preview before retrying.", Code.DataLoss);
+
+    return create(ui.CreativeEditResponseSchema, { resultJson: result.creativeEdit.resultJson });
+  }
+
   async delete(request: ui.ThreadFileRequest): Promise<void> {
     const target = await this.#target(request.threadId, request.path);
     this.#checkpoint(request.expectedRootIdentity, target.rootCheckpoint);
@@ -211,14 +263,21 @@ export class ThreadFiles {
     await this.#query(target.workerId, { case: "openFile", value: target.request });
   }
 
-  async reveal(request: ui.ThreadFileRequest): Promise<void> {
+  async reveal(
+    request: Pick<ui.ThreadFileRequest, "threadId" | "path" | "itemId">,
+    confirmedWorker?: () => string | undefined,
+  ): Promise<void> {
     const target = await this.#target(request.threadId, request.path);
 
-    if (!target.desktopBundled) throw new InvalidError("Reveal files on this computer only.");
+    if (!confirmedWorker && !target.desktopBundled) throw new InvalidError("Reveal files on this computer only.");
 
     if (!target.fileReveal) throw new InvalidError("Update Canopy on this computer to reveal files.");
 
     const preferredPaths = await referencePaths(this.core, request.threadId, request.itemId, request.path);
+
+    // The control stream can close or be replaced while resolving the thread and its path hints.
+    if (confirmedWorker && confirmedWorker() !== target.workerId)
+      throw new ConnectError("Reveal files on this computer only.", Code.PermissionDenied);
     await this.#query(
       target.workerId,
       {

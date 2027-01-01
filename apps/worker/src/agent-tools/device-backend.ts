@@ -4,16 +4,17 @@ import { runProcess } from "@canopy/process-governor";
 import { setTimeout } from "node:timers/promises";
 import { z } from "zod";
 import { installEnv, redactLine } from "../cli-tools/installer.ts";
+import { stopBotDevice } from "./bot-environment.ts";
+import { botSession } from "./bot-scope.ts";
 import { DeviceBootNotStartedError, type DevicePoolBackend } from "./device-pool.ts";
 import { toolArgv, toolCandidates, toolEnvironment } from "./paths.ts";
-import { agentToolVersion, type AgentToolProbe } from "./probe.ts";
+import { agentToolVersion, reportedAgentToolVersion, type AgentToolProbe } from "./probe.ts";
 import { agentToolSpec, safeArgument } from "./specs.ts";
 
 type Device = Awaited<ReturnType<DevicePoolBackend["devices"]>>[number];
 
 type BackendProbe = AgentToolProbe & { run?: typeof runProcess };
 
-const spec = agentToolSpec(AgentTool.DEVICE);
 const controlSession = "canopy-device-pool";
 const startupMs = 120_000;
 const listBudget = { timeoutMs: DEVICE_INVENTORY_PROBE_MS, maxQueueMs: DEVICE_INVENTORY_PROBE_MS };
@@ -53,18 +54,18 @@ interface DeviceCommand {
 }
 
 async function resolveCommand(probe: BackendProbe, signal: AbortSignal): Promise<DeviceCommand> {
+  const spec = agentToolSpec(AgentTool.DEVICE, probe.dataDir);
   const source = probe.env ?? process.env;
   const execute = probe.run ?? runProcess;
   const env = toolEnvironment(source, probe.platform);
   const { secrets } = installEnv(source);
   const candidates = toolCandidates(spec, source, probe.platform ?? process.platform, probe.dataDir, probe.which);
 
-  for (const path of candidates.slice(0, 8)) {
+  for (const { path } of candidates.slice(0, 8)) {
     signal.throwIfAborted();
     const version = await (probe.version?.(path) ?? agentToolVersion(spec, path, source, signal, probe.platform));
 
-    if (!("line" in version) || version.line.match(/\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\b/)?.[0] !== spec.version)
-      continue;
+    if (!("line" in version) || reportedAgentToolVersion(version.line) !== spec.version) continue;
 
     return {
       async run(args, commandSignal, budget) {
@@ -365,7 +366,14 @@ export function createDeviceBackend(probe: () => BackendProbe): DevicePoolBacken
 
       if (!session) throw new Error("Device cleanup requires an explicit session");
       const signal = AbortSignal.timeout(30_000);
-      const command = await resolveCommand(probe(), signal);
+      const options = probe();
+      const command = await resolveCommand(options, signal);
+
+      if (botSession(session) && session.startsWith("device-")) {
+        if (!options.dataDir) throw new Error("Missing bot device state directory.");
+
+        return stopBotDevice(options.dataDir, session, (args) => commandData(command, args, signal));
+      }
 
       const status = z
         .object({ state: z.enum(["running", "stopped", "unreadable", "invalid"]) })

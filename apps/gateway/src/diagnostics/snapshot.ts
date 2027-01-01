@@ -66,13 +66,12 @@ export function rpcSnapshot(collector: RpcCollector, minutes: number, hourly?: S
 
   if (hourly) restored.push(hourly);
 
-  const calls = [...aggregates].flatMap(([id, aggregate]) => {
+  const calls = [...aggregates].flatMap(([id, value]) => {
     const method = collector.methods.get(id);
 
     if (!method) return [];
     const active = collector.active.get(id);
     const mono = collector.clock.monotonic();
-    const value = aggregate.snapshot(id);
 
     return [
       create(ui.DiagnosticsCallSchema, {
@@ -81,19 +80,19 @@ export function rpcSnapshot(collector: RpcCollector, minutes: number, hourly?: S
         stream: method.stream,
         started: value.started,
         completed: value.completed,
-        callsPerMinute: observedSeconds ? (Number(aggregate.started) * 60) / observedSeconds : 0,
-        codes: value.codes,
+        callsPerMinute: observedSeconds ? (Number(value.started) * 60) / observedSeconds : 0,
+        codes: Array.from(value.codes),
         inFlight: active?.size ?? 0,
         maxInFlight: value.maxInFlight,
-        durationMs: percentiles(value.duration ? [value.duration] : []),
+        durationMs: percentiles([value.duration]),
         requestBytes: percentiles(value.requestBytes ? [value.requestBytes] : [], true),
         responseBytes: percentiles(value.responseBytes ? [value.responseBytes] : [], true),
         firstMessageMs: percentiles(value.firstMessage ? [value.firstMessage] : []),
         requestMessages: value.requestMessages,
         responseMessages: value.responseMessages,
-        messageKinds: value.messageKinds,
+        messageKinds: Array.from(value.messageKinds),
         oldestActiveMs: active?.size ? Math.max(0, mono - Math.min(...active.values())) : 0,
-        incomplete: value.incomplete,
+        incomplete: value.limited,
         slow: value.slow,
         database: measured.associated.get(id) ?? [],
       }),

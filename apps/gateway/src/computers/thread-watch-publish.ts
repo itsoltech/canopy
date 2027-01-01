@@ -34,10 +34,14 @@ export async function* publishThreadWatch(
 
   const stopped = new AbortController();
   const combined = AbortSignal.any([signal, stopped.signal]);
-  const close = () => output.close();
+  let unsubscribe: (() => void) | undefined;
+
+  const close = () => {
+    unsubscribe?.();
+    output.close();
+  };
 
   combined.addEventListener("abort", close, { once: true });
-  let unsubscribe: (() => void) | undefined;
   console.debug("Linked thread watch subscribed", {
     peer,
     threadId: request.threadId,
@@ -61,7 +65,10 @@ export async function* publishThreadWatch(
               send: (watchCursor) => {
                 if (!combined.aborted) output.push(create(ui.ThreadUpdateSchema, { watchCursor }));
               },
-              fail: (error) => output.close(error),
+              fail: (error) => {
+                unsubscribe?.();
+                output.close(error);
+              },
             },
             watchTiming(computers).heartbeatMs,
           );

@@ -1,11 +1,11 @@
 /** The owner fills a project login in Browser Preview: only the gateway reads it and swaps in the value. */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { AgentTool, PermissionMode, Provider, type AgentPreviewEvent } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { LOGIN_PASSWORD_MAX, PROJECT_LOGINS } from "@canopy/domain/project-logins";
 import { validatePreviewInputs as validateWorkerInputs } from "../../apps/worker/src/agent-preview/validation.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 const login = {
   websites: ["https://staging.example.test"],
@@ -17,8 +17,8 @@ const login = {
   oneTimeCode: false,
 };
 
-describe.skipIf(!dockerAvailable)("project logins in Browser Preview", () => {
-  let gw: TestGateway;
+describe("project logins in Browser Preview", () => {
+  let gw: ScriptedTestGateway;
   const abort = new AbortController();
 
   const code = (result: Promise<unknown>) =>
@@ -45,7 +45,7 @@ describe.skipIf(!dockerAvailable)("project logins in Browser Preview", () => {
   }
 
   beforeAll(async () => {
-    gw = await startTestGateway({
+    gw = await startScriptedSqliteTestGateway({
       worker: { hello: { capabilities: ["agent_tools_v1", "agent_preview_v1", PROJECT_LOGINS] } },
     });
     gw.worker.previewHandler = (command) => {

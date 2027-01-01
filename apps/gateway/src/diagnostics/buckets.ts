@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { DiagnosticsLosses, type LimitReason } from "./losses.ts";
+import { DatabaseBlock, databaseSeries } from "./database-block.ts";
 import {
   Aggregate,
   Measure,
@@ -16,6 +17,8 @@ export type Slot = {
   coverage: ui.DiagnosticsCoverage[];
   series: Map<number, Aggregate>;
   measures?: Map<number, Measure>;
+  database?: DatabaseBlock;
+  hasTimings?: boolean;
   correlations?: number;
   droppedSamples?: bigint;
   limitReasons?: string[];
@@ -46,13 +49,24 @@ export class BucketBudget {
     }
   }
 
-  releaseProtected(bytes: number) {
+  release(bytes: number) {
     this.used -= bytes;
+    this.parent?.release(bytes);
+  }
+
+  releaseProtected(bytes: number) {
+    this.release(bytes);
     this.protectedUsed -= bytes;
   }
 
   losses(start: number, end: number) {
     return this.#losses?.between(start, end) ?? { count: 0, reasons: [] };
+  }
+
+  get available(): number {
+    const free = this.limit - this.used - Math.max(0, this.headroom - this.protectedUsed);
+
+    return this.parent ? Math.min(free, this.parent.available) : free;
   }
 
   reserve(bytes: number, priority = false) {
@@ -74,17 +88,6 @@ export class BucketBudget {
 }
 
 const SLOT_BYTES = 2048;
-const AGGREGATE_BYTES = 1600;
-
-function slotBytes(slot: Slot) {
-  let bytes = SLOT_BYTES;
-
-  for (const aggregate of slot.series.values()) bytes += aggregate.bytes;
-
-  for (const measure of slot.measures?.values() ?? []) bytes += measure.bytes;
-
-  return bytes;
-}
 
 export function coreMeasure(id: number, rpc: number) {
   const group = METRIC_DEFINITIONS.get(id)?.group;
@@ -94,6 +97,8 @@ export function coreMeasure(id: number, rpc: number) {
 
 export class Buckets {
   readonly slots: (Slot | undefined)[];
+  #last: Slot | undefined;
+  readonly #reserveSeries = (bytes: number) => this.budget.reserve(bytes);
   readonly #reserveCore = (bytes: number) => this.budget.reserve(bytes, true);
   readonly #reserveMeasure = (bytes: number) => this.measureBudget.reserve(bytes);
   readonly #reserveDatabase = (bytes: number) => this.databaseBudget.reserve(bytes);
@@ -109,6 +114,9 @@ export class Buckets {
   }
 
   slot(now: number): Slot | undefined {
+    const last = this.#last;
+
+    if (last && now >= last.at && now < last.at + this.width) return last;
     const at = Math.floor(now / this.width) * this.width;
     const index = Math.floor(at / this.width) % this.count;
     let slot = this.slots[index];
@@ -124,6 +132,8 @@ export class Buckets {
       this.slots[index] = slot;
     }
 
+    this.#last = slot;
+
     return slot;
   }
 
@@ -133,8 +143,8 @@ export class Buckets {
     if (!slot) return;
     let series = slot.series.get(id);
 
-    if (!series && this.budget.reserve(AGGREGATE_BYTES)) {
-      series = new Aggregate(true, (bytes) => this.budget.reserve(bytes));
+    if (!series && this.budget.reserve(Aggregate.baseBytes)) {
+      series = new Aggregate(true, this.#reserveSeries);
       slot.series.set(id, series);
     }
 
@@ -146,23 +156,45 @@ export class Buckets {
     const slot = this.slot(now);
 
     if (!slot) return;
+
+    return this.#measure(slot, now, id, rpc);
+  }
+
+  recordDatabase(id: number, elapsed: number, error: boolean, rpc: number, now: number, index: number) {
+    const slot = this.slot(now);
+
+    if (!slot) return;
+    this.#measure(slot, now, id, 0)?.timing(elapsed, error, now, index);
+
+    if (rpc) this.#measure(slot, now, id, rpc)?.timing(elapsed, error, now, index);
+
+    if (id % 8 === 1) {
+      this.#measure(slot, now, 11, 0)?.counter(1, false, now);
+
+      if (id === 1001) this.#measure(slot, now, 10, 0)?.counter(1, false, now);
+    }
+
+    if (id % 8 === 0) this.#measure(slot, now, 12, 0)?.timing(elapsed, error, now, index);
+  }
+
+  #measure(slot: Slot, now: number, id: number, rpc: number) {
     const key = measureKey(id, rpc);
     let value = slot.measures?.get(key);
 
     if (!value) {
       // Correlations are optional detail. Global family/resource series keep their space.
-      if (rpc && (slot.correlations ?? 0) >= 256) {
+      const newCorrelation = rpc && slot.database?.offset(key) === undefined;
+
+      if (newCorrelation && (slot.correlations ?? 0) >= 256) {
         this.budget.drop("correlations", now);
 
         return;
       }
 
-      const database = id >= 1000 && id < 2000;
-
       const reserve =
         this.protectCore && coreMeasure(id, rpc)
           ? this.#reserveCore
-          : database
+          : databaseSeries(id)
             ? this.#reserveDatabase
             : this.#reserveMeasure;
 
@@ -171,7 +203,9 @@ export class Buckets {
       slot.measures ??= new Map();
       slot.measures.set(key, value);
 
-      if (rpc) slot.correlations = (slot.correlations ?? 0) + 1;
+      if (databaseSeries(id)) slot.hasTimings = true;
+
+      if (newCorrelation) slot.correlations = (slot.correlations ?? 0) + 1;
     }
 
     return value;
@@ -179,6 +213,17 @@ export class Buckets {
 
   restoreMeasures(process: ui.DiagnosticsProcess, at: number) {
     for (const value of process.measures) this.measure(at, value.metricId, value.rpcMethodId)?.merge(value);
+  }
+
+  compactBefore(now: number) {
+    for (const slot of this.slots) {
+      if (!slot?.hasTimings || !slot.measures || slot.database || slot.at + this.width > now) continue;
+      const result = DatabaseBlock.pack(slot.measures, this.databaseBudget.available);
+
+      if (!result) continue;
+      slot.database = result.block;
+      this.databaseBudget.release(result.saved);
+    }
   }
 
   cover(start: number, end: number) {
@@ -220,7 +265,7 @@ export class Buckets {
 
     return (
       (slot ? 0 : SLOT_BYTES) +
-      process.series.filter((value) => !slot?.series.has(value.methodId)).length * AGGREGATE_BYTES +
+      process.series.reduce((sum, value) => sum + Aggregate.restoreBytes(value, slot?.series.get(value.methodId)), 0) +
       this.restoreMeasureBytes(process, at)
     );
   }
@@ -230,7 +275,7 @@ export class Buckets {
     const slot = this.slots.find((value) => value?.at === bucket);
 
     return process.measures.reduce((sum, value) => {
-      if (databaseOnly && (value.metricId < 1000 || value.metricId >= 2000)) return sum;
+      if (databaseOnly && !databaseSeries(value.metricId)) return sum;
       const existing = slot?.measures?.get(measureKey(value.metricId, value.rpcMethodId));
       const indices = value.histogram?.indices ?? [];
 
@@ -258,20 +303,21 @@ export class Buckets {
   }
 
   #release(slot: Slot) {
-    this.budget.used -= slotBytes(slot);
+    if (this.#last === slot) this.#last = undefined;
 
-    if (this.protectCore) this.budget.protectedUsed -= SLOT_BYTES;
+    if (this.protectCore) this.budget.releaseProtected(SLOT_BYTES);
+    else this.budget.release(SLOT_BYTES);
+
+    for (const aggregate of slot.series.values()) this.budget.release(aggregate.bytes);
+
+    if (slot.database) this.databaseBudget.release(slot.database.bytes);
 
     for (const [key, measure] of slot.measures ?? []) {
-      if (this.protectCore && coreMeasure(metricOf(key), rpcOf(key))) {
-        this.budget.protectedUsed -= measure.bytes;
-        continue;
-      }
+      const id = metricOf(key);
 
-      if (this.measureBudget !== this.budget) this.measureBudget.used -= measure.bytes;
-
-      if (this.databaseBudget !== this.measureBudget && metricOf(key) >= 1000 && metricOf(key) < 2000)
-        this.databaseBudget.used -= measure.bytes;
+      if (this.protectCore && coreMeasure(id, rpcOf(key))) this.budget.releaseProtected(measure.bytes);
+      else if (databaseSeries(id)) this.databaseBudget.release(measure.bytes);
+      else this.measureBudget.release(measure.bytes);
     }
   }
 

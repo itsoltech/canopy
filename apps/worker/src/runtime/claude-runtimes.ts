@@ -126,7 +126,7 @@ export class ClaudeRuntimes {
         ),
       profile: (id) => (profile.id === (id || "native") ? profile : undefined),
       publish: (event) => this.ctx.ops.publish(event),
-      updateDraining: () => this.ctx.state.updateNativeTurnFence,
+      updateDraining: () => this.ctx.state.updateDraining,
       allowProviderTurn: (threadId, cwd) =>
         (this.ctx.state.nextWorkspaces.get(threadId) ?? this.ctx.state.cwds.get(threadId)) === cwd &&
         !this.ctx.state.closedThreads.has(threadId) &&
@@ -140,7 +140,8 @@ export class ClaudeRuntimes {
       callTool: this.ctx.ops.callTool,
       attachmentsDir: (threadId) => this.ctx.state.files.threadDir(threadId),
       secretsDir: (threadId) => this.ctx.state.secrets.threadDir(threadId),
-      viewImage: (threadId, cwd, path) => this.ctx.ops.viewImage(threadId, cwd, path),
+      viewImage: (...args) => this.ctx.ops.viewImage(...args),
+      readMedia: (...args) => this.ctx.ops.readMedia(...args),
       localMcpServers: (tools, threadId, defaults) =>
         this.ctx.state.agentTools.localMcpServers(tools, threadId, defaults),
       recordEvent: (journal, threadId, init) =>

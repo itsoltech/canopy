@@ -12,6 +12,7 @@ function legacyMemoryDefer(kind: Command["kind"], failure: CommandError, link: G
     link &&
     !link.welcome.retryMemoryPressure &&
     kind.case !== "generateText" &&
+    kind.case !== "evaluateResearch" &&
     failure.code === WORKER_MEMORY_PRESSURE,
   );
 }
@@ -55,6 +56,7 @@ export function admittedThread({ kind }: Command) {
       return kind.value.thread?.threadId;
     case "prepareThreadProvider":
       return kind.value.target?.threadId;
+    case "creativeEdit":
     case "steerTurn":
       return kind.value.threadId;
     default:
@@ -88,6 +90,10 @@ export const NOT_REMEMBERED: ReadonlySet<Command["kind"]["case"]> = new Set([
   "runAgentTool",
   "remoteDevice",
   "deviceArtifact",
+  "dockerPool",
+  "evaluateResearch",
+  "startWatchdog",
+  "stopWatchdog",
   "getProviderAccounts",
   "startLogin",
   "completeLogin",
@@ -121,6 +127,7 @@ export const NOT_REMEMBERED: ReadonlySet<Command["kind"]["case"]> = new Set([
   "openFile",
   "revealFile",
   "writeFile",
+  "creativeEdit",
   "deleteFile",
   "scanImportSources",
   "readImportPage",
@@ -144,12 +151,25 @@ export function rememberSuccess(command: Command): boolean {
   );
 }
 
+export function linkScoped({ kind }: Command) {
+  return (
+    kind.case === "remoteDevice" ||
+    kind.case === "deviceArtifact" ||
+    (kind.case === "runAgentTool" && (kind.value.desktopMcp !== undefined || kind.value.operation === "cancel-desktop"))
+  );
+}
+
 export function recordedResult(command: Command, runtime: WorkerHostOptions["runtime"]) {
   if (
+    command.kind.case === "readFile" ||
+    command.kind.case === "creativeEdit" ||
     command.kind.case === "previewLocalSkill" ||
     command.kind.case === "projectAgentRoles" ||
-    command.kind.case === "remoteDevice" ||
-    command.kind.case === "deviceArtifact" ||
+    linkScoped(command) ||
+    command.kind.case === "dockerPool" ||
+    command.kind.case === "evaluateResearch" ||
+    command.kind.case === "startWatchdog" ||
+    command.kind.case === "stopWatchdog" ||
     ACP_REGISTRY_REQUESTS.has(command.kind.case)
   )
     return;

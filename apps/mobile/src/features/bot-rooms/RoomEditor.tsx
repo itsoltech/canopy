@@ -9,6 +9,7 @@ import { useSession } from "../../state/session";
 import { useAppearance } from "../../state/appearance";
 import { Button, Field, Notice, Sheet } from "../../ui/components";
 import { PickerSheet, SelectField, type PickerOption } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 
 interface EditorProps {
   room?: ui.BotRoom;
@@ -34,17 +35,21 @@ function RoomChoice({
   placeholder: string;
 }) {
   const [open, setOpen] = useState(false);
+  const anchor = usePickerAnchor();
   const title = selected?.length ? plural(selected.length, "member") : options.find((o) => o.value === value)?.label;
 
   return (
     <>
       <SelectField
+        ref={anchor}
         label={label}
         value={title ?? placeholder}
         disabled={disabled || !options.length}
+        expanded={open}
         onPress={() => setOpen(true)}
       />
       <PickerSheet
+        anchor={anchor}
         title={label}
         visible={open}
         sections={[{ options }]}

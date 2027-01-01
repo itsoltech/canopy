@@ -6,6 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { GatewayCore } from "./core.ts";
 import { coreState } from "./core-context.ts";
 import type { RangeSourceStore } from "../computers/range-source.ts";
+import { sequenceTasks } from "./sequence-tasks.ts";
 import { sequenceRanges } from "./sequence-ranges.ts";
 import { readClientWindow } from "./client-window.ts";
 import { sequenceControls, sequenceMetadata } from "./sequence-metadata.ts";
@@ -84,9 +85,10 @@ async function* sequenceView(
   const clock = await runDatabase(store.runtime, threadSequenceClock(input.threadId, owner));
 
   // A live admission can arrive while the first history window is being read or delivered.
-  const metadata = sequenceMetadata(core, input.threadId);
+  const metadata = sequenceMetadata(core, input.threadId, input.includePreviewActivity);
   const close = () => metadata.close();
   signal.addEventListener("abort", close, { once: true });
+  const refreshMs = core[coreState].options.sequenceWatchRefreshMs ?? 5000;
   let lastSent = 0;
   let controlsAt = Date.now();
 
@@ -103,14 +105,16 @@ async function* sequenceView(
       yield create(ui.ThreadUpdateSchema, { change: { case: "snapshot", value: snapshot } });
     }
 
+    if (input.includeRunningTasks) yield* sequenceTasks(store, input.threadId, signal);
     yield await sequenceControls(core, input.threadId);
+    yield* metadata.initial;
 
     while (!signal.aborted) {
       const version = metadata.version;
 
       for (const update of metadata.drain()) yield update;
 
-      if (Date.now() - controlsAt >= 5000) {
+      if (Date.now() - controlsAt >= refreshMs) {
         yield await sequenceControls(core, input.threadId);
         controlsAt = Date.now();
       }
@@ -125,10 +129,12 @@ async function* sequenceView(
 
         cursor = snapshot.syncCursor!;
         yield create(ui.ThreadUpdateSchema, { change: { case: "snapshot", value: snapshot } });
+
+        if (input.includeRunningTasks) yield* sequenceTasks(store, input.threadId, signal);
         continue;
       }
 
-      if (batch.records.length || Date.now() - lastSent >= 5000) {
+      if (batch.records.length || Date.now() - lastSent >= refreshMs) {
         yield create(ui.ThreadUpdateSchema, { change: { case: "batch", value: batch } });
         cursor = create(ui.ThreadSyncCursorSchema, {
           threadId: batch.threadId,

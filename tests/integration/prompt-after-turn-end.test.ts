@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { BackgroundTaskKind, ItemStatus, PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { create } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { ThreadEventSchema, TurnOutcome } from "@canopy/contracts";
@@ -85,7 +84,7 @@ async function runningThread(title: string) {
           const sql = yield* SqlClient.SqlClient;
 
           return yield* sql<{ item_id: string }>`SELECT item_id FROM thread_items
-            WHERE thread_id = ${thread.id}::uuid AND turn_id = ${turnId}::uuid
+            WHERE thread_id = ${thread.id} AND turn_id = ${turnId}
               AND type = 'background_task' AND status = 'in_progress' ORDER BY item_id`;
         }),
       ),
@@ -112,7 +111,7 @@ async function assertReply(threadId: string, text: string) {
   return view;
 }
 
-describe.skipIf(!dockerAvailable)("prompts at turn completion (gateway + scripted worker)", () => {
+describe("prompts at turn completion (gateway + scripted worker)", () => {
   beforeAll(async () => {
     gw = await startTestGateway({ log: (line) => logs.push(line) });
     projectId = (await gw.api.createProject({ name: "Turn boundaries" })).project!.id;
@@ -307,14 +306,14 @@ describe.skipIf(!dockerAvailable)("prompts at turn completion (gateway + scripte
       // Persisted state at a crash between ingest commit and its post-commit pump. The thread is
       // already idle, so ordinary activity/leftover-item recovery would not discover this message.
       const storage = {
-        pg: gw.pg,
+        db: gw.db,
         secretsKey: gw.secretsKey,
         workerId: gw.workerId,
         workerCredential: gw.workerCredential,
       };
 
       await gw.close(true);
-      const persisted = ManagedRuntime.make(Ingest.layer.pipe(Layer.provide([storeHooksLayer, storage.pg.layer])));
+      const persisted = ManagedRuntime.make(Ingest.layer.pipe(Layer.provide([storeHooksLayer, storage.db.layer])));
 
       try {
         await persisted.runPromise(

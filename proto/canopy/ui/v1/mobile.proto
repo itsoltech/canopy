@@ -163,6 +163,7 @@ message ResolveMobilePushResponse {
   oneof destination {
     string thread_id = 1;
     string bot_id = 2;
+    string autoresearch_id = 3;
   }
 }
 message ListDismissibleMobilePushRequest {
@@ -188,4 +189,9 @@ message ExchangeMobilePairingResponse {
 message MobileRoutes {
   string fingerprint = 1;
   repeated string addresses = 2;
+  // Currently advertised origins detected on Tailscale, including MagicDNS.
+  repeated string detected_tailscale_addresses = 3;
+  // Live listener port while allowed Tailscale access is temporarily unavailable.
+  // A phone can retry previously detected Tailscale addresses on this port. Zero otherwise.
+  uint32 disconnected_tailscale_port = 4;
 }

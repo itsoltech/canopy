@@ -8,31 +8,38 @@ import {
   statSync,
   symlinkSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import sharp from "sharp";
 import { create, toJson } from "@bufbuild/protobuf";
 import { FileResolution, ItemSchema, ItemStatus, type ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
+import type { CreativePreview } from "@canopy/domain/creative-preview";
 import { THREAD_EXACT_FILE_PATH_CAPABILITY, THREAD_FILE_DOWNLOAD_CAPABILITY } from "@canopy/domain/release/protocol";
 import { fileLinkHrefOf } from "@canopy/domain/file-references";
 import { isToken, lexMarkdown } from "@canopy/domain/markdown";
 import { THREAD_FILE_DOWNLOAD_CHUNK_BYTES } from "@canopy/domain/thread-files";
-import { dockerAvailable } from "@canopy/db/testing";
+import { WorkspaceStore } from "@canopy/domain/workspace";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
+import { readLayers, readPreview } from "../../apps/mobile/src/features/creative/resources.ts";
+import { creativeVideoReader } from "../../apps/mobile/src/features/creative/video.ts";
+import { FileChanged, workspaceRanges } from "../../apps/mobile/src/features/files/file-ranges.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, failure, startTestGateway } from "./support/gateway.ts";
+import { mp4 } from "./support/video-fixtures.ts";
 import { worktreeFixture } from "./support/worktrees.ts";
 
 const LIMIT = 2 * 1024 * 1024;
 const text = (file: ui.ThreadFile) => new TextDecoder().decode(file.content);
 
-describe.skipIf(!dockerAvailable)("thread file previews through a real home worker and computer link", () => {
+describe("thread file previews through a real home worker and computer link", () => {
   const dir = tempDir("canopy-file-previews-");
   let home: Awaited<ReturnType<typeof worktreeFixture>>;
   let caller: Awaited<ReturnType<typeof startTestGateway>>;
@@ -55,9 +62,9 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
       (sql) => sql`
       INSERT INTO threads (id, project_id, owner_user_id, kind, root_thread_id, depth,
         runtime, provider, worker_id, workspace_id, cwd, title, status)
-      SELECT ${id}::uuid, project_id, ${owner}::uuid, 'main', ${id}::uuid, 0,
+      SELECT ${id}, project_id, ${owner}, 'main', ${id}, 0,
         runtime, provider, worker_id, workspace_id, ${cwd}, 'File preview scope', 'idle'
-      FROM threads WHERE id=${thread.id}::uuid
+      FROM threads WHERE id=${thread.id}
     `,
     );
 
@@ -71,9 +78,9 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
     await home.sql(
       (sql) => sql`
       INSERT INTO turns (id, thread_id, ordinal, status, trigger, input, first_seq, last_seq)
-      SELECT ${turnId}::uuid, ${threadId}::uuid, COALESCE(MAX(ordinal), 0) + 1,
-        'completed', 'provider', '{}'::jsonb, 100, 100
-      FROM turns WHERE thread_id=${threadId}::uuid
+      SELECT ${turnId}, ${threadId}, COALESCE(MAX(ordinal), 0) + 1,
+        'completed', 'provider', '{}', 100, 100
+      FROM turns WHERE thread_id=${threadId}
     `,
     );
 
@@ -94,7 +101,7 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
       await home.sql(
         (sql) => sql`
         INSERT INTO thread_items (thread_id, item_id, turn_id, type, status, content, first_seq, last_seq)
-        VALUES (${threadId}::uuid, ${itemId}, ${turnId}::uuid, ${item.content.case ?? ""}, 'completed', ${content}::jsonb, 100, 100)
+        VALUES (${threadId}, ${itemId}, ${turnId}, ${item.content.case ?? ""}, 'completed', ${content}, 100, 100)
       `,
       );
     }
@@ -305,8 +312,80 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
     expect(preview.content).toHaveLength(0);
   });
 
+  test("a linked model streams compressed ranges at source offsets without a duplicate preview", async () => {
+    const target = { threadId: q(), path: "./part.OBJ" };
+    const source = Buffer.from("v 1 2 3\nv 4 5 6\nv 7 8 9\nf 1 2 3\n".repeat(75_000));
+    const path = put("part.OBJ", source);
+
+    const store = new WorkspaceStore(
+      {
+        read: ({ threadId }, path, expectedSha256, signal) =>
+          caller.api.readThreadFile({ threadId, path, expectedSha256, omitLargeModelContent: true }, { signal }),
+        write: async () => {
+          throw new Error("Unexpected write");
+        },
+        remove: async () => {
+          throw new Error("Unexpected delete");
+        },
+      },
+      16 * 1024 * 1024,
+    );
+
+    const view = store.view(target.threadId);
+    view.open(target);
+    const document = view.currentFile!.document;
+    await document.load();
+    const preview = document.file!;
+    expect(preview).toMatchObject({ binary: false, size: BigInt(source.length), truncated: true, sha256: "" });
+    expect(preview.content).toHaveLength(0);
+
+    // The viewer keys its import on this object. An explicit reload must refresh sidecars.
+    document.stale = true;
+    await document.revalidate();
+    expect(document.stale).toBe(false);
+    expect(document.file).toBe(preview);
+    await document.load();
+    expect(document.file).not.toBe(preview);
+    expect(document.file?.modelRevision).toBe(preview.modelRevision);
+
+    const first = await caller.api.readThreadFile({ ...target, downloadRange: { acceptGzip: true } });
+    expect(first.downloadChunk?.revision).toBe(preview.modelRevision);
+    expect(first.downloadChunk?.gzipOriginalBytes).toBe(THREAD_FILE_DOWNLOAD_CHUNK_BYTES);
+    expect(first.content.byteLength).toBeLessThan(THREAD_FILE_DOWNLOAD_CHUNK_BYTES);
+    expect(gunzipSync(first.content).equals(source.subarray(0, THREAD_FILE_DOWNLOAD_CHUNK_BYTES))).toBe(true);
+    const offset = BigInt(THREAD_FILE_DOWNLOAD_CHUNK_BYTES);
+
+    const next = await caller.api.readThreadFile({
+      ...target,
+      downloadRange: { acceptGzip: true, offset, expectedRevision: first.downloadChunk!.revision, maxBytes: 123 },
+    });
+
+    expect(next.downloadChunk).toMatchObject({ offset, gzipOriginalBytes: 123 });
+    expect(gunzipSync(next.content).equals(source.subarray(Number(offset), Number(offset) + 123))).toBe(true);
+    const plain = await caller.api.readThreadFile({ ...target, downloadRange: { maxBytes: 123 } });
+    expect(plain.content).toEqual(new Uint8Array(source.subarray(0, 123)));
+    const resolved = { threadId: q(), path: preview.path };
+    const metadata = await caller.api.readThreadFile({ ...resolved, omitLargeModelContent: true });
+    const data = await caller.api.readThreadFile({ ...resolved, downloadRange: { acceptGzip: true, maxBytes: 258 } });
+    expect(data.downloadChunk?.revision).toBe(metadata.modelRevision);
+    expect(gunzipSync(data.content).equals(source.subarray(0, 258))).toBe(true);
+
+    utimesSync(path, 1_700_000_000, 1_700_000_000);
+    await document.revalidate();
+    expect(document.file?.modelRevision).toHaveLength(64);
+    expect(document.file?.modelRevision).not.toBe(preview.modelRevision);
+
+    put("part.OBJ", "v 1 2 3\n");
+    await document.revalidate();
+    expect(document.text).toBe("v 1 2 3\n");
+    const small = document.file;
+    await document.revalidate();
+    expect(document.file).toBe(small);
+    store.clear();
+  });
+
   test("a linked download resolves a same-turn hint and carries the exact binary beyond the preview limit", async () => {
-    const bytes = randomBytes(LIMIT + 123);
+    const bytes = randomBytes(4 * THREAD_FILE_DOWNLOAD_CHUNK_BYTES + 123);
     const path = put("assets/download.bin", bytes);
     put("download.bin", "wrong file");
     const itemId = await turnItems(thread.id, ["Open `download.bin`", "cat assets/download.bin"]);
@@ -320,24 +399,123 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
     expect(first.downloadChunk?.offset).toBe(0n);
     expect(first.content).toHaveLength(THREAD_FILE_DOWNLOAD_CHUNK_BYTES);
     const revision = first.downloadChunk!.revision;
-    const parts = [first.content];
 
-    for (let offset = first.content.length; offset < bytes.length; offset += THREAD_FILE_DOWNLOAD_CHUNK_BYTES) {
-      const chunk = await caller.api.readThreadFile({
-        threadId: q(),
-        path: first.path,
-        downloadRange: {
-          offset: BigInt(offset),
-          expectedRevision: revision,
-          maxBytes: 2 * THREAD_FILE_DOWNLOAD_CHUNK_BYTES,
+    // A full download window shares one worker link and one computer link. Each reply must
+    // retain its own call id even when the small tail finishes before earlier ranges.
+    const parts = await Promise.all(
+      [1, 2, 3, 4].map(async (index) => {
+        const offset = index * THREAD_FILE_DOWNLOAD_CHUNK_BYTES;
+
+        const chunk = await caller.api.readThreadFile({
+          threadId: q(),
+          path: first.path,
+          downloadRange: {
+            offset: BigInt(offset),
+            expectedRevision: revision,
+            maxBytes: 2 * THREAD_FILE_DOWNLOAD_CHUNK_BYTES,
+          },
+        });
+
+        expect(chunk).toMatchObject({ path, size: first.size, downloadChunk: { offset: BigInt(offset), revision } });
+
+        return chunk.content;
+      }),
+    );
+
+    expect(Buffer.concat([first.content, ...parts]).equals(bytes)).toBe(true);
+  });
+
+  test("mobile downloads an exact link in full and rejects a replaced preview of the same size", async () => {
+    const bytes = randomBytes(LIMIT + 37);
+    bytes.write("%PDF-1.7\n");
+    const path = put("assets/report.pdf", bytes);
+    const target = { threadId: q(), path: "./assets/report.pdf" };
+    const file = await caller.api.readThreadFile(target);
+    expect(file).toMatchObject({ truncated: true, mimeType: "application/pdf", path });
+    const read = () => workspaceRanges(caller.api, target.threadId, target.path, new AbortController().signal, file);
+    const chunks: Uint8Array[] = [];
+
+    for await (const part of read()) chunks.push(part.bytes);
+    expect(Buffer.concat(chunks).equals(bytes)).toBe(true);
+
+    writeFileSync(path, Buffer.alloc(bytes.length));
+
+    const replaced = await read()
+      .next()
+      .catch((cause: unknown) => cause);
+
+    expect(replaced).toBeInstanceOf(FileChanged);
+  });
+
+  const preview: CreativePreview = {
+    schemaVersion: 1,
+    composition: "Main",
+    revision: "a".repeat(32),
+    fps: 24,
+    durationInFrames: 48,
+    width: 16,
+    height: 16,
+    from: 12,
+    to: 24,
+    layers: "detected",
+  };
+
+  test("mobile Creative checks the requested version and reads its exact layer file across linked ranges", async () => {
+    const view = { path: "./assets/main.creative.json", revision: preview.revision };
+    const base = `assets/creative-${preview.revision}`;
+    const signal = new AbortController().signal;
+    const read = () => readPreview(caller.api, q(), view, signal);
+    put(`${base}.creative.json`, JSON.stringify({ ...preview, revision: "b".repeat(32) }));
+    expect(await failure(read())).toContain("version does not match");
+    put(`${base}.creative.json`, JSON.stringify(preview));
+    const version = await read();
+    const prefix = '{"name":"';
+    const padding = " ".repeat(THREAD_FILE_DOWNLOAD_CHUNK_BYTES - prefix.length - 1);
+
+    const layers =
+      padding +
+      prefix +
+      '🎬","type":"title","from":0,"durationInFrames":5}\n' +
+      '{"name":"Credits","type":"title","from":20,"durationInFrames":12}';
+
+    put(`${base}.layers.jsonl`, layers);
+    const names: string[] = [];
+    await readLayers(caller.api, q(), view.path, version, signal, (rows) => {
+      for (const row of rows) names.push(row.name);
+    });
+    expect(names).toEqual(["🎬", "Credits"]);
+  });
+
+  test("mobile Creative verifies video bytes and pins one linked file even on seeks back to zero", async () => {
+    const path = `assets/creative-${preview.revision}.mp4`;
+    const signal = new AbortController().signal;
+    const open = () => creativeVideoReader(caller.api, q(), "./assets/main.creative.json", preview, signal);
+    put(path, "<html>Not a video</html>");
+    expect(await failure(open())).toContain("could not open the video");
+
+    const bytes = Buffer.concat([mp4, randomBytes(THREAD_FILE_DOWNLOAD_CHUNK_BYTES)]);
+    put(path, bytes);
+    const read = await open();
+    const chunks: Uint8Array[] = [];
+
+    const seek = (range: string) =>
+      read(
+        { serverId: "test", requestId: "seek", method: "GET", range },
+        async (_status, _headers, data) => {
+          chunks.push(data);
         },
-      });
+        signal,
+      );
 
-      expect(chunk).toMatchObject({ path, size: first.size, downloadChunk: { offset: BigInt(offset), revision } });
-      parts.push(chunk.content);
-    }
-
-    expect(Buffer.concat(parts).equals(bytes)).toBe(true);
+    await seek("bytes=16-");
+    expect(Buffer.concat(chunks).equals(bytes.subarray(16))).toBe(true);
+    expect(chunks.every((part) => part.length <= 256 * 1024)).toBe(true);
+    chunks.length = 0;
+    const changed = put(path, Buffer.concat([mp4, Buffer.alloc(THREAD_FILE_DOWNLOAD_CHUNK_BYTES)]));
+    utimesSync(changed, 1_700_000_000, 1_700_000_000);
+    expect(await seek("bytes=0-1").catch((cause: unknown) => cause)).toBeInstanceOf(FileChanged);
+    expect(await failure(seek("bytes=-32"))).toContain("The file changed on disk");
+    expect(chunks).toHaveLength(0);
   });
 
   test("a linked range can probe the header, seek, and read fewer bytes at EOF", async () => {
@@ -689,7 +867,7 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
     expect(
       (await caller.api.readThreadFile({ threadId: q(), path: saved.path, expectedSha256: saved.sha256 })).resolution,
     ).toBe(FileResolution.DELETED);
-  });
+  }, 15_000);
 
   test("worker and computer-link failures remain connection errors, never missing-file results", async () => {
     home.disconnect();

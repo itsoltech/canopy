@@ -99,40 +99,31 @@ html[data-canopy-platform="darwin"]
 html:is([data-canopy-platform="linux"], [data-canopy-platform="win32"]) {
   --window-titlebar-size: var(--custom-window-titlebar-size, 48px);
   --window-safe-top: var(--window-titlebar-size);
-  --window-controls-width: calc(3 * var(--window-control-size, 2rem) + 1.5rem);
+  --window-controls-width: calc(3 * var(--window-control-width) + --spacing(3));
 }
 html:is([data-canopy-platform="linux"], [data-canopy-platform="win32"]):not([data-window-fullscreen])
   :is([data-window-titlebar], [data-window-end]):not(dialog *) {
-  padding-right: var(--window-end-inset, var(--window-controls-width));
-  &:where([data-motion="full"] *):not([data-workspace-panel-header], [data-panel-restoring] *) {
+  padding-right: var(--window-controls-width);
+  &:where([data-motion="full"] *):not([data-workspace-panel-header]) {
     transition: padding-right var(--panel-duration, var(--duration-medium)) var(--ease-smooth-out);
   }
 }
 html:is([data-canopy-platform="linux"], [data-canopy-platform="win32"]):not([data-window-fullscreen])
-  [data-workspace-panel-header] {
-  @container workspace-panel (17.875rem <= width < 22rem) {
-    padding-left: --spacing(2);
-    gap: --spacing(1);
-    .workspace-panel-modes > button {
-      padding-inline: --spacing(1);
-    }
+  [data-panel-restoring]
+  :is([data-window-titlebar], [data-window-end]):not(dialog *, [data-workspace-panel-header]) {
+  transition: none;
+}
+/* Measure the space left after the window buttons, including at a larger Interface size. */
+@container panel-bar (width < 17rem) {
+  .workspace-panel-modes > button {
+    padding-inline: --spacing(1);
   }
-  @container workspace-panel (width >= 17.875rem) {
-    /* Keep the same tab positions when Preview takes more room on Windows. */
-    &:where(html[data-canopy-platform="win32"] *) {
-      --window-end-inset: calc(var(--window-controls-width) - --spacing(1));
-      justify-content: flex-end;
-      gap: --spacing(1);
-      .workspace-panel-modes > button {
-        padding-inline: --spacing(1);
-      }
-    }
-  }
-  /* At the minimum Files width, the title bar and the panel controls need separate rows. */
-  @container workspace-panel (width < 17.875rem) {
-    --window-end-inset: --spacing(3);
-    height: calc(var(--window-titlebar-size) * 2);
-    padding-top: var(--window-titlebar-size);
+}
+/* Keep the same tab positions when Preview takes more room on Windows. */
+html[data-canopy-platform="win32"]:not([data-window-fullscreen]) [data-workspace-panel-header] {
+  justify-content: flex-end;
+  .workspace-panel-modes > button {
+    padding-inline: --spacing(1);
   }
 }
 html:is([data-canopy-platform="linux"], [data-canopy-platform="win32"]):not([data-window-fullscreen])
@@ -164,26 +155,33 @@ html[data-canopy-platform]:not(:has(:popover-open:not([data-window-keep-drag]), 
   &:not(:has(dialog:modal)) :is([data-window-drag], [data-window-titlebar]):not(dialog *, [inert] *),
   & [data-window-modal-top]:modal :is([data-window-drag], [data-window-titlebar]):not([inert] *) {
     -webkit-app-region: drag;
-    &
-      :is(
-        a,
-        button,
-        input,
-        select,
-        textarea,
-        label,
-        summary,
-        [role="button"],
-        [role="link"],
-        [role="tab"],
-        [role="menuitem"],
-        [role="switch"],
-        [role="combobox"],
-        [tabindex]:not([tabindex="-1"]),
-        [contenteditable]
-      ) {
-      -webkit-app-region: no-drag;
-    }
+    --window-control-region: no-drag;
+  }
+}
+
+/* Keep common tags and [role] out of the descendant invalidation set of :has(). Chromium
+ * needs a literal no-drag here, so check the active strip with a style query. */
+@container style(--window-control-region: no-drag) {
+  html[data-canopy-platform]
+    :is([data-window-drag], [data-window-titlebar])
+    :is(
+      a,
+      button,
+      input,
+      select,
+      textarea,
+      label,
+      summary,
+      [role="button"],
+      [role="link"],
+      [role="tab"],
+      [role="menuitem"],
+      [role="switch"],
+      [role="combobox"],
+      [tabindex]:not([tabindex="-1"]),
+      [contenteditable]
+    ) {
+    -webkit-app-region: no-drag;
   }
 }
 
@@ -345,8 +343,12 @@ html[data-motion="off"] ::backdrop {
 /* The desktop sidebar column's live width, 0 below lg where the drawer takes over. Registered and not inherited: only
    the column (`t-sidebar`) and the chat columns compute it, and each eases its own copy on a toggle with the same
    start, duration and curve (motion.css `t-sidebar`), so they agree in every frame while the rest of the page's
-   styles stay untouched. `--sidebar-width` is set only on the column and on the thread area (a drag changes it
-   every frame). */
+   styles stay untouched. The target width changes on each drag frame. Keep it local to the same columns. */
+@property --sidebar-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 @property --sidebar-extent {
   syntax: "<length>";
   inherits: false;
@@ -370,6 +372,17 @@ html[data-motion="off"] ::backdrop {
   inherits: false;
   initial-value: 0px;
 }
+/* The column alone uses these intermediate values. Keep a change of the pill's width local to it. */
+@property --chat-room {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@property --chat-span {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
 [data-chat-card] .chat-column {
   --chat-card-space: 22rem;
 }
@@ -379,7 +392,6 @@ html[data-motion="off"] ::backdrop {
    would collide it moves only as far as needed, then narrows. All of it is CSS from the sidebar's live width and the
    area's width (100% here), so it moves in the same frame as the sidebar and Files, never a frame behind. */
 .chat-column {
-  --chat-card-space: var(--chat-pill-space, 0px);
   max-width: var(--feed-column-width, var(--chat-width));
   margin-left: auto;
   margin-right: auto;
@@ -419,6 +431,10 @@ html[data-motion="off"] ::backdrop {
   :root[data-resizing] * {
     cursor: col-resize !important;
     user-select: none !important;
+  }
+  :root[data-resizing="y"],
+  :root[data-resizing="y"] * {
+    cursor: row-resize !important;
   }
   /* Native disclosure triangles are replaced by our own chevrons. */
   summary::-webkit-details-marker {

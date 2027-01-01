@@ -1,15 +1,50 @@
 import { isMessage, type Message } from "@bufbuild/protobuf";
-import { connectors, github } from "@canopy/contracts";
+import { connectors, github, ui } from "@canopy/contracts";
 import { OWNER_ISSUE_LIST_V2_CAPABILITY, PROJECT_PR_LIST_V2_CAPABILITY } from "@canopy/domain/computers";
 
 export const DIAGNOSTICS_LOGS = "diagnostics_logs_v1";
 export const DIAGNOSTICS_TRACE = "diagnostics_trace_v1";
+export const PREVIEW_LINK = "preview_link_v1";
 export const AGENT_PREVIEW_CLIENT_ACK = "agent_preview_client_ack_v1";
 
 /** Local accounting snapshots over authenticated direct links. */
 export const USAGE_STATS = "usage_stats_v1";
 
+export const LINKED_BOT_DESKTOP = "bot_desktop_consent_v1";
+export const LINKED_DESKTOP_REVISION = "bot_desktop_grant_revision_v1";
+export const LINKED_DESKTOP_MCP = "linked_desktop_mcp_v1";
+export const LINKED_BOT_AUTOMATION = "bot_automation_grant_revision_v1";
+export const LINKED_DESKTOP_REPORT = "bot_desktop_scratch_report_v1";
 export const LINKED_BOT_PERMISSION = "bot_turn_permission_v1";
+
+export const LINKED_BOT_CAPABILITIES = [
+  LINKED_BOT_PERMISSION,
+  LINKED_BOT_DESKTOP,
+  LINKED_DESKTOP_REPORT,
+  LINKED_DESKTOP_REVISION,
+  LINKED_DESKTOP_MCP,
+  LINKED_BOT_AUTOMATION,
+];
+
+export function automationGrantFeature(request: Message) {
+  if (isMessage(request, ui.GetOverviewRequestSchema) && request.botAutomation) return LINKED_BOT_AUTOMATION;
+
+  if (!isMessage(request, ui.RunAgentToolRequestSchema)) return;
+
+  if (request.expectedBotGrantRevision) return LINKED_BOT_AUTOMATION;
+
+  if (request.useDesktopMcp || request.operation?.desktopMcp) return LINKED_DESKTOP_MCP;
+
+  return request.expectedDesktopGrantRevision ? LINKED_DESKTOP_REVISION : undefined;
+}
+
+/** Negotiate the grant revision on the very same connection as the extended Desktop call. */
+export function supportsAutomationGrant(feature: string, capabilities: ReadonlySet<string> | undefined) {
+  return Boolean(
+    capabilities?.has(feature) && (feature !== LINKED_DESKTOP_MCP || capabilities.has(LINKED_DESKTOP_REVISION)),
+  );
+}
+
 export const BOT_MASCOT_GENERATION = "bot_mascot_generation_v1";
 
 export const BOT_THREAD_ACCESS = "bot_thread_access_v1";
@@ -72,4 +107,15 @@ export const LINKED_SCHEDULE_SANDBOX_PROFILES = "gateway_schedule_sandbox_profil
 /** Agent role requests may address the home project without a worker or thread. */
 export const PROJECT_ROLE_CATALOG = "project_role_catalog_v1";
 
+export const QUESTION_ATTACHMENTS = "question_attachments_v1";
 export const QUEUED_PROMPT_EDIT = "queued_prompt_edit_v1";
+
+export const TARGETED_INTERRUPT = "targeted_interrupt_v1";
+export const TARGETED_BOT_INTERRUPT = "targeted_bot_interrupt_v1";
+
+export const PROMPT_CAPABILITIES = [
+  QUEUED_PROMPT_EDIT,
+  QUESTION_ATTACHMENTS,
+  TARGETED_INTERRUPT,
+  TARGETED_BOT_INTERRUPT,
+];

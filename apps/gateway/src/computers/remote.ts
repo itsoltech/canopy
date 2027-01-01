@@ -9,6 +9,8 @@ import { nodesOf } from "./remote-ids.ts";
 import { methodNamed, requireHomeDeviceAccess, SERVED, THREAD_SECRET_METHODS } from "./remote-policy.ts";
 import { remoteResponseError, remoteWireError } from "./remote-error.ts";
 import { syncDecode, syncEncode } from "./sync-codec.ts";
+import type { PreviewLink } from "./preview-link.ts";
+import type { LinkOutput } from "./link-output.ts";
 import { linkFailure } from "./link-session.ts";
 import type { RpcObservation } from "../diagnostics/collector.ts";
 import { messageKind } from "../diagnostics/message-kind.ts";
@@ -39,6 +41,8 @@ const MAX_MESSAGE = 48 * 1024 * 1024;
 
 /** Calls one connection may run on this gateway at the same time. */
 const MAX_SERVED = 64;
+
+export const PREVIEW_METHODS = new Set(["WatchAgentPreview", "SendAgentPreviewInput", "AckAgentPreview"]);
 
 /** Routing metadata is fixed for every chunk of a call. It is never inferred from payload ids. */
 export type RelayRoute = { targetNodeId: string; originNodeId: string; relayHops: number };
@@ -94,6 +98,7 @@ type Served = { method: string; route: RelayRoute; parts: Uint8Array[]; size: nu
 
 /** Both directions of remote calls on one link connection. Call ids are per direction. */
 export class RemoteCalls {
+  preview?: PreviewLink;
   #next = 1n;
   #outgoing = new Map<bigint, Outgoing>();
   #served = new Map<bigint, Served>();
@@ -111,6 +116,19 @@ export class RemoteCalls {
     },
   ) {}
 
+  get busy() {
+    return this.#outgoing.size > 0 || this.#served.size > 0;
+  }
+
+  /** Keep the primary link's authorization, routing, diagnostics and per-call lifecycle. */
+  forPreview(output: LinkOutput) {
+    return new RemoteCalls({
+      ...this.options,
+      send: (frame, grant) => output.pushFrame(frame, grant),
+      write: (frame, signal, grant) => output.writeFrame(frame, signal, grant),
+    });
+  }
+
   get closed() {
     return this.#closed || Boolean(this.#departure);
   }
@@ -120,6 +138,7 @@ export class RemoteCalls {
     this.#departure = state === "connected" ? undefined : state;
 
     if (!this.#departure) return;
+    this.preview?.reset();
 
     for (const call of this.#outgoing.values()) {
       if (call.streaming) call.channel.close();
@@ -162,6 +181,13 @@ export class RemoteCalls {
     if (this.#departure) throw this.#away();
 
     if (this.#closed) throw this.#disconnected();
+
+    if (this.preview && PREVIEW_METHODS.has(method.name)) {
+      const session = await this.preview.open(signal);
+      yield* session.call(method, request, signal, route);
+
+      return;
+    }
 
     if (this.#outgoing.size >= MAX_SERVED)
       throw new ConnectError("Too many calls to this computer at once", Code.ResourceExhausted);
@@ -273,6 +299,12 @@ export class RemoteCalls {
     if (call?.abort) return;
 
     if (!call) {
+      if (this.preview && PREVIEW_METHODS.has(r.method)) {
+        this.#end(r.callId, { code: Code.FailedPrecondition, message: "Preview requires its own connection" });
+
+        return;
+      }
+
       if (this.#served.size >= MAX_SERVED) {
         this.#end(r.callId, { code: Code.ResourceExhausted, message: "Too many calls from this computer at once" });
 
@@ -409,6 +441,7 @@ export class RemoteCalls {
   close() {
     if (this.#closed) return;
     this.#closed = true;
+    this.preview?.reset();
 
     for (const call of this.#outgoing.values()) call.channel.close(this.#disconnected());
     this.#outgoing.clear();

@@ -11,6 +11,7 @@
   import ModelControls from "#lib/features/models/ModelControls.svelte";
   import { useThreadModels } from "#lib/features/models/model-catalog.svelte.ts";
   import WorkerHoverCard from "#lib/features/overview/WorkerHoverCard.svelte";
+  import { playful } from "#lib/features/playful/mode.ts";
   import { toWire, useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { registerUnsentWork } from "#lib/features/workers/unsent-work.ts";
@@ -21,6 +22,7 @@
   import type { QueuedComposerEdit } from "../queued-composer-edit.ts";
   import { profileIdValue } from "../providers.ts";
   import { sandboxShellUnavailable } from "../sandbox-profiles.ts";
+  import ComposerAccess from "./ComposerAccess.svelte";
   import ComposerBox from "./ComposerBox.svelte";
   import ComposerContextRow from "./ComposerContextRow.svelte";
   import PermissionPicker from "./PermissionPicker.svelte";
@@ -153,6 +155,7 @@
     try {
       error = await onsave(original, {
         text: outgoing.text,
+        playfulMode: playful.enabled,
         mentions: files.wire(outgoing.mentions),
         quotes: (outgoing.quotes ?? []).map((q) => create(ui.QuoteSchema, toWire(q))),
         attachmentIds: files.ids,
@@ -199,7 +202,7 @@
       {#if offer.current}
         <ModelControls
           adaptive
-          unified
+          unified={settings.tipsEnabled}
           permissions={panelPermissions}
           permissionMode={permissionKey(permissionMode || thread.permissionMode)}
           options={offer.options}
@@ -216,12 +219,28 @@
       {/if}
     {/snippet}
     {#snippet meta()}
-      <ComposerContextRow permissionControl={offer.current ? undefined : fallbackPermissions}>
+      <ComposerContextRow
+        permissionControl={!offer.current ? fallbackPermissions : settings.tipsEnabled ? undefined : panelPermissions}
+        reviewControl={offer.current && thread.runtime === "worker" ? review : undefined}
+      >
         {#snippet computerControl()}<WorkerHoverCard {worker} {note} class="max-w-full" />{/snippet}
       </ComposerContextRow>
     {/snippet}
   </ComposerBox>
 </form>
+
+{#snippet review()}
+  {#if offer.current}
+    <ComposerAccess
+      {worker}
+      model={offer.current}
+      target={{ thread }}
+      mode={permissionKey(permissionMode || thread.permissionMode)}
+      profile={thread.sandboxProfile?.profile}
+      shell={text.startsWith("!")}
+    />
+  {/if}
+{/snippet}
 
 {#snippet permissionControl(compact: boolean)}
   <PermissionPicker

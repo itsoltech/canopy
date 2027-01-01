@@ -59,6 +59,8 @@ export function kindLook(m: Pick<Mention, "kind" | "isDir" | "source" | "issue">
 export function attachmentIcon(source: string): IconName {
   if (source === "image") return "photo";
 
+  if (source === "audio") return "musical-note";
+
   if (source === "video") return "play";
 
   return "document-text";

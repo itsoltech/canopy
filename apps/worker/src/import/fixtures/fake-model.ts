@@ -72,7 +72,14 @@ function anthropic(body: JsonObject, n: number): Response {
   const id = `msg_fixture_${n}`;
   const blocks: JsonObject[] = [];
 
-  if (!toolResult && said.includes("FIXTURE_TOOL"))
+  if (!toolResult && said.includes("FIXTURE_THREAD_SHELL"))
+    blocks.push({
+      type: "tool_use",
+      id: `toolu_fixture_${n}`,
+      name: "mcp__canopy__thread_shell",
+      input: { command: "pwd" },
+    });
+  else if (!toolResult && said.includes("FIXTURE_TOOL"))
     blocks.push({
       type: "tool_use",
       id: `toolu_fixture_${n}`,

@@ -1,3 +1,4 @@
+import { rememberClaudeBoundary } from "./rewind-boundary.ts";
 import { claudeSessionHome, isClaudeSessionHomeBound } from "./session-state.ts";
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -490,3 +491,74 @@ test.skipIf(!Bun.which("claude"))(
   },
   60_000,
 );
+
+test("Claude forks before a stopped input whether or not the SDK recorded it", async () => {
+  const root = temp("canopy-claude-stop-edit-");
+  const home = join(root, "source");
+  const thread = spec();
+  thread.providerThreadId = thread.threadId;
+  const { path, ref } = seed(home, thread.threadId);
+  const target = crypto.randomUUID();
+
+  const stopped = create(RewindThreadSchema, {
+    thread,
+    sourceProviderThreadId: thread.providerThreadId,
+    checkpointId: target,
+    beforeProviderTurnRef: target,
+    cancelledTurnIds: [target],
+  });
+
+  const edit = () =>
+    withRuntime(
+      root,
+      home,
+      ClaudeThreads.use((threads) => threads.rewind(stopped)),
+    );
+
+  // A transcript without the target alone cannot prove where to cut.
+  await expect(edit()).rejects.toThrow("rewind point is unavailable");
+
+  await withRuntime(
+    root,
+    home,
+    Journal.use((journal) =>
+      rememberClaudeBoundary(
+        journal,
+        thread.threadId,
+        thread.providerThreadId,
+        target,
+        { root: home, path },
+        statSync(path).size,
+      ),
+    ),
+  );
+  const prefix = readFileSync(path, "utf8");
+  const early = await edit();
+  expect(readFileSync(transcriptPath(home, early.providerThreadId!)!, "utf8")).toContain("remembered answer");
+
+  const input = {
+    type: "user",
+    uuid: target,
+    parentUuid: ref,
+    sessionId: thread.providerThreadId,
+    cwd,
+    isSidechain: false,
+    message: { role: "user", content: "add a photo" },
+  };
+
+  const unexpected = crypto.randomUUID();
+  const changed = prefix + JSON.stringify({ ...input, uuid: unexpected }) + "\n";
+  writeFileSync(path, changed);
+  await expect(edit()).rejects.toThrow("rewind point is unavailable");
+  writeFileSync(path, changed + JSON.stringify({ ...input, parentUuid: unexpected }) + "\n");
+  await expect(edit()).rejects.toThrow("rewind point is unavailable");
+  const recorded = prefix + JSON.stringify(input) + "\n";
+  writeFileSync(path, recorded);
+
+  const late = await edit();
+  const kept = readFileSync(transcriptPath(home, late.providerThreadId!)!, "utf8");
+  expect(kept).toContain("durable source memory");
+  expect(kept).toContain("remembered answer");
+  expect(kept).not.toContain("add a photo");
+  expect(readFileSync(path, "utf8")).toBe(recorded);
+});

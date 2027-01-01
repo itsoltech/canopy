@@ -19,8 +19,8 @@ function formValues(defaults: AgentToolSessionDefaults) {
     width,
     height,
     scheme: browser?.colorScheme ?? "",
+    showWindow: browser?.showWindow ?? false,
     app: defaults.desktop?.app ?? "",
-    allowPhysicalInput: defaults.desktop?.allowPhysicalInput ?? false,
     platform: defaults.device?.platform ?? "",
     allowBoot: defaults.device?.allowBoot ?? true,
     timeout: String(defaults.device?.acquireTimeoutSeconds ?? ""),
@@ -29,7 +29,7 @@ function formValues(defaults: AgentToolSessionDefaults) {
 
 type FormValues = ReturnType<typeof formValues>;
 
-function inputValue(tool: AgentTool, values: FormValues) {
+function inputValue(tool: AgentTool, values: FormValues, saved: AgentToolSessionDefaults) {
   if (tool === AgentTool.BROWSER) {
     const dimensions = values.viewport === "custom" ? [values.width, values.height] : values.viewport.split("x");
 
@@ -40,16 +40,18 @@ function inputValue(tool: AgentTool, values: FormValues) {
       value: create(AgentToolSessionDefaultsSchema, {
         browser: {
           colorScheme: values.scheme,
+          showWindow: values.showWindow,
           ...(values.viewport && { viewportWidth: Number(dimensions[0]), viewportHeight: Number(dimensions[1]) }),
         },
       }),
     };
   }
 
+  // Only edit the app. Older gateways can include account permissions in these defaults.
   if (tool === AgentTool.DESKTOP)
     return {
       value: create(AgentToolSessionDefaultsSchema, {
-        desktop: { app: values.app.trim(), allowPhysicalInput: values.allowPhysicalInput },
+        desktop: { app: values.app.trim(), allowPhysicalInput: saved.desktop?.allowPhysicalInput ?? false },
       }),
     };
 
@@ -75,10 +77,14 @@ export function AgentToolDefaults({ tool }: { tool: AgentTool }) {
   const [edit, setEdit] = useState<Partial<FormValues>>({});
   const [message, setMessage] = useState("");
   const values = { ...formValues(saved), ...edit };
-  const { value: next, error } = inputValue(tool, values);
+  const { value: next, error } = inputValue(tool, values, saved);
   const dirty = !next || !equals(AgentToolSessionDefaultsSchema, saved, next);
   const disabled = settings.saving || !settings.user;
   const defaults = sessionDefaults(undefined, tool);
+
+  const atDefault = next?.desktop
+    ? next.desktop.app === defaults.desktop?.app
+    : !!next && equals(AgentToolSessionDefaultsSchema, next, defaults);
 
   function change(patch: Partial<FormValues>) {
     setEdit((previous) => ({ ...previous, ...patch }));
@@ -105,7 +111,7 @@ export function AgentToolDefaults({ tool }: { tool: AgentTool }) {
         <Button
           title="Reset defaults"
           size="sm"
-          disabled={disabled || (!!next && equals(AgentToolSessionDefaultsSchema, next, defaults))}
+          disabled={disabled || atDefault}
           onPress={() => change(formValues(defaults))}
         />
         <Button
@@ -177,26 +183,24 @@ function DefaultsFields({
             disabled={disabled}
             onChange={(scheme) => change({ scheme })}
           />
+          <SettingToggle
+            title="Show Chrome window"
+            description="On workers with a graphical desktop, Chrome can take focus when a new session starts."
+            value={values.showWindow}
+            disabled={disabled}
+            onChange={(showWindow) => change({ showWindow })}
+          />
         </>
       )}
       {tool === AgentTool.DESKTOP && (
-        <>
-          <Field
-            label="Default app"
-            placeholder="Safari"
-            value={values.app}
-            maxLength={200}
-            editable={!disabled}
-            onChangeText={(app) => change({ app })}
-          />
-          <SettingToggle
-            title="Allow physical input"
-            description="In later turns, Agent Desktop can move your pointer, change window focus and send keystrokes on workers where it’s enabled."
-            value={values.allowPhysicalInput}
-            disabled={disabled}
-            onChange={(allowPhysicalInput) => change({ allowPhysicalInput })}
-          />
-        </>
+        <Field
+          label="Default app"
+          placeholder="Safari"
+          value={values.app}
+          maxLength={200}
+          editable={!disabled}
+          onChangeText={(app) => change({ app })}
+        />
       )}
       {tool === AgentTool.DEVICE && (
         <>

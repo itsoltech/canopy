@@ -9,7 +9,7 @@ import { sqliteReviewSnapshot } from "../src/migration/consolidation-sqlite-revi
 import { consolidationReviewSchema } from "../src/migration/consolidation-target-state.ts";
 import type { JoinRequest } from "@canopy/domain/cutover-protocol";
 import { handleCutoverTarget } from "../src/migration/cutover-target.ts";
-import { seedHistoricalJoin, verifyHistoricalJoin } from "./support/sqlite-consolidation-history.ts";
+import { seedHistoricalJoin, seedPackedEvent, verifyHistoricalJoin } from "./support/sqlite-consolidation-history.ts";
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -36,6 +36,9 @@ import {
   consolidationSecretId,
 } from "../src/migration/consolidation-import.ts";
 import { parseApprovedSecrets } from "../src/migration/consolidation-approved.ts";
+import { checkReferences } from "../src/migration/consolidation-sqlite-references.ts";
+import { createSqliteSchema } from "../../../packages/db/src/sqlite-schema/index.ts";
+import { tempDir } from "@canopy/testing";
 
 async function gateway(directory: string, name: string) {
   const path = join(directory, name + ".sqlite");
@@ -255,6 +258,7 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
       operationId,
     );
 
+    const raw = await seedPackedEvent(source, thread);
     const command = await completedBotCommand(source, bot);
     const roomWork = seedRoomWork(source, bot, command.commandId);
     const roomCheck = seedRoomCheck(source, bot, roomWork.room, roomWork.job);
@@ -264,9 +268,24 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
       preview = join(directory, "preview");
 
     const pending = randomUUID();
+    const lease = randomUUID();
+    const deployKey = encryptSecret(source.key, randomUUID());
     {
       using _live = acquireSqliteLifecycle(source.path);
       using db = openRelocationDatabase(source.path);
+      db.query(`INSERT INTO worker_pool_git(owner_user_id,project_id,revision,public_key,private_key,url,branch,fingerprint)
+        VALUES(?,?,?,'local-deploy-key',?,'','','')`).run(source.owner, source.project, randomUUID(), deployKey);
+      db.query(`INSERT INTO worker_pool_configurations(owner_user_id,pool_id,revision,config,credentials)
+        VALUES(?,'local-boat',?,'{}',X'')`).run(source.owner, randomUUID());
+      db.query(`INSERT INTO worker_pool_leases(id,owner_user_id,pool_id,template_hash,provider,profile_id,state,created_ms,updated_ms)
+        VALUES(?,?,'local-boat','hash','codex','build','stopped',1,1)`).run(lease, source.owner);
+      db.query(`INSERT INTO worker_pool_boat_bases(owner_user_id,pool_id,generation,job_id,lease_id,build,sandbox_id,stop_id,state,updated_ms)
+        VALUES(?,'local-boat',?,?,?,'1.0.0','sandbox','stop','ready',1)`).run(
+        source.owner,
+        randomUUID(),
+        randomUUID(),
+        lease,
+      );
       db.query(
         "INSERT INTO bot_history_resets(id,bot_id,request_id,cutoff_seq,lease_until) VALUES(?,?,?,1,'9999-12-31T23:59:59.000000Z')",
       ).run(pending, bot, pending);
@@ -278,6 +297,15 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
         "consolidation_export_blockers\t" + JSON.stringify({ table_name: "bot", item_key: bot, reason: "active_work" }),
       );
       expect(report).not.toContain(pending);
+
+      for (const reason of ["pool_in_use", "boat_base"])
+        expect(report).toContain(
+          "consolidation_export_blockers\t" +
+            JSON.stringify({ table_name: "worker_pool", item_key: "local-boat", reason }),
+        );
+
+      db.query("UPDATE worker_pool_leases SET state='deleted' WHERE id=?").run(lease);
+      db.query("DELETE FROM worker_pool_boat_bases WHERE lease_id=?").run(lease);
       db.query("UPDATE bot_history_resets SET lease_until='2000-01-01T00:00:00.000000Z' WHERE id=?").run(pending);
       await expect(exportConsolidationProjection(source.env, archive, { operationId, offline: true })).rejects.toThrow(
         "database is in use",
@@ -295,6 +323,10 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
       foreign,
       pending,
       "foreign-project-marker",
+      "local-deploy-key",
+      deployKey.toString("hex"),
+      "local-boat",
+      lease,
       envelope.toString("hex"),
       "generated join fixture",
       "excluded group",
@@ -325,7 +357,7 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
       "changed since review",
     );
     const targetDatabaseUrl = consolidationDatabase(target.env);
-    await withTrialDatabase(target.env, operationId, async (trial) => {
+    await withTrialDatabase(target.env, async (trial) => {
       await materializeConsolidationProjection(trial, archive, { operationId, targetDatabaseUrl });
       {
         using db = new Database(trial["CANOPY_SQLITE_PATH"], { readonly: true });
@@ -416,7 +448,14 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
     expect(result?.owner_user_id).toBe(target.owner);
     expect(decryptSecret(target.key, result!.ciphertext)).toBe("generated join fixture");
     expect(() => decryptSecret(source.key, result!.ciphertext)).toThrow();
-    expect(db.query("SELECT canopy_sha256(data) AS hash FROM blobs").get()).toEqual({ hash });
+    expect(db.query("SELECT canopy_sha256(data) AS hash FROM blobs WHERE sha256=?").get(hash)).toEqual({ hash });
+    expect(
+      db
+        .query(`SELECT s.raw FROM thread_event_sources s JOIN thread_events e USING(thread_id,seq)
+      WHERE s.thread_id=? AND s.seq=1 AND e.raw IS NULL AND e.raw_bytes IS NOT NULL
+        AND json_array_length(e.raw_images)=1`)
+        .values(thread),
+    ).toEqual([[raw]]);
     expect(db.query("SELECT id,name FROM projects").all()).toEqual([{ id: target.project, name: "Source" }]);
     expect(db.query("SELECT owner_user_id,scope_key,aliases FROM agent_memory_notes").get()).toEqual({
       owner_user_id: target.owner,
@@ -582,4 +621,65 @@ test("SQLite consolidation refuses an unclassified table sharing the room prefix
   } finally {
     await rm(directory, { force: true, recursive: true });
   }
+});
+
+test("staged nested credentials use only approved source identities and preserve adjacent 64-bit JSON numbers", async () => {
+  const path = join(tempDir("canopy-join-secrets-"), "gateway.sqlite");
+
+  const owner = crypto.randomUUID(),
+    source = crypto.randomUUID(),
+    target = crypto.randomUUID(),
+    unrelated = crypto.randomUUID();
+
+  {
+    using db = new Database(path, { create: true });
+    createSqliteSchema(db);
+    db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'owner@example.test','Owner','user')").run(owner);
+    // A real destination secret with the same UUID as a dangling source ref must remain inaccessible.
+    db.query(
+      "INSERT INTO secrets(id,owner_user_id,created_by,name,key_id,ciphertext) VALUES(?,?,?,'unrelated','env-v1',x'')",
+    ).run(unrelated, owner, owner);
+  }
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      for (const table of [
+        "provider_instances",
+        "provider_instance_workers",
+        "worker_configs",
+        "worker_config_history",
+        "connector_accounts",
+        "bot_mcp_servers",
+        "secrets",
+        "schedules",
+        "project_workspaces",
+        "worktree_settings",
+        "projects",
+        "workers",
+        "bots",
+      ]) {
+        yield* sql.unsafe(
+          `CREATE TEMP TABLE cc_${table} AS SELECT *,NULL AS __source_key FROM main.${table} WHERE false`,
+        );
+      }
+
+      yield* sql`CREATE TEMP TABLE cc_merge(table_name TEXT,source_id TEXT,target_id TEXT)`;
+      yield* sql`INSERT INTO cc_merge VALUES('secrets',${source},${target})`;
+      const config = (ref: string) => `{"version":9007199254740993,"auth":[{"secretRef":"${ref}"}]}`;
+      yield* sql`INSERT INTO cc_worker_configs(__source_key,config) VALUES('mapped',${config(source)}),('missing',${config(unrelated)})`;
+      expect(yield* checkReferences(sql)).toEqual([
+        { table: "worker_configs", key: "missing", reason: "unmapped_secret_reference" },
+      ]);
+
+      const rows = yield* sql<{ ref: string; version: string }>`SELECT config->>'$.auth[0].secretRef' AS ref,
+      config->'$.version' AS version FROM cc_worker_configs ORDER BY __source_key`;
+
+      expect(rows).toEqual([
+        { ref: target, version: "9007199254740993" },
+        { ref: unrelated, version: "9007199254740993" },
+      ]);
+    }).pipe(Effect.provide(sqliteLayer(path))),
+  );
 });

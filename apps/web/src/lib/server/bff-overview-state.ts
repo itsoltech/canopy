@@ -5,6 +5,7 @@ import {
   replaceComputerProjects,
   replaceComputerRows,
 } from "@canopy/client-state/linked-snapshot";
+import { splitId } from "@canopy/domain/computers";
 import { latestThreadChoices } from "@canopy/domain/new-thread-choices";
 
 function upsert<T extends { id: string }>(items: readonly T[], value: T, key: (item: T) => string): T[] {
@@ -133,20 +134,7 @@ export class BffOverviewState {
         this.#rebuildOverview();
         break;
       case "thread":
-        if (change.value.deletedAt) {
-          this.#threads.delete(change.value.id);
-
-          if (this.#lastUsedAgent?.id === change.value.id) this.#lastUsedAgent = undefined;
-        } else {
-          this.#threads.set(change.value.id, clone(ui.ThreadSchema, change.value));
-
-          if (change.value.lastUserTurnChoices)
-            this.#lastUsedAgent = latestThreadChoices([
-              ...(this.#lastUsedAgent ? [this.#lastUsedAgent] : []),
-              ...this.#threads.values(),
-            ]);
-        }
-
+        this.#updateThread(change.value);
         this.#rebuildOverview();
         break;
       case "computer":
@@ -180,6 +168,33 @@ export class BffOverviewState {
         this.#settings = settings;
         break;
       }
+    }
+  }
+
+  #updateThread(thread: ui.Thread): void {
+    // Match the sidebar snapshot. A child of another home can arrive before its parent.
+    const parent = thread.parentThreadId;
+    const remoteParent = parent && splitId(parent).node !== splitId(thread.id).node;
+    const previousAgent = parent && (remoteParent || this.#threads.has(parent));
+
+    if (thread.deletedAt || (thread.status === "archived" && !previousAgent)) {
+      if (this.#threads.delete(thread.id) && !parent) {
+        const home = splitId(thread.id).node;
+
+        for (const [id, child] of this.#threads)
+          if (child.parentThreadId === thread.id && splitId(id).node === home) this.#threads.delete(id);
+      }
+    } else this.#threads.set(thread.id, clone(ui.ThreadSchema, thread));
+
+    if (thread.deletedAt) {
+      if (this.#lastUsedAgent?.id === thread.id) this.#lastUsedAgent = undefined;
+    } else if (thread.lastUserTurnChoices) {
+      const current = this.#lastUsedAgent;
+      this.#lastUsedAgent = latestThreadChoices([
+        ...(current ? [current] : []),
+        ...(this.#threads.has(thread.id) ? [] : [clone(ui.ThreadSchema, thread)]),
+        ...this.#threads.values(),
+      ]);
     }
   }
 

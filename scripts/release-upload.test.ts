@@ -45,6 +45,7 @@ function fixture(
   let present = existing;
   const uploaded = new Map<string, UploadedAsset>();
   const observed: (string | undefined)[] = [];
+  const sleeps: number[] = [];
   const feed = `${channelFeed(channel)}-mac.yml`;
 
   const previous: DesktopRelease = {
@@ -134,6 +135,9 @@ function fixture(
 
       if (lostPublishResponse) throw new Error("Publish response lost");
     },
+    sleep: (ms) => {
+      sleeps.push(ms);
+    },
   };
 
   const env = {
@@ -182,6 +186,7 @@ function fixture(
     release,
     uploaded,
     observed,
+    sleeps,
     adapters,
     desktop,
     generate: () => writeReleaseFiles(directory, env),
@@ -433,6 +438,7 @@ for (const state of ["starter", "uploaded"] as const) {
     await f.publish();
 
     expect(f.release.draft).toBe(false);
+    expect(f.sleeps).toEqual([2_000]);
     expect([...f.uploaded.values()].some((asset) => asset.id === 1)).toBe(state === "uploaded");
   });
 }

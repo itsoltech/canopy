@@ -20,9 +20,9 @@ async function runningSince(pid: string): Promise<string | undefined> {
   }
 }
 
-test.skipIf(process.platform !== "linux")(
-  "an update gives tracked Codex jobs TERM, kills the job that stays alive, and replays both ends",
-  async () => {
+test.skipIf(process.platform !== "linux").each(["binary-update", "desktop-update"] as const)(
+  "%s gives tracked Codex jobs TERM, kills the job that stays alive, and replays both ends",
+  async (mode) => {
     const graceMs = 1_000;
     const f = await startSqliteInstanceFixture({ workerOptions: { updateBackgroundGraceMs: graceMs } });
 
@@ -49,9 +49,36 @@ test.skipIf(process.platform !== "linux")(
 
       expect(children.every((child) => child.started)).toBe(true);
 
+      if (mode === "desktop-update") {
+        const held = await f.send(thread.id, "HOLD:desktop-update");
+
+        const running = await eventually(
+          async () => f.host.runningTurns().some((turn) => turn.turnId === held.id),
+          (active) => active,
+        );
+
+        expect(running).toBe(true);
+        f.host.setUpdateDraining(true);
+        expect(f.host.updateIdle()).toBe(false);
+        await f.release("desktop-update");
+        expect((await f.finished(thread.id, held.id)).status).toBe("completed");
+        expect(
+          await eventually(
+            async () => f.host.updateIdle(),
+            (idle) => idle,
+          ),
+        ).toBe(true);
+
+        // A failed install can still resume the worker at this point.
+        f.host.setUpdateDraining(false);
+
+        for (const { pid, started } of children) expect(await runningSince(pid)).toBe(started);
+        f.host.setUpdateDraining(true);
+      }
+
       await f.disconnect();
       const shuttingDownAt = performance.now();
-      expect(await f.host.shutdown(true, true)).toBe(2);
+      expect(await f.host.shutdown(mode)).toBe(2);
       expect(performance.now() - shuttingDownAt).toBeGreaterThanOrEqual(graceMs);
 
       const readReceipt = (name: string) => Bun.file(join(f.dir, "repo", name));

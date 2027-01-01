@@ -1,4 +1,6 @@
-import { queueOomRecovery, WORKER_RESTARTED } from "./worker-oom-recovery.ts";
+import { supersedeUpdateNotification } from "./worker-update-interrupt.ts";
+import { queueWorkerRecovery, WORKER_RESTARTED } from "./worker-recovery.ts";
+import { pauseForPolicy, policyRejection } from "./policy-pause.ts";
 import { queueQuotaRecovery } from "./quota-recovery.ts";
 import { UNCONFIRMED_MODULE_STEER } from "./module-steers.ts";
 import { clone, create, fromJsonString, toJson } from "@bufbuild/protobuf";
@@ -27,10 +29,12 @@ import {
 import { timestampDate, timestampNow } from "@bufbuild/protobuf/wkt";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { enqueueInitialGoal } from "./initial-codex-goal.ts";
 import { applyGoalState } from "./goals.ts";
-import { databaseNow, rowLock } from "./storage-sql.ts";
+import { databaseNow, isSqlite, rowLock } from "./storage-sql.ts";
 import { claimPreviews, type PreviewSource } from "./preview-uploads.ts";
 import { recordBackgroundFollowup } from "./background-followup.ts";
+import { settleTaskExitWatchdogs } from "./process-watchdog-notes.ts";
 import { recordStartedTurn, recordThreadMessage } from "./owner-activity.ts";
 
 export { insertEvent } from "./event-insert.ts";
@@ -80,27 +84,6 @@ export const ensureTurn = (
     `;
 
     if (inserted.length) yield* recordStartedTurn(sql, turnId);
-  });
-
-/**
- * Turns the provider started itself (e.g. goal continuation) exist from their turn_started on.
- * Any other event naming a turn this thread does not have keeps no turn link: e.g. Codex reports the
- * token usage of the source's last turn right after a fork. Creating a turn from it would leave a
- * turn "running" forever and block the thread's queue.
- */
-export const resolveTurn = (sql: SqlClient.SqlClient, threadId: string, event: ThreadEvent, admit = true) =>
-  Effect.gen(function* () {
-    if (!event.turnId) return event;
-
-    if (admit && event.body.case === "turnStarted") {
-      yield* ensureTurn(sql, threadId, event.turnId, "provider");
-
-      return event;
-    }
-
-    const exists = yield* sql`SELECT 1 FROM turns WHERE id = ${event.turnId} AND thread_id = ${threadId}`;
-
-    return exists.length > 0 ? event : create(ThreadEventSchema, { ...event, turnId: "" });
   });
 
 export const applyItem = (
@@ -204,12 +187,14 @@ export const noteBackgroundEnd = (sql: SqlClient.SqlClient, threadId: string, it
       (item.status === ItemStatus.FAILED && (!task.stopReason || task.stopReason === "error"));
 
     const endedAt = task.endedAt ? timestampDate(task.endedAt) : new Date();
+    const handledByWatchdog = yield* settleTaskExitWatchdogs(sql, threadId, itemId, item);
     yield* sql`
       INSERT INTO background_task_notes (thread_id, item_id, wake, harness_wakes, ended_at, hops, status, reason)
       SELECT ${threadId}, ${itemId}, ${!stoppedByUser(task.stopReason)} AND coalesce(u.hops, 0) + 1 <= ${DEFAULT_BUS_LIMITS.maxHops},
              ${natural} AND t.provider = 'claude', ${endedAt}, coalesce(u.hops, 0) + 1,
-             CASE WHEN t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.rewind_pending_id IS NOT NULL OR u.rewind_id IS NOT NULL THEN 'cancelled' ELSE 'waiting' END,
-             CASE WHEN t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.rewind_pending_id IS NOT NULL OR u.rewind_id IS NOT NULL THEN 'the thread is closed or rewinding' END
+             CASE WHEN t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.rewind_pending_id IS NOT NULL OR u.rewind_id IS NOT NULL OR ${handledByWatchdog} THEN 'cancelled' ELSE 'waiting' END,
+             CASE WHEN t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.rewind_pending_id IS NOT NULL OR u.rewind_id IS NOT NULL THEN 'the thread is closed or rewinding'
+                  WHEN ${handledByWatchdog} THEN 'handled by process watchdog' END
         FROM threads t JOIN thread_items i ON i.thread_id = t.id AND i.item_id = ${itemId} LEFT JOIN turns u ON u.id = i.turn_id
        WHERE t.id = ${threadId}
       ON CONFLICT (thread_id, item_id) DO NOTHING`;
@@ -226,16 +211,22 @@ export const applySideEffects = (
     const body = event.body;
 
     switch (body.case) {
-      case "threadReady":
+      case "threadReady": {
         // Codex names the session it replaced after an empty rollout or a turn with a project credential.
-        yield* sql`
+        const [bound] = yield* sql<{ provider: string }>`
           UPDATE threads SET provider_thread_id = ${body.value.providerThreadId},
                              status = CASE WHEN status = 'creating' THEN 'idle' ELSE status END
            WHERE id = ${threadId}
              AND (provider_thread_id IS NULL OR provider_thread_id = ${body.value.replacesProviderThreadId || null})
+          RETURNING provider
         `;
 
+        if (bound?.provider === "codex" && source && !body.value.replacesProviderThreadId)
+          return { initialGoal: yield* enqueueInitialGoal(sql, threadId, source.workerId) };
+
         return;
+      }
+
       case "usageUpdated":
         if (body.value.contextUsage)
           yield* sql`UPDATE threads SET context_usage = ${JSON.stringify(toJson(ContextUsageSchema, body.value.contextUsage))}
@@ -282,6 +273,10 @@ export const applySideEffects = (
           (status = 'interrupted' AND interrupt_source = 'system' AND interrupt_reason = ${WORKER_RESTARTED} AND last_seq IS NULL))`
           : sql``;
 
+        const policy = source && end.errorSource === "harness" && policyRejection(body.value);
+
+        if (policy) yield* pauseForPolicy(sql, threadId, event.turnId);
+
         const changed = yield* sql<{ trigger: string }>`
           UPDATE turns SET status = ${end.status}, last_seq = ${seq}, completed_at = ${databaseNow(sql)},
                            provider_turn_ref = coalesce(${body.value.providerTurnRef || null}, provider_turn_ref),
@@ -295,7 +290,10 @@ export const applySideEffects = (
            RETURNING trigger
         `;
 
-        if (oom && changed.length) yield* queueOomRecovery(sql, threadId, event.turnId);
+        if (oom && changed.length) yield* queueWorkerRecovery(sql, threadId, event.turnId, "worker_oom");
+
+        if (end.status === "interrupted" && end.interruptSource === "user")
+          yield* supersedeUpdateNotification(sql, event.turnId);
         // Any end leaves the thread usable (idle); the turn keeps the outcome. A late end of a turn the gateway
         // already closed (e.g. worker restart) must not idle a newer running turn.
         yield* sql`
@@ -305,7 +303,7 @@ export const applySideEffects = (
         `;
 
         const quotaTurnIds =
-          source && changed.length && end.errorSource === "harness" && body.value.errorCode
+          !policy && source && changed.length && end.errorSource === "harness" && body.value.errorCode
             ? yield* queueQuotaRecovery(sql, threadId, event.turnId, body.value.errorCode)
             : undefined;
 
@@ -391,6 +389,12 @@ export const applySteer = (sql: SqlClient.SqlClient, threadId: string, seq: bigi
         UPDATE pr_check_notes SET status = 'delivered', updated_at = ${databaseNow(sql)}
          WHERE thread_id = ${threadId} AND steer_id = ${steerId} AND status = 'steering'
       `;
+
+      if (isSqlite(sql))
+        yield* sql`
+          UPDATE process_watchdog_notes SET status = 'delivered', updated_at = ${databaseNow(sql)}
+           WHERE thread_id = ${threadId} AND steer_id = ${steerId} AND status = 'steering'
+        `;
       yield* sql`UPDATE agent_bus_calls AS c SET notify_status = 'delivered'
         FROM turn_steers s WHERE s.id = ${steerId} AND s.thread_id = ${threadId}
           AND s.status = 'delivered' AND s.notification_call_id = c.id AND c.notify_status = 'steering'`;

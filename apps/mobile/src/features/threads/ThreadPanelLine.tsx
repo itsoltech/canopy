@@ -1,3 +1,4 @@
+import type { PickerAnchor } from "../../ui/PickerPopover";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { Icon } from "../../ui/Icon";
@@ -5,6 +6,7 @@ import { useColors } from "../../ui/theme";
 
 /** One placement line: icon, a single-line value and a fixed trailing slot; the whole line is the touch target. */
 export function ThreadPanelLine({
+  ref,
   icon,
   value,
   trailing,
@@ -14,6 +16,7 @@ export function ThreadPanelLine({
   busy = false,
   onPress,
 }: {
+  ref?: PickerAnchor;
   icon: Parameters<typeof Icon>[0]["name"];
   value: ReactNode;
   trailing: Parameters<typeof Icon>[0]["name"];
@@ -27,6 +30,7 @@ export function ThreadPanelLine({
 
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={hint || undefined}

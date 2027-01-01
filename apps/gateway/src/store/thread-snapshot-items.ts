@@ -48,8 +48,18 @@ export function snapshotItems(
       FROM items ORDER BY level DESC,position`;
 
     const bytes = sql`CAST(canopy_pg_jsonb_text(v.content) AS BLOB)`;
-    yield* sql`INSERT INTO thread_replication_content(thread_id,sha256,data,last_referenced_at)
-      SELECT ${thread.toLowerCase()},config_content_hash(v.content),${bytes},${databaseNow(sql)} ${from} AND length(${bytes})>24576
+    // Group only IDs and hashes. Keep full JSON out of the sorter and pack each missing hash once.
+    yield* sql`WITH oversized AS MATERIALIZED (
+        SELECT v.rowid AS id,config_content_hash(v.content) AS sha256 ${from} AND length(${bytes})>24576
+      ), packed AS MATERIALIZED (
+        SELECT i.id,i.sha256,CASE WHEN b.sha256 IS NULL THEN canopy_pack(${bytes}) END AS encoded
+        FROM (SELECT min(id) AS id,sha256 FROM oversized GROUP BY sha256) i
+        CROSS JOIN thread_items v ON v.rowid=i.id
+        LEFT JOIN thread_replication_content b ON b.thread_id=${thread} AND b.sha256=i.sha256
+      ) INSERT INTO thread_replication_content(thread_id,sha256,data,original_bytes,last_referenced_at)
+      SELECT ${thread.toLowerCase()},p.sha256,coalesce(p.encoded,${bytes}),
+        CASE WHEN p.encoded IS NOT NULL THEN length(${bytes}) END,${databaseNow(sql)}
+      FROM packed p CROSS JOIN thread_items v ON v.rowid=p.id WHERE true
       ON CONFLICT(thread_id,sha256) DO UPDATE SET last_referenced_at=excluded.last_referenced_at`;
 
     return yield* sql<ItemRow>`WITH items AS MATERIALIZED (SELECT ${columns},v.content AS raw,

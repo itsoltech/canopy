@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { dockerAvailable } from "@canopy/db/testing";
 import { pullRequestActivity } from "@canopy/domain/github-read";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { linkedRead, readFixture } from "./support/github-read.ts";
 import { reviewConversations, timelineReviews } from "./support/github-timeline-reviews.ts";
 
-describe.skipIf(!dockerAvailable)("GitHub review timeline through gRPC", () => {
+describe("GitHub review timeline through gRPC", () => {
   const fixture = readFixture((query, variables) => {
     if (query.includes("query CanopyTimeline")) {
       expect(query).toContain("createdAt submittedAt state");

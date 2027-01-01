@@ -22,6 +22,8 @@ import { prepareBotCache } from "../storage/bot-cache-native";
 import { clearPairedHistory, type PersistentBotCache } from "../storage/bot-cache";
 import { prepareImageCache } from "../storage/image-cache-native";
 import type { ImmutableImageCache } from "../storage/image-cache";
+import { MobilePlan } from "../features/today/store";
+import { forgetAnswerStorage } from "../features/threads/answer-storage";
 import { BotDirectory } from "./bot-directory";
 import { ModelCatalogCache } from "../features/models/catalog-cache";
 import { pairedQueries } from "../features/bot-rooms/read-room-list";
@@ -47,6 +49,10 @@ function useSessionCaches(persistence: SessionPersistence) {
     session: null,
     drafts: null,
   });
+
+  const scope = session ? `${session.deviceId}-${session.fingerprint}` : "";
+  const today = useMemo(() => (scope ? new MobilePlan(scope) : null), [scope]);
+  useEffect(() => today?.load(), [today]);
 
   const [ready, setReady] = useState(false);
   const [threadCache, setThreadCache] = useState<PersistentThreadCache | null>(null);
@@ -87,6 +93,7 @@ function useSessionCaches(persistence: SessionPersistence) {
       disposeCreations();
       await Promise.all([
         clearVisualCaches(),
+        today?.close(),
         drafts?.close(),
         threadCache?.close(),
         archivedCache?.close(),
@@ -112,7 +119,7 @@ function useSessionCaches(persistence: SessionPersistence) {
       setPairing({ session: value, drafts: nextDrafts });
       setError("");
     },
-    [drafts, threadCache, archivedCache, botCache, imageCache, persistence],
+    [today, drafts, threadCache, archivedCache, botCache, imageCache, persistence],
   );
 
   const resetPairing = useCallback(
@@ -126,7 +133,9 @@ function useSessionCaches(persistence: SessionPersistence) {
       setWorkspaceMetadata(null);
       clearDiagnosticLogs();
 
-      const cleared = await clearPairedHistory([threadCache, botCache, archivedCache, imageCache], () =>
+      const answers = session ? { close: () => forgetAnswerStorage(session.deviceId) } : null;
+
+      const cleared = await clearPairedHistory([today, threadCache, botCache, archivedCache, imageCache, answers], () =>
         persistence.forget(),
       );
 
@@ -136,11 +145,12 @@ function useSessionCaches(persistence: SessionPersistence) {
       setImageCache(null);
       setError(historyMessage(cleared && pushKeyCleared, revoked));
     },
-    [session, drafts, threadCache, botCache, archivedCache, imageCache, persistence],
+    [session, today, drafts, threadCache, botCache, archivedCache, imageCache, persistence],
   );
 
   return {
     session,
+    today,
     drafts,
     ready,
     threadCache,
@@ -160,6 +170,7 @@ function useSessionState() {
 
   const {
     session,
+    today,
     drafts,
     ready,
     threadCache,
@@ -178,7 +189,7 @@ function useSessionState() {
   const network = useNetworkState();
 
   const client = usePairedClient(session, persistence, setError);
-  const networkChanges = useSessionConnections(client, setActive);
+  const networkChanges = useSessionConnections(client, setActive, persistence, session?.deviceId);
   const { epoch } = networkChanges;
   // A private tailnet gateway may be reachable even when public internet probes fail.
   const online = network.isConnected !== false;
@@ -217,9 +228,11 @@ function useSessionState() {
     () => ({
       rememberModules,
       rememberMobilePush: persistence.rememberMobilePush,
+      rememberVoiceConsent: persistence.rememberVoiceConsent,
       rememberServerMigration: persistence.rememberServerMigration,
       threadCreations,
       ...threadPlacement,
+      today,
       drafts,
       session,
       client,
@@ -247,6 +260,7 @@ function useSessionState() {
       persistence,
       threadCreations,
       threadPlacement,
+      today,
       drafts,
       session,
       client,
@@ -289,18 +303,25 @@ function useRememberedThreadProject(session: DeviceSession | null, persistence: 
   return useMemo(() => ({ lastThreadProjectId, rememberThreadProject }), [lastThreadProjectId, rememberThreadProject]);
 }
 
-function useSessionQueries(
-  client: ReturnType<typeof routedMobileClient> | null,
-  expired: ReturnType<typeof useSessionRemoval>["expired"],
-) {
+// The query cache lives for the client lifetime, even when the pairing cleanup callback changes.
+function useExpiryHandler(expired: ReturnType<typeof useSessionRemoval>["expired"]) {
   const expire = useRef(expired);
   useLayoutEffect(() => {
     expire.current = expired;
   }, [expired]);
 
+  return useCallback((source: ReturnType<typeof routedMobileClient>) => void expire.current(source), []);
+}
+
+function useSessionQueries(
+  client: ReturnType<typeof routedMobileClient> | null,
+  expired: ReturnType<typeof useSessionRemoval>["expired"],
+) {
+  const onExpired = useExpiryHandler(expired);
+
   const queries = useMemo(
-    () => (client ? pairedQueries(client, (source) => void expire.current(source), SHARED_READ_FAILED) : unpaired),
-    [client],
+    () => (client ? pairedQueries(client, onExpired, SHARED_READ_FAILED) : unpaired),
+    [client, onExpired],
   );
 
   // Recent mention searches and PR media never push shared settings/capabilities out of the main LRU.

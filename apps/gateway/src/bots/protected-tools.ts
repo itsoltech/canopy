@@ -4,6 +4,7 @@ import type { ToolSpec } from "./types.ts";
 /** Explicit owner decisions only. These tools cannot be covered by a standing rule or full auto. */
 export const ALWAYS_ASK_TOOLS = new Set([
   "create_bot",
+  "add_connector",
   "set_canopy_preference",
   "archive_project",
   "add_workspace",
@@ -27,6 +28,8 @@ export function alwaysAsk(tool: ToolSpec, args: JsonObject): boolean {
   if (tool.source !== "platform") return false;
 
   if (tool.sourceSlackReply || ALWAYS_ASK_TOOLS.has(tool.name) || tool.name === "ask_user") return true;
+
+  if (tool.name === "start_thread" && args["pool_id"] !== undefined) return true;
 
   if (tool.name === "update_self")
     return ["model", "effort", "provider", "provider_instance", "approval_policy", "thread_permission", "rules"].some(

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { nodeRef } from "@canopy/domain/computers";
 import { projectChoices } from "@canopy/domain/projects";
 import {
@@ -19,7 +18,7 @@ import { eventually, failure } from "./support/gateway.ts";
 import { linkedProjectFixture } from "./support/linked-projects.ts";
 import { defaultProject, defaultWorkspace } from "../../apps/mobile/src/features/new-thread/placement.ts";
 
-describe.skipIf(!dockerAvailable)("linked projects by Git origin", () => {
+describe("linked projects by Git origin", () => {
   const dir = tempDir("canopy-linked-projects-");
   let fixture: Awaited<ReturnType<typeof linkedProjectFixture>>;
   beforeAll(async () => {

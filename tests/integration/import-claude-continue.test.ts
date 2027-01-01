@@ -1,19 +1,21 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { appendFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { tempDir } from "@canopy/testing";
-import { violates } from "../../apps/gateway/src/core/core-context.ts";
 import { probeRecords } from "./fixtures/instance-probe.ts";
 import { treeFingerprint } from "../../apps/worker/src/import/fixtures/install.ts";
 import { eventually, failure } from "./support/gateway.ts";
 import { importFixture } from "./support/imports.ts";
 
+const importGateError = {
+  reason: { cause: { code: "SQLITE_CONSTRAINT_TRIGGER", message: "this imported thread takes no turns now" } },
+};
+
 /** CLI import, stage 3 (docs/import.md, "Kontynuacja"): imported Claude threads continue in Canopy. */
-describe.skipIf(!dockerAvailable)("CLI import: continuing Claude threads", () => {
+describe("CLI import: continuing Claude threads", () => {
   const dir = tempDir("canopy-import-continue-");
   let f: Awaited<ReturnType<typeof importFixture>>;
   let runId = "";
@@ -73,7 +75,7 @@ describe.skipIf(!dockerAvailable)("CLI import: continuing Claude threads", () =>
     const sessionId = (
       await f.sql(
         (sql) => sql<{ native_id: string }>`
-      SELECT native_id FROM thread_imports WHERE thread_id = ${threads.get("main")!}::uuid`,
+      SELECT native_id FROM thread_imports WHERE thread_id = ${threads.get("main")!}`,
       )
     )[0]!.native_id;
 
@@ -174,7 +176,7 @@ describe.skipIf(!dockerAvailable)("CLI import: continuing Claude threads", () =>
   test("a thread being imported takes no turns, from any path, until its import is done", async () => {
     const thread = threads.get("other")!;
     await f.sql(
-      (sql) => sql`UPDATE import_items SET status = 'importing' WHERE thread_id = ${thread}::uuid AND status = 'done'`,
+      (sql) => sql`UPDATE import_items SET status = 'importing' WHERE thread_id = ${thread} AND status = 'done'`,
     );
 
     try {
@@ -183,22 +185,16 @@ describe.skipIf(!dockerAvailable)("CLI import: continuing Claude threads", () =>
       ).toContain("still being imported");
 
       // Any other path that adds a turn (schedules, agents) meets the database's gate.
-      const direct = await f
-        .sql(
+      await expect(
+        f.sql(
           (sql) => sql`
             INSERT INTO turns (id, thread_id, ordinal, trigger, input)
-            VALUES (${Bun.randomUUIDv7()}::uuid, ${thread}::uuid, 999, 'schedule', '{}'::jsonb)`,
-        )
-        .then(
-          () => "inserted",
-          (cause: unknown) => (violates(cause, "import_turn_gate") ? "refused" : String(cause)),
-        );
-
-      expect(direct).toBe("refused");
+            VALUES (${Bun.randomUUIDv7()}, ${thread}, 999, 'schedule', '{}')`,
+        ),
+      ).rejects.toMatchObject(importGateError);
     } finally {
       await f.sql(
-        (sql) =>
-          sql`UPDATE import_items SET status = 'done' WHERE thread_id = ${thread}::uuid AND status = 'importing'`,
+        (sql) => sql`UPDATE import_items SET status = 'done' WHERE thread_id = ${thread} AND status = 'importing'`,
       );
     }
   });
@@ -422,7 +418,7 @@ describe.skipIf(!dockerAvailable)("CLI import: continuing Claude threads", () =>
     await f.gw.api.undoImportRun({ runId: failing.id });
     expect(await turns()).toEqual(["APPEND3_1"]);
     expect(
-      (await f.sql((sql) => sql<{ status: string }>`SELECT status FROM import_items WHERE id = ${first.id}::uuid`))[0]
+      (await f.sql((sql) => sql<{ status: string }>`SELECT status FROM import_items WHERE id = ${first.id}`))[0]
         ?.status,
     ).toBe("done");
     f.gw.core.imports.runner.pageBytes = 4 * 1024 ** 2;
@@ -517,8 +513,7 @@ describe.skipIf(!dockerAvailable)("CLI import: continuing Claude threads", () =>
       await eventually(
         () =>
           f.sql(
-            (sql) =>
-              sql<{ thread_id: string | null }>`SELECT thread_id FROM import_items WHERE run_id = ${run.id}::uuid`,
+            (sql) => sql<{ thread_id: string | null }>`SELECT thread_id FROM import_items WHERE run_id = ${run.id}`,
           ),
         (rows) => Boolean(rows[0]?.thread_id),
       )
@@ -531,20 +526,15 @@ describe.skipIf(!dockerAvailable)("CLI import: continuing Claude threads", () =>
       10_000,
     );
     // As if the import had failed: the item no longer holds the gate, and no session was adopted.
-    await f.sql((sql) => sql`UPDATE import_items SET status = 'failed' WHERE run_id = ${run.id}::uuid`);
+    await f.sql((sql) => sql`UPDATE import_items SET status = 'failed' WHERE run_id = ${run.id}`);
 
-    const direct = await f
-      .sql(
+    await expect(
+      f.sql(
         (sql) => sql`
           INSERT INTO turns (id, thread_id, ordinal, trigger, input)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${thread}::uuid, 999, 'user', '{}'::jsonb)`,
-      )
-      .then(
-        () => "inserted",
-        (cause: unknown) => (violates(cause, "import_turn_gate") ? "refused" : String(cause)),
-      );
-
-    expect(direct).toBe("refused");
+          VALUES (${Bun.randomUUIDv7()}, ${thread}, 999, 'user', '{}')`,
+      ),
+    ).rejects.toMatchObject(importGateError);
     await f.connect();
     f.gw.core.imports.runner.pageBytes = 4 * 1024 ** 2;
     await f.gw.api.cancelImportRun({ runId: run.id }).catch(() => undefined);
@@ -556,7 +546,7 @@ describe.skipIf(!dockerAvailable)("CLI import: continuing Claude threads", () =>
         (sql) =>
           sql<{
             native_id: string;
-          }>`SELECT native_id FROM thread_imports WHERE thread_id = ${threads.get("main")!}::uuid`,
+          }>`SELECT native_id FROM thread_imports WHERE thread_id = ${threads.get("main")!}`,
       )
     )[0]!.native_id;
 
@@ -565,7 +555,7 @@ describe.skipIf(!dockerAvailable)("CLI import: continuing Claude threads", () =>
         (sql) =>
           sql<{
             native_id: string;
-          }>`SELECT native_id FROM thread_imports WHERE thread_id = ${threads.get("other")!}::uuid`,
+          }>`SELECT native_id FROM thread_imports WHERE thread_id = ${threads.get("other")!}`,
       )
     )[0]!.native_id;
 

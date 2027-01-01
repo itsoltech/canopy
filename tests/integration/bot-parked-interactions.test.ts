@@ -3,7 +3,6 @@ import type { JsonObject } from "@canopy/domain";
 import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { bots, Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -26,7 +25,7 @@ const definition = {
   timezone: "UTC",
 };
 
-describe.skipIf(!dockerAvailable)("bot parked interactions: background runs never block the bot", () => {
+describe("bot parked interactions: background runs never block the bot", () => {
   let gw: TestGateway;
   let core: GatewayCore;
   let clock: Date;
@@ -172,16 +171,19 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
     expect(card.routineTitle).toBe(r.title);
     expect(snapshot.statusLine).toBe("");
 
-    const parkedRun = await query<{ status: string; checkpoint: unknown }>(
+    const parkedRun = await query<{ status: string; checkpoint: string }>(
       "SELECT status, checkpoint FROM bot_turns WHERE routine_id = $1 AND client_request_id LIKE 'routine:%'",
       [r.id],
     );
 
     expect(parkedRun.map((t) => t.status)).toEqual(["completed"]);
-    expect(JSON.stringify(parkedRun[0]!.checkpoint)).toContain('\\"status\\":\\"parked\\"');
+    expect(parkedRun[0]!.checkpoint).toContain('\\"status\\":\\"parked\\"');
 
     // Older gateways stored a deadline on parked questions.
-    await query("UPDATE bot_approvals SET expires_at = now() - interval '1 minute' WHERE id = $1", [card.id]);
+    await query(
+      "UPDATE bot_approvals SET expires_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute') WHERE id = $1",
+      [card.id],
+    );
     await idle(id);
     expect((await read(id)).approvals.find((a) => a.id === card.id)?.expiresAt).toBeUndefined();
 
@@ -276,8 +278,8 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
 
     // However large the card, its continuation fits the queue.
     await query(
-      "UPDATE bot_approvals SET prompt = repeat('x', 100000), expires_at = now() - interval '1 minute' WHERE id = $1",
-      [card.id],
+      "UPDATE bot_approvals SET prompt = $2, expires_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute') WHERE id = $1",
+      [card.id, "x".repeat(100_000)],
     );
     await idle(id);
     await idle(id);
@@ -328,7 +330,7 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
     const thread = Bun.randomUUIDv7();
     await query(
       `INSERT INTO threads(id, root_thread_id, project_id, owner_user_id, kind, runtime, provider, status, title)
-       VALUES($1::uuid, $1::uuid, $2::uuid, $3::uuid, 'main', 'gateway', 'anthropic', 'idle', 'Release build')`,
+       VALUES($1, $1, $2, $3, 'main', 'gateway', 'anthropic', 'idle', 'Release build')`,
       [thread, project, gw.userId],
     );
     const { card } = await parkWith(id, "rename_thread", { thread_id: thread, title: "Release 2.1" }, "Proposed");
@@ -337,7 +339,7 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
     await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "" });
     await idle(id);
 
-    const [renamed] = await query<{ title: string }>("SELECT title FROM threads WHERE id = $1::uuid", [thread]);
+    const [renamed] = await query<{ title: string }>("SELECT title FROM threads WHERE id = $1", [thread]);
     expect(renamed!.title).toBe("Release 2.1");
     const [next] = await continuations(id);
     expect(next!.input).not.toContain("delegated from this conversation");
@@ -396,7 +398,10 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
       return i.messages.at(-1)?.role === "tool" ? reply("Asked") : tool("ask_user", { question: "Ship 2.1?" });
     };
 
-    await query("UPDATE bot_wakeups SET run_at = now() - interval '1 minute' WHERE bot_id = $1", [id]);
+    await query(
+      "UPDATE bot_wakeups SET run_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute') WHERE bot_id = $1",
+      [id],
+    );
     const woken = await idle(id);
     const card = woken.approvals.find((a) => a.kind === "question")!;
     expect(card.parked).toBe(true);
@@ -414,7 +419,7 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
     const delegated = crypto.randomUUID();
     await query(
       `INSERT INTO threads(id, root_thread_id, project_id, owner_user_id, kind, runtime, provider, status, title, memory_audience)
-       VALUES($1::uuid, $1::uuid, $2::uuid, $3::uuid, 'main', 'gateway', 'anthropic', 'running', 'Delegated', $4)`,
+       VALUES($1, $1, $2, $3, 'main', 'gateway', 'anthropic', 'running', 'Delegated', $4)`,
       [delegated, project, gw.userId, `turn:${id}:${woke!.id}`],
     );
     const results: string[] = [];

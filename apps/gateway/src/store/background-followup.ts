@@ -1,5 +1,5 @@
 import type { SqlClient } from "effect/sql";
-import { WORKER_RESTARTED } from "./worker-oom-recovery.ts";
+import { WORKER_RESTARTED } from "./worker-recovery.ts";
 
 /** Accept a native Claude result only for an earlier, naturally ended task of the same thread. */
 export function recordBackgroundFollowup(sql: SqlClient.SqlClient, threadId: string, turnId: string, runId: string) {

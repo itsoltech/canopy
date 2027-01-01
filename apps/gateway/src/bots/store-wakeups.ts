@@ -1,3 +1,4 @@
+import { browserQuestion } from "./browser-handoff-receipt.ts";
 import { bindWatchReturn, watchReturnsAllowed } from "./watch-return-access.ts";
 import { botTime, wakeupRows, isSqlite, rowLock, databaseNow, uuidSet } from "./storage.ts";
 import { Effect } from "effect";
@@ -18,6 +19,7 @@ import { projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 import {
   ownerThreadReportInputs,
   privateThreadInputs,
+  privateDesktopReport,
   privateWatchSource,
   reportWithOwnerInput,
   turnAgentText,
@@ -32,7 +34,15 @@ export function botWakeups(sql: SqlClient.SqlClient, core: BotCore) {
       Effect.gen(function* () {
         const hop = nextHop(turn.hops);
         const replyHop = nextReplyHop(turn.hops);
-        yield* sql`UPDATE turns SET trigger = 'bot', author_user_id = NULL, bot_call_id = ${call.id}, hops = ${hop} WHERE id = ${turnId} AND status = 'queued'`;
+
+        const input = call.tool.desktopShortcut
+          ? isSqlite(sql)
+            ? sql`json_set(input,'$.desktopTask',json('true'))`
+            : sql`jsonb_set(input,'{desktopTask}','true'::jsonb)`
+          : sql`input`;
+
+        yield* sql`UPDATE turns SET trigger = 'bot', author_user_id = NULL, bot_call_id = ${call.id}, hops = ${hop},
+          input=${input} WHERE id = ${turnId} AND status = 'queued'`;
 
         if (!notify) return;
         yield* bindWatchReturn(sql, turn, call, threadId);
@@ -123,7 +133,11 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
           for (const watch of watches) {
             const scope = yield* readBotProjectIds(sql, owner, watch.bot_id);
 
-            if (!projectInBotScope(scope, watch.project_id))
+            if (
+              !projectInBotScope(scope, watch.project_id) &&
+              (watch.result_turn_id !== watch.target_turn_id ||
+                !(yield* privateDesktopReport(sql, owner, watch.call_id)))
+            )
               yield* sql`UPDATE bot_thread_watches SET delivered = true WHERE call_id = ${watch.call_id}`;
             else if (watch.check_at)
               yield* sql`UPDATE bot_thread_watches SET continuation_checked_seq=CAST(${watch.last_seq} AS BIGINT),
@@ -235,7 +249,8 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
   };
 }
 
-/** Fetch a text prefix, never complete tool payloads. JS slicing retains the historical UTF-16 limit. */
+/** Ending a turn to await browser control is not a final report. The resumed thread reports explicitly.
+ * Fetch a text prefix, never complete tool payloads. JS slicing retains the historical UTF-16 limit. */
 export const watchTexts = (
   sql: SqlClient.SqlClient,
   requested: readonly { call?: string; thread: string; turn: string; root?: string }[],
@@ -254,9 +269,11 @@ export const watchTexts = (
     }
     )
     SELECT r.call, ${turnAgentText(sql, sql`r.thread`, sql`r.turn`)} AS text FROM requested r
-  WHERE r.call IN (${uuidSet(sql, privateCalls)}) OR (${canReportBotTurn(sql, sql`r.thread`, sql`r.turn`, { includeApprovedAnswers: true })}
+  WHERE NOT EXISTS (SELECT 1 FROM interaction_requests q WHERE q.thread_id=r.thread AND q.turn_id=r.root
+      AND q.status='pending' AND q.question_call_id=q.id AND NOT q.question_wait AND ${browserQuestion(sql)})
+    AND (r.call IN (${uuidSet(sql, privateCalls)}) OR (${canReportBotTurn(sql, sql`r.thread`, sql`r.turn`, { includeApprovedAnswers: true })}
     AND (r.root=r.turn OR (${canReportBotTurn(sql, sql`r.thread`, sql`r.root`, { requireSingleOrigin: true })}
       AND ${noUnscopedInteractionInput(sql, sql`r.thread`, sql`r.root`)}
-      AND ${noUnscopedInteractionInput(sql, sql`r.thread`, sql`r.turn`)})))`.pipe(
+      AND ${noUnscopedInteractionInput(sql, sql`r.thread`, sql`r.turn`)}))))`.pipe(
     Effect.map((rows) => new Map(rows.map((row) => [row.call, row.text.slice(0, 80000)]))),
   );

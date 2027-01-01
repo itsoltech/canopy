@@ -15,140 +15,13 @@ import { humanizeEnum, humanizeToolName } from "../humanize.ts";
 import { previewLine } from "../first-line.ts";
 import type { IconName } from "../design/icon-names.ts";
 import { describeTool } from "./registry.ts";
+import { BUS_TOOL_LOOKS as LOOKS } from "./agent-bus-looks.ts";
 
 /**
  * Agent bus calls (docs/agent-bus.md) as people read them: a title per tool, and the arguments and
  * results (packages/domain agent-bus tools, apps/gateway core/agent-bus.ts) turned into thread summaries,
  * a short transcript, schedules in words and interactions — without ids, seqs or enum keys.
  */
-
-interface Look {
-  readonly doing: string;
-  readonly done: string;
-  /** What it tried, for a refused call ("Tried to close"). */
-  readonly tried: string;
-  readonly icon: IconName;
-}
-
-const LOOKS = new Map<string, Look>(
-  Object.entries({
-    propose_plugin: {
-      doing: "Preparing a plugin proposal",
-      done: "Proposed a plugin",
-      tried: "propose a plugin",
-      icon: "archive-box",
-    },
-    request_secret: {
-      doing: "Asking for a secret",
-      done: "Asked for a secret",
-      tried: "ask for a secret",
-      icon: "lock-closed",
-    },
-    spawn_thread: {
-      doing: "Starting a subagent",
-      done: "Started a subagent",
-      tried: "start a subagent",
-      icon: "sparkles",
-    },
-    start_thread: {
-      doing: "Starting a thread",
-      done: "Started a thread",
-      tried: "start a thread",
-      icon: "chat-bubble-left",
-    },
-    switch_worktree: {
-      doing: "Switching worktree",
-      done: "Switched worktree",
-      tried: "switch worktree",
-      icon: "git-branch",
-    },
-    message_delegating_bot: {
-      doing: "Messaging the delegating bot",
-      done: "Messaged the delegating bot",
-      tried: "message the delegating bot",
-      icon: "paper-airplane",
-    },
-    send_message: {
-      doing: "Sending a message to",
-      done: "Sent a message to",
-      tried: "send a message to",
-      icon: "paper-airplane",
-    },
-    wait_threads: { doing: "Waiting for", done: "Waited for", tried: "wait for", icon: "clock" },
-    get_thread: { doing: "Checking", done: "Checked", tried: "check", icon: "signal" },
-    read_thread: { doing: "Reading", done: "Read", tried: "read", icon: "document-text" },
-    list_threads: { doing: "Listing subagents", done: "Listed subagents", tried: "list subagents", icon: "queue-list" },
-    interrupt_thread: { doing: "Interrupting", done: "Interrupted", tried: "interrupt", icon: "stop" },
-    close_thread: { doing: "Closing", done: "Closed", tried: "close", icon: "archive-box" },
-    list_interactions: {
-      doing: "Checking pending questions",
-      done: "Checked pending questions",
-      tried: "check pending questions",
-      icon: "question-mark-circle",
-    },
-    answer_interaction: {
-      doing: "Answering for a side thread",
-      done: "Answered for a side thread",
-      tried: "answer for a side thread",
-      icon: "hand-raised",
-    },
-    list_agents: { doing: "Listing agents", done: "Listed agents", tried: "list agents", icon: "user-group" },
-    schedule_wakeup: {
-      doing: "Scheduling a wake-up",
-      done: "Scheduled a wake-up",
-      tried: "schedule a wake-up",
-      icon: "clock",
-    },
-    schedule_recurring: {
-      doing: "Scheduling a recurring run",
-      done: "Scheduled a recurring run",
-      tried: "schedule a recurring run",
-      icon: "arrow-path-rounded-square",
-    },
-    list_schedules: {
-      doing: "Listing schedules",
-      done: "Listed schedules",
-      tried: "list schedules",
-      icon: "calendar-days",
-    },
-    cancel_schedule: {
-      doing: "Cancelling a schedule",
-      done: "Cancelled a schedule",
-      tried: "cancel a schedule",
-      icon: "calendar-days",
-    },
-    watch_pr_checks: {
-      doing: "Starting to watch CI checks",
-      done: "Watching CI checks",
-      tried: "watch CI checks",
-      icon: "eye",
-    },
-    link_pull_request: {
-      doing: "Linking a pull request",
-      done: "Linked a pull request",
-      tried: "link a pull request",
-      icon: "link",
-    },
-    list_pr_watches: {
-      doing: "Listing CI check watches",
-      done: "Listed CI check watches",
-      tried: "list CI check watches",
-      icon: "eye",
-    },
-    update_tasks: {
-      doing: "Updating the task list",
-      done: "Updated the task list",
-      tried: "update the task list",
-      icon: "queue-list",
-    },
-    cancel_pr_watch: {
-      doing: "Stopping a CI check watch",
-      done: "Stopped a CI check watch",
-      tried: "stop a CI check watch",
-      icon: "eye-slash",
-    },
-  } satisfies Record<string, Look>),
-);
 
 /** A tool of the agent bus (its calls also arrive as their own agent bus items, also from Codex scripts). */
 export const isBusTool = (name: string): boolean => LOOKS.has(name);
@@ -176,6 +49,16 @@ export function busLook(
   const look = LOOKS.get(tool);
 
   if (!look) return { title: humanizeToolName(tool), icon: "sparkles" };
+
+  if (tool === "switch_worktree" && args["workspace_id"]) {
+    const title = refused
+      ? "Tried to switch projects"
+      : running
+        ? "Preparing to switch projects"
+        : "Prepared a project switch";
+
+    return { title, icon: look.icon };
+  }
 
   if (refused) return { title: `Tried to ${look.tried}`, icon: look.icon };
 
@@ -226,6 +109,8 @@ export function busWorkLabel(
   argumentsJson: string,
   threadTitle?: (id: string) => string | undefined,
 ): string {
+  if (tool === "switch_worktree" && parseObject(argumentsJson)["workspace_id"]) return "Preparing to switch projects";
+
   if (tool === "wait_threads") {
     const threads = listOf(parseObject(argumentsJson)["thread_ids"]).filter(isString).filter(Boolean);
 
@@ -439,18 +324,7 @@ export function deliveryOf(args: JsonObject, result: JsonObject): string {
   return done === "steer" ? "Joins the turn that is running now" : "Runs as the next turn";
 }
 
-/** Show the requested destination until the gateway returns the worktree bound to this thread. */
-export function worktreeSwitchFacts(args: JsonObject, result: JsonObject): string[] {
-  const cwd = str(result["cwd"]);
-  const branch = str(result["branch"]);
-  const detached = str(result["detached_commit"]);
-
-  if (cwd)
-    return [detached ? `Detached at ${detached}` : branch && `Branch ${branch}`, cwd, "The next turn starts here"];
-  const requested = str(args["branch"]);
-
-  return [requested ? `New branch ${requested}` : str(args["path"])];
-}
+export { worktreeSwitchFacts } from "./worktree-switch.ts";
 
 /**
  * list_agents rows: the provider instances a thread can run on ({provider: "claude/native", name, models: [{id, name,

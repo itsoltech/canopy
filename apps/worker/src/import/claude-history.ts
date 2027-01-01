@@ -10,7 +10,7 @@ import type { Masker } from "./masking.ts";
 import { lines, parseLine, sourceStat, type SourceFile } from "./read.ts";
 import { timeMs } from "./scan-types.ts";
 import { maskedRecord } from "./masking.ts";
-import { draft, finish, putItem, setItem, turnBytes, type TurnDraft } from "./turns.ts";
+import { draft, finish, putItem, setItem, turnBytes, type TurnDraft, type TurnLimits } from "./turns.ts";
 
 type Content = NonNullable<MessageInitShape<typeof ItemSchema>["content"]>;
 
@@ -33,6 +33,7 @@ export interface ClaudePageInput {
   readonly index: ClaudeIndex;
   readonly masker: Masker;
   readonly maxBytes: number;
+  readonly turnLimits?: TurnLimits;
 }
 
 export interface PageResult {
@@ -92,7 +93,7 @@ export function readClaudePage(input: ClaudePageInput): PageResult {
 
   const close = () => {
     if (!state.turn) return;
-    const turn = finish(input.threadId, input.sessionId, state.turn, input.masker);
+    const turn = finish(input.threadId, input.sessionId, state.turn, input.masker, input.turnLimits);
     turns.push(turn);
     bytes += turnBytes(turn);
     state.turn = undefined;

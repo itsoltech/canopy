@@ -2,6 +2,7 @@ import * as http2 from "node:http2";
 import type { Socket } from "node:net";
 import type { AddressInfo } from "node:net";
 import type { TLSSocket } from "node:tls";
+import { configureHttp2Session, HTTP2_RECEIVE_WINDOW_BYTES } from "@canopy/transport";
 import { watchSession } from "./session-liveness.ts";
 
 export type Handler = (request: http2.Http2ServerRequest, response: http2.Http2ServerResponse) => void | Promise<void>;
@@ -62,7 +63,7 @@ export async function openListener(options: {
       requestCert: true,
       rejectUnauthorized: false,
       handshakeTimeout: 15_000,
-      settings: { maxConcurrentStreams: 16 },
+      settings: { maxConcurrentStreams: 16, initialWindowSize: HTTP2_RECEIVE_WINDOW_BYTES },
     },
     (request, response) => {
       // SAFETY: a secure server only creates requests on TLS sockets.
@@ -94,6 +95,7 @@ export async function openListener(options: {
     socket.once("close", () => sockets.delete(socket));
   });
   server.on("session", (session) => {
+    configureHttp2Session(session);
     sessions.add(session);
     const id = ++sequence;
     retiring.set(

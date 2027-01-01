@@ -1,5 +1,12 @@
 # Obrazy, filmy i interaktywne visuals w odpowiedziach
 
+Status (2026-12-26, kod źródłowy). W webie, Desktopie i [aplikacjach mobilnych](mobile.md#filmy-agenta)
+odtwarzacz dopasowuje się do proporcji filmu i miejsca dostępnego w rozmowie lub podglądzie.
+
+Status (2026-12-12, kod źródłowy). W webie i Desktopie użytkownik może
+[dołączyć oznaczoną klatkę Preview](automation-tools.md#zgłaszanie-błędu-z-preview)
+do własnego szkicu.
+
 Status (2026-12-06, kod źródłowy). Canopy Desktop osadza interaktywny
 `render_html` jako natywny widok Chromium w miejscu karty. Obie formy
 podglądu i zakres blokady DNS opisuje [§9](#desktop-osobna-sesja).
@@ -133,7 +140,10 @@ Trzy ścieżki obrazu mają różną trwałość:
    `agent-browser`, a Desktop/Device ze współdzielonych, anulowalnych pętli
    zrzutów, bez transmisji wideo. Zamknięcie podglądu usuwa klatki; nie ma
    itemu, outboxa, journala, lustra ani trwałej galerii. Settings służy
-   instalacji, statusowi i grantom.
+   instalacji, statusowi i grantom. Gdy użytkownik wybierze `Report a bug`
+   i zatwierdzi `Add to draft`, powstaje zwykły załącznik szkicu z naniesionymi
+   oznaczeniami i trwałymi zasłonami. Agent dostaje ten PNG dopiero po wysłaniu
+   wiadomości przez użytkownika. Źródłowa klatka pozostaje przejściowa.
 2. **MCP używany przez model** zwraca upstreamowe bloki z limitem mostka 6 MiB i
    zachowuje ich MIME. Wynik trafia do transcriptu providera i journala, a
    obrazy są kopiowane do workerowego `PreviewStore` przed zapisaniem zdarzenia.
@@ -719,7 +729,7 @@ dowodem przejścia pomiarów produkcyjnych.
   „controls never contact you”, `ask_user` dla decyzji); bez osobnego promptu systemowego.
 - Testy: `tests/integration/visuals.test.ts` (zapis, replay, wersje, konflikt,
   obcy visual, owner scoping, limity, stary worker, wstrzyknięty item) i
-  `visual-harnesses.test.ts` (adaptery Codex, Claude i Grok przez gRPC do PostgreSQL).
+  `visual-harnesses.test.ts` (adaptery Codex, Claude i Grok przez gRPC do bazy gatewaya).
 
 ### Mobile
 
@@ -954,6 +964,13 @@ uwzględnieniem niższych limitów właściciela. Podpis jest opcjonalny i ma do
 wliczają się do wspólnego budżetu publikacji w turze (100 plików i 200 MiB).
 Gateway identyfikuje kontener na podstawie bajtów, zachowuje oryginał i odczytuje
 czas trwania, jeśli kontener go udostępnia. Obsługa kodeka zależy od klienta.
+
+Po wczytaniu metadanych web i Desktop dopasowują odtwarzacz do wymiarów
+nagrania. W wątku zajmuje on najwyżej 42 rem szerokości i 36 rem wysokości.
+Na mniejszej powierzchni film skaluje się bez kadrowania do szerokości kolumny
+i wysokości wolnej między nagłówkiem a polem wiadomości. Podgląd w Artifacts,
+podgląd załącznika i karta pliku uwzględniają wymiary własnego obszaru.
+Pełny ekran zachowuje proporcje obrazu i pomija limity podglądu.
 
 W web/desktop pasek odtwarzacza pokazuje czas, postęp i bufor. Umożliwia
 przewijanie wskaźnikiem lub klawiaturą, regulację dźwięku i pełny ekran.

@@ -25,6 +25,7 @@ export interface EnrollmentOptions {
   configPath: string;
   dataDir?: string;
   force?: boolean;
+  fixedRoute?: boolean;
 }
 
 /** Reserve the destination before spending the one-use token. Never print the returned credential. */
@@ -82,6 +83,7 @@ export async function enrollWorker(options: EnrollmentOptions): Promise<LocalCon
 
     const local: LocalConfig = {
       gateway_url: url.origin,
+      ...(options.fixedRoute && { fixed_route: true }),
       worker_id: result.workerId,
       credential: result.workerCredential,
       ...(url.protocol === "http:" && url.origin === trustedHttpOrigin && { trusted_http_origin: url.origin }),

@@ -14,6 +14,8 @@ import { UpdateCheckTimer, nextUpdateCheck } from "@canopy/domain/update-checks"
 import type { Logs } from "./runtime/log.ts";
 import { updateErrorCode, updateLogger } from "./update-diagnostics.ts";
 import { valid } from "semver";
+import { getAppCacheDir } from "electron-updater/out/AppAdapter.js";
+import { pruneUpdateCache } from "./update-retention.ts";
 
 declare const CANOPY_DESKTOP_REVISION: string | undefined;
 
@@ -33,6 +35,7 @@ export class DesktopUpdates {
   );
   private updater = createAppUpdater();
   private stagedUpdater = this.updater;
+  private cacheCleanup?: Promise<void>;
   private wakeTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly sleep = () => {
     clearTimeout(this.wakeTimer);
@@ -278,6 +281,20 @@ export class DesktopUpdates {
       return;
     }
 
+    if ((process.platform === "darwin" || process.platform === "win32") && !process.env["CANOPY_USER_DATA"]) {
+      this.cacheCleanup ??= pruneUpdateCache({
+        platform: process.platform,
+        version: app.getVersion(),
+        cacheBase: getAppCacheDir(),
+        userData: app.getPath("userData"),
+      }).then(
+        (bytes) => {
+          if (bytes) this.log(`removed cached files bytes=${bytes}`);
+        },
+        () => this.log("skipped update cache cleanup"),
+      );
+    }
+
     this.control.enable();
     this.enabled = true;
     powerMonitor.on("suspend", this.sleep);
@@ -358,6 +375,8 @@ export class DesktopUpdates {
   private async prepare(channel: DesktopChannel, signal: AbortSignal, refresh: boolean) {
     const updater = this.updater;
     const result = await this.feed.resolve(channel, signal, refresh);
+    // Every download, including recovery after a timeout, waits for the same startup pass.
+    await this.cacheCleanup;
     signal.throwIfAborted();
     const { release, feed } = result;
     const version = release && valid(release.tag_name);

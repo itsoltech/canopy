@@ -1,9 +1,11 @@
 import { useAppearance } from "../../state/appearance";
 import { useState } from "react";
+import { View } from "react-native";
 import { create } from "@bufbuild/protobuf";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Button, Notice, Sheet } from "../../ui/components";
+import { PickerPopover, usePickerAnchor } from "../../ui/PickerPopover";
 import { SettingsGroup, SettingsRow, SettingToggle } from "./SettingsGroup";
 import { SettingsInput } from "./SettingsInput";
 import { SettingsValue } from "./SettingsValue";
@@ -191,6 +193,7 @@ function ComputerDetails({
   onMove?: () => void;
 }) {
   const [sharing, setSharing] = useState(false);
+  const shareAnchor = usePickerAnchor();
   const name = computer.displayName || computer.name;
   const direct = !self && !computer.viaNodeId;
 
@@ -234,7 +237,7 @@ function ComputerDetails({
             onSave={(address) => change({ action: "add_route", nodeId: computer.nodeId, address })}
           />
           {(computer.capabilities.includes("relay") || computer.shareOnwardNodeIds.length > 0) && (
-            <Button title="Share onward" onPress={() => setSharing(true)} />
+            <Button ref={shareAnchor} title="Share onward" onPress={() => setSharing(true)} />
           )}
           {onMove && computer.capabilities.includes("move_items") && (
             <Button title="Move everything here" onPress={onMove} />
@@ -251,31 +254,38 @@ function ComputerDetails({
               )
             }
           />
-          <Sheet title={`Share onward with ${name}`} visible={sharing} onClose={() => setSharing(false)}>
-            <Notice>
-              Choose which of your other computers this computer can access through this one. Nothing is shared by
-              default.
-            </Notice>
-            {peers
-              .filter((p) => p.nodeId !== computer.nodeId && !p.viaNodeId)
-              .map((peer) => (
-                <SettingToggle
-                  key={peer.nodeId}
-                  title={peer.displayName || peer.name}
-                  value={computer.shareOnwardNodeIds.includes(peer.nodeId)}
-                  disabled={busy}
-                  onChange={(enabled) =>
-                    void change({
-                      action: "share_onward",
-                      nodeId: computer.nodeId,
-                      shareOnwardNodeIds: enabled
-                        ? [...computer.shareOnwardNodeIds, peer.nodeId]
-                        : computer.shareOnwardNodeIds.filter((id) => id !== peer.nodeId),
-                    })
-                  }
-                />
-              ))}
-          </Sheet>
+          <PickerPopover
+            anchor={shareAnchor}
+            title={`Share onward with ${name}`}
+            visible={sharing}
+            onClose={() => setSharing(false)}
+          >
+            <View style={{ gap: 8 }}>
+              <Notice>
+                Choose which of your other computers this computer can access through this one. Nothing is shared by
+                default.
+              </Notice>
+              {peers
+                .filter((p) => p.nodeId !== computer.nodeId && !p.viaNodeId)
+                .map((peer) => (
+                  <SettingToggle
+                    key={peer.nodeId}
+                    title={peer.displayName || peer.name}
+                    value={computer.shareOnwardNodeIds.includes(peer.nodeId)}
+                    disabled={busy}
+                    onChange={(enabled) =>
+                      void change({
+                        action: "share_onward",
+                        nodeId: computer.nodeId,
+                        shareOnwardNodeIds: enabled
+                          ? [...computer.shareOnwardNodeIds, peer.nodeId]
+                          : computer.shareOnwardNodeIds.filter((id) => id !== peer.nodeId),
+                      })
+                    }
+                  />
+                ))}
+            </View>
+          </PickerPopover>
         </>
       )}
     </SettingsRow>

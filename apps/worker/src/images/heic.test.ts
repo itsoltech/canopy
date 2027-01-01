@@ -10,6 +10,8 @@ test("view_image and transcript previews decode and rotate HEVC photos from atta
   const path = join(root, "rotated-gradient.heic");
   const model = await viewImage(path, { cwd: root, roots: [root] });
   const preview = await forTranscript(await Bun.file(path).bytes());
+  const original = await viewImage(path, { cwd: root, roots: [root] }, true);
+  expect(original).toMatchObject({ width: 128, height: 2048 });
 
   expect(model.mimeType).toBe("image/jpeg");
   expect(preview.mimeType).toBe("image/webp");

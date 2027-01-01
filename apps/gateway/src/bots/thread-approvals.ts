@@ -1,4 +1,8 @@
+import { SSH_SHELL } from "../store/ssh-permission.ts";
 import { jsonRows, uuidSet } from "./storage.ts";
+import { desktopCardDescription } from "../store/desktop-answer.ts";
+import { DESKTOP_BACKGROUND_PERMISSION, ownerDesktopPermission } from "../store/desktop-consent.ts";
+import { linkedPreviewTurns } from "./preview-turns.ts";
 import { botStartedTurn } from "../store/bot-started-turn.ts";
 import { botThreadConnection } from "../store/module-access.ts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
@@ -18,6 +22,27 @@ interface ThreadApprovalRow extends InteractionRow {
   allowed_by_bot_rule: JsonValue | null;
 }
 
+function permissionDetails(r: ThreadApprovalRow) {
+  if (!ownerDesktopPermission(r.tool_name))
+    return {
+      prompt: `Needs approval · ${r.tool_name || "Using a tool"} in “${r.title}”`,
+      fields: isJsonObject(r.request) ? approvalFields(r.request) : [],
+    };
+
+  const description =
+    desktopCardDescription(r) ?? "Canopy couldn’t read the request details. Open the thread to review it.";
+
+  const title =
+    r.tool_name === DESKTOP_BACKGROUND_PERMISSION
+      ? "Allow one background action?"
+      : "Allow control of an app as administrator?";
+
+  return {
+    prompt: `Needs approval · ${title}\n${description}`,
+    fields: [{ label: "Action", value: description }, ...(r.title ? [{ label: "Thread", value: r.title }] : [])],
+  };
+}
+
 /** A view of the original request. It has no independent answer/status row. */
 const view = (r: ThreadApprovalRow) =>
   create(bots.BotApprovalSchema, {
@@ -28,8 +53,7 @@ const view = (r: ThreadApprovalRow) =>
     turnId: r.turn_id ?? "",
     threadTurnStartedByBot: Boolean(r.thread_turn_started_by_bot),
     kind: "approval",
-    prompt: `Needs approval · ${r.tool_name || "Using a tool"} in “${r.title}”`,
-    fields: isJsonObject(r.request) ? approvalFields(r.request) : [],
+    ...permissionDetails(r),
     status: threadApprovalStatus(r.status),
     createdAt: timestampFromDate(new Date(r.created_at)),
     expiresAt: r.expires_at ? timestampFromDate(new Date(r.expires_at)) : undefined,
@@ -55,10 +79,28 @@ export function botThreadApprovals(sql: SqlClient.SqlClient) {
     LEFT JOIN turns u ON u.id = q.turn_id AND u.thread_id = q.thread_id
     WHERE b.owner_user_id = ${user} AND t.owner_user_id = b.owner_user_id
       AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-      AND ${botThreadConnection(sql, user)} AND q.kind = 'permission' AND (${botId} = '' OR CAST(b.id AS TEXT) = ${botId})
+      AND ${botThreadConnection(sql, user)} AND q.kind = 'permission' AND q.tool_name <> ${SSH_SHELL} AND (${botId} = '' OR CAST(b.id AS TEXT) = ${botId})
       AND (NOT ${pending} OR q.status = 'pending') ORDER BY q.created_at, q.id`.pipe(
       jsonRows(sql, "request", "allowed_by_bot_rule"),
     );
+
+  const pendingThreadApprovals = (user: string, request: bots.ListThreadApprovalsRequest) =>
+    Effect.gen(function* () {
+      const ids = [request.threadId, ...request.otherThreadIds];
+
+      if (ids.length > 512 || ids.some((id) => !Schema.is(Schema.String.check(Schema.isUUID()))(id)))
+        return yield* Effect.fail(new Invalid("Choose up to 512 threads on one computer."));
+
+      const pending =
+        yield* sql<ThreadApprovalRow>`SELECT q.*, '' AS bot_id, t.title, ${origin} AS thread_turn_started_by_bot FROM interaction_requests q
+          JOIN threads t ON t.id = q.thread_id JOIN turns u ON u.id = q.turn_id AND u.thread_id = q.thread_id
+          WHERE t.id IN (${uuidSet(sql, ids)}) AND t.owner_user_id = ${user} AND ${botThreadConnection(sql, user)}
+          AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.moved_to IS NULL
+          AND q.kind = 'permission' AND q.tool_name <> ${SSH_SHELL} AND q.status = 'pending' AND u.status IN ('running', 'queued', 'waiting')
+          ORDER BY q.created_at, q.id`.pipe(jsonRows(sql, "request", "allowed_by_bot_rule"));
+
+      return pending.map(view);
+    });
 
   return {
     threadApprovals: (user: string, botId: string, pending = false) =>
@@ -67,26 +109,21 @@ export function botThreadApprovals(sql: SqlClient.SqlClient) {
       sql<ThreadApprovalRow>`SELECT q.*, '' AS bot_id, t.title, ${origin} AS thread_turn_started_by_bot FROM interaction_requests q
         JOIN threads t ON t.id = q.thread_id LEFT JOIN turns u ON u.id = q.turn_id AND u.thread_id = q.thread_id
         WHERE q.id = ${requestId}
-          AND t.owner_user_id = ${user} AND q.kind = 'permission'`.pipe(
+          AND t.owner_user_id = ${user} AND q.kind = 'permission' AND q.tool_name <> ${SSH_SHELL}`.pipe(
         jsonRows(sql, "request", "allowed_by_bot_rule"),
         Effect.map((r) => (r[0] ? view(r[0]) : undefined)),
       ),
-    pendingThreadApprovals: (user: string, request: bots.ListThreadApprovalsRequest) =>
+    pendingThreadApprovals,
+    threadControls: (user: string, request: bots.ListThreadApprovalsRequest) =>
       Effect.gen(function* () {
-        const ids = [request.threadId, ...request.otherThreadIds];
+        const approvals = yield* pendingThreadApprovals(user, request);
 
-        if (ids.length > 512 || ids.some((id) => !Schema.is(Schema.String.check(Schema.isUUID()))(id)))
-          return yield* Effect.fail(new Invalid("Choose up to 512 threads on one computer."));
-
-        const pending =
-          yield* sql<ThreadApprovalRow>`SELECT q.*, '' AS bot_id, t.title, ${origin} AS thread_turn_started_by_bot FROM interaction_requests q
-          JOIN threads t ON t.id = q.thread_id JOIN turns u ON u.id = q.turn_id AND u.thread_id = q.thread_id
-          WHERE t.id IN (${uuidSet(sql, ids)}) AND t.owner_user_id = ${user} AND ${botThreadConnection(sql, user)}
-          AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.moved_to IS NULL
-          AND q.kind = 'permission' AND q.status = 'pending' AND u.status IN ('running', 'queued', 'waiting')
-          ORDER BY q.created_at, q.id`.pipe(jsonRows(sql, "request", "allowed_by_bot_rule"));
-
-        return pending.map(view);
+        return create(bots.ListThreadApprovalsResponseSchema, {
+          approvals,
+          previewTurns: request.includePreviewTurns
+            ? yield* linkedPreviewTurns(sql, user, [request.threadId, ...request.otherThreadIds])
+            : [],
+        });
       }),
   };
 }

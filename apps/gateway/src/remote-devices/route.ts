@@ -228,6 +228,13 @@ export class DeviceRoute {
     const publish = (update: ui.ThreadUpdate["change"]) =>
       this.core.hub.publishThread(call.threadId, create(ui.ThreadUpdateSchema, { change: update }));
 
+    this.core.hub.previewSources.start(
+      call.threadId,
+      value,
+      this.scope.source,
+      this.invocation.expires,
+      lease.lifetime.signal,
+    );
     publish({ case: "automationActivity", value });
 
     return () => {

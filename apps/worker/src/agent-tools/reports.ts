@@ -1,4 +1,3 @@
-import { agentToolSpec } from "./specs.ts";
 import { DEVICE_INVENTORY_PROBE_MS } from "@canopy/domain/device-inventory";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
@@ -11,6 +10,7 @@ import {
 import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";
 import type { ProjectLoginStore } from "./browser-login-sessions.ts";
 import type { DesktopPresentation } from "./desktop-cursor.ts";
+import type { MacSessionReader } from "./mac-session.ts";
 import type { AgentToolProbe } from "./probe.ts";
 import type { ToolEnv } from "./paths.ts";
 
@@ -24,7 +24,8 @@ export async function withDeviceInventory(report: ReportInit, read: (signal: Abo
 
   if (
     !device?.installed ||
-    device.version !== agentToolSpec(AgentTool.DEVICE).version ||
+    !device.activeVersion ||
+    device.version !== device.activeVersion ||
     device.install?.state === "running"
   )
     return;
@@ -49,6 +50,8 @@ export interface AgentToolsOptions {
   readonly probe?: AgentToolProbe;
   readonly env?: ToolEnv;
   readonly desktopPointer?: DesktopPresentation;
+  /** The Mac session state; defaults to the native reader on macOS. */
+  readonly macSessionReader?: MacSessionReader;
   readManualSecret?(threadId: string, requestId: string): string | undefined;
   /** Project logins leased to a thread's turn for Agent Browser, held only in worker memory. */
   projectLogins?(): ProjectLoginStore;
@@ -84,7 +87,7 @@ export function availableAgentTools(
   return new Map(
     (report?.tools ?? []).flatMap((tool) =>
       tool.installed &&
-      (tool.ready || (tool.tool === AgentTool.DEVICE && tool.version === agentToolSpec(AgentTool.DEVICE).version)) &&
+      (tool.ready || (tool.tool === AgentTool.DEVICE && tool.activeVersion && tool.version === tool.activeVersion)) &&
       tool.path &&
       status.get(tool.tool ?? AgentTool.UNSPECIFIED)?.state !== "running"
         ? [[tool.tool, tool.path]]

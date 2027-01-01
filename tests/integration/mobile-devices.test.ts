@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createConnectTransport, createGrpcTransport } from "@connectrpc/connect-node";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient, type SqlConnection } from "effect/sql";
 import { DEFAULT_OAUTH_REDIRECT_URL, pastedCode } from "@canopy/domain/oauth-return";
@@ -21,7 +20,7 @@ import { openListener } from "../../apps/gateway/src/network/listener.ts";
 import { create } from "@bufbuild/protobuf";
 import { SERVICE_TOKEN, eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect client", () => {
+describe("mobile pairing + pinned native app Connect client", () => {
   let gw: TestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
@@ -91,7 +90,7 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
   test("expired and revoked codes fail; invalid exchanges do not consume a valid code", async () => {
     const expired = await invite();
     await query(
-      "UPDATE mobile_pairings SET created_at = now() - interval '20 minutes', expires_at = now() - interval '1 minute' WHERE id = $1",
+      "UPDATE mobile_pairings SET created_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-20 minutes'), expires_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute') WHERE id = $1",
       [expired.pairing!.id],
     );
     expect(await failure(exchange(expired.code))).toContain("expired");
@@ -375,10 +374,10 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
       ],
     ).toBeNull();
     const worker = Bun.randomUUIDv7();
-    await query(
-      "INSERT INTO workers(id,owner_user_id,name,credential_hash) VALUES($1::uuid,$2::uuid,'Other worker','x')",
-      [worker, otherOwner],
-    );
+    await query("INSERT INTO workers(id,owner_user_id,name,credential_hash) VALUES($1,$2,'Other worker','x')", [
+      worker,
+      otherOwner,
+    ]);
     expect((await phone.getOverview({})).workers.some((w) => w.id === worker)).toBe(false);
     expect(await failure(phone.renameWorker({ workerId: worker, name: "Changed" }))).toContain("not found");
     expect(await failure(phone.rotateWorkerCredential({ workerId: worker }))).toContain("not found");

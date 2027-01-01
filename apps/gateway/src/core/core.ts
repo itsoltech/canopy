@@ -1,4 +1,5 @@
-import { loginAuthorized } from "./automation-permissions.ts";
+import { WorkerPools } from "../worker-pools/manager.ts";
+import { loginAuthorized } from "./automation-leases.ts";
 import { CliImports } from "../imports/index.ts";
 import { WorkspaceCopyJobs } from "../workspace-copy/jobs.ts";
 import { ThreadTransfers } from "../thread-transfers/index.ts";
@@ -22,12 +23,16 @@ import { ui } from "@canopy/contracts";
 
 import { SettingsStore } from "../store/index.ts";
 import type { WorkerLink } from "../worker-link/index.ts";
-import { DEFAULT_ATTACHMENT_LIMITS, type AttachmentLimits } from "@canopy/domain";
+import { DEFAULT_ATTACHMENT_LIMITS, DEFAULT_PUBLICATION_LIMITS, type AttachmentLimits } from "@canopy/domain";
 import type { AgentBus } from "./agent-bus.ts";
 import type { BackgroundTasks } from "./background-tasks.ts";
+import type { ProcessWatchdogs } from "./process-watchdogs.ts";
+import { createCoreWatchdogs } from "./core-watchdogs.ts";
 import { Hub } from "./hub.ts";
 import { OwnerFeeds } from "./owner-feeds.ts";
 import type { Scheduler } from "./scheduler.ts";
+import { FlowRunner } from "./flow-runner.ts";
+import { AutoresearchRunner } from "./autoresearch-runner.ts";
 import type { BotsRuntime } from "../bots/index.ts";
 import { createCoreBots } from "./core-bots-host.ts";
 import { ThreadSecrets } from "./thread-secrets.ts";
@@ -49,6 +54,7 @@ import { WorkerSsh } from "./worker-ssh.ts";
 import { CliTools } from "./cli-tools.ts";
 import { type AgentTools, coreAgentToolsMethods, type CoreAgentToolsMethods } from "./agent-tools.ts";
 import { createCoreAgentTools } from "./automation-composition.ts";
+import { CodexVoice } from "./codex-voice.ts";
 import { AgentPreviews } from "./agent-previews.ts";
 import { ProviderAccounts } from "./provider-accounts.ts";
 import { ProviderUsage } from "./provider-usage.ts";
@@ -222,12 +228,14 @@ export class GatewayCore {
   readonly appControl: LocalAppControl;
 
   readonly workers: WorkerAdministration;
+  readonly workerPools: WorkerPools;
 
   readonly workerSsh: WorkerSsh;
 
   /** Provider CLIs on the owner's workers: reports, latest versions, installs (docs/provider-cli.md). */
   readonly cli: CliTools;
   readonly agentTools: AgentTools;
+  readonly voice = new CodexVoice(this);
   readonly agentPreviews: AgentPreviews;
   readonly environment: AgentEnvironment;
 
@@ -253,12 +261,17 @@ export class GatewayCore {
   readonly linkedAgents: LinkedAgents;
 
   readonly scheduler: Scheduler;
+  readonly automations = new FlowRunner(this);
+  readonly autoresearch = new AutoresearchRunner(this);
 
   /** Git worktrees of the owner's workspaces, their branches and cleanup (docs/worktrees.md). */
   readonly worktrees: WorktreeService;
 
   /** Background tasks for their agents: the tools, and the notes about every end (docs/execution.md, "Pobudka"). */
   readonly backgroundTasks: BackgroundTasks;
+
+  /** Process watchdogs (stdout match/change and process exit wake-ups). */
+  readonly watchdogs: ProcessWatchdogs;
 
   /** Settings → Import: threads of the agent CLIs on the owner's workers (docs/import.md). */
   readonly imports: CliImports;
@@ -280,8 +293,9 @@ export class GatewayCore {
     this.hub = new Hub(
       (action) => this[coreState].actions.defer(action),
       (metric, value) => this.diagnostics.collector.measure(metric, value),
+      options.log,
     );
-    this.feeds = new OwnerFeeds(this);
+    this.feeds = new OwnerFeeds(this, options.feedCheckMs);
     this.departures = createGatewayDepartures(this, options);
     this.computersHost = coreComputersHost(this);
     this.linkedAgents = new LinkedAgents(coreLinkedAgentsHost(this), {
@@ -291,7 +305,7 @@ export class GatewayCore {
     this.mobile = new MobileDevices({
       runtime: options.runtime,
       userId: options.userId,
-      network: () => this.network,
+      networkStatus: () => this.network?.status(),
       publish: (update) => this.hub.publishOverview(update),
     });
     this.mobilePush = MobilePush.forGateway(options);
@@ -362,9 +376,11 @@ export class GatewayCore {
     this.worktrees = new WorktreeService(coreWorktreeHost(this, options));
     this.bus = createCoreBus(this);
     this.backgroundTasks = createCoreBackgroundTasks(this, options);
+    this.watchdogs = createCoreWatchdogs(this, options);
     // Ticks only after start() (main.ts); tests drive tick() directly.
     this.scheduler = createCoreScheduler(this, options);
     this.updateCenter = createUpdateCenter(this);
+    this.workerPools = new WorkerPools(this);
   }
 
   get online(): ReadonlySet<string> {
@@ -372,6 +388,14 @@ export class GatewayCore {
   }
 
   get attachmentLimits(): Promise<AttachmentLimits> {
+    return this.fileLimits(DEFAULT_ATTACHMENT_LIMITS);
+  }
+
+  get publicationLimits(): Promise<AttachmentLimits> {
+    return this.fileLimits(DEFAULT_PUBLICATION_LIMITS);
+  }
+
+  private fileLimits(fallback: AttachmentLimits): Promise<AttachmentLimits> {
     const { actions, options } = this[coreState];
 
     return actions.run(SettingsStore.use((s) => s.user(options.userId))).then((user) =>
@@ -381,7 +405,7 @@ export class GatewayCore {
             maxMessageBytes: Number(user.attachmentLimits.maxMessageBytes),
             maxFiles: user.attachmentLimits.maxFiles,
           }
-        : (options.attachmentLimits ?? DEFAULT_ATTACHMENT_LIMITS),
+        : (options.attachmentLimits ?? fallback),
     );
   }
 }

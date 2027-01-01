@@ -1,3 +1,4 @@
+import { discordControl } from "./discord-controls.ts";
 import { Option, Schema } from "effect";
 import {
   DiscordChannel,
@@ -8,12 +9,13 @@ import {
   type DiscordDispatch,
 } from "./discord-events.ts";
 import { discordError, discordRequest } from "./discord-http.ts";
+import { DiscordJoins } from "./discord-join.ts";
 import { MessengerError } from "./messenger-error.ts";
 import type { MessengerRunOptions } from "./provider.ts";
 import type { SlackWebSocket } from "./slack-http.ts";
 
-/** Guilds, guild messages, direct messages and message content. */
-const intents = (1 << 0) | (1 << 9) | (1 << 12) | (1 << 15);
+/** Guilds, voice states, guild messages, direct messages and message content. */
+const intents = (1 << 0) | (1 << 7) | (1 << 9) | (1 << 12) | (1 << 15);
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
 /** Dispatch events received but not yet ingested on one connection. */
@@ -34,11 +36,13 @@ const Ready = Schema.Struct({
   session_id: Schema.String,
   resume_gateway_url: Schema.String.check(Schema.isPattern(/^wss:\/\/[^\s/]+$/)),
   user: DiscordUser,
+  application: Schema.optional(Schema.Struct({ id: Schema.String })),
 });
 
 /** Resume state survives reconnects so Discord replays events missed while disconnected. */
 export interface DiscordSession {
   id: string;
+  applicationId: string;
   url: string;
   seq: number | null;
 }
@@ -46,6 +50,7 @@ export interface DiscordSession {
 /** Per-account connection state that outlives one socket. */
 export interface DiscordState {
   session?: DiscordSession | undefined;
+  joinClaims?: Map<string, number>;
 }
 
 export interface DiscordGatewayOptions extends MessengerRunOptions {
@@ -78,6 +83,21 @@ const decodeReady = decoder(Schema.decodeUnknownOption(Ready));
 const decodeLocation = decoder(
   Schema.decodeUnknownOption(Schema.Struct({ channel_id: Schema.String, guild_id: Schema.optional(Schema.String) })),
 );
+
+function startSession(data: Schema.Json | undefined, botUserId: string, seq: number | null): DiscordSession {
+  const ready = decodeReady(data);
+
+  if (!ready) throw discordError("retryable", "invalid_ready");
+
+  if (!ready.user.bot || ready.user.id !== botUserId) throw discordError("configuration", "bot_identity_mismatch");
+
+  return {
+    id: ready.session_id,
+    applicationId: ready.application?.id ?? ready.user.id,
+    url: ready.resume_gateway_url,
+    seq,
+  };
+}
 
 function closeError(code: number, state: DiscordGatewayOptions["state"]) {
   const configuration = configurationCloses.get(code);
@@ -153,6 +173,35 @@ function parseFrame(message: MessageEvent) {
   return Option.getOrUndefined(Schema.decodeUnknownOption(Frame)(text));
 }
 
+/** Voice controls and interaction acknowledgements cannot wait behind text ingest. */
+function liveDispatch(
+  options: DiscordGatewayOptions,
+  joins: DiscordJoins,
+  send: (op: number, data: Schema.Json) => boolean,
+  type: string,
+  data: Schema.Json,
+) {
+  const { discordPresence, state } = options;
+
+  if (type === "MESSAGE_CREATE") discordPresence?.message(data);
+
+  if (discordControl(type, data) || joins.consume(type, data)) return true;
+
+  if (type === "READY") {
+    const ready = decodeReady(data);
+
+    if (ready?.user.bot && ready.user.id === options.botUserId) {
+      discordPresence?.connected(send, false);
+      joins.connected(ready.application?.id ?? ready.user.id, false);
+    }
+  } else if (type === "RESUMED" && state.session) {
+    discordPresence?.connected(send, true);
+    joins.connected(state.session.applicationId, true);
+  } else discordPresence?.dispatch(type, data);
+
+  return type === "VOICE_SERVER_UPDATE";
+}
+
 /** Liveness of one socket. Acknowledgements are recorded on arrival, never behind event ingest. */
 function heartbeats(send: () => void, timedOut: () => void) {
   let acknowledged = true;
@@ -180,6 +229,7 @@ function heartbeats(send: () => void, timedOut: () => void) {
 export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
   options.signal.throwIfAborted();
   const { state } = options;
+  const joins = new DiscordJoins(options);
   const url = `${state.session?.url ?? options.url}/?v=10&encoding=json`;
 
   return new Promise((resolve, reject) => {
@@ -203,7 +253,10 @@ export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
     const aborted = () => finish();
 
     const send = (op: number, d: Schema.Json) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ op, d }));
+      if (socket.readyState !== WebSocket.OPEN) return false;
+      socket.send(JSON.stringify({ op, d }));
+
+      return true;
     };
 
     const heartbeat = heartbeats(
@@ -216,6 +269,8 @@ export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
       settled = true;
       clearTimeout(handshake);
       heartbeat.stop();
+      joins.disconnect();
+      options.discordPresence?.disconnect();
       options.signal.removeEventListener("abort", aborted);
       socket.onmessage = null;
       socket.onclose = null;
@@ -263,7 +318,12 @@ export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
       else if (frame.op === 9) {
         if (frame.d !== true) state.session = undefined;
         finish(discordError("retryable", "invalid_session", 2000));
-      } else if (frame.op === 0 && frame.t) enqueue(frame.t, frame.d, frame.s ?? null);
+      } else if (frame.op === 0 && frame.t) {
+        // Keep the sequence for resume without queueing link codes, controls or ephemeral tokens.
+        if (liveDispatch(options, joins, send, frame.t, frame.d ?? null))
+          return enqueue("CONTROL", undefined, frame.s ?? null);
+        enqueue(frame.t, frame.d, frame.s ?? null);
+      }
     }
 
     function enqueue(type: string, data: Schema.Json | undefined, seq: number | null) {
@@ -282,12 +342,7 @@ export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
 
     async function event(type: string, data: Schema.Json | undefined, seq: number | null) {
       if (type === "READY") {
-        const ready = decodeReady(data);
-
-        if (!ready) throw discordError("retryable", "invalid_ready");
-
-        if (ready.user.id !== options.botUserId) throw discordError("configuration", "bot_identity_mismatch");
-        state.session = { id: ready.session_id, url: ready.resume_gateway_url, seq };
+        state.session = startSession(data, options.botUserId, seq);
         await connected();
       } else if (type === "RESUMED") await connected();
       else await dispatch(options, type, data);

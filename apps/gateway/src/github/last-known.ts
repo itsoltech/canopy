@@ -13,6 +13,19 @@ export function refreshReason(name: string, error: ConnectError) {
   return error.rawMessage;
 }
 
+/** Access errors may remove a last-known summary. Reconcile only the PRs changed by this write. */
+export async function recordRefreshFailure(prs: GitHubPullRequests, name: string, number: number, error: ConnectError) {
+  const { run, owner } = prs.accounts;
+
+  const affected = await run((s) =>
+    s.prRefreshFailed(owner, name, number, refreshReason(name, error), error.code === Code.PermissionDenied),
+  );
+
+  if (error.code === Code.PermissionDenied || error.code === Code.FailedPrecondition) {
+    for (const { id } of affected) await prs.pullRequestChanged(id);
+  }
+}
+
 /** Complete reads become the last known summary; partial ones keep the previous complete summary. */
 export async function rememberSummary(accounts: GitHubAccounts, row: AccountRow, snapshot: github.PullRequestSnapshot) {
   const summary = snapshot.summary;

@@ -1,13 +1,111 @@
 # Canopy Desktop
 
-Status gałęzi rozwojowej (2026-12-10). Klaster PostgreSQL zachowany po imporcie do SQLite
-i cache jego binariów są usuwane 14 dni po publikacji importu. Usunięcie odracza
-trwająca relokacja. [Cykl życia i katalogi](#cykl-życia-i-katalogi)
+Status (2027-01-01, kod źródłowy). W trybach Local i Remote można wyświetlić
+[wątek lub rozmowę z botem nad innymi aplikacjami](#okna-i-sesja).
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-31, kod źródłowy). Desktop w trybie Local używa wyłącznie SQLite. Paczka nie zawiera
+już importera ani pobierania PostgreSQL. Profil z nieprzeniesionym klastrem dostaje odmowę
+startu, a jego pliki pozostają bez zmian. Najpierw uruchom na nim
+[wydanie 0.14.0](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql).
+[Cykl życia i katalogi](#cykl-życia-i-katalogi) · [Dostępność w wydaniach](release.md)
+
+Status (2026-12-30, kod źródłowy). Na Windows i macOS można włączyć
+[sterowanie z klawiszy Stream Deck](#stream-deck) w trybie Local i Remote.
+Dostępność Desktopu zależy od [wydania](release.md). Publikacja wtyczki
+w Elgato Marketplace jest osobnym krokiem.
+
+Status (2026-12-28, kod źródłowy). Renderer ogranicza przeliczanie stylów
+[pasków okna](#paski-okna-macos) podczas zmian w rozmowie. Dostępność
+w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). W trybach Local i Remote lokalny BFF
+oddziela połączenia [podglądu wątków i zleceń botów](automation-tools.md#interaktywny-preview-wątku)
+od synchronizacji. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). [Activity notch](#activity-notch) pomija
+wątki uruchomione automatycznie. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Na Windows i Linuksie [przyciski okna](#kolory-okna-i-paski-tytułu)
+sięgają górnej i prawej krawędzi. W wątku mieszczą się w jednym rzędzie z zakładkami
+i wyborem widoku panelu. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Przy [zdalnej aktualizacji](updates.md#zdalna-aktualizacja-aplikacji-desktopowej)
+Desktop czeka na bieżące tury i zatrzymuje pozostałe zadania w tle przy restarcie. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Na macOS i Windows Desktop usuwa zbędne
+[pliki aktualizatora](#automatyczne-aktualizacje-desktopu). Dostępność w Nightly, Beta i Stable zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). W trybie Remote menu pliku w rozmowie i w podglądzie
+pozwala [wskazać plik w menedżerze plików](workspace.md#pliki-w-wiadomości), gdy wątek
+działa na workerze tej aplikacji. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). [Przy zamykaniu aplikacji](#cykl-życia-i-katalogi)
+Electron obsługuje utratę połączenia z kontrolerem podczas wysyłania ostatniego
+komunikatu. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-17, kod źródłowy). W trybie Remote lokalny BFF może raz
+[ponowić negocjację z gatewayem](#granice-i-zgodność) po przekroczeniu limitu
+czasu, także po wybudzeniu komputera. Równoległe żądania współdzielą obie próby.
+
+Status (2026-12-17, kod źródłowy). Budowa pomocnika Windows wskazuje skrypt
+`build.cmd` jawną ścieżką względem katalogu źródeł pomocnika. Działa także wtedy,
+gdy system pomija bieżący katalog przy wyszukiwaniu poleceń.
+
+Status (2026-12-27, kod źródłowy). W trybie Local gateway zawiera sterowniki wszystkich
+[pul z kreatora](worker-pools.md). Dla [automatycznych VM](worker-pool-cloud.md)
+w EC2 i Hetznerze sam przygotowuje Ubuntu i zestawia tunel SSH. Nie wymaga instalacji
+Dockera, Pythona ani narzędzi dostawcy. Zostaw Desktop uruchomiony na aktywnym komputerze.
+W trybie Remote sterowniki, poświadczenia i połączenia obsługuje sparowany gateway.
+
+Gateway Desktopu osadza skompresowany schemat SQLite.
+[Limit skryptu](#limity-rozmiaru-pakietu) nadal wynosi 10 MiB na każdej platformie.
+
+Status (2026-12-16, kod źródłowy). W podglądzie 3MF polecenie **Send to**
+otwiera [kopię projektu w lokalnym slicerze](#otwieranie-projektów-3mf).
+
+Status (2026-12-14, kod źródłowy). Po otwarciu strony logowania w przeglądarce
+Desktop nadal odbiera [powrót OAuth](connectors.md#stały-redirect-oauth)
+i przekazuje go do Connectors, także gdy lista kont jest już otwarta.
+
+Status (2026-12-14, kod źródłowy). Podczas [pakowania Desktopu](#limity-rozmiaru-pakietu)
+SvelteKit pomija w `canopy-web.js` komponenty stron Automations i Scheduled tasks
+oraz ich wspólny układ.
+
+Status (2026-12-14, kod źródłowy). Przycisk **Cancel** przy [pobieranym pliku](#decyzje)
+przerywa jego pobieranie w Desktopie.
+
+Status gałęzi rozwojowej (2026-12-14). [Locked use na macOS](automation-tools.md#locked-use-na-macos)
+pozwala włączyć dostęp do obsługiwanych, otwartych aplikacji przy blokadzie
+Maca. Wątek pokazuje **Working while locked** bez mini Preview.
+Funkcja jest eksperymentalna i wymaga dostępu przez macOS Accessibility.
+
+Status (2026-12-14, kod źródłowy). Lokalny gateway obsługuje [rozmowy na Discordzie](bots.md#kanał-głosowy-discorda) i zawiera moduł DAVE. [Limit skryptu gatewaya](#limity-rozmiaru-pakietu) wynosi 10 MiB.
+
+Status (2026-12-12, kod źródłowy). Na obu architekturach macOS podpis aplikacji
+i frameworka obejmuje [statyczne zasoby web i pakiety danych Electrona](#podpisywanie-macos-i-gatekeeper)
+bez osobnego wywołania `codesign` dla każdego z tych plików.
+
+Status gałęzi rozwojowej (2026-12-14). Paczka Windows x64 zawiera
+`CanopyDesktopInput.exe`. Tylko ten pomocniczy proces może poprosić Windows o
+podniesienie uprawnień do [sterowania zatwierdzonym oknem](automation-tools.md#sterowanie-oknem-administratora-na-windows).
+W trybach `FULL_AUTO` i `FULL_ACCESS` Canopy nie pyta o zgodę na połączenie.
+Monit UAC nadal wymaga potwierdzenia na komputerze z Windows.
+Worker, terminal, serwer MCP i kontroler zachowują swoje uprawnienia.
+Kompilacja wymaga MSVC z narzędziami C++ dla x64 i Windows SDK.
+Weryfikacja wydania sprawdza podpis Authenticode i wydawcę. Niepodpisany plik
+odmawia działania. Oba procesy pomocnicze korzystają z lokalnego potoku nazwanego
+i sprawdzają PID drugiej strony. Proces podniesiony kończy pracę po utracie
+procesu uruchamiającego, zamknięciu okna lub przekroczeniu własnego limitu czasu.
+
+Status gałęzi rozwojowej (2026-12-12). W trybie lokalnym i zdalnym główne okno
+może korzystać z mikrofonu do rozmowy głosowej z Codexem przez WebRTC.
+[Dostęp do mikrofonu](#dostęp-do-mikrofonu)
 
 Status gałęzi rozwojowej (2026-12-09). Compact zmniejsza górne paski, lewą szynę
 i domyślną szerokość sidebara. Windows i Linux dopasowują własne przyciski okna
 do niższego paska. W oknie macOS rezerwa pod przyciskami systemowymi uwzględnia
-zoom, a karty mieszczą się w niższej części nagłówka. [Skala interfejsu](ui-scale.md)
+zoom, a karty wykorzystują wysokość nagłówka. [Skala interfejsu](ui-scale.md)
 
 Status (2026-12-08, kod źródłowy). **Activity notch** rysuje własne kształty
 maskotek tak samo jak małe awatary botów w rozmowach. [Activity notch](#activity-notch)
@@ -20,7 +118,7 @@ szyny nawigacji pod światłami okna nie rysuje prawego obramowania i dzieli tł
 się dopiero pod `--window-titlebar-height`, dzięki czemu żaden podział nie przecina
 przycisków okna. Na Windows, Linuksie, w pełnym ekranie, w webie i w szufladzie
 szyna pomija ten górny pas, a ikony widoków zaczynają się z kompaktowym odstępem
-8 px u góry (w osi pionowej 48 px nagłówka). [Pasek okna](#kolory-okna-i-paski-tytułu)
+8 px u góry w Standard. [Pasek okna](#kolory-okna-i-paski-tytułu)
 
 Status (2026-12-06, kod źródłowy). Most nawigacji Desktop przyjmuje dodatkowe
 adresy Projects, Connectors, Pull requests i Issues. [Walidacja tras](#granice-i-zgodność)
@@ -31,11 +129,6 @@ obszar wokół obrysu Activity notch pozostaje przezroczysty. [Activity notch](#
 Status (2026-12-06, kod źródłowy). Po wybraniu **Run** własny HTML agenta
 działa bezpośrednio w karcie rozmowy. Chromium obsługuje rysowanie,
 zaznaczanie tekstu i wejście użytkownika. [Izolacja podglądu i DNS](agent-visuals.md#desktop-osobna-sesja)
-
-Status (2026-12-05, kod źródłowy). Na Windows i Linuksie górny pasek otwartego
-panelu Files/Diff/Preview ma wspólne tło z kontrolkami okna. W najwęższym
-ustawieniu panel przenosi przełącznik trybu i przycisk zwijania do wiersza
-poniżej kontrolek okna. [Pasek okna](#kolory-okna-i-paski-tytułu)
 
 Status (2026-12-03, kod źródłowy). Desktop zapisuje położenie głównego okna przed
 ukryciem go przy wyjściu z aplikacji i przed instalacją aktualizacji. Przy ponownym
@@ -70,12 +163,11 @@ Status (2026-12-02, kod źródłowy). Na macOS i Windows osobny widget pluginu m
 
 Status (2026-12-01). Na gałęzi rozwojowej Desktop po odświeżeniu listy botów usuwa z prywatnej pamięci podręcznej rozmowy i wymiany ze starej sesji podsumowanego bota. Spóźniony zapis z drugiego okna przechodzi tę samą kontrolę sesji.
 
-Status (2026-12-01). Build Desktop skraca identyfikatory w bundlu gatewaya i zachowuje nazwy funkcji oraz klas. Podczas pakowania limit rozmiaru sidecara wynosi 8,5 MiB na wszystkich platformach. [Limity rozmiaru pakietu](#limity-rozmiaru-pakietu)
+Status (2026-12-01). Build Desktop skraca identyfikatory w bundlu gatewaya i zachowuje nazwy funkcji oraz klas. [Limity rozmiaru pakietu](#limity-rozmiaru-pakietu)
 
 Status (2026-12-01). Paczki budowane z tej gałęzi domyślnie używają SQLite w trybie Local.
 Paczki macOS dostarczają własną bibliotekę SQLite obok Bun, z obsługą zapytań i FTS5 wymaganych przez gateway.
-Nowy profil uruchamia się bez pobierania bazy. Profil z lokalnym PostgreSQL 18 jest importowany
-automatycznie z zachowaniem klastra, kluczy i sparowanego workera.
+Nowy profil uruchamia się bez pobierania bazy.
 Dostępność w Nightly, Beta i Stable można sprawdzić w GitHub Releases dla danego kanału.
 Desktop Remote pokazuje pełnoekranowe potwierdzenie po migracji serwera, z którym się łączy. [Migracja serwera](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
 
@@ -177,8 +269,7 @@ telefonu. Od 2026-11-23 oba tryby Desktopu pozwalają wybrać relay Canopy lub
 skonfigurować własny na bieżącym gatewayu przez **Settings → Network access**.
 Gateway szyfruje poświadczenie i stosuje zapis bez restartu.
 [Konfiguracja relaya](deploy.md#relay-powiadomień-push).
-Build przypina Electron 45.4.1,
-Bun 1.4.5 i dystrybucję PostgreSQL 18.7 do importu starszej bazy. Opis obejmuje też ograniczenia
+Build przypina Electron 45.4.1 i Bun 1.4.5. Opis obejmuje też ograniczenia
 prywatnej kopii aktywnego wątku przed wysłaniem jej do procesu głównego oraz przekazywania
 systemowej zmiennej `OS` do instalatora Codex Standalone na Windows,
 ręcznego kopiowania pełnego zaproszenia do parowania przy odmowie dostępu do schowka oraz selektywnego CI dla powłoki Electron, ponawiania
@@ -188,8 +279,7 @@ pakowania macOS i Windows w CI, menu ścieżek plików z rozmowy
 z postępem pobierania z innych workerów i lokalnym wskazywaniem plików w Finder/Explorer,
 pomijania cache przy ręcznym sprawdzaniu aktualizacji, wykrywania pojedynczego procesu przez instalator Windows
 i wykluczenia własnego PID instalatora/deinstalatora z wyszukiwania i zamykania procesów,
-ręcznego odzyskiwania aktualizacji Windows
-i odmowy startu źródłowego PostgreSQL z uprawnieniami administratora, sesji dostępu do lokalnego BFF,
+ręcznego odzyskiwania aktualizacji Windows, sesji dostępu do lokalnego BFF,
 samodzielnego okna Preview automatyzacji ze zmianą rozmiaru po powiększeniu
 podglądu i odzyskiwaniem po błędzie odczytu stanu wątku,
 podglądu bieżącej zajętości plików Canopy w Diagnostics oraz własnego HTML w rozmowie
@@ -249,14 +339,21 @@ Menu ścieżki w rozmowie pozwala otworzyć plik i skopiować pełną lub wzglę
 Dla pliku z innego workera `Download file` uruchamia mechanizm zapisu Electrona.
 Interfejs od razu pokazuje przygotowanie pobierania. Po wybraniu miejsca zapisu
 pokazuje pasek, odebrane bajty i przewidywany czas do końca, gdy zmierzy tempo.
+Przycisk `Cancel` przerywa wybrane pobieranie. Proces główny przyjmuje żądanie
+tylko z głównej ramki okna, które rozpoczęło pobieranie, i sprawdza adres BFF.
+Po zakończeniu pobierania usuwa identyfikator z listy aktywnych transferów.
 Proces główny przekazuje do okna inicjującego pobranie tylko liczniki i stan
 powiązane z identyfikatorem żądania. Dane pliku zapisuje Electron.
 Ścieżki plików w rozmowie i menu `File actions` udostępniają `Reveal in Finder`
 na macOS, `Reveal in Explorer` na Windows oraz `Reveal in file manager` na Linux.
-Akcja działa wyłącznie w lokalnym trybie desktopu dla jego wbudowanego workera;
-nie otwiera okna na komputerze zdalnego workera, sparowanego desktopu ani linked computer.
-Gateway wymaga prywatnej tożsamości lokalnego BFF przy `RevealThreadFile` i
-`OpenThreadFile`. Przy otwieraniu w aplikacji systemowej porównuje też workera
+W obu trybach akcja dotyczy tylko workera uruchomionego przez tę aplikację.
+W trybie Remote kontroler udostępnia lokalnemu BFF identyfikator sesji dopiero po
+potwierdzeniu jej przez `DesktopWorkerService.Confirm`. Interfejs dostaje jedynie
+stan potwierdzenia obok identyfikatora workera. Po rozłączeniu kontroler usuwa
+identyfikator sesji. Zmiana gatewaya tworzy osobny stan sesji.
+
+W trybie Local gateway wymaga prywatnej tożsamości lokalnego BFF przy `RevealThreadFile`
+i `OpenThreadFile`. Przy otwieraniu w aplikacji systemowej porównuje też workera
 wątku z ID enrollmentu zgłoszonym przez kontroler desktopu na aktywnym kanale
 `WatchAppControl`. Do czasu połączenia kontrolera akcja jest niedostępna.
 Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-wątku).
@@ -285,7 +382,7 @@ Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-w�
    (kontrolera: przetrwa restart gatewaya i zmianę trybu, nie przetrwa restartu aplikacji),
    zamiast w cookie Electrona. Gateway sprawdza jednorazowy state, właściciela,
    konto i TTL. Strona wyniku próbuje `canopy://connectors`; ten stały link
-   pokazuje aplikację i otwiera ustawienia konektorów bez parametrów dostawcy.
+   pokazuje aplikację i otwiera Connectors bez parametrów dostawcy.
    Powrót `canopy://oauth/callback` kończy logowanie przez ten sam proces BFF;
    otwarty dialog tego konta zamyka się po sukcesie. Ponowne wklejenie kodu
    potwierdza zakończenie bez drugiej wymiany. Restart procesu nadal unieważnia
@@ -294,7 +391,8 @@ Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-w�
    (`clipboard-sanitized-write`, potrzebne dla `navigator.clipboard.writeText`)
    i wyświetlać powiadomienia (`notifications`). Główna ramka z originu web UI
    może także odczytać lokalne fonty (`local-fonts`). Poza stroną setupu może
-   przejść na pełny ekran (`fullscreen`) po akcji użytkownika. Pozostałe uprawnienia
+   przejść na pełny ekran (`fullscreen`) po akcji użytkownika. Tylko główne okno
+   ma też [dostęp do mikrofonu](#dostęp-do-mikrofonu). Pozostałe uprawnienia
    przeglądarki, w tym automatyczny pełny ekran, są zablokowane (`window-permissions.ts`).
    Wklejanie plików tego nie potrzebuje: zdarzenie `paste` po akcji użytkownika niesie pliki
    skopiowane w systemie, bez IPC do plików ([ui-api.md](ui-api.md#wklejanie-i-upuszczanie-plików)).
@@ -328,13 +426,11 @@ Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-w�
    przez PowerShell. Polecenia mają limit 10 s i 4 MiB wyjścia, bez shella i bez sieci.
    Wynik zawiera unikalne rodziny, bez duplikatów nazw pełnych i wariantów stylu.
 2. **Baza.** Lokalny gateway przechowuje dane w `userData/gateway.sqlite`. Nowy profil
-   korzysta z modułu `bun:sqlite` i można go utworzyć offline. Kontroler
-   uruchamia źródłowy PostgreSQL tylko dla istniejącego lokalnego klastra. Szczegóły
-   importu, ponawiania i odzyskiwania opisuje [cykl życia bazy](#cykl-życia-i-katalogi).
-3. **Dane i sekrety:** wszystko pod `app.getPath('userData')`. Klucz szyfrowania gatewaya,
-   token usługi BFF → gateway oraz osobne hasła administratora bazy i roli aplikacji
-   powstają raz. Przy pierwszym starcie po aktualizacji aplikacja dopisuje do
-   zaszyfrowanego pliku hasło roli aplikacji, zachowując wcześniejsze poświadczenia.
+   korzysta z modułu `bun:sqlite` i można go utworzyć offline. Szczegóły
+   startu i odzyskiwania opisuje [cykl życia bazy](#cykl-życia-i-katalogi).
+3. **Dane i sekrety:** wszystko pod `app.getPath('userData')`. Klucz szyfrowania gatewaya
+   i token usługi BFF → gateway powstają raz. Zaszyfrowany plik starszego profilu może
+   zawierać też dawne hasła bazy. Aplikacja ich nie używa i zachowuje je przy zapisie.
    Sekret sesji Electron → BFF
    powstaje przy każdym uruchomieniu i pozostaje wyłącznie w pamięci main/kontrolera.
    Plik 0600 zawiera wyłącznie ciphertext
@@ -367,6 +463,77 @@ Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-w�
 
 ## Granice i zgodność
 
+### Otwieranie projektów 3MF
+
+W trybie lokalnym i zdalnym **Send to** pokazuje wykryte na komputerze z Desktopem
+programy z listy Bambu Studio, OrcaSlicer, Creality Print, PrusaSlicer, UltiMaker Cura
+i SuperSlicer. Na macOS Canopy sprawdza pakiety aplikacji w `/Applications` i
+`~/Applications`, na Windows katalogi Program Files i `Programs` w Local AppData.
+Na Linuksie sprawdza `/usr/bin`, `/usr/local/bin`, `~/.local/bin`, pliki AppImage
+o ustalonych nazwach w `~/Applications` i wybrane instalacje Flatpak. Instalacja
+w niestandardowej lokalizacji lub pod inną nazwą może nie pojawić się na liście.
+
+Preload udostępnia `slicers.list()` i `slicers.open(id, filename, bytes)` wyłącznie
+przez dedykowane IPC. Main sprawdza główną ramkę głównego okna, origin działającej
+aplikacji i stan parowania. Renderer dostaje tylko identyfikatory i nazwy. Przy
+otwarciu main ponownie sprawdza instalację, nazwę pliku z rozszerzeniem `.3mf`,
+sygnaturę ZIP oraz limit 100 MiB. Zapisuje oryginalne bajty całego projektu
+w prywatnym podkatalogu `userData/slicer-projects` i ponownie sprawdza nadawcę.
+Program otrzymuje ścieżkę kopii bez polecenia druku. Renderer nie może podać
+ścieżki programu ani dodatkowych argumentów. Canopy nie uruchamia powłoki.
+
+Kopia jest tymczasowa. Zmiany w slicerze należy zapisać osobno. Po błędzie
+uruchomienia Canopy od razu próbuje usunąć kopię. Przy starcie i co godzinę
+usuwa pojedyncze kopie starsze niż doba. Pomija katalogi z dodatkowymi plikami
+oraz kopie, których czas modyfikacji różni się od czasu modyfikacji katalogu.
+
+### Dostęp do mikrofonu
+
+W obu trybach Electron zezwala na `getUserMedia` tylko dla dźwięku z mikrofonu.
+Sprawdza tożsamość głównego okna, główną ramkę, adres dokumentu i bieżący origin
+lokalnego BFF. Usługi muszą być w stanie `running`, a w trybie zdalnym
+parowanie musi być ważne.
+Ekran konfiguracji, osobne okna ustawień, rozmów i Preview oraz osadzone ramki nie mają
+dostępu do mikrofonu. Electron odrzuca próby przechwycenia ekranu i żądania
+dostępu do kamery, także w połączeniu z mikrofonem.
+
+Na macOS dopiero pierwsze dozwolone żądanie uruchamia systemowe pytanie o zgodę.
+Po odpowiedzi Electron ponownie sprawdza okno i dokument. Po odmowie trzeba
+zezwolić Canopy na dostęp do mikrofonu w ustawieniach prywatności systemu
+i ponownie uruchomić aplikację.
+
+### Okna i sesja
+
+**Rozmowa nad innymi oknami.** Wybierz **Thread actions → Float thread on top**
+lub **Bot actions → Float chat on top**. Podczas pracy z Agent Desktop ten sam
+przycisk jest też na pasku miniatury Desktop. Okno otwiera się w prawym dolnym
+rogu ekranu z głównym oknem Canopy, bez przejmowania fokusu. Można je przesuwać
+za tytuł i zmieniać jego rozmiar. Ponowne wybranie tej samej rozmowy pokazuje
+istniejące okno. W głównym oknie można w tym czasie przejść do innego wątku.
+
+Na macOS i Windows włącz **Pass clicks through**, jeśli agent ma kliknąć
+w aplikację pod rozmową. Domyślnie przełącznik jest wyłączony. Po włączeniu
+okno oddaje fokus klawiatury i chowa pole pisania. Kliknięcia poniżej paska
+tytułu trafiają do aplikacji pod spodem. Pasek pozostaje aktywny
+i udostępnia **Stop** podczas pracy agenta. Wyłącz przełącznik, żeby odpisać.
+Na Linuksie można przesunąć okno poza obszar pracy agenta. **Open in main window**
+przywraca rozmowę w głównym oknie i zamyka małe okno. W głównym oknie
+można też edytować pliki wątku i korzystać z mikrofonu. Samo zamknięcie
+okna pozostawia turę w toku. Na Macu, na którym działa agent, widać też
+[oznaczenie sterowanego okna](automation-tools.md#kursor-agenta).
+
+Electron przyjmuje żądanie tylko z głównej ramki głównego okna i sprawdza,
+czy ścieżka identyfikuje właśnie otwarty wątek lub bota na bieżącym BFF.
+Renderer w sandboxie pozostaje na tej trasie. Jego mostek pozwala jedynie
+wrócić do tej rozmowy w głównym oknie i sterować przepuszczaniem kliknięć.
+Każda otwarta rozmowa ma odrębną sesję Chromium w pamięci, żeby strumienie
+SSE innych okien nie zajęły wszystkich połączeń HTTP/1.1 potrzebnych np. do
+zatrzymania tury. Po zamknięciu sesja wraca do puli. Z głównej sesji Electron
+kopiuje tylko cookie wyglądu. Okna mają osobne magazyny lokalne, więc szkice
+wątku między nimi przechodzą przez synchronizację szkiców z gatewayem.
+Zmiana trybu lub gatewaya, utrata parowania
+i zatrzymanie usług zamykają te okna.
+
 **Osobne okno Preview.** Główne okno może otworzyć samodzielny Preview bieżącego
 wątku w trybie lokalnym i zdalnym. Electron dopuszcza wyłącznie trasę Preview
 tego wątku na aktualnym originie BFF. Natywne okno można przenieść na drugi
@@ -378,7 +545,7 @@ gatewaya, utrata parowania oraz zatrzymanie usług zamykają okna Preview.
 **Sesja lokalnego BFF.** Electron main generuje losowy 256-bitowy sekret na każde
 uruchomienie i przekazuje go kontrolerowi prywatnym stdin. `web-session.ts` dodaje
 `X-Canopy-Desktop-Session` wyłącznie do żądań na dokładny origin BFF, z głównego
-okna, okna ustawień lub zatwierdzonego okna Preview i ich głównych ramek. Hook obejmuje wszystkie typy zasobów;
+okna, okna ustawień lub zatwierdzonego okna rozmowy albo Preview i ich głównych ramek. Hook obejmuje wszystkie typy zasobów;
 żądania niezaufanych ramek do BFF są blokowane. Nagłówek jest usuwany przed
 wysłaniem do innych celów, także przy przekierowaniach.
 Przy rozpoczynaniu zamykania aplikacji main unieważnia sesję przed zatrzymaniem
@@ -432,6 +599,23 @@ Tryb lokalny korzysta ze zwykłego `CreateWorkerEnrollment` i `enrollWorker`, za
 tworzyć poświadczenia bezpośrednio w bazie. Oba tryby ładują dołączony frontend
 z lokalnego BFF na loopback. Tryb zdalny uruchamia tylko worker, bez gatewaya/bazy;
 BFF w kontrolerze używa osobnego poświadczenia desktopu przez przypięty TLS Network access.
+
+**Negocjacja w trybie Remote.** Przed wysłaniem RPC lub otwarciem strumienia BFF
+sprawdza protokół i dostępność metody. Wynik udanej negocjacji zachowuje przez 60 s.
+Każde RPC nadal wymaga uwierzytelnienia. Pierwsza próba `GetClientCapabilities`
+ma limit 2,5 s. Jeśli zakończy się błędem `DeadlineExceeded` lub `Canceled`, BFF
+ponawia ją raz z limitem 1 s. Sprawdza też, ile czasu minęło od wysłania sondy,
+żeby po wybudzeniu odrzucić spóźnioną odpowiedź. Nie ponawia operacji
+użytkownika. Czas oczekiwania na obie próby wlicza się do limitu danego RPC.
+Anulowanie jednego żądania nie przerywa negocjacji pozostałym.
+
+Błąd poświadczenia, niezgodność protokołu i `Unavailable` (m.in. błąd weryfikacji
+certyfikatu) kończą negocjację bez dodatkowej próby. Po nieudanej negocjacji
+zwykłe wywołania przez sekundę dostają jej wynik od razu. Kolejne wywołanie po
+tym czasie uruchamia nową negocjację. `Unavailable`, `Unimplemented`,
+`Unauthenticated` lub `Canceled` bez anulowania przez klienta podczas RPC, także
+w trakcie odczytu strumienia, unieważniają udaną negocjację. Zmiana celu BFF
+blokuje ponowienie sondy i wysłanie oczekujących operacji do poprzedniego gatewaya.
 
 **Web w procesie kontrolera.** Kontroler importuje `canopy-web.js` (handler adapter-node
 bez własnego listenera, `scripts/build.ts`) przy pierwszym `initialize` i obsługuje go
@@ -487,6 +671,11 @@ Root layout używa `goto`, więc nakładka Settings zachowuje stronę pod spodem
 przeładowania dokumentu. Żądanie czeka na `canopy:routes-ready` po zamontowaniu
 aplikacji; ekran startowy bez działającej aplikacji ignoruje skrót.
 `canopy://connectors` i powroty OAuth otwierają `/connectors` przez tę samą nawigację SPA.
+Electron zgłasza `did-start-navigation` przed `will-navigate`. Desktop wstrzymuje
+wysyłkę trasy na czas nawigacji głównej ramki. Po zmianie dokumentu (`did-navigate`)
+czeka na nowe `canopy:routes-ready`. Gdy przekazuje adres dostawcy OAuth do
+przeglądarki systemowej i anuluje nawigację, po `did-stop-loading` może od razu
+przekazać trasę do dotychczasowego dokumentu.
 „Change desktop mode…” w menu i trayu nie ma skrótu; dotychczasowy bridge
 `openSettings()` (`canopy:settings`) nadal otwiera osobny wybór trybu `/desktop?settings=1`.
 Każde wywołanie jest sprawdzane względem nadawcy i originu; obcy web nie może
@@ -543,17 +732,62 @@ tokenami palety, więc podążają za motywem i schematem jasny/ciemny. Bridge
 `windowControl()` wysyła `canopy:window-control` (ta sama autoryzacja co
 pozostałe IPC), a `DesktopWindowState.maximized` przełącza ikonę i etykietę.
 Kontrolki leżą w DOM po aplikacji i mają `no-drag`, więc biorą kliknięcia nad
-regionem przeciągania nagłówka; w pełnym ekranie są ukryte. Skalują się z zoomem,
-dlatego `--window-safe-top` (48 px) i rezerwa `--window-controls-width` (7,5 rem)
-nie dzielą się przez zoom. Rezerwę po prawej dostają paski przy prawej krawędzi:
+regionem przeciągania nagłówka. W pełnym ekranie są ukryte. Krótka pionowa linia
+oddziela je od akcji aplikacji. Każdy przycisk zajmuje pełną wysokość paska,
+a przycisk zamykania sięga prawego górnego rogu. Przycisk maksymalizacji zmienia
+kształt po zmianie stanu okna. Przy ograniczonym ruchu zmiana jest natychmiastowa.
+Kontrolki skalują się z zoomem, dlatego `--window-safe-top` i rezerwa
+`--window-controls-width` (7,5 rem w Standard, 6,75 rem w Compact) nie dzielą się
+przez zoom. W wątku górny odstęp odpowiada [wysokości paska zakładek](workspace.md#jeden-rząd-nagłówka-i-przepełnienie).
+Rezerwę po prawej dostają paski przy prawej krawędzi:
 nagłówki stron (`data-window-titlebar`), chyba że obok stoi otwarty panel
 (`data-window-side-panel`), oraz górne paski paneli (`data-window-end`). W panelu
-Files/Diff/Preview rezerwę uwzględnia wiersz przełącznika trybu, a paski narzędzi
+Files/Diff/Preview rezerwę uwzględnia przełącznik trybu lub jego menu, a paski narzędzi
 poniżej korzystają z całej szerokości. Panel szczegółów wątku ma na każdej
 platformie desktop pasek tytułu 48 px, więc jego treść zaczyna się pod
 kontrolkami. Otwarty modal przykrywa kontrolki backdropem jak resztę okna; na
 Windows 11 nie ma menu Snap Layouts przy maximize (Win+Z działa). Zmiana schematu
 ustawia nativeTheme; System reaguje na preferencję systemu.
+
+### Stream Deck
+
+W domyślnym profilu na Windows i macOS **Enable Stream Deck** w menu Canopy
+lub w menu ikony w zasobniku włącza integrację na tym komputerze. Ustawienie
+jest domyślnie wyłączone. Profil wskazany przez `CANOPY_USER_DATA` nie publikuje
+połączenia. W trybie Remote nadal tylko Desktop nawiązuje połączenie z gatewayem.
+Sam web nie obsługuje wtyczki. [Instrukcja, wymagania i budowa paczki](../apps/stream-deck/README.md)
+
+Klawisze można konfigurować niezależnie. **Open Canopy** pokazuje okno, otwiera
+formularz wątku w bieżącym projekcie, paletę poleceń, Decisions, Activity
+lub Automations. **Track work** liczy wątki i boty według reguł
+[Activity notch](#activity-notch), przed ograniczeniem liczby wierszy i niezależnie
+od włączenia nakładki. Naciśnięcie otwiera kolejną pozycję z wybranego stanu.
+Przejście do prośby o zgodę pozostawia decyzję właścicielowi w aplikacji.
+Przy braku dopasowań lub niedostępnej funkcji wtyczka pokazuje ostrzeżenie.
+
+**Check workers** pokazuje stosunek liczby workerów online do wszystkich,
+**Check provider limit** procent pozostałego limitu według wskaźnika w szynie,
+a **Check today’s usage** sumę tokenów wejścia i wyjścia albo koszt w USD
+od północy UTC. Naciśnięcie otwiera odpowiednie ustawienia lub raport
+[Usage](usage.md). Brak danych, niepełny raport lub niepełny koszt oznacza kreskę
+w miejscu niedostępnej wartości. Koszt może obejmować szacunki.
+Widoczne klawisze współdzielą odczyt co około dwie sekundy. Tylko przy widocznym
+klawiszu Usage renderer pobiera raport dobowy, najwyżej raz na minutę w obrębie
+bieżącego dnia i zakresu klienta. Po utracie podglądu na żywo klawisze pokazują
+**Offline**. Okno główne może być zminimalizowane.
+
+Po włączeniu Electron nasłuchuje na losowym porcie TCP wyłącznie na `127.0.0.1`.
+Plik `stream-deck-v1.json` w katalogu danych Canopy zawiera port i losowy klucz
+bieżącego połączenia. Na macOS plik ma tryb `0600`, na Windows dziedziczy
+uprawnienia katalogu profilu. Procesy z dostępem do tego pliku mogą korzystać
+z integracji. Wyłączenie lub zamknięcie aplikacji zamyka połączenia i usuwa
+plik. Ponowne uruchomienie wymienia klucz. Każde połączenie przyjmuje jedną
+uwierzytelnioną komendę z zamkniętej listy, bez dowolnych argumentów i adresów.
+Poza przywołaniem okna polecenie trafia przez jednorazowy port IPC do głównej
+ramki aplikacji na aktywnym originie BFF. Renderer wybiera cel nawigacji.
+Do wtyczki wracają wyłącznie zweryfikowane liczniki, wartości limitów i użycia
+lub wynik operacji. Tytuły, identyfikatory rozmów i poświadczenia gatewaya
+pozostają w Canopy.
 
 ### Activity notch
 
@@ -668,8 +902,15 @@ Nakładka stopniowo pojawia się przy pierwszej
 pozycji i wygasa po wyczerpaniu pozycji lub wyłączeniu ustawienia. Zamknięcie
 głównego okna od razu usuwa nakładkę.
 
-Lista korzysta z bieżącego stanu wątków i botów. Pierwszeństwo mają prośby
-o zgodę i odpowiedź, następnie błędy, trwająca praca i nieodczytane wyniki.
+Nakładka pokazuje aktywność wątków uruchomionych przez użytkownika oraz rozmów
+z botami. Wątki utworzone przez boty, agentów, harmonogramy lub automatyzacje
+nie trafiają na listę, do licznika ani do powiadomień nakładki. Decyduje
+pochodzenie wątku, niezależnie od autora ostatniej wiadomości i ustawień
+[paska bocznego](threads.md#not-started-by-you). Ze starszym gatewayem bez
+`started_automatically` klient nadal rozpoznaje subagentów i wątki z harmonogramu.
+
+Pierwszeństwo mają prośby o zgodę i odpowiedź, następnie błędy, trwająca praca
+i nieodczytane wyniki.
 Wiersz wątku ma układ wiersza z paska bocznego. Pierwsza linia to logo projektu
 lub inicjały w kolorach z listy wątków, nazwa projektu i etykieta stanu; wątek bez
 znaku projektu ma przerywany kwadrat jak w pasku bocznym. Druga linia to bieżący
@@ -777,6 +1018,12 @@ Nagłówki stron działają przy rozwiniętym i zwiniętym sidebarze; wspólna w
 `app-region` na dialogach, popoverach ani ich treści, nawet na `none`: Chromium 156
 dziedziczy tę właściwość, a animacja dużego poddrzewa przebudowuje mapę regionów co klatkę.
 
+Aktywny pasek ustawia `--window-control-region`. Reguła `@container style()`
+sprawdza tę wartość i przypisuje kontrolkom dosłowne `no-drag`. Przy użyciu
+`var()` bezpośrednio w `app-region` kontrolka może odziedziczyć `drag` z paska.
+Oddzielenie warunku `:has()` od selektora przycisków ogranicza przeliczanie
+stylów poza paskiem również w webie.
+
 Akcja `windowModal` oznacza ostatni otwarty modal przez `data-window-modal-top`.
 Paski pod nim nie mają deklaracji regionu; `no-drag` na zasłoniętym pasku odejmowałby
 obszar szuflady występującej wcześniej w DOM. Zamknięcie przez Escape, przycisk lub
@@ -817,31 +1064,21 @@ schemat i tożsamość bazy z osobnego pliku `gateway.sqlite.authority`. W pusty
 ścieżkę przy każdym restarcie. Tryb Remote korzysta z poświadczenia sparowanego
 urządzenia i pozostawia lokalną bazę zamkniętą.
 
-Gdy w profilu istnieje `postgres/data`, kontroler uruchamia przypięty PostgreSQL 18
-na losowym porcie loopback. Importer łączy się przy użyciu zapisanego hasła
-administratora i zachowuje identyfikatory oraz zaszyfrowane wartości. Po weryfikacji
-kopii publikuje plik SQLite w katalogu profilu. Kontroler zatrzymuje postmastera
-przed uruchomieniem gatewaya. `secrets.enc` i dane workera zostają na dysku.
-Rozpoczęta wcześniej relokacja PostgreSQL zachowuje swój
-protokół aż do zakończenia lub wycofania operacji.
+Gdy profil zawiera `postgres/data/PG_VERSION`, a nie ma gotowej bazy SQLite, kontroler
+odmawia startu i poleca wydanie z importerem. Nie tworzy pustej bazy i nie zmienia
+plików klastra ani `secrets.enc`. Dane przenosi
+[wydanie 0.14.0](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql). Po migracji
+bieżące wydanie otwiera ten sam profil z zachowaniem kluczy i sparowanego workera.
 
-Po publikacji importu klaster jest zablokowany dla gatewaya i służy już tylko jako
-ręczna kopia awaryjna. Kontroler usuwa go razem z cache binariów 14 dni po
-publikacji, liczonych od ostatniego zapisu `gateway.sqlite.postgres-import`.
-Sprawdza to w tle przy każdym starcie lokalnego gatewaya na SQLite. Usunięcie odracza
-działający postmaster (`postmaster.pid`), zapis relokacji `gateway-migration.json`
-lub niepotwierdzona publikacja. Pod blokadą importu kontroler zmienia nazwę całego katalogu
-`postgres` na `postgres.retired-<id>` i dopiero wtedy usuwa pliki. Przerwane usuwanie
-nie zostawia więc częściowego klastra, a kolejny start je dokończy. Profil bez
-zachowanego klastra nadal odmawia startu, gdy brakuje zatwierdzonej bazy SQLite.
-[Kod](../apps/desktop/src/runtime/postgres-retirement.ts) · [Test](../apps/desktop/test/database-upgrade.integration.test.ts)
+Wydanie 0.14.0 usuwa dawny klaster 14 dni po imporcie. Bieżące wydanie nie usuwa katalogu
+`postgres`. Jeśli pozostał w profilu, możesz go skasować po sprawdzeniu danych i kopii
+zapasowej, przy zamkniętej aplikacji. Zachowaj `gateway.sqlite.postgres-import` i `.authority`.
 
-Po przerwaniu importu kolejne uruchomienie wznawia pracę z tym samym źródłem.
-Blokada systemowa serializuje kontrolery, również gdy Electron został zamknięty w trakcie
-kopiowania. Brak lub podmiana zatwierdzonej bazy zatrzymuje start. Odzyskanie danych
+Kontroler odmawia też startu, gdy brakuje bazy w profilu, który był już używany w trybie
+Local, albo gdy plik ma inną tożsamość niż zapis `.authority`. Odzyskanie danych
 wymaga odtworzenia profilu z kopii zapasowej, łącznie z plikami potwierdzającymi
 tożsamość bazy i oryginalnym `secrets.enc`. Pełną kopię profilu wykonuj po zamknięciu
-aplikacji. Wykrycie nieobsługiwanej wersji klastra zatrzymuje import przed pobraniem binariów.
+aplikacji. [Kod](../apps/desktop/src/runtime/local-database.ts) · [Test](../apps/desktop/test/database-upgrade.integration.test.ts)
 
 Utworzenie i odtworzenie bazy wymaga lokalnego systemu plików obsługującego blokady
 SQLite i dowiązania twarde, np. APFS lub NTFS. Proces zamyka plik roboczy przed
@@ -854,14 +1091,9 @@ otwarciu porównuje tożsamość w pliku bazy z zapisem ukończonej operacji.
 Kontroler odczytuje zapisany tryb z `desktop.json` przed otwarciem pierwszego okna.
 Skonfigurowana aplikacja ładuje `/desktop` jako ekran startu. Ikona pochodzi
 z kanału zainstalowanej aplikacji i jest dostępna przed połączeniem z gatewayem.
-Ekran pokazuje krótki status połączenia ze zdalnym hostem lub startu usług lokalnych,
-a przy pobieraniu binariów do aktualizacji starszej bazy także pasek postępu. Błędy udostępniają „Try again”
+Ekran pokazuje krótki status połączenia ze zdalnym hostem lub startu usług lokalnych. Błędy udostępniają „Try again”
 i „Open desktop settings”. Jeśli zapisano połączenie z gatewayem, ekran odzyskiwania
 pokazuje jego adres i udostępnia „Edit gateway address”.
-Jeśli PostgreSQL zgłosi odmowę pracy z uprawnieniami administratora, ekran od razu
-wyjaśnia przyczynę i poleca zamknąć Canopy oraz otworzyć je bez „Run as administrator”.
-Komunikat wynika z odpowiedzi procesu bazy, nie z samego braku gotowości SQL;
-pozostałe przyczyny nie są przypisywane uprawnieniom administratora.
 Niepoprawny plik konfiguracji również prowadzi do odzyskiwania, zamiast do pierwszego uruchomienia.
 Formularz wyboru trybu pojawia się tylko bez konfiguracji albo po jawnym otwarciu
 wyboru trybu (`/desktop?settings=1`). Ekran zawiera wyłącznie wybór local/remote
@@ -933,10 +1165,13 @@ go ponownie ze zniszczonego okna.
 Uruchomienie drugiej instancji w trakcie zamykania jest zapamiętywane i powoduje relaunch po
 zakończeniu sprzątania, zamiast ginąć w blokadzie jednej instancji.
 
+Jeśli kontroler zakończy pracę tuż przed zapisem do jego `stdin`, np. podczas
+wysyłania stanu `shutting_down`, Electron obsługuje błąd strumienia (`EPIPE`).
+Odrzuca żądanie, którego nie zdołał wysłać, i usuwa jego licznik czasu.
+Nie ponawia operacji. Po wyjściu kontrolera kończy pozostałe oczekujące żądania.
+
 Worker kończy pracę przed gatewayem, a web w kontrolerze od razu zamyka listener i połączenia.
-POSIX używa własnych grup procesów. Windows zamyka stdin sidecarów. Jeśli trwa
-import, kontroler zatrzymuje również źródłowy PostgreSQL przez SIGINT na POSIX
-lub `pg_ctl stop -m fast` na Windows. Po 10 sekundach dla danej usługi następuje
+POSIX używa własnych grup procesów. Windows zamyka stdin sidecarów. Po 10 sekundach dla danej usługi następuje
 wymuszone sprzątanie grupy lub `taskkill /PID <owned-pid> /T /F`. Nie ma wyszukiwania
 procesów po nazwie. Kontroler otrzymuje EOF po śmierci Electron i ma 30-sekundowy
 limit całego sprzątania, również podczas trwającego startu. SIGKILL całego drzewa
@@ -946,14 +1181,8 @@ Przed instalacją aktualizacji main czeka na wyjście kontrolera. Na Windows tak
 zamiast zabijać wyłącznie kontroler i pozostawiać procesy blokujące pliki aplikacji.
 
 Electron trzyma blokadę jednej instancji, a lokalny gateway blokadę wyłącznego
-uruchomienia przy pliku SQLite. Podczas importu źródłowy PostgreSQL sprawdza, czy
-katalog danych jest zajęty przez żywy postmaster. Gdy kontroler zginie bez sprzątania
-(`kill -9`, OOM), sidecary Bun kończą się same po EOF na stdin, ale postmaster nie obserwuje
-rodzica i zostaje osierocony. Następny start (`stopOrphan` w `runtime/database.ts`) czyta PID
-z `postmaster.pid` i — tylko gdy to postgres obsługujący dokładnie ten katalog (Linux
-`/proc/<pid>/cmdline`, macOS `ps`, Windows `pg_ctl status`) — zatrzymuje go `pg_ctl stop -m fast`,
-w razie potrzeby `-m immediate`, i dopiero wtedy uruchamia własny. Wcześniej taki start wisiał.
-Pokrywa to test integracyjny „a postmaster orphaned by a killed guardian…”.
+uruchomienia przy pliku SQLite. Gdy kontroler zginie bez sprzątania (`kill -9`, OOM),
+sidecary Bun kończą się same po EOF na stdin i zwalniają tę blokadę.
 
 Pliki pod `userData`:
 
@@ -969,11 +1198,8 @@ web-port                    # stały port web UI, więc localStorage (preferencj
 window-state.json           # pozycja, rozmiar, maksymalizacja, pełny ekran i ekran głównego okna
 gateway.sqlite              # aktywna lokalna baza gatewaya
 gateway.sqlite.authority    # trwała tożsamość zatwierdzonej bazy
-gateway.sqlite.postgres-import # potwierdzenie importu z PostgreSQL, jeśli go wykonano
-postgres/data/              # klaster starszej instalacji; usuwany 14 dni po imporcie
-postgres/versions/<pin>/    # zweryfikowany runtime; installed.json oznacza pełną instalację
-postgres/versions/*.download/ # częściowe pobranie do wznowienia; nigdy nie służy do startu
-postgres.retired-<id>/      # katalog postgres w trakcie usuwania; kolejny start kończy usuwanie
+gateway.sqlite.postgres-import # potwierdzenie dawnego importu z PostgreSQL; zachowaj
+postgres/                   # dawny klaster po migracji w 0.14.0; aplikacja go nie używa
 local-worker/worker.json    # credential; 0600 na POSIX
 remote-workers/<hash>/      # osobna tożsamość dla każdego gatewaya
 logs/                       # redakcja sekretów; 5 MiB + 3 rotacje na usługę
@@ -988,8 +1214,8 @@ prywatne środowisko kontrolera; wspólny rejestr skanuje wyłącznie znane, zar
 wpisy katalogu danych, pomijając nieznane wpisy i projekty. Wyklucza też scratch,
 worktree oraz robocze workspace botów. Dane workerów, również
 zachowanych instancji zdalnych, należą do sumy desktopu; osobnych wierszy
-workerów nie dodaje się ponownie. Pliki SQLite i zachowany katalog `postgres/data`
-są mierzone na dysku. Wersje runtime PostgreSQL są aplikacją.
+workerów nie dodaje się ponownie. Pliki SQLite są mierzone
+na dysku. Pomiar pomija pozostawiony katalog `postgres`.
 
 W trybie remote bundlowany worker raportuje rozmiary całej aplikacji przez
 uwierzytelniony WorkerLink do wybranego gatewaya. Widzą je także klienci web/mobile
@@ -1073,8 +1299,7 @@ używane po przełączeniu. Podaj nazwę hosta SSH, alias z konfiguracji SSH lub
 adres w formie `user@host`. Klucz hosta musi być wcześniej zaufany w OpenSSH,
 a logowanie ma działać bez interakcji. Relokacja SQLite wymaga zgodnej wersji Canopy i schematu na celu.
 Move tworzy podpisaną kopię przez `VACUUM INTO`, a Join wysyła dane właściciela
-do zatwierdzenia na istniejącym serwerze. Starsza relokacja PostgreSQL używa
-`psql` i `pg_dump` w wersji co najmniej takiej jak major źródła.
+do zatwierdzenia na istniejącym serwerze.
 
 Próba odtworzenia działa na odizolowanej bazie po stronie celu. Przy właściwym
 przełączeniu kontroler utrwala blokadę startu i czeka, aż gateway zakończy
@@ -1101,10 +1326,8 @@ gatewaya pozostaje na źródle.
 ## Build i uruchomienie
 
 Wymagania środowiska budującego: Bun **1.4.5**, Node **24 lub nowszy**, natywny host
-zgodny z docelowym OS/arch. Domyślna paczka zawiera jeden Bun i deklaruje
-`databaseBootstrap: "sqlite-v1"` w `target.json`. Jawne ustawienie
-`CANOPY_BUILD_SQLITE_RUNTIME=0` podczas budowania służy testom zgodności
-z poprzednim bootstrapem PostgreSQL. CLI agentów instaluje się osobno: ręcznie albo przyciskiem
+zgodny z docelowym OS/arch. Paczka zawiera jeden Bun. Plik `target.json`
+podaje cel i wersję Bun. CLI agentów instaluje się osobno: ręcznie albo przyciskiem
 w ustawieniach workera.
 Linux potrzebuje zwykłych bibliotek Electron i odblokowanego Secret Service/KWallet;
 nie stosujemy fallbacku plaintext ani `--no-sandbox`.
@@ -1129,7 +1352,7 @@ bun run --cwd apps/desktop package:windows
 ```
 
 `CANOPY_TARGET` opcjonalnie deklaruje cel i musi zgadzać się z hostem. Build odrzuca
-cross-host, zamiast dołączyć niezgodne biblioteki sharp lub pin PostgreSQL. Do ponownego
+cross-host, zamiast dołączyć niezgodne biblioteki sharp. Do ponownego
 pakowania już zbudowanego runtime: `bun run --cwd apps/desktop scripts/package.ts`.
 `CANOPY_CHANNEL` jawnie wybiera wygląd buildu. Bez tej zmiennej powłoka rozpoznaje
 Stable, Beta i Nightly po `CANOPY_VERSION`; wersja deweloperska i uruchomienie
@@ -1142,13 +1365,13 @@ skompresowanymi przez adapter SvelteKit, zgodnie z manifestem tego buildu.
 Do zasobów Electrona skrypt kopiuje PNG wybranego kanału.
 Pakowanie wydań na macOS wymaga aktywnego Xcode 26 lub nowszego, aby skompilować ikony.
 
-| Cel | Host / przykład runnera GitHub Actions | Pakiet PG | Instalator | Weryfikacja tutaj |
-| --- | --- | --- | --- | --- |
-| Linux x64 | `ubuntu-24.04` | `linux-x64` | AppImage, deb | build + run AppImage |
-| Linux arm64 | `ubuntu-24.04-arm` lub natywny self-hosted ARM64 | `linux-arm64` | AppImage, deb | niewykonana |
-| macOS arm64 | `macos-26` (pakowanie), `macos-15` (build runtime wydania) | `darwin-arm64` | dmg, zip | testy natywne w CI |
-| macOS x64 | `macos-26-intel` (pakowanie), `macos-15-intel` (build runtime wydania) | `darwin-x64` | dmg, zip | testy natywne w CI |
-| Windows x64 | `windows-2025` | `windows-x64` | NSIS `.exe` + `.blockmap`, feed kanału; Azure Trusted Signing | Release uruchamia NSIS i sprawdza sidecary |
+| Cel | Host / przykład runnera GitHub Actions | Instalator | Weryfikacja tutaj |
+| --- | --- | --- | --- |
+| Linux x64 | `ubuntu-24.04` | AppImage, deb | build + run AppImage |
+| Linux arm64 | `ubuntu-24.04-arm` lub natywny self-hosted ARM64 | AppImage, deb | niewykonana |
+| macOS arm64 | `macos-26` (pakowanie), `macos-15` (build runtime wydania) | dmg, zip | testy natywne w CI |
+| macOS x64 | `macos-26-intel` (pakowanie), `macos-15-intel` (build runtime wydania) | dmg, zip | testy natywne w CI |
+| Windows x64 | `windows-2025` | NSIS `.exe` + `.blockmap`, feed kanału; Azure Trusted Signing | Release uruchamia NSIS i sprawdza sidecary |
 
 Linux x64, macOS arm64/x64 i Windows x64 są pełnymi celami każdego kanału: nightly,
 beta i stable. Linux arm64 pozostaje eksperymentalny (`continue-on-error`): beta
@@ -1189,10 +1412,10 @@ Układ zasobów jest taki sam dla każdego celu (`.exe` wyłącznie przy Bun na 
 resources/runtime/
   canopy-controller.js
   canopy-gateway.js
+  davey.<platforma>-<hash>.node  # szyfrowanie rozmów Discorda
   canopy-worker.js
   canopy-web.js             # handler web (UI + BFF) ładowany przez kontroler, bez osobnego procesu
   bun[.exe]
-  postgres.json             # dokładna wersja, major, platforma i SHA-512 z bun.lock
   web/                      # assets identycznego adapter-node build
   node_modules/             # sdk.mjs Claude Agent SDK oraz natywne @img sharp/libvips
   licenses/
@@ -1201,11 +1424,7 @@ resources/runtime/
   target.json
 ```
 
-Źródło relokowalnych binariów: `@embedded-postgres/<platform-arch>`
-**18.7.0-beta.19**, bazujące na dystrybucji Zonky. Wersja i integralność npm są
-przypięte w `bun.lock`; podczas build wersja jest dodatkowo sprawdzana. Licencje
-PostgreSQL, MIT opakowania, Apache-2.0 dystrybucji oraz odnośniki do bibliotek
-zależnych dołączono do paczki. Ekran **Settings → Open-source licenses** korzysta
+Licencje zależności dołączono do paczki. Ekran **Settings → Open-source licenses** korzysta
 z wykazu lokalnego buildu także w trybie zdalnym. Informacja o plikach Electron
 i Chromium jest w [notach desktopowych](../apps/desktop/THIRD_PARTY_NOTICES.md).
 
@@ -1216,65 +1435,26 @@ uruchamianymi jako `bun <entry>.js`; zachowują stdin i grupy procesów.
 `CANOPY_INSTALL_KIND=desktop` nadal wyłącza samodzielną podmianę workera/gatewaya.
 Nie wykonujemy drugiego `bun install --production` z zależnościami całego monorepo.
 
-### Binaria PostgreSQL do importu starszego profilu
-
-Build zapisuje pin z `bun.lock`. Jeśli starszy profil wymaga importu i nie ma gotowego
-cache, runtime pobiera tę wersję tarballa z npm,
-bez rozwiązywania `latest` i ponownego zaufania do metadanych rejestru. SHA-512
-jest sprawdzane przed rozpakowaniem. Ponowienie częściowego pobrania używa HTTP Range;
-serwer bez Range powoduje bezpieczne pobranie od początku. Zły hash usuwa pobranie.
-Rozpakowanie odbywa się w katalogu tymczasowym, a rename publikuje cały runtime
-wraz z `installed.json`. Niepełny runtime nigdy nie służy do `initdb` ani startu.
-Zamykanie aplikacji przerywa pobieranie, zachowując plik do wznowienia.
-
-Ekran konfiguracji pokazuje procent pobrania, weryfikację i przygotowanie, a przy
-błędzie „Try again”. Także przy przywracaniu zapisanej konfiguracji najpierw otwiera
-się ekran lokalny. Tryb remote nie czyta nawet manifestu PG i nic nie pobiera.
-Import do SQLite zachowuje cache binariów źródłowego klastra.
-Inny major w `PG_VERSION` blokuje start **przed pobraniem i sprzątaniem cache**;
-dane i stare binaria zostają. Canopy nie wykonuje `pg_upgrade` ani nie usuwa klastra.
-Bez jawnej migracji i backupu użyj poprzedniej wersji aplikacji.
-
-Przy przygotowaniu odtwarzamy symlinki z `pg-symlinks.json`, zastępując także
-zduplikowane zwykłe pliki. Usuwamy wyłącznie nagłówki i statyczne archiwa `.a`;
-SQL, rozszerzenia, locale, biblioteki dynamiczne i licencje zostają. Na macOS
-wybieramy slice zgodny z architekturą aplikacji z plików universal bez wymagania Xcode/lipo u użytkownika,
-podpisujemy Mach-O ad-hoc i sprawdzamy `codesign --verify --strict`. Przed atomowym
-opublikowaniem wszystkie trzy narzędzia PG muszą wykonać `--version`.
-
-Pierwsze uruchomienie świeżo zapisanego pliku wykonywalnego macOS sprawdza
-(syspolicyd/XProtect). Pomiar na macOS 27.0.1 (Mac Studio, bez obciążenia):
-pierwsze `postgres --version` trwa 3–3,6 s, kolejne ok. 20 ms; `pg_ctl` i `initdb`
-0,15–0,45 s. Ocena dotyczy nowych plików, a nie treści: każda próba rozpakowuje
-runtime od nowa i znów płaci ten koszt, także gdy ten sam pin jest już zainstalowany
-gdzie indziej. Na świeżo zainstalowanym, zajętym Macu przekraczało to dawny limit
-10 s na binarkę i kończyło się ogólnym błędem. Teraz trzy sprawdzenia mają wspólny,
-twardy budżet 3 min (`postgres-check.ts`). Po 5 s ekran pokazuje „Checking PostgreSQL
-with macOS security…”. Po przekroczeniu budżetu proces dostaje SIGKILL, a oczekiwanie
-na jego wyjście i stdout/stderr jest dodatkowo ograniczone, więc ponowienie nie może
-zawisnąć. Błąd rozróżnia przekroczenie czasu, zablokowanie przez system (sygnał),
-nieudane uruchomienie i złą wersję. Do `logs/desktop.log` trafia binarka, kod wyjścia
-lub sygnał, czy zadziałał limit, czas oraz przycięte stdout/stderr ze ścieżką runtime
-zastąpioną `<runtime>`. Udana instalacja zapisuje czasy pierwszych uruchomień.
-
-Ponowienie po błędzie używa zweryfikowanego `package.tgz.partial` (SHA-512 jest liczone
-ponownie przed użyciem), więc nie pobiera pakietu jeszcze raz. Katalogi `extracted/`
-i `install/` są usuwane po każdej nieudanej próbie i przed następną.
-
-Adres rejestru można nadpisać tylko testowym argumentem albo
-`NODE_ENV=test CANOPY_TEST_POSTGRES_REGISTRY=http://127.0.0.1:<port>/` w procesie
-testowego kontrolera. Produkcyjne środowisko i konfiguracja UI nie mają takiego pola.
-
 ### Limity rozmiaru pakietu
 
 Guard liczy długości plików bez narzutu bloków filesystemu. Limity wynoszą
 550 MiB dla Linux, 600 MiB dla macOS (arm64 i x64) i 650 MiB dla Windows x64.
-Plik `runtime/canopy-gateway.js` ma limit 8,5 MiB na wszystkich platformach.
-Dla pozostałych sidecarów limit wynosi 8 MiB na plik.
+Plik `runtime/canopy-gateway.js` ma limit 10 MiB na wszystkich platformach.
+Podczas budowy tego skryptu Bun kompresuje osobno każdy importowany plik SQL
+ze schematu SQLite (gzip i Base64). Przy ładowaniu modułu gateway odtwarza oryginalny tekst,
+łącznie z zakończeniami wierszy. Pliki źródłowe i sposób weryfikacji bazy pozostają bez zmian.
+Budowa mierzy gotowy skrypt przed pakowaniem, a po skopiowaniu plików do aplikacji
+`afterPack` ponownie sprawdza jego rozmiar. Dla pozostałych sidecarów limit wynosi 8 MiB na plik.
+Łączny limit czterech sidecarów wynosi 25 MiB.
 `package-sizes-<target>.json` powstaje jako artefakt CI, poza źródłami.
 Guard odrzuca też app node_modules, asar.unpacked, dołączoną bazę/CLI, nieoczekiwane
 zależności runtime, kopie Bun, identyczne pliki ≥8 MiB i pliki Mach-O o architekturze innej niż docelowa na macOS.
 Wspólny plugin kompilatora blokuje import pakietów CLI także w binarkach i Dockerze.
+
+W plikach `+page.ts` tras `/automations` i `/settings/schedules` deklarujemy
+`export const load` lokalnie. Przy bezpośrednim reeksporcie `load` z innego modułu
+SvelteKit 3.4 nie potrafi statycznie ustalić odziedziczonego `ssr = false`.
+Wystarczy jedna taka trasa, żeby do `canopy-web.js` trafił też wspólny układ aplikacji.
 
 ## Jedna instalacja i kanały
 
@@ -1344,7 +1524,7 @@ Po instalacji Canopy wybierz Beta lub Nightly w **Settings → App updates → U
 Stare aplikacje zamknij i usuń ich bundle/instalator, gdy nowa instalacja działa; ich dane pozostają nietknięte.
 
 Nie ma automatycznego importu: `secrets.enc` jest związany z magazynem kluczy OS
-i dawną aplikacją, a kopia działającego klastra PostgreSQL nie jest poprawnym backupem.
+i dawną aplikacją, a kopia plików działającej bazy nie jest poprawnym backupem.
 Stare `Canopy Beta` / `Canopy Nightly` userData nie jest odczytywane, przenoszone ani
 kasowane. Zachowaj jego kopię przy zamkniętej starej aplikacji. Dla nowej instalacji
 skonfiguruj tryb i enrollment; przeniesienie danych wymaga osobnego eksportu/odtworzenia
@@ -1376,8 +1556,7 @@ nie powoduje przejścia na unsigned.
 Builder podpisuje instalator i deinstalator NSIS, aplikację `canopy.exe`, helpery
 Electron oraz pliki `.exe` z `extraResources`, w tym `resources/runtime/bun.exe`.
 Gateway, worker, web i kontroler są bundlami JS uruchamianymi tym Bunem, a nie
-osobnymi kompilowanymi `.exe`. Do odczytu starszego klastra kontroler używa
-osobnej dystrybucji PostgreSQL.
+osobnymi kompilowanymi `.exe`.
 
 Po pakowaniu workflow uruchamia `verify-windows.ps1`: instalator i wszystkie
 `.exe` w `win-unpacked` muszą mieć `Get-AuthenticodeSignature.Status = Valid`
@@ -1397,24 +1576,28 @@ instalatora, feedów i blockmap są w `checksums.txt`.
 Hardened runtime jest włączony. `resources/entitlements.mac.plist` i
 `entitlements.inherit.plist` nadają app/helpers/sidecarom uprawnienia JIT,
 unsigned executable memory i ładowania bibliotek natywnych. Nie włączają debugowania
-ani sandboxu App Store. `afterPack` wykrywa po nagłówku wszystkie Mach-O w
+ani sandboxu App Store. Tylko główna aplikacja dostaje uprawnienie
+`com.apple.security.device.audio-input`. `Info.plist` zawiera opis użycia
+mikrofonu (`NSMicrophoneUsageDescription`). Skrypt `verify-macos.cjs` sprawdza opis
+oraz uprawnienia aplikacji i środowiska Bun po podpisaniu.
+`afterPack` wykrywa po nagłówku wszystkie Mach-O w
 `Contents/Resources/runtime` i przekazuje je do `mac.binaries` przed podpisaniem:
-Bun oraz natywne moduły sharp/libvips. Usługi JS, PG i CLI nie dodają kolejnych
+Bun oraz natywne moduły sharp/libvips i DAVE. Usługi JS i CLI nie dodają kolejnych
 kopii runtime do aplikacji. Symlinki wskazują na podpisane pliki; rozszerzenie i bit executable
 nie decydują o wykryciu. Nic nie jest zmieniane po podpisaniu.
 
-Pobrany PostgreSQL jest osobnym procesem potomnym, nie biblioteką ładowaną przez
-hardened Bun. Jego podpis ad-hoc nie wymaga dziedziczenia Developer ID ani uprawnień
-JIT aplikacji. Fetch Bun i rozpakowanie nie dodają quarantine; pliki dostają tylko
-`com.apple.provenance` przypisane do Canopy. Mimo to `preparePostgres` usuwa
-`com.apple.quarantine` z rozpakowanego katalogu (`xattr -dr`), bo plik z quarantine
-uruchomiony bez widocznej aplikacji czeka w syspolicyd do zabicia: w teście
-`postgres --version` z quarantine wisiało 180 s, a bez niego kończyło się w 3 s.
-Integralność zapewnia przypięte SHA-512 sprawdzane przed rozpakowaniem, więc nie
-osłabiamy kontroli pochodzenia. Canopy nie wyłącza Gatekeepera i nie zmienia polityki
-systemu. Jeśli system zablokuje wykonanie, instalacja zgłasza błąd i nie publikuje runtime.
+Przed podpisaniem `afterPack` ustawia `mac.signIgnore` dla skompresowanych plików
+(`.br`, `.gz`), fontów (`.woff`, `.woff2`, `.ttf`) i obrazów (`.png`, `.ico`, `.icns`)
+w `Contents/Resources/runtime/web/` oraz plików `.pak` w zasobach `Electron Framework.framework`.
+Filtr obejmuje też ścieżki przez dowiązania do bieżącej wersji frameworka.
+Dzięki temu `@electron/osx-sign` nie zamawia osobnego znacznika czasu dla każdego zasobu.
+Ich sumy chroni podpis aplikacji lub frameworka. Jeśli filtr pasuje do pliku Mach-O,
+pakowanie kończy się błędem. Weryfikacja całej aplikacji przez `codesign --verify --deep --strict`
+i kontrola poszczególnych binariów pozostają obowiązkowe.
+
+Canopy nie wyłącza Gatekeepera i nie zmienia polityki systemu.
 [Apple opisuje](https://support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web)
-także śledzenie pochodzenia plików zapisanych przez pobrane aplikacje. Dlatego Linux
+śledzenie pochodzenia plików zapisanych przez pobrane aplikacje. Dlatego Linux
 ani sam terminal CI nie potwierdzają zachowania app z quarantine: konieczny jest
 test na czystym Macu z [release.md](release.md#pierwszy-przebieg-ci-na-macos).
 
@@ -1491,7 +1674,7 @@ traci kliknięcia. Zasady:
     `data-window-drag` wysokości 48 px (`--window-titlebar-height`) pod światłami;
     na Windows, Linuksie, w pełnym ekranie, w webie i w szufladzie ten pas jest ukryty,
     a pierwsza ikona zaczyna się z odstępem 8 px w Standard lub 6 px w Compact.
-    Jej środek wypada w linii nagłówka i przycisków okna. Na macOS (poza pełnym ekranem) górny pas
+    Na macOS (poza pełnym ekranem) górny pas
     nie rysuje prawej krawędzi i przyjmuje tło sąsiedniego nagłówka (przy widocznym
     sidebarze — `bg-panel` z tym samym gradientem kanału wydania co `SidebarBackdrop`;
     przy ukrytym sidebarze — `bg-chrome` dla nagłówka z kartami przestrzeni roboczej
@@ -1559,10 +1742,13 @@ limity kontrolera (30 s) i main (35 s).
 Bezstanowy lokalny web w kontrolerze zamyka listener i wszystkie połączenia
 od razu, równolegle z usługami: otwarte połączenia HTTP/SSE przeglądarki nie wymagają
 oczekiwania na drain adapter-node.
-Worker kończy pracę przed gatewayem. Jeśli trwa import, PostgreSQL dostaje
-fast shutdown (`SIGINT`, na Windows `pg_ctl stop -m fast`).
+Worker kończy pracę przed gatewayem.
 
-Worker anuluje kanał aktualizacji i przerywa oczekiwanie na reconnect. Kończy runtime
+Przy instalacji aktualizacji kontroler wysyła workerowi `canopy:shutdown-update`
+przez prywatne wejście procesu. Worker zamyka łącze i zatrzymuje zadania w tle.
+Po restarcie odtwarza z dziennika zdarzenia z powodem `worker_update`.
+
+Przy zwykłym zamknięciu worker anuluje kanał aktualizacji i przerywa oczekiwanie na reconnect. Kończy runtime
 dostawców, zapisuje zatrzymanie zadań w tle, czeka do 3 s na potwierdzenie dziennika
 przez gateway i dopiero potem zamyka WorkerLink. Po flush nie czeka bez końca na
 odpowiedź zdalnego serwera na half-close. Niepotwierdzone zdarzenia zostają w SQLite
@@ -1682,8 +1868,7 @@ Przed wydaniem na prawdziwym Macu, w podpisanym buildzie:
    nie powinny wymagać potwierdzenia. Zweryfikuj ładowanie podpisanego adaptera
    (brak `native-repeat-adapter-unavailable`) i brak nowych próśb o uprawnienia OS.
 
-Testy logiki: `bun test apps/desktop/test/quit-guard.test.ts` (wstrzykiwany zegar,
-bez Electron). Opcjonalny smoke prawdziwego Electron na Linuxie, bez gatewaya,
+Opcjonalny smoke prawdziwego Electron na Linuxie, bez gatewaya,
 workera i bazy: po buildzie web `bun run --filter @canopy/desktop smoke:quit`.
 Używa własnego katalogu danych, BFF na losowym porcie i headless Ozone; obejmuje
 `sendInputEvent` Ctrl+Q, repeat, oba okna, późną subskrypcję, fallback pod ścisłym
@@ -1776,6 +1961,32 @@ aktualizatora. Domyślna baza cache to `LOCALAPPDATA` (Windows, zwykle `AppData/
 `~/Library/Caches` (macOS) albo `XDG_CACHE_HOME` lub `~/.cache` (Linux). Gdy kontroler
 wycofuje poprzednią instancję po przekroczeniu czasu próby, nowa instancja pobiera
 do osobnego katalogu pod `userData/updates`.
+
+**Porządki po aktualizacji na macOS i Windows.** Zainstalowana aplikacja w domyślnym
+profilu wykonuje jeden asynchroniczny przegląd cache przy starcie, także przy ustawieniu
+**Never**. Pierwsze pobranie czeka na zakończenie przeglądu. Dzięki temu sprzątanie
+nie konkuruje z pobieraniem, zastępowaniem gotowej paczki ani przywracaniem poprzedniej
+po błędzie. Próba anulowana po przekroczeniu czasu może nadal zapisywać pliki do końca
+sesji. Kolejny przegląd odbywa się dopiero po ponownym uruchomieniu aplikacji.
+
+- W `canopy-updater`, `replacement` i na Windows także `replacement-2` Desktop
+  obecność `pending/update-info.json` chroni cały katalog pobrania. Profile współdzielą
+  cache aktualizacji, a każdy ma własną blokadę instancji. Nawet zainstalowana lub
+  starsza wersja może być celem aktualizacji w innym profilu.
+- Po 24 godzinach usuwa też osierocone paczki i pliki tymczasowe o nazwach wydań
+  Canopy oraz zbędne pliki z katalogów prób ponawianych w `userData/updates/<UUID>`.
+  Po restarcie aktualizator nie korzysta już z tych prywatnych katalogów. Może w nich
+  dokończyć sprzątanie przerwane po usunięciu paczki, także gdy został tylko jej manifest. Świeży plik
+  `temp-…` wstrzymuje sprzątanie całego `pending`.
+- Główny `update.zip` na macOS lub `installer.exe` na Windows wraz z mapą bloków
+  pozostaje bazą do pobierania różnicowego. Dodatkowe kopie ZIP i mapy poza katalogiem
+  głównym można usunąć po 24 godzinach, gdy w danym miejscu nie ma katalogu `pending`.
+  Desktop pomija dowiązania, pliki z wieloma nazwami i nierozpoznane nazwy.
+  Nie usuwa katalogów z zawartością. Log podaje sumę rozmiarów usuniętych plików,
+  która może różnić się od zmiany wolnego miejsca na dysku.
+
+[Kod](../apps/desktop/src/update-retention.ts) · [Test ochrony plików](../apps/desktop/test/update-retention.test.ts)
+
 Sam wpis o przejściu z pobierania różnicowego na pełną paczkę opisuje błąd części
 różnicowej. Komunikat o braku miejsca pojawia się, gdy cała próba pobrania zwróci
 kod systemowy `ENOSPC`. Przy ponownym błędzie sprawdź dostępną przestrzeń i ewentualny
@@ -1814,8 +2025,7 @@ potwierdza komunikat o nieudanym żądaniu.
 NSIS `CHECK_APP_RUNNING` daje procesom czas na wyjście przy `--updated`, potem
 próbuje je zamknąć; w silent ewentualne pytania mają domyślne odpowiedzi.
 Gdy nie może zamknąć aplikacji, domyślnie anuluje instalację. Nie zastępuje to
-zamykania kontrolera. Worker i gateway zamykają stdin,
-a źródłowy Postgres, jeśli jest uruchomiony, dostaje `pg_ctl stop -m fast`, a nadzorca czeka na zamknięcie procesów i używa
+zamykania kontrolera. Nadzorca zamyka stdin workera i gatewaya, czeka na zamknięcie procesów i używa
 `taskkill /PID <owned-pid> /T /F` po limicie. Dopiero wyjście kontrolera uruchamia NSIS.
 Przypięte `app-builder-lib` 26.18.0 ma patch w `patches/`, zarejestrowany
 w `package.json` i `bun.lock`: `FIND_PROCESS` opakowuje wynik `Get-CimInstance`
@@ -1865,7 +2075,8 @@ potwierdzają podpisu, rzeczywistego staging Squirrel ani restartu macOS.
 
 W trybie zdalnym **Update Canopy app** w **Settings → App updates → Status** wysyła
 żądanie przez uwierzytelniony kanał desktopu. Main używa bieżącego kanału oraz wymaga wyższego
-SemVer do zdalnej instalacji i czeka na idle własnego workera przed restartem. Właściciel może
+SemVer do zdalnej instalacji. Przed restartem czeka na koniec tur, generacji, poleceń
+powłoki użytkownika i operacji w toku przyjmowania. Zadania w tle nie blokują restartu. Właściciel może
 jawnie wymusić restart oczekującego żądania; desktop pokazuje powiadomienie.
 Postęp i wynik są widoczne zdalnie i audytowane. Szczegóły:
 [updates.md](updates.md#zdalna-aktualizacja-aplikacji-desktopowej).
@@ -1987,10 +2198,9 @@ a nie na stdout kontrolera, oraz sprzątanie grup procesów po zamknięciu i utr
 kontrolera. Wymaga wcześniejszego
 desktop builda. Podczas domyślnego buildu na natywnym runnerze dołączony Bun
 i gateway tworzą tymczasową bazę, a drugi proces sprawdza jej tożsamość.
-`database-upgrade.integration.test.ts` sprawdza import klastra PostgreSQL 18,
-odszyfrowanie oryginalnego sekretu, ponowienie po przerwaniu i ochronę przed utratą
-zatwierdzonej bazy. Osobne integracje sprawdzają SHA-512 binariów importera,
-wznowienie HTTP, cache offline oraz odmowę importu niezgodnego majora.
+`database-upgrade.integration.test.ts` sprawdza świeży profil i jego restart, odmowę startu
+na nieprzeniesionym klastrze oraz ponowne otwarcie gotowej bazy obok pozostawionego
+katalogu `postgres`.
 
 `shutdown.integration.test.ts` i `worker-shutdown.test.ts` chronią ścieżkę
 zamykania. Fizyczny gest Hold ⌘Q, Keychain, Gatekeeper i instalacja aktualizacji

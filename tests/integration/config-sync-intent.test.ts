@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { computerLink as link, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
+import { SqlClient } from "effect/sql";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
 import { wireItem } from "../../apps/gateway/src/config-sync/merge.ts";
-import type { ConfigRow } from "../../apps/gateway/src/config-sync/persistence.ts";
+import { configRows } from "../../apps/gateway/src/config-sync/record-query.ts";
 import { configComputer, editInstance, instanceOf, pairConfig, type ConfigComputer } from "./support/config-sync.ts";
 import { eventually } from "./support/gateway.ts";
 
@@ -15,7 +15,7 @@ async function notice(computer: ConfigComputer, field: string) {
   return (await computer.links.snapshot()).configNotices.find((n) => n.reason === "choice" && n.field === field);
 }
 
-describe.skipIf(!dockerAvailable)("configuration intent and explicit conflict choices", () => {
+describe("configuration intent and explicit conflict choices", () => {
   test("choosing an alternative preserves its transitive observations across three computers", async () => {
     const a = await configComputer("Computer A");
     let b: ConfigComputer | undefined;
@@ -106,11 +106,18 @@ describe.skipIf(!dockerAvailable)("configuration intent and explicit conflict ch
       await wait(() => configAllowed(a.links, second.node) && configAllowed(second.links, a.node));
       await wait(async () => (await instanceOf(second, Provider.CLAUDE, "native"))?.label === "Configured");
 
-      const row = (
-        await b.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind='instance' AND global_id='claude:native'")
-      )[0]!;
+      const owner = b.gateway.userId;
 
-      const empty = wireItem(row);
+      const [row] = await b.store.run(
+        SqlClient.SqlClient.use((sql) =>
+          configRows(
+            sql,
+            sql`config_items WHERE owner_user_id=${owner} AND kind='instance' AND global_id='claude:native'`,
+          ),
+        ),
+      );
+
+      const empty = wireItem(row!);
       const future = `${Date.now() + 60_000}.0.${b.node}`;
       empty.fields = {
         label: create(link.ConfigFieldSchema, { valueJson: '""', hlc: future }),

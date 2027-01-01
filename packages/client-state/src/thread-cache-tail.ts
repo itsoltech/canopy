@@ -57,6 +57,7 @@ export function threadCacheTail(snapshot: ui.ThreadSnapshot): ui.ThreadSnapshot 
   return {
     ...snapshot,
     items: tail,
+    supplementalTasks: [],
     turns,
     notices: snapshot.notices.slice(-32),
     interactions: snapshot.interactions.filter((interaction) => interaction.status === "pending").slice(-32),

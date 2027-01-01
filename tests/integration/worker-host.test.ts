@@ -164,7 +164,7 @@ describe("worker command handling", () => {
       expect(await connection.sendCommand({ case: "listDirectory", value: { path: root } })).toMatchObject({
         ok: true,
       });
-      expect(await host.updateIdle()).toBe(true);
+      expect(host.updateIdle()).toBe(true);
     } finally {
       host.setUpdateDraining(false);
     }

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { JsonValue } from "@canopy/domain/json";
-import { loadPromotion, type PromotionAdapters } from "./promotion-data.ts";
+import { latestRuns, loadPromotion, type PromotionAdapters } from "./promotion-data.ts";
 import { DAY, selectPromotion } from "./promotion-policy.ts";
 
 test("a 555-commit range keeps paginated exact-commit gates within the API budget", async () => {
@@ -364,4 +364,354 @@ test("newer failed runs and newer failed attempts still block recovery readiness
     });
     expect(selectPromotion(await f.load()).sha).toBe(f.target);
   }
+});
+
+test("historical workflow_dispatch runs older than the candidate window skip artifacts and stop pagination early", async () => {
+  const sha = "c".repeat(40),
+    target = "0".repeat(40),
+    workflowSha = "d".repeat(40);
+
+  const now = Date.parse("2026-11-13T12:00:00Z");
+  const landedAt = now - 2 * DAY;
+  const publishedAt = new Date(now - DAY).toISOString();
+
+  const page1: JsonValue[] = [
+    {
+      id: 500,
+      event: "workflow_dispatch",
+      head_branch: "dev",
+      head_sha: workflowSha,
+      status: "completed",
+      conclusion: "success",
+      run_number: 500,
+      run_attempt: 1,
+      created_at: new Date(now - DAY).toISOString(),
+    },
+    ...Array.from({ length: 99 }, (_, i) => ({
+      id: 499 - i,
+      event: "workflow_dispatch",
+      head_branch: "dev",
+      head_sha: workflowSha,
+      status: "completed",
+      conclusion: "success",
+      run_number: 499 - i,
+      run_attempt: 1,
+      created_at: new Date(now - 10 * DAY - i * 60_000).toISOString(),
+    })),
+  ];
+
+  const runPages: number[] = [];
+  const artifactRuns: number[] = [];
+  const revisionArtifacts: number[] = [];
+
+  const adapters: PromotionAdapters = {
+    git(...args) {
+      if (args[0] === "fetch") return "";
+
+      if (args[0] === "merge-base") return target;
+
+      if (args[0] === "rev-list") return sha;
+
+      if (args[0] === "rev-parse") {
+        if (args[1] === "origin/dev" || args[1] === "v0.2.0-nightly.1^{commit}") return sha;
+
+        return target;
+      }
+
+      if (args.includes("--format=%ct")) return String(landedAt / 1000);
+
+      if (args.includes("--format=%B")) return "feat: recent feature";
+      throw new Error(`Unexpected git read: ${args.join(" ")}`);
+    },
+    api(path, method = "GET") {
+      expect(method).toBe("GET");
+      const url = new URL(`https://fixture.invalid/${path}`);
+
+      if (path.includes("/workflows/")) {
+        const page = Number(url.searchParams.get("page"));
+        runPages.push(page);
+
+        if (page === 1) return { workflow_runs: page1 };
+        throw new Error(`Should not paginate historical workflow runs page ${page}`);
+      }
+
+      const artifactsMatch = path.match(/\/runs\/(\d+)\/artifacts\?/);
+
+      if (artifactsMatch) {
+        const runId = Number(artifactsMatch[1]);
+        artifactRuns.push(runId);
+
+        if (runId !== 500) throw new Error(`Should not read artifacts for old run ${runId}`);
+
+        return { artifacts: [{ id: 50, name: "release-revision", expired: false }] };
+      }
+
+      if (path.includes("/500/jobs?"))
+        return {
+          jobs: ["Verified CI", "release", "publish-desktop"].map((name) => ({ name, conclusion: "success" })),
+        };
+      throw new Error(`Unexpected GitHub read: ${path}`);
+    },
+    pages(path) {
+      if (path.includes("/releases?"))
+        return [
+          { tag_name: "v0.1.0", draft: false, prerelease: false },
+          {
+            tag_name: "v0.2.0-nightly.1",
+            draft: false,
+            prerelease: true,
+            published_at: publishedAt,
+            assets: [{ name: "manifest.json", updated_at: publishedAt }],
+          },
+        ];
+
+      return [];
+    },
+    releaseRevision(_repo, id) {
+      revisionArtifacts.push(id);
+
+      return { sha, branch: "dev" };
+    },
+  };
+
+  const input = await loadPromotion("fixture/canopy", "dev-next", DAY, adapters, now);
+  expect(selectPromotion(input).sha).toBe(sha);
+  expect(runPages).toEqual([1]);
+  expect(artifactRuns).toEqual([500]);
+  expect(revisionArtifacts).toEqual([50]);
+});
+
+test("in-progress runs still mark busy even when created before the cutoff window", () => {
+  const now = Date.parse("2026-11-13T12:00:00Z");
+  const cutoff = now - 3 * DAY;
+  const oldTime = new Date(now - 10 * DAY).toISOString();
+
+  for (const activeRun of [
+    {
+      id: 201,
+      event: "push",
+      head_branch: "dev",
+      head_sha: "e".repeat(40),
+      status: "in_progress",
+      run_number: 201,
+      run_attempt: 1,
+      created_at: oldTime,
+    },
+    {
+      id: 202,
+      event: "workflow_dispatch",
+      head_branch: "dev",
+      head_sha: "f".repeat(40),
+      status: "queued",
+      run_number: 202,
+      run_attempt: 1,
+      created_at: oldTime,
+    },
+  ]) {
+    const artifactReads: string[] = [];
+
+    const adapters: PromotionAdapters = {
+      git() {
+        throw new Error("latestRuns should not call git");
+      },
+      api(path) {
+        if (path.includes("/workflows/"))
+          return {
+            workflow_runs: [
+              {
+                id: 200,
+                event: "workflow_dispatch",
+                head_branch: "dev",
+                head_sha: "1".repeat(40),
+                status: "completed",
+                conclusion: "success",
+                run_number: 200,
+                run_attempt: 1,
+                created_at: oldTime,
+              },
+              activeRun,
+            ],
+          };
+
+        if (path.includes("/artifacts?")) {
+          artifactReads.push(path);
+
+          return { artifacts: [] };
+        }
+
+        throw new Error(`Unexpected GitHub read: ${path}`);
+      },
+      pages() {
+        return [];
+      },
+      releaseRevision() {
+        throw new Error("No artifacts to download");
+      },
+    };
+
+    const result = latestRuns("fixture/canopy", "dev", adapters, { minCreatedAtMs: cutoff });
+    expect(result.busy).toBe(true);
+    expect(artifactReads.some((path) => path.includes("/200/artifacts?"))).toBe(false);
+  }
+});
+
+test("historical closed PRs older than the candidate window stop PR pagination early while capturing history and pending fixes", async () => {
+  const betaSha = "a".repeat(40),
+    fixSha = "b".repeat(40),
+    target = "0".repeat(40);
+
+  const now = Date.parse("2026-11-13T12:00:00Z");
+  const betaLandedAt = now - 4 * DAY;
+  const fixLandedAt = now - 1 * DAY;
+  const betaPublishedAt = new Date(now - 3 * DAY).toISOString();
+
+  const devPrPage1: JsonValue[] = [
+    {
+      number: 69,
+      merged_at: new Date(fixLandedAt).toISOString(),
+      updated_at: new Date(fixLandedAt).toISOString(),
+      merge_commit_sha: fixSha,
+      base: { ref: "dev" },
+      body: "Blocks-Promotion: #68",
+      labels: [],
+    },
+    ...Array.from({ length: 99 }, (_, i) => ({
+      number: 1000 + i,
+      merged_at: null,
+      updated_at: new Date(now - 2 * DAY - i * 1000).toISOString(),
+      merge_commit_sha: null,
+      base: { ref: "dev" },
+      body: "",
+      labels: [],
+    })),
+  ];
+
+  const devPrPage2: JsonValue[] = [
+    {
+      number: 68,
+      merged_at: new Date(betaLandedAt).toISOString(),
+      updated_at: new Date(betaLandedAt).toISOString(),
+      merge_commit_sha: betaSha,
+      base: { ref: "dev" },
+      body: "",
+      labels: [],
+    },
+    ...Array.from({ length: 99 }, (_, i) => ({
+      number: 100 + i,
+      merged_at: new Date(now - 20 * DAY - i * 1000).toISOString(),
+      updated_at: new Date(now - 20 * DAY - i * 1000).toISOString(),
+      merge_commit_sha: (i + 1).toString(16).padStart(40, "1"),
+      base: { ref: "dev" },
+      body: "",
+      labels: [],
+    })),
+  ];
+
+  const prPagesRequested: { base: string; page: number }[] = [];
+
+  const adapters: PromotionAdapters = {
+    git(...args) {
+      if (args[0] === "fetch") return "";
+
+      if (args[0] === "merge-base") return target;
+
+      if (args[0] === "rev-list") return args[3] === `${betaSha}..${fixSha}` ? fixSha : betaSha;
+
+      if (args[0] === "rev-parse") {
+        if (
+          args[1] === "origin/next" ||
+          args[1] === "v0.2.0-beta.1^{commit}" ||
+          args[1] === "refs/tags/v0.2.0-beta.1^{commit}"
+        )
+          return betaSha;
+
+        if (args[1] === "origin/dev") return fixSha;
+
+        return target;
+      }
+
+      if (args.includes("--format=%ct")) {
+        const sha = args.at(-1);
+
+        return String((sha === fixSha ? fixLandedAt : betaLandedAt) / 1000);
+      }
+
+      if (args.includes("--format=%B")) {
+        const sha = args.at(-1);
+
+        return sha === fixSha ? "fix: repair beta regression" : "feat: beta feature";
+      }
+
+      throw new Error(`Unexpected git read: ${args.join(" ")}`);
+    },
+    api(path, method = "GET") {
+      expect(method).toBe("GET");
+
+      if (path.includes("/workflows/"))
+        return {
+          workflow_runs: [
+            {
+              id: 700,
+              event: "push",
+              head_branch: "next",
+              head_sha: betaSha,
+              status: "completed",
+              conclusion: "success",
+              run_number: 700,
+              run_attempt: 1,
+              created_at: betaPublishedAt,
+            },
+          ],
+        };
+
+      throw new Error(`Unexpected GitHub read: ${path}`);
+    },
+    page(path) {
+      const url = new URL(`https://fixture.invalid/${path}`);
+      expect(url.searchParams.get("sort")).toBe("updated");
+      expect(url.searchParams.get("direction")).toBe("desc");
+      const base = url.searchParams.get("base") ?? "";
+      const page = Number(url.searchParams.get("page"));
+      prPagesRequested.push({ base, page });
+
+      if (base === "next") return [];
+
+      if (base === "dev" && page === 1) return devPrPage1;
+
+      if (base === "dev" && page === 2) return devPrPage2;
+      throw new Error(`Should not paginate historical PRs: ${base} page ${page}`);
+    },
+    pages(path) {
+      if (path.includes("/pulls?")) throw new Error("Bounded PR pagination should use page(), not pages()");
+
+      if (path.includes("/releases?"))
+        return [
+          { tag_name: "v0.1.0", draft: false, prerelease: false },
+          {
+            tag_name: "v0.2.0-beta.1",
+            draft: false,
+            prerelease: true,
+            published_at: betaPublishedAt,
+            assets: [{ name: "manifest.json", updated_at: betaPublishedAt }],
+          },
+        ];
+
+      return [];
+    },
+    releaseRevision() {
+      throw new Error("Push runs do not need revision artifacts");
+    },
+  };
+
+  const input = await loadPromotion("fixture/canopy", "next-main", 3 * DAY, adapters, now);
+  expect(input.commits[0]?.prs.map((pr) => pr.number)).toEqual([68]);
+  expect(input.pendingFixes?.[0]?.prs.map((pr) => pr.number)).toEqual([69]);
+  const plan = selectPromotion(input);
+  expect(plan.sha).toBe(target);
+  expect(plan.holds[0]?.reason).toContain("explicit PR #68");
+  expect(prPagesRequested).toEqual([
+    { base: "next", page: 1 },
+    { base: "dev", page: 1 },
+    { base: "dev", page: 2 },
+  ]);
 });

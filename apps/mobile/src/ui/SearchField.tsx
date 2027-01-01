@@ -1,4 +1,4 @@
-import { useState, type Ref } from "react";
+import { useState, type Ref, type ReactNode } from "react";
 import { Pressable, View, type TextInputInstance, type StyleProp, type ViewStyle } from "react-native";
 import { TextInput } from "./TextInput";
 import { Icon } from "./Icon";
@@ -9,10 +9,12 @@ import { styles, useColors } from "./theme";
  * 16 on phones (no zoom on focus). A clear button appears inside, at the end, so the text does not move.
  */
 export function SearchField({
+  action,
   label,
   placeholder = label,
   value,
   onChange,
+  onSubmit,
   bare = false,
   compact = false,
   ref,
@@ -20,10 +22,12 @@ export function SearchField({
   mutedColor,
   style,
 }: {
+  action?: ReactNode;
   label: string;
   placeholder?: string;
   value: string;
   onChange: (value: string) => void;
+  onSubmit?: (text: string) => void;
   /** Without the ring and fill (the sidebar's search); focus still shows the brand ring. */
   bare?: boolean;
   compact?: boolean;
@@ -67,6 +71,7 @@ export function SearchField({
         autoCorrect={false}
         autoCapitalize="none"
         returnKeyType="search"
+        onSubmitEditing={onSubmit && ((event) => onSubmit(event.nativeEvent.text))}
         style={[compact ? styles.meta : styles.body, { flex: 1, minWidth: 0, color: c.text, paddingVertical: 8 }]}
       />
       {(!bare || value.length > 0) && (
@@ -84,6 +89,7 @@ export function SearchField({
           ) : null}
         </View>
       )}
+      {action}
     </View>
   );
 }

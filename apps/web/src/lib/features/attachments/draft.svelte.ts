@@ -2,8 +2,8 @@ import { create } from "@bufbuild/protobuf";
 import { MentionKind, MentionSchema, ui, type Mention } from "@canopy/contracts";
 import { DEFAULT_ATTACHMENT_LIMITS, extensionOf, formatSize, type AttachmentLimits } from "@canopy/domain";
 import { isHeicAttachment } from "@canopy/domain/attachment-preview";
-import { isJsonObject, isString, type JsonValue } from "#lib/shared/json.ts";
 import { decode } from "#lib/shared/wire.ts";
+import { uploadFailure } from "./upload-failure.ts";
 
 /**
  * The files a message is about to carry (docs/ui-api.md, "Załączniki"). Each file uploads as soon as it is added
@@ -25,7 +25,7 @@ export interface DraftFile {
   /** The browser says it is an image: a local preview while it uploads. */
   readonly image: boolean;
   readonly video?: boolean;
-  /** Object URL of the local file (images only); revoked on removal. */
+  /** Local image preview, revoked when the upload finishes or the draft is cleared. */
   readonly localUrl: string | undefined;
   /** Read directly for the decoder while uploading. Desktop only allows HTTP fetches to its own origin. */
   readonly localHeic?: File | undefined;
@@ -63,8 +63,10 @@ export function limitsOf(limits: ui.AttachmentLimits | undefined): AttachmentLim
   };
 }
 
-const uploadFailure = (status: number): string =>
-  status === 413 ? "The file is too large." : `Upload failed (${status}).`;
+// Drafts outlive their composers. Capture only the shared settings, never the component scope.
+export function draftLimits(settings: { readonly attachmentLimits: ui.AttachmentLimits | undefined } | undefined) {
+  return () => limitsOf(settings?.attachmentLimits);
+}
 
 export class AttachmentDraft {
   files = $state<DraftFile[]>([]);
@@ -74,6 +76,8 @@ export class AttachmentDraft {
   notice = $state<string | undefined>(undefined);
   readonly #limits: () => AttachmentLimits;
   readonly #uploads = new Map<string, XMLHttpRequest>();
+  // Only for explicit retries while the failed badge remains in the editor. Never persisted with a draft.
+  readonly #retryFiles = new Map<string, File>();
 
   constructor(
     limits: () => AttachmentLimits = () => DEFAULT_ATTACHMENT_LIMITS,
@@ -152,7 +156,17 @@ export class AttachmentDraft {
 
     if (current && current.size === keys.size && [...keys].every((k) => current.has(k))) return;
     this.placed = keys;
-    this.notice = undefined;
+
+    for (const key of this.#retryFiles.keys()) {
+      if (keys.has(key)) continue;
+      this.#retryFiles.delete(key);
+      const file = this.file(key);
+
+      if (file) file.error = "Upload interrupted. Remove this file and add it again.";
+    }
+
+    // Placing accepted files must leave the rejection of other files in the same drop visible.
+    if (current && [...current].some((key) => !keys.has(key))) this.notice = undefined;
   }
 
   /** The mentions to send: each badge names its uploaded file's id; a badge of a file not here goes. */
@@ -169,9 +183,30 @@ export class AttachmentDraft {
   get blocker(): string | undefined {
     if (this.uploading) return "Wait for the files to upload.";
 
-    if (this.failed) return "Remove the files that could not be attached.";
+    const failed = this.attached.find((file) => file.status === "failed");
+
+    if (failed)
+      return this.canRetry(failed)
+        ? "Upload interrupted. Open the attachment to retry or remove it."
+        : (failed.error ?? "Upload failed. Remove the attachment and add it again.");
 
     return undefined;
+  }
+
+  canRetry(file: DraftFile): boolean {
+    return file.status === "failed" && !!this.placed?.has(file.key) && this.#retryFiles.has(file.key);
+  }
+
+  retry(key: string) {
+    const draft = this.file(key);
+    const file = this.#retryFiles.get(key);
+
+    if (!draft || !file || !this.canRetry(draft)) return;
+    this.#retryFiles.delete(key);
+    draft.status = "uploading";
+    draft.progress = 0;
+    draft.error = undefined;
+    this.#upload(file, draft.name, key);
   }
 
   /** Takes the files within the limits (says why not for the rest); returns the ones taken. */
@@ -179,13 +214,14 @@ export class AttachmentDraft {
     const limits = this.#limits();
     const problems: string[] = [];
     const added: DraftFile[] = [];
+    const existing = this.attached.slice();
 
     for (const file of list) {
       const name =
         file.name ||
         (file.type.startsWith("image/") ? `pasted-image.${file.type.split("/")[1] ?? "png"}` : "attachment");
 
-      const going = [...this.attached, ...added];
+      const going = [...existing, ...added];
       const total = going.reduce((sum, f) => sum + f.size, 0) + file.size;
 
       if (
@@ -194,13 +230,16 @@ export class AttachmentDraft {
         !(!file.type && /\.(png|jpe?g|gif|webp)$/i.test(name))
       )
         problems.push("Attach a PNG, JPEG, GIF or WebP image.");
-      else if (going.length >= limits.maxFiles) problems.push(`Up to ${limits.maxFiles} files go with one message.`);
-      else if (file.size === 0) problems.push(`${name} is empty.`);
+      else if (going.length >= limits.maxFiles)
+        problems.push(
+          `You can attach up to ${limits.maxFiles} ${limits.maxFiles === 1 ? "file" : "files"}. Send the rest separately.`,
+        );
+      else if (file.size === 0) problems.push("The file is empty. Choose a file with content.");
       else if (file.size > limits.maxFileBytes)
-        problems.push(`${name} is ${formatSize(file.size)}; files can be up to ${formatSize(limits.maxFileBytes)}.`);
+        problems.push(`The file is ${formatSize(file.size)}. Choose one up to ${formatSize(limits.maxFileBytes)}.`);
       else if (total > limits.maxMessageBytes)
-        problems.push(`Together the files would be over ${formatSize(limits.maxMessageBytes)}.`);
-      else if (PROGRAMS.has(extensionOf(name))) problems.push(`${name} is a program; programs cannot be attached.`);
+        problems.push(`The files exceed ${formatSize(limits.maxMessageBytes)}. Send them in separate messages.`);
+      else if (PROGRAMS.has(extensionOf(name))) problems.push("Canopy blocks programs. Choose a different file.");
       else {
         added.push(this.#start(file, name));
         continue;
@@ -216,10 +255,25 @@ export class AttachmentDraft {
   clear(): void {
     for (const file of this.files) if (file.localUrl) URL.revokeObjectURL(file.localUrl);
 
+    this.files = [];
+
     for (const upload of this.#uploads.values()) upload.abort();
     this.#uploads.clear();
-    this.files = [];
+    this.#retryFiles.clear();
     this.notice = undefined;
+  }
+
+  #finishUpload(key: string) {
+    this.#uploads.delete(key);
+    const index = this.files.findIndex((file) => file.key === key);
+    const draft = this.files[index];
+
+    if (!draft?.localUrl) return draft;
+    URL.revokeObjectURL(draft.localUrl);
+    // Keep the badge for Undo. Replace the proxy so its original target cannot retain the HEIC file.
+    this.files = this.files.with(index, { ...draft, localUrl: undefined, localHeic: undefined });
+
+    return this.files[index];
   }
 
   #start(file: File, name: string): DraftFile {
@@ -247,7 +301,12 @@ export class AttachmentDraft {
     };
 
     this.files.push(added);
-    const entry = () => this.files.find((f) => f.key === key);
+    this.#upload(file, name, key);
+
+    return added;
+  }
+
+  #upload(file: File, name: string, key: string) {
     const request = new XMLHttpRequest();
     this.#uploads.set(key, request);
     request.open("POST", "/api/attachments");
@@ -258,41 +317,46 @@ export class AttachmentDraft {
     request.setRequestHeader("content-type", "application/octet-stream");
     request.responseType = "json";
     request.upload.onprogress = (event) => {
-      const draft = entry();
+      const draft = this.file(key);
 
       if (draft && event.lengthComputable) draft.progress = event.loaded / event.total;
     };
 
-    request.onload = () => {
-      this.#uploads.delete(key);
-      const draft = entry();
+    const failed = () => {
+      const draft = this.#finishUpload(key);
 
       if (!draft) return;
+      const failure = uploadFailure(request.status, request.response);
 
-      if (request.status >= 200 && request.status < 300) {
-        draft.attachment = decode(ui.AttachmentSchema, request.response);
-        draft.progress = 1;
-        draft.status = "ready";
-        this.options.onUploaded?.();
-      } else {
-        // `responseType` is "json": the body as JSON, or null.
-        const response: JsonValue = request.response;
-        const message = isJsonObject(response) ? response["message"] : undefined;
-        draft.status = "failed";
-        draft.error = isString(message) ? message : uploadFailure(request.status);
+      if (failure.retryable && this.placed?.has(key)) this.#retryFiles.set(key, file);
+      draft.status = "failed";
+      draft.error = failure.message;
+    };
+
+    request.onload = () => {
+      if (request.status < 200 || request.status >= 300) return failed();
+      let attachment: ui.Attachment;
+
+      try {
+        attachment = decode(ui.AttachmentSchema, request.response);
+      } catch {
+        return failed();
       }
+
+      if (!attachment.id) return failed();
+      const draft = this.#finishUpload(key);
+
+      if (!draft) return;
+      draft.attachment = attachment;
+      draft.progress = 1;
+      draft.status = "ready";
+      this.options.onUploaded?.();
     };
 
-    request.onerror = () => {
-      this.#uploads.delete(key);
-      const draft = entry();
-
-      if (draft) Object.assign(draft, { status: "failed", error: "Upload failed: the connection was lost." });
-    };
-
+    request.onabort = failed;
+    request.ontimeout = failed;
+    request.onerror = failed;
     request.send(file);
-
-    return added;
   }
 }
 

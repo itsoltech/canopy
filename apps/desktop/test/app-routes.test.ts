@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import { isDesktopActivityRoute, isDesktopRoute } from "@canopy/ui/desktop";
 import { AppRoutes } from "../src/app-routes.ts";
 import { settingsMenu } from "../src/settings-menu.ts";
@@ -24,6 +25,7 @@ test("desktop route IPC accepts only the Settings, conversation and module route
     `/pull-requests/${linkedId}`,
     "/issues",
     "/skills",
+    "/automations",
   ])
     expect(isDesktopRoute(path)).toBe(true);
 
@@ -68,6 +70,8 @@ test("desktop route IPC accepts only the Settings, conversation and module route
     "/skills/",
     "/skills/more",
     "/skills?reviewSkill=abc",
+    "/automations/more",
+    "/automations?next=/desktop",
     "https://example.com/connectors",
     "canopy://connectors",
     "//connectors",
@@ -86,23 +90,38 @@ test("activity routes remain limited to threads and bots", () => {
     "/connectors/github",
     "/issues",
     "/skills",
+    "/automations",
   ])
     expect(isDesktopActivityRoute(path)).toBe(false);
 });
 
-test("route requests wait for the renderer and survive document loading", () => {
+function trackedWindow() {
   const routes = new AppRoutes();
   const delivered: [string, boolean | undefined][] = [];
-  const target = { send: (_channel: string, path: string, keyboard?: boolean) => delivered.push([path, keyboard]) };
+
+  const target = Object.assign(new EventEmitter(), {
+    send: (_channel: string, path: string, keyboard?: boolean) => delivered.push([path, keyboard]),
+  });
+
+  routes.track(target);
+
+  return { routes, target, delivered };
+}
+
+test("route requests wait for the renderer and survive document loading", () => {
+  const { routes, target, delivered } = trackedWindow();
   routes.open(target, "/settings");
   routes.open(target, "/connectors");
   expect(delivered).toEqual([]);
   routes.ready(target);
 
   expect(delivered).toEqual([["/connectors", undefined]]);
-  routes.loading(target);
+  target.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
   routes.open(target, "/settings/general", true);
   routes.open(target, "/desktop");
+  target.emit("did-navigate");
+  target.emit("did-stop-loading");
+  expect(delivered).toHaveLength(1);
   routes.ready(target);
   routes.ready(target);
 
@@ -113,6 +132,22 @@ test("route requests wait for the renderer and survive document loading", () => 
   routes.open(target, "/settings", false);
   expect(delivered.at(-1)).toEqual(["/settings", false]);
 });
+
+for (const timing of ["before", "after"]) {
+  test(`deliver an OAuth return received ${timing} the canceled navigation stops loading`, () => {
+    const { routes, target, delivered } = trackedWindow();
+    routes.ready(target);
+    target.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+
+    if (timing === "before") routes.open(target, "/connectors");
+    expect(delivered).toEqual([]);
+    // The browser takes over, so there is no did-navigate or second routes-ready.
+    target.emit("did-stop-loading");
+
+    if (timing === "after") routes.open(target, "/connectors");
+    expect(delivered).toEqual([["/connectors", undefined]]);
+  });
+}
 
 test("the Settings accelerator opens app settings and changing desktop mode has no accelerator", () => {
   let opened = "";

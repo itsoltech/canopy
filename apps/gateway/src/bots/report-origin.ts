@@ -1,7 +1,10 @@
+import { privateThreadInputs } from "./private-thread-report.ts";
 import { watchReturnGrant } from "../messengers/watch-return-grant.ts";
 import { resetConversationScope } from "./reset-conversation-scope.ts";
 import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { approvedAnswerSteer, botCallForSteer } from "../store/approved-answer-steer.ts";
+import { browserReturnCall, browserReturnReceipt } from "./browser-handoff-receipt.ts";
+import { isSqlite } from "./storage.ts";
 import type { SqlClient, Statement } from "effect/sql";
 
 /** An interaction can add text to the model without producing a steer or a client message ID. */
@@ -35,7 +38,35 @@ function parentChildMessage(
   )`;
 }
 
-/** Every turn of the child through the replying turn, and every steer on it, came only from the watched parent turn. */
+/** One steer can combine several watches. Count every note, including those without a verifiable source. */
+function sameTurnWatchdogs(sql: SqlClient.SqlClient, steer: Statement.Fragment) {
+  if (!isSqlite(sql)) return sql`false`;
+
+  return sql`EXISTS (
+    SELECT count(*) FROM process_watchdog_notes n
+    LEFT JOIN process_watchdogs w ON w.id=n.watchdog_id AND w.thread_id=n.thread_id
+      AND n.thread_id=${steer}.thread_id AND n.status IN ('steering','delivered')
+    LEFT JOIN agent_bus_calls creator ON creator.id=w.call_id AND creator.tool='create_watchdog'
+      AND creator.status='completed' AND creator.result->>'watchdog_id'=w.id
+      AND creator.source_thread_id=w.thread_id AND creator.source_turn_id=${steer}.turn_id
+      AND (w.target_kind<>'task' OR EXISTS (
+        SELECT 1 FROM thread_items task WHERE task.thread_id=w.thread_id AND task.item_id=w.target_task_id
+          AND task.type='background_task' AND task.turn_id=${steer}.turn_id
+      ))
+    WHERE n.steer_id=${steer}.id
+    HAVING count(*)>0 AND count(creator.id)=count(*)
+  )`;
+}
+
+/** Only gateway receipts can establish that a background note adds no new audience. */
+function sameAudienceNote(sql: SqlClient.SqlClient, steer: Statement.Fragment) {
+  return sql`(${steer}.background_note AND (EXISTS (
+    SELECT 1 FROM pr_check_notes n WHERE n.thread_id=${steer}.thread_id AND n.steer_id=${steer}.id
+      AND n.status IN ('steering','delivered')
+  ) OR ${sameTurnWatchdogs(sql, steer)}))`;
+}
+
+/** Every turn of the child through the replying turn has only the watched parent's audience. */
 function cleanChildPrefix(sql: SqlClient.SqlClient) {
   return sql`EXISTS (
       SELECT 1 FROM turns first
@@ -66,6 +97,7 @@ function cleanChildPrefix(sql: SqlClient.SqlClient) {
             SELECT 1 FROM turn_steers extra
             WHERE extra.thread_id=side.id AND extra.turn_id=u.id
               AND extra.status IN ('pending','accepted','delivered')
+              AND NOT ${sameAudienceNote(sql, sql`extra`)}
               AND NOT (
                 extra.author_user_id IS NULL
                 AND extra.bot_call_id IS NULL
@@ -118,17 +150,33 @@ export function hasSendOnlyBotInput(sql: SqlClient.SqlClient, thread: Statement.
   )`;
 }
 
+/** Ignore just the fixed browser update delivered into its own asking turn. */
+function browserReturnSteer(sql: SqlClient.SqlClient, botId: string, reportDismissal: boolean) {
+  return sql`EXISTS (
+    SELECT 1 ${browserReturnReceipt(sql, sql`${botId}`, reportDismissal)}
+      AND handoff.id=steer.agent_call_id AND handoff.answer_steer_id=steer.id
+      AND handoff.turn_id=steer.turn_id AND handoff.thread_id=steer.thread_id
+      AND steer.author_user_id IS NULL AND steer.bot_call_id IS NULL AND steer.linked_call_id IS NULL
+      AND steer.notification_call_id IS NULL AND NOT steer.background_note
+      AND ${privateThreadInputs(sql, sql`handoff.thread_id`, sql`handoff.turn_id`, sql`${botId}`)}
+  )`;
+}
+
 /** Include the initial input, steers and earlier delivery batches. A turn has one shared transcript. */
 export function canReportBotTurn(
   sql: SqlClient.SqlClient,
   thread: Statement.Fragment,
   turn: Statement.Fragment,
-  { requireSingleOrigin = false, includeApprovedAnswers = false } = {},
+  { requireSingleOrigin = false, includeApprovedAnswers = false, browserReturnTo = "", reportDismissal = false } = {},
 ) {
   // An approved bot answer can enter the asking turn through ask_user's agent-bus steer.
   // Only that exact delivery can use the answering call's origin.
   const steerCall = includeApprovedAnswers ? botCallForSteer(sql) : sql`steer.bot_call_id`;
   const answer = includeApprovedAnswers ? approvedAnswerSteer(sql) : sql``;
+
+  const initialCall = browserReturnTo
+    ? sql`coalesce(initial.bot_call_id,${browserReturnCall(sql, sql`${browserReturnTo}`, sql`initial`, reportDismissal)})`
+    : sql`initial.bot_call_id`;
 
   return sql`NOT EXISTS (
     WITH inputs AS MATERIALIZED (SELECT (c.result->>'completion'='unavailable' OR NOT ${watchReturnGrant(sql, sql`c`, sql`t.bot_id`)}) AS send_only, i.linked_call_id,
@@ -137,11 +185,13 @@ export function canReportBotTurn(
       CASE WHEN t.id IS NULL THEN false ELSE ${sharedBotTurn(sql)} END AS shared,
       ${resetConversationScope(sql, sql`NULL`)} AS shares_private
     FROM (
-      SELECT initial.thread_id,initial.author_user_id,initial.bot_call_id,initial.linked_call_id FROM turns initial
+      SELECT initial.thread_id,initial.author_user_id,${initialCall} AS bot_call_id,initial.linked_call_id FROM turns initial
         WHERE initial.thread_id=${thread} AND initial.id=${turn}
       UNION SELECT steer.thread_id,steer.author_user_id,${steerCall},steer.linked_call_id
         FROM turn_steers steer ${answer}
         WHERE steer.thread_id=${thread} AND steer.turn_id=${turn} AND steer.status IN ('pending','accepted','delivered')
+          AND NOT ${sameAudienceNote(sql, sql`steer`)}
+          ${browserReturnTo ? sql`AND NOT ${browserReturnSteer(sql, browserReturnTo, reportDismissal)}` : sql``}
           AND NOT ${inheritedChildSteer(sql)}
       UNION SELECT watch.target_thread_id,NULL,watch.call_id,NULL FROM bot_thread_watches watch
         WHERE watch.target_thread_id=${thread} AND watch.target_turn_id=${turn}

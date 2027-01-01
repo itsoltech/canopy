@@ -9,12 +9,10 @@ import { ThreadDirectory } from "../files/thread-directory.ts";
 import { ThreadHighlight } from "../files/thread-highlight.ts";
 import { ThreadWatch } from "../files/thread-watch.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { localService } from "./actor.ts";
+import { localService, ownerActor } from "./actor.ts";
+import { refuseFrozen } from "./routed-context.ts";
 
-/** Git worktrees (docs/worktrees.md): settings scopes and the composer's refs; a thread's folder and files. */
-export function worktreesHandlers(
-  core: GatewayCore,
-): Pick<
+type WorktreeHandlers = Pick<
   UiHandlers,
   | "continueThreadInWorktree"
   | "getWorktreeSettings"
@@ -39,10 +37,15 @@ export function worktreesHandlers(
   | "getThreadFileHighlight"
   | "watchThreadFiles"
   | "writeThreadFile"
+  | "creativeEdit"
   | "deleteThreadFile"
   | "openThreadFile"
   | "revealThreadFile"
-> {
+  | "revealDesktopThreadFile"
+>;
+
+/** Git worktrees (docs/worktrees.md): settings scopes and the composer's refs; a thread's folder and files. */
+export function worktreesHandlers(core: GatewayCore): WorktreeHandlers {
   const worktrees = core.worktrees;
   const branches = worktrees.threadBranches;
   const workspaceBranches = worktrees.workspaceBranches;
@@ -85,7 +88,7 @@ export function worktreesHandlers(
 
         return {};
       }),
-    readThreadFile: (request) => guard(() => files.read(request)),
+    readThreadFile: (request, context) => guard(() => files.read(request, context.signal)),
     listThreadDiff: (request) => guard(() => diff.list(request)),
     readThreadDiff: (request) => guard(() => diff.read(request)),
     listThreadDirectory: (request) => guard(() => directory.list(request)),
@@ -98,6 +101,15 @@ export function worktreesHandlers(
       }
     },
     writeThreadFile: (request) => guard(() => files.write(request)),
+    creativeEdit: (request, context) =>
+      guard(async () => {
+        if (!ownerActor(core, context))
+          throw new ConnectError("Open this thread on its home gateway to edit the preview.", Code.PermissionDenied);
+        // Local-only calls skip the move check used by forwarded thread writes.
+        await refuseFrozen(core, context.method, request);
+
+        return files.creativeEdit(request);
+      }),
     deleteThreadFile: (request) =>
       guard(async () => {
         await files.delete(request);
@@ -117,6 +129,19 @@ export function worktreesHandlers(
         if (core.role !== "desktop" || !localService(context))
           throw new ConnectError("Reveal files from the Canopy app on this computer.", Code.PermissionDenied);
         await files.reveal(request);
+
+        return {};
+      }),
+    revealDesktopThreadFile: (request, context) =>
+      guard(async () => {
+        const actor = ownerActor(core, context);
+
+        if (actor?.authKind !== "device" || actor.clientKind !== "desktop")
+          throw new ConnectError("Paired desktop required", Code.PermissionDenied);
+        const worker = () => core.desktopControl.confirmedWorker(actor.deviceId, request.sessionId);
+
+        if (!worker()) throw new ConnectError("Desktop session not confirmed", Code.PermissionDenied);
+        await files.reveal(request, worker);
 
         return {};
       }),

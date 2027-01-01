@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Provider, ui } from "@canopy/contracts";
 import type { ReflectionModelChoice } from "@canopy/domain/reflection-models";
 import { ModelPickerSheet, EffortPickerSheet } from "../models/ModelPicker";
@@ -37,12 +37,14 @@ function pickerSections(choices: ReflectionModelChoice[]) {
 }
 
 export function MemoryReflectionModelFields({
+  children,
   choices,
   selected,
   draft,
   busy,
   onChange,
 }: {
+  children: ReactNode;
   choices: ReflectionModelChoice[];
   selected: ReflectionModelChoice | undefined;
   draft: ui.MemoryReflectionSettings;
@@ -64,51 +66,52 @@ export function MemoryReflectionModelFields({
       : profile || undefined;
 
   return (
-    <>
-      <SettingsGroup>
-        <SettingSelectRow
-          title="Model"
-          description={hint}
-          value={selected?.label || draft.model || (draft.provider ? "Auto" : "Choose a model")}
-          expanded={picker === "model"}
-          disabled={busy || !choices.length}
-          onPress={() => setPicker("model")}
-        />
-        {selected && (selected.efforts.length || draft.effort) ? (
-          <SettingSelectRow
-            title="Reasoning effort"
-            description={
-              draft.effort && !selected.efforts.includes(draft.effort)
-                ? "Choose an available effort or use Auto."
-                : undefined
+    <SettingsGroup>
+      {children}
+      <SettingSelectRow
+        title="Model"
+        description={hint}
+        value={selected?.label || draft.model || (draft.provider ? "Auto" : "Choose a model")}
+        expanded={picker === "model"}
+        disabled={busy || !choices.length}
+        onPress={() => setPicker("model")}
+      >
+        <ModelPickerSheet
+          visible={picker === "model" && !!choices.length}
+          onClose={() => setPicker(undefined)}
+          sections={pickerSections(choices)}
+          showProfile
+          value={selected && modelKey(selected)}
+          onSelect={(choice) => {
+            if (!selected || modelKey(choice) !== modelKey(selected)) {
+              onChange({ provider: choice.provider, profileId: choice.profileId, model: choice.model, effort: "" });
             }
-            value={draft.effort ? effortLabel(draft.effort) : "Auto"}
-            expanded={picker === "effort"}
-            disabled={busy}
-            onPress={() => setPicker("effort")}
-          />
-        ) : null}
-      </SettingsGroup>
-      <ModelPickerSheet
-        visible={picker === "model" && !!choices.length}
-        onClose={() => setPicker(undefined)}
-        sections={pickerSections(choices)}
-        showProfile
-        value={selected && modelKey(selected)}
-        onSelect={(choice) => {
-          if (!selected || modelKey(choice) !== modelKey(selected)) {
-            onChange({ provider: choice.provider, profileId: choice.profileId, model: choice.model, effort: "" });
+          }}
+        />
+      </SettingSelectRow>
+      {selected && (selected.efforts.length || draft.effort) ? (
+        <SettingSelectRow
+          title="Reasoning effort"
+          description={
+            draft.effort && !selected.efforts.includes(draft.effort)
+              ? "Choose an available effort or use Auto."
+              : undefined
           }
-        }}
-      />
-      <EffortPickerSheet
-        visible={picker === "effort" && !!selected}
-        onClose={() => setPicker(undefined)}
-        choice={selected}
-        defaultOption="Auto"
-        value={draft.effort}
-        onSelect={(effort) => onChange({ effort })}
-      />
-    </>
+          value={draft.effort ? effortLabel(draft.effort) : "Auto"}
+          expanded={picker === "effort"}
+          disabled={busy}
+          onPress={() => setPicker("effort")}
+        >
+          <EffortPickerSheet
+            visible={picker === "effort"}
+            onClose={() => setPicker(undefined)}
+            choice={selected}
+            defaultOption="Auto"
+            value={draft.effort}
+            onSelect={(effort) => onChange({ effort })}
+          />
+        </SettingSelectRow>
+      ) : null}
+    </SettingsGroup>
   );
 }

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { bots, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { DesktopHistoryCache } from "../../apps/desktop/src/history-cache.ts";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
@@ -15,7 +14,7 @@ import {
   saveThreadHistory,
 } from "../../apps/web/src/lib/features/desktop/history.ts";
 
-describe.skipIf(!dockerAvailable)("desktop private history across restarts", () => {
+describe("desktop private history across restarts", () => {
   const directory = tempDir("desktop-history-");
   let gateway: TestGateway;
   beforeAll(async () => {
@@ -99,7 +98,7 @@ describe.skipIf(!dockerAvailable)("desktop private history across restarts", () 
     expect((await stat(`${directory}/${key}.bin`)).mode & 0o777).toBe(0o600);
 
     const storage = {
-      pg: gateway.pg,
+      db: gateway.db,
       secretsKey: gateway.secretsKey,
       workerId: gateway.workerId,
       workerCredential: gateway.workerCredential,

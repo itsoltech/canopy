@@ -12,6 +12,8 @@ import {
   methodLabel,
 } from "@canopy/domain/release/cli-updates";
 import { Button } from "../../ui/components";
+import { agentToolIcons } from "@canopy/ui/provider-icons";
+import { Icon } from "../../ui/Icon";
 import { ProviderIcon } from "../../ui/ProviderIcon";
 import { styles, useColors, useTypography } from "../../ui/theme";
 import { SettingsRow } from "./SettingsGroup";
@@ -39,6 +41,7 @@ export function WorkerCliRow({
   const tool = item.tool;
 
   if (!tool) return null;
+  const icon = !tool.provider && agentToolIcons.get(tool.toolId);
   const installing = tool.install?.state === "running";
   const manual = !item.action && tool.manualCommand;
   const key = cliRowKey(worker.id, tool);
@@ -53,7 +56,13 @@ export function WorkerCliRow({
     <SettingsRow
       inlineControl="wrap"
       title={label}
-      leading={<ProviderIcon provider={tool.provider} agentId={tool.agentId} size={18} />}
+      leading={
+        icon ? (
+          <Icon name={icon} size={18} />
+        ) : (
+          <ProviderIcon provider={tool.provider} agentId={tool.agentId} size={18} />
+        )
+      }
       description={[
         quick && worker.name,
         cliProduct(tool),

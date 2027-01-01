@@ -1,3 +1,5 @@
+import type { Client } from "@connectrpc/connect";
+import { threadGroupingResult } from "@canopy/client-state/sidebar-threads";
 import { supportsIsolatedRuns } from "@canopy/domain/harnesses";
 import { useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
@@ -12,12 +14,44 @@ import { confirm } from "../../ui/Confirm";
 import { toast } from "../../ui/Toast";
 import { useComputerHome } from "../computers/presence";
 
-export type ThreadAction = "side" | "goal" | "pin" | "rename" | "regenerate" | "read" | "archive" | "delete";
+export type ThreadAction =
+  | "side"
+  | "goal"
+  | "pin"
+  | "grouping"
+  | "rename"
+  | "regenerate"
+  | "read"
+  | "archive"
+  | "delete";
 
 type CommitOptions = { requireConfirmation?: boolean };
 
+async function changeGrouping(
+  thread: ui.Thread,
+  api: Pick<Client<typeof ui.GatewayService>, "updateThread">,
+  settle: (thread: ui.Thread) => void,
+) {
+  async function save(detachedFromSource: boolean) {
+    const { thread: saved } = await api.updateThread({ threadId: thread.id, detachedFromSource });
+
+    if (saved?.detachedFromSource !== detachedFromSource) throw new Error("Thread grouping unchanged");
+    settle(saved);
+
+    return saved;
+  }
+
+  const saved = await save(!thread.detachedFromSource);
+  toast(threadGroupingResult(saved), {
+    label: "Undo",
+    run: async () => {
+      await save(!saved.detachedFromSource);
+    },
+  });
+}
+
 export function useThreadActions(thread: ui.Thread) {
-  const { client, online, drafts } = useSession();
+  const { client, online, drafts, today } = useSession();
   const appearance = useAppearance();
   const { settleThread } = useOverview();
   const home = useComputerHome(thread.nodeId);
@@ -36,6 +70,7 @@ export function useThreadActions(thread: ui.Thread) {
 
     try {
       if (action === "rename") await client.api.updateThread({ threadId: thread.id, title });
+      else if (action === "grouping") await changeGrouping(thread, client.api, settleThread);
       else if (action === "pin") {
         const user = (await client.api.getSettings({})).user;
 
@@ -69,7 +104,10 @@ export function useThreadActions(thread: ui.Thread) {
       } else if (action === "delete") {
         const result = await client.api.deleteThread({ threadId: thread.id });
 
-        for (const deletedId of result.threadIds) drafts?.removeThread(deletedId);
+        for (const deletedId of result.threadIds) {
+          drafts?.removeThread(deletedId);
+          today?.remove(deletedId);
+        }
 
         const { pathname: path, id } = getCurrentRoute();
 
@@ -108,7 +146,8 @@ export function useThreadActions(thread: ui.Thread) {
     } else if (action === "archive" && !archived && (options.requireConfirmation || general?.confirmArchive)) {
       confirm({
         title: "Archive thread?",
-        description: "This also archives its side threads. Running turns stop and schedules are cancelled.",
+        description:
+          "Canopy also archives its side threads and the threads it started on the same gateway. Detached threads stay open. Running turns stop. Canopy cancels scheduled work.",
         confirm: "Archive thread",
         danger: false,
         action: () => void execute(action),

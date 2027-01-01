@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore, GoalStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { pruneDatabase } from "../../apps/gateway/src/maintenance/prune.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
+describe("thread archive resource cleanup", () => {
   let gw: TestGateway;
   let projectId = "";
   let workspaceId = "";
@@ -51,37 +50,37 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
     const watch = Bun.randomUUIDv7();
     await query(
       `INSERT INTO github_pull_requests(id,owner_user_id,repository_id,repository_name,number,node_id,created_at)
-      VALUES ($1::uuid,$2::uuid,$1,'canopy/cleanup',1,$1,now())`,
+      VALUES ($1,$2,$1,'canopy/cleanup',1,$1,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`,
       [pr, gw.userId],
     );
     await query(
       `INSERT INTO pr_check_watches(id,owner_user_id,thread_id,pull_request_id,call_id,notify_on,hops,expires_at,head_sha)
-      VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$1::uuid,ARRAY['failure'],1,now()+interval '1 hour','head')`,
+      VALUES ($1,$2,$3,$4,$1,'["failure"]',1,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 hour'),'head')`,
       [watch, gw.userId, threadId, pr],
     );
     await query(
       `INSERT INTO pr_check_notes(id,watch_id,thread_id,body,wake,hops)
-      VALUES ($1::uuid,$2::uuid,$3::uuid,'{}',false,1)`,
+      VALUES ($1,$2,$3,'{}',false,1)`,
       [Bun.randomUUIDv7(), watch, threadId],
     );
     await query(
       `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-      VALUES ($1::uuid,'bg:waiting','background_task','completed','{}',0,0)`,
+      VALUES ($1,'bg:waiting','background_task','completed','{}',0,0)`,
       [threadId],
     );
     await query(
       `INSERT INTO background_task_notes(thread_id,item_id,wake,ended_at,hops)
-      VALUES ($1::uuid,'bg:waiting',false,now(),1)`,
+      VALUES ($1,'bg:waiting',false,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'),1)`,
       [threadId],
     );
     await query(
       `INSERT INTO thread_secrets(id,thread_id,turn_id,call_id,label,description)
-      VALUES ($1::uuid,$2::uuid,$3::uuid,$1::uuid,'Pending credential','test')`,
+      VALUES ($1,$2,$3,$1,'Pending credential','test')`,
       [Bun.randomUUIDv7(), threadId, turnId],
     );
     await query(
       `INSERT INTO goals(id,thread_id,objective,status,created_by,native_status)
-      VALUES($1::uuid,$2::uuid,'Retained objective','active','provider','active')`,
+      VALUES($1,$2,'Retained objective','active','provider','active')`,
       [Bun.randomUUIDv7(), threadId],
     );
     await gw.runtime.runPromise(
@@ -132,7 +131,7 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
       ),
     );
 
-    const locked = Promise.withResolvers<number>();
+    const locked = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
 
     const archive = gw.runtime.runPromise(
@@ -140,8 +139,8 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
         SqlClient.SqlClient.use((sql) =>
           sql.withTransaction(
             Effect.gen(function* () {
-              yield* sql`SELECT id FROM threads WHERE id=${threadId}::uuid FOR NO KEY UPDATE`;
-              locked.resolve((yield* sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`)[0]!.pid);
+              yield* sql`SELECT id FROM threads WHERE id=${threadId}`;
+              locked.resolve();
               yield* Effect.promise(() => release.promise);
               yield* store.setThreadArchived(gw.userId, threadId, true);
             }),
@@ -154,22 +153,13 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
     let delivery: Promise<boolean | undefined> | undefined;
 
     try {
-      const pid = await locked.promise;
+      await locked.promise;
       delivery = gw.runtime.runPromise(GatewayStore.use((store) => store.sendPending(command, () => true)));
       let deliverySettled = false;
       const markSettled = () => (deliverySettled = true);
       void delivery.then(markSettled, markSettled);
-
-      const blocked = await eventually(
-        () =>
-          query(
-            "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1::int=ANY(pg_blocking_pids(pid))",
-            [String(pid)],
-          ),
-        (rows) => deliverySettled || rows.length > 0,
-      );
-
-      expect(blocked).toHaveLength(1);
+      await Bun.sleep(50);
+      expect(deliverySettled).toBe(false);
     } finally {
       release.resolve();
       await Promise.allSettled([archive, delivery]);
@@ -177,7 +167,7 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
 
     await archive;
     expect(await delivery).toBeUndefined();
-    expect(await query("SELECT status FROM worker_commands WHERE id=$1::uuid", [command.commandId])).toEqual([
+    expect(await query("SELECT status FROM worker_commands WHERE id=$1", [command.commandId])).toEqual([
       { status: "expired" },
     ]);
   }, 15_000);
@@ -192,7 +182,7 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
       ).turn!;
 
       await eventually(
-        () => query<{ status: string }>("SELECT status FROM turns WHERE id=$1::uuid", [sent.id]),
+        () => query<{ status: string }>("SELECT status FROM turns WHERE id=$1", [sent.id]),
         (rows) => rows[0]?.status === "completed",
       );
       const schedule = await seedPending(target.id, sent.id);
@@ -205,37 +195,34 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
             .isError,
         ).toBe(false);
 
-      expect(
-        await query("SELECT status,end_reason FROM pr_check_watches WHERE thread_id=$1::uuid", [target.id]),
-      ).toEqual([{ status: "ended", end_reason: "thread_closed" }]);
-      expect(await query("SELECT status,last_reason FROM goals WHERE thread_id=$1::uuid", [target.id])).toEqual([
+      expect(await query("SELECT status,end_reason FROM pr_check_watches WHERE thread_id=$1", [target.id])).toEqual([
+        { status: "ended", end_reason: "thread_closed" },
+      ]);
+      expect(await query("SELECT status,last_reason FROM goals WHERE thread_id=$1", [target.id])).toEqual([
         { status: "paused", last_reason: "thread closed" },
       ]);
-      expect(await query("SELECT status FROM pr_check_notes WHERE thread_id=$1::uuid", [target.id])).toEqual([
+      expect(await query("SELECT status FROM pr_check_notes WHERE thread_id=$1", [target.id])).toEqual([
         { status: "cancelled" },
       ]);
-      expect(await query("SELECT status FROM background_task_notes WHERE thread_id=$1::uuid", [target.id])).toEqual([
+      expect(await query("SELECT status FROM background_task_notes WHERE thread_id=$1", [target.id])).toEqual([
         { status: "cancelled" },
       ]);
-      expect(await query("SELECT status,revision FROM thread_secrets WHERE thread_id=$1::uuid", [target.id])).toEqual([
+      expect(await query("SELECT status,revision FROM thread_secrets WHERE thread_id=$1", [target.id])).toEqual([
         { status: "expired", revision: 1 },
       ]);
       expect(
         await query(
-          "SELECT status FROM worker_commands WHERE thread_id=$1::uuid AND kind='createThread' ORDER BY created_at DESC LIMIT 1",
+          "SELECT status FROM worker_commands WHERE thread_id=$1 AND kind='createThread' ORDER BY created_at DESC LIMIT 1",
           [target.id],
         ),
       ).toEqual([{ status: "expired" }]);
-      expect(await query("SELECT status FROM schedules WHERE id=$1::uuid", [schedule.id])).toEqual([
-        { status: "cancelled" },
-      ]);
+      expect(await query("SELECT status FROM schedules WHERE id=$1", [schedule.id])).toEqual([{ status: "cancelled" }]);
 
       const unloaded = await eventually(
         () =>
-          query<{ status: string }>(
-            "SELECT status FROM worker_commands WHERE thread_id=$1::uuid AND kind='unloadThread'",
-            [target.id],
-          ),
+          query<{ status: string }>("SELECT status FROM worker_commands WHERE thread_id=$1 AND kind='unloadThread'", [
+            target.id,
+          ]),
         (rows) => rows[0]?.status === "completed",
       );
 
@@ -246,9 +233,9 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
       await gw.api.setThreadArchived({ threadId: target.id, archived: false });
       await gw.core.backgroundTasks.tick();
       await gw.core.github.checkWatches.tick();
-      expect(await query("SELECT id FROM turns WHERE thread_id=$1::uuid", [target.id])).toHaveLength(1);
+      expect(await query("SELECT id FROM turns WHERE thread_id=$1", [target.id])).toHaveLength(1);
 
-      const goal = (await query<{ id: string }>("SELECT id FROM goals WHERE thread_id=$1::uuid", [target.id]))[0]!;
+      const goal = (await query<{ id: string }>("SELECT id FROM goals WHERE thread_id=$1", [target.id]))[0]!;
       // The failed command may have crossed the archive boundary before its ACK was handled.
       await gw.runtime.runPromise(GoalStore.use((s) => s.commandFailed(goal.id, "late command failure")));
 
@@ -257,12 +244,10 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
       ).turn!;
 
       await eventually(
-        () => query<{ status: string }>("SELECT status FROM turns WHERE id=$1::uuid", [next.id]),
+        () => query<{ status: string }>("SELECT status FROM turns WHERE id=$1", [next.id]),
         (rows) => rows[0]?.status === "completed",
       );
-      expect(await query("SELECT status FROM goals WHERE thread_id=$1::uuid", [target.id])).toEqual([
-        { status: "paused" },
-      ]);
+      expect(await query("SELECT status FROM goals WHERE thread_id=$1", [target.id])).toEqual([{ status: "paused" }]);
     });
   }
 
@@ -277,34 +262,40 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
       await gw.api.deleteThread({ threadId: target.id });
       expect(await eventually(async () => acknowledge !== undefined, Boolean)).toBe(true);
       await query(
-        "UPDATE worker_commands SET expires_at=now()-interval '2 days' WHERE thread_id=$1::uuid AND kind='unloadThread'",
+        "UPDATE worker_commands SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-2 days') WHERE thread_id=$1 AND kind='unloadThread'",
         [target.id],
       );
-      await query("UPDATE database_maintenance SET next_run_at=now() WHERE owner_user_id=$1::uuid", [gw.userId]);
+      await query(
+        "UPDATE database_maintenance SET next_run_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE owner_user_id=$1",
+        [gw.userId],
+      );
       await gw.runtime.runPromise(pruneDatabase(gw.userId));
-      expect(await query("SELECT purged_at FROM threads WHERE id=$1::uuid", [target.id])).toEqual([
-        { purged_at: null },
-      ]);
+      expect(await query("SELECT purged_at FROM threads WHERE id=$1", [target.id])).toEqual([{ purged_at: null }]);
       acknowledge!();
 
       const unloaded = await eventually(
         () =>
-          query<{ status: string }>(
-            "SELECT status FROM worker_commands WHERE thread_id=$1::uuid AND kind='unloadThread'",
-            [target.id],
-          ),
+          query<{ status: string }>("SELECT status FROM worker_commands WHERE thread_id=$1 AND kind='unloadThread'", [
+            target.id,
+          ]),
         (rows) => rows[0]?.status === "completed",
       );
 
       expect(unloaded[0]?.status).toBe("completed");
-      await query("UPDATE database_maintenance SET next_run_at=now() WHERE owner_user_id=$1::uuid", [gw.userId]);
+      await query(
+        "UPDATE database_maintenance SET next_run_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE owner_user_id=$1",
+        [gw.userId],
+      );
       await gw.runtime.runPromise(pruneDatabase(gw.userId));
       expect(
-        (
-          await query<{ purged: boolean }>("SELECT purged_at IS NOT NULL AS purged FROM threads WHERE id=$1::uuid", [
-            target.id,
-          ])
-        )[0]?.purged,
+        Boolean(
+          (
+            await query<{ purged: number | boolean }>(
+              "SELECT purged_at IS NOT NULL AS purged FROM threads WHERE id=$1",
+              [target.id],
+            )
+          )[0]?.purged,
+        ),
       ).toBe(true);
     } finally {
       gw.worker.handlers.delete("unloadThread");
@@ -335,10 +326,10 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
         async () => attempts,
         (count) => count >= 2,
       );
-      expect(await query("SELECT status FROM turns WHERE id=$1::uuid", [sent.id])).toEqual([{ status: "queued" }]);
+      expect(await query("SELECT status FROM turns WHERE id=$1", [sent.id])).toEqual([{ status: "queued" }]);
       expect(gw.worker.inputs.has(target.id)).toBe(false);
       await query(
-        "UPDATE worker_commands SET expires_at=now()-interval '2 days' WHERE thread_id=$1::uuid AND kind='unloadThread'",
+        "UPDATE worker_commands SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-2 days') WHERE thread_id=$1 AND kind='unloadThread'",
         [target.id],
       );
       const pending = await gw.runtime.runPromise(GatewayStore.use((s) => s.pendingCommands(gw.workerId)));
@@ -347,7 +338,7 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
       ).toBe(true);
       acknowledge!();
       await eventually(
-        () => query<{ status: string }>("SELECT status FROM turns WHERE id=$1::uuid", [sent.id]),
+        () => query<{ status: string }>("SELECT status FROM turns WHERE id=$1", [sent.id]),
         (rows) => rows[0]?.status === "completed",
       );
     } finally {

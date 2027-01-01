@@ -46,6 +46,8 @@ export function matchesSettingsSection(section: Pick<SettingsSection, "label" | 
   return settingsSearchWords(query).every((word) => text.includes(word));
 }
 
+const automaticThreadKeywords = "not started by you bots agents schedules automations";
+
 export const settingsSections: readonly SettingsSection[] = [
   {
     href: "/settings/general",
@@ -61,7 +63,7 @@ export const settingsSections: readonly SettingsSection[] = [
     icon: "swatch",
     group: "Preferences",
     keywords:
-      "theme color scheme dark light accent chat width thread width device typography font size interface font interface size monospace font monospace size contrast wrap code blocks wrap diffs effort display context window tokens circle text bar percentage render math latex animated mascots themes theme builder custom palette corner radius rounding rounded spacing density compact spacious",
+      "theme color scheme dark light accent chat width thread width device typography font size interface font interface size monospace font monospace size contrast wrap code blocks wrap diffs effort display context window tokens circle text bar percentage render math latex animated mascots themes theme builder custom palette corner radius rounding rounded spacing density compact spacious link icons website favicons",
   },
   {
     href: "/settings/notifications",
@@ -83,8 +85,7 @@ export const settingsSections: readonly SettingsSection[] = [
     label: "Threads",
     icon: "chat-bubble-left-right",
     group: "Workspace",
-    keywords:
-      "new thread defaults project worker agent model profile permissions workspace worktree sidebar thread list grouping group by project order working section position confirmations confirm unpin archive delete archived threads retention auto-delete delete after days cleanup clean up history subagents finished list turn activity while working after turn tool calls reasoning progress expanded collapsed messages steer queue delivery conversation sandbox and subagents archiving notify agent pull requests",
+    keywords: `new thread defaults project worker agent model profile permissions workspace worktree sidebar thread list grouping group by project order working section position ${automaticThreadKeywords} confirmations confirm unpin archive delete archived threads retention auto-delete delete after days cleanup clean up history subagents finished list turn activity while working after turn tool calls reasoning progress expanded collapsed messages steer queue delivery conversation sandbox and subagents archiving notify agent pull requests`,
   },
   {
     href: projects.legacyHref,
@@ -300,15 +301,23 @@ function accessibilitySection(modules: readonly string[]): SettingsSection {
 
 export const motionSettingsKeywords = "animations speed timing transitions fast standard slow reduced motion";
 
-/** Web and desktop share the Motion topic. Desktop has additional sections for app features. */
+export const navigationSettingsKeywords =
+  "tips and examples guides tutorials onboarding show hide navigation rail labels toggle button icons only names expand collapse sidebar views connectors issues pull requests projects skills automations today explore canopy discover tasks repeat repeated history schedules suggestions examples new threads optional tools decisions questions approvals activity calendar";
+
+export const threadListSettingsKeywords = `sidebar grouping sorting worktree today daily target plan priorities ${automaticThreadKeywords}`;
+
+/** Web and desktop share the same topics. Desktop has additional sections for app features. */
 export function rendererSettingsNavigation(client: "web" | "desktop", modules: readonly string[]): SettingsSection[] {
   return settingsSections.flatMap((section) => {
     if (rendererDestinations.some(({ legacyHref }) => legacyHref === section.href)) return [];
 
+    if (section.href === "/settings/threads")
+      return [{ ...section, keywords: `${section.keywords} ${threadListSettingsKeywords}` }];
+
     if (section.href === "/settings/appearance") {
       const appearance = {
         ...section,
-        keywords: `${section.keywords} ${motionSettingsKeywords}`,
+        keywords: `${section.keywords} ${motionSettingsKeywords} ${navigationSettingsKeywords}`,
       };
 
       return client === "desktop" ? [appearance, accessibilitySection(modules)] : [appearance];

@@ -1,3 +1,7 @@
+import { runWorkerOperation } from "./agent-tool-run.ts";
+import { DesktopDispatch } from "./desktop-dispatch.ts";
+import { BotToolSessions, botGrantRevision, refreshBotInventory } from "./agent-tool-bot.ts";
+import { saveDesktopGrant } from "../store/desktop-consent.ts";
 import { saveWorkerToolReport } from "../store/agent-tool-reports.ts";
 import type { StoreDatabase } from "../store/transaction.ts";
 import { create, toJson } from "@bufbuild/protobuf";
@@ -9,51 +13,64 @@ import {
   type AgentToolsReport,
 } from "@canopy/contracts";
 import { DEVICE_INVENTORY_PROBE_MS, isShareablePhysicalDevice } from "@canopy/domain/device-inventory";
-import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
+import { agentToolVersionMatches, managedAgentTool } from "@canopy/domain/release/agent-tools";
+import type { CliUpdateChecks } from "./cli-update-checks.ts";
+import { AGENT_TOOL_UPDATES_CAPABILITY, REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import type { WorkerConnection, WorkerLink } from "../worker-link/index.ts";
+import { coreSettings } from "./core-settings.ts";
+import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import {
   AGENT_TOOLS as TOOLS,
-  AGENT_TOOL_VERSIONS as VERSIONS,
   AGENT_WORKER_ID as UUID,
   agentToolWorkerId as workerId,
   validateAgentTool as validateTool,
-  validateAgentToolOperation as validateOperation,
+  desktopGrantChange,
+  validateAgentToolInstall,
+  agentToolUpgradeOnly,
 } from "./agent-tools-validation.ts";
 import { DeviceInventories, withoutDeviceInventory } from "../device-inventories.ts";
 import { saveDeviceSharing, saveToolEnabled } from "../store/device-sharing.ts";
 import { sharingChanged, validDeviceSharing } from "./device-sharing-store.ts";
 
-import { agentToolRows, type AgentToolRow } from "./agent-tool-rows.ts";
+import {
+  authorizeAgentTool,
+  agentToolRows,
+  agentToolView,
+  lockedDesktopGrant,
+  pinnedAgentTool,
+  turnToolAccess,
+  type AgentToolRow,
+} from "./agent-tool-rows.ts";
 
 export const AGENT_TOOL_LOG_LINES = 200;
-
-const MAX_TEXT = 512 * 1024;
-const MAX_IMAGE = 4 * 1024 * 1024;
-
-const deviceAvailable = (info: AgentToolsReport["tools"][number] | undefined) =>
-  Boolean(info?.installed && info.version === VERSIONS.get(AgentTool.DEVICE) && info.install?.state !== "running");
 
 export interface AgentToolsOptions {
   readonly run: <A, E>(effect: Effect.Effect<A, E, StoreDatabase>) => Promise<A>;
   readonly userId: string;
   readonly instanceId: string;
+  readonly checks: CliUpdateChecks;
   readonly link: WorkerLink;
   readonly changed: (workerId: string) => Promise<void>;
+  readonly desktopRevoked: (workerId: string, lockedOnly?: boolean) => void;
+  readonly toolRevoked: (workerId: string, tool: AgentTool) => void;
   readonly deviceGrantChanged: (workerId: string) => void;
 }
 
 export class AgentTools {
   readonly inventories = new DeviceInventories();
   readonly #options: AgentToolsOptions;
+  readonly #botSessions: BotToolSessions;
+  readonly #desktops = new DesktopDispatch();
   readonly #logs = new Map<string, string[]>();
   readonly #accessChanges = new Map<string, symbol>();
 
   constructor(options: AgentToolsOptions) {
     this.#options = options;
+    this.#botSessions = new BotToolSessions(options, this.inventories);
   }
 
   #run<A, E>(effect: Effect.Effect<A, E, StoreDatabase>): Promise<A> {
@@ -104,7 +121,7 @@ export class AgentTools {
 
     if (rows.length && connection === this.#options.link.connections.get(id) && connection.isOpen) {
       const device = report.tools.find((tool) => tool.tool === AgentTool.DEVICE);
-      this.inventories.report(connection, deviceAvailable(device), device?.deviceInventory);
+      this.inventories.report(connection, pinnedAgentTool(device), device?.deviceInventory);
       await this.#options.changed(id);
     }
   }
@@ -133,6 +150,12 @@ export class AgentTools {
     return row;
   }
 
+  async botOverview(core: GatewayCore) {
+    await refreshBotInventory(this.#options, this.inventories, await this.#rows());
+
+    return core.overview();
+  }
+
   async decorate(workers: ui.Worker[]): Promise<void> {
     const rows = await this.#rows(workers.flatMap((worker) => (UUID.test(worker.id) ? [worker.id] : [])));
 
@@ -146,28 +169,30 @@ export class AgentTools {
     }
   }
 
-  /** Device MCP can acquire a target before doctor is ready; every tool needs the owner's grant. */
-  async readyTools(id: string): Promise<AgentTool[]> {
-    if (!UUID.test(id) || !this.#supported(id)) return [];
-    const row = (await this.#rows([id])).get(id);
+  async turnAccess(id: string) {
+    if (!UUID.test(id) || !this.#supported(id)) return turnToolAccess();
 
-    return (
-      row?.report?.tools.flatMap((tool) =>
-        TOOLS.has(tool.tool) &&
-        row.enabled[String(tool.tool)] &&
-        tool.installed &&
-        (tool.tool === AgentTool.DEVICE ? deviceAvailable(tool) : tool.ready)
-          ? [tool.tool]
-          : [],
-      ) ?? []
-    );
+    return turnToolAccess((await this.#rows([id])).get(id));
+  }
+
+  async readyTools(id: string): Promise<AgentTool[]> {
+    return (await this.turnAccess(id)).tools;
   }
 
   async authorize(id: string, tool: AgentTool): Promise<void> {
     const row = await this.#owned(workerId(id));
     validateTool(tool);
     this.#connection(row.id);
-    this.#authorize(row, tool);
+    authorizeAgentTool(row, tool);
+  }
+
+  async authorizeLockedUse(connection: WorkerConnection) {
+    const row = await this.#owned(connection.workerId);
+
+    if (this.#connection(row.id) !== connection)
+      throw new ConnectError("Reconnect this Mac to use Agent Desktop.", Code.FailedPrecondition);
+
+    return lockedDesktopGrant(row, connection, this.#options.instanceId);
   }
 
   /** Device discovery needs a pinned binary before a target can make doctor ready. */
@@ -184,27 +209,14 @@ export class AgentTools {
       throw new ConnectError("enable this automation tool on the worker first", Code.PermissionDenied);
     const info = row.report?.tools.find((item) => item.tool === tool);
 
-    if (!deviceAvailable(info))
+    if (!pinnedAgentTool(info))
       throw new ConnectError(
         "install the pinned agent-device version before opening its preview",
         Code.FailedPrecondition,
       );
   }
 
-  #authorize(row: AgentToolRow, tool: AgentTool) {
-    if (!row.enabled[String(tool)])
-      throw new ConnectError("enable this automation tool on the worker first", Code.PermissionDenied);
-    const info = row.report?.tools.find((item) => item.tool === tool);
-
-    if (!info?.installed || !info.ready)
-      throw new ConnectError("automation tool is not ready", Code.FailedPrecondition);
-
-    return info;
-  }
-
   #view(worker: ui.Worker, row: AgentToolRow, tool: AgentToolsReport["tools"][number]): ui.WorkerAgentTool {
-    const update = tool.installed && tool.version !== VERSIONS.get(tool.tool);
-    const canInstall = tool.installable && (!tool.installed || !tool.ready || update);
     const connection = this.#options.link.connections.get(worker.id);
 
     if (
@@ -215,31 +227,46 @@ export class AgentTools {
     )
       tool.deviceInventory = this.inventories.cached(connection);
 
-    const blockedReason = !worker.online
-      ? "The worker is offline"
-      : !this.#supported(worker.id)
-        ? "Update this worker to manage automation tools from Canopy"
-        : tool.install?.state === "running"
-          ? "Installing…"
-          : "";
+    const updates = !connection?.isOpen || connection.hello.capabilities.includes(AGENT_TOOL_UPDATES_CAPABILITY);
 
-    return create(ui.WorkerAgentToolSchema, {
+    const view = agentToolView(
+      row,
       tool,
-      ...(tool.tool === AgentTool.DEVICE && {
-        deviceSharing: row.sharing,
-        sharingRevision: row.revision,
-        remoteDeviceSupported: row.supported,
-      }),
-      enabled: row.enabled[String(tool.tool)] === true,
-      action: canInstall && !blockedReason ? (update ? "update" : "install") : "",
-      blockedReason,
-      log: this.#logs.get(`${worker.id}/${tool.tool}`) ?? [],
-    });
+      worker.online,
+      this.#supported(worker.id),
+      this.#logs.get(`${worker.id}/${tool.tool}`) ?? [],
+      updates && managedAgentTool(tool) ? this.#options.checks.agentTool(worker.id, tool.tool) : undefined,
+    );
+
+    if (worker.online) view.botGrantRevision = botGrantRevision(row, tool.tool, connection, this.#options);
+
+    return view;
   }
 
   async setEnabled(request: ui.SetAgentToolEnabledRequest): Promise<ui.WorkerOperationResponse> {
     const row = await this.#owned(workerId(request.workerId));
     validateTool(request.tool);
+
+    const grant = desktopGrantChange(request);
+
+    if (grant) {
+      const { enabled, kind } = grant;
+
+      if (enabled) this.#connection(row.id);
+      const { userId, instanceId } = this.#options;
+      const updated = await this.#run(saveDesktopGrant(userId, row.id, instanceId, row.epoch, kind, enabled));
+
+      if (updated === "missing")
+        throw new ConnectError("Check Agent Desktop access on this worker and try again.", Code.FailedPrecondition);
+
+      if (updated === "unchanged") return create(ui.WorkerOperationResponseSchema);
+      this.#desktops.revoke(row.id);
+
+      if (kind === "locked" && !enabled) this.#options.desktopRevoked(row.id, true);
+      await this.#options.changed(row.id);
+
+      return create(ui.WorkerOperationResponseSchema);
+    }
 
     if (request.deviceSharing) return this.#setSharing(row, request);
 
@@ -292,6 +319,7 @@ export class AgentTools {
     );
 
     if (sharingChanged(result)) {
+      this.#botSessions.revoke(row.id, AgentTool.DEVICE);
       this.#options.deviceGrantChanged(row.id);
       await this.#options.changed(row.id);
     }
@@ -303,6 +331,17 @@ export class AgentTools {
     const result = await this.#run(saveToolEnabled(this.#options.userId, id, request.tool, request.enabled));
 
     if (sharingChanged(result) && request.tool === AgentTool.DEVICE) this.#options.deviceGrantChanged(id);
+
+    if (!request.enabled) {
+      this.#botSessions.revoke(id, request.tool);
+      this.#options.toolRevoked(id, request.tool);
+    }
+
+    if (!request.enabled && request.tool === AgentTool.DESKTOP) {
+      this.#desktops.revoke(id);
+      this.#options.desktopRevoked(id);
+    }
+
     // Repeating an access request also retries worker status publication and any due workspace-origin refresh.
     await this.#options.changed(id);
   }
@@ -316,7 +355,7 @@ export class AgentTools {
     if (info.install?.state === "running") return;
 
     // Local OS permissions and device SDKs need user setup, rather than reinstalling a pinned binary.
-    if (info.installed && info.version === VERSIONS.get(tool) && (info.ready || tool !== AgentTool.BROWSER)) return;
+    if (agentToolVersionMatches(info) && (info.ready || tool !== AgentTool.BROWSER)) return;
     await this.#install(
       row,
       create(ui.InstallAgentToolRequestSchema, {
@@ -330,13 +369,7 @@ export class AgentTools {
 
   async install(request: ui.InstallAgentToolRequest): Promise<ui.InstallAgentToolResponse> {
     const row = await this.#owned(workerId(request.workerId));
-    validateTool(request.tool);
-
-    if (request.version && !/^\d+\.\d+\.\d+$/.test(request.version))
-      throw new ConnectError("invalid tool version", Code.InvalidArgument);
-
-    if (request.version.length > 64 || (request.installRuntime && request.tool !== AgentTool.BROWSER))
-      throw new ConnectError("invalid automation install options", Code.InvalidArgument);
+    validateAgentToolInstall(request);
     await this.#install(row, request, false);
 
     return create(ui.InstallAgentToolResponseSchema, { started: [row.id] });
@@ -356,12 +389,16 @@ export class AgentTools {
     if (!tool.installable)
       throw new ConnectError(tool.detail || "this tool cannot be installed here", Code.FailedPrecondition);
 
+    const latest = this.#options.checks.agentTool(row.id, request.tool);
+    const upgradeOnly = agentToolUpgradeOnly(request.version, tool, latest, connection.hello.capabilities);
+
     const result = await connection.sendCommand(
       {
         case: "installAgentTool",
         value: {
           tool: request.tool,
           version: request.version,
+          upgradeOnly,
           installId: Bun.randomUUIDv7(),
           installRuntime: request.installRuntime,
         },
@@ -386,6 +423,7 @@ export class AgentTools {
       : [...(await this.#rows()).values()];
 
     const skipped: string[] = [];
+    const managed = new Set<string>();
 
     for (let offset = 0; offset < rows.length; offset += 4) {
       await Promise.all(
@@ -402,6 +440,8 @@ export class AgentTools {
             if (!result.ok || !result.agentTools)
               return void skipped.push(`${row.id}: ${result.errorMessage || "probe failed"}`);
             await this.report(connection, result.agentTools);
+
+            if (result.agentTools.tools.some(managedAgentTool)) managed.add(row.id);
           } catch (cause) {
             skipped.push(`${row.id}: ${ConnectError.from(cause).rawMessage}`);
           }
@@ -409,47 +449,35 @@ export class AgentTools {
       );
     }
 
+    if (managed.size) {
+      await this.#options.checks.checkAutomation(managed);
+
+      for (const id of managed) await this.#options.changed(id);
+    }
+
     return create(ui.RefreshAgentToolsResponseSchema, { skipped });
   }
 
-  async run(request: ui.RunAgentToolRequest): Promise<ui.RunAgentToolResponse> {
+  async run(request: ui.RunAgentToolRequest, signal?: AbortSignal): Promise<ui.RunAgentToolResponse> {
     const row = await this.#owned(workerId(request.workerId));
-    const operation = request.operation;
 
-    if (!operation) throw new ConnectError("choose an automation operation", Code.InvalidArgument);
-    validateOperation(operation);
-    const connection = this.#connection(row.id);
-    const tool = this.#authorize(row, operation.tool);
-
-    if (operation.operation === "screenshot" && !tool.screenshot)
-      throw new ConnectError("this tool does not support screenshots", Code.FailedPrecondition);
-    const result = await connection.sendCommand({ case: "runAgentTool", value: operation }, 90_000);
-
-    if (!result.ok || !result.agentTool)
-      throw new ConnectError(
-        result.errorMessage || result.errorCode || "automation operation failed",
-        Code.FailedPrecondition,
-      );
-    const output = result.agentTool;
-
-    if (
-      output.operation !== operation.operation ||
-      Buffer.byteLength(output.text) > MAX_TEXT ||
-      output.data.byteLength > MAX_IMAGE
-    )
-      throw new ConnectError("automation output is invalid or exceeds the size limit", Code.ResourceExhausted);
-
-    if (output.data.byteLength && (operation.operation !== "screenshot" || output.mimeType !== "image/png"))
-      throw new ConnectError("invalid automation image output", Code.FailedPrecondition);
-
-    return create(ui.RunAgentToolResponseSchema, { result: output });
+    return runWorkerOperation(
+      request,
+      row,
+      this.#connection(row.id),
+      this.#options,
+      this.#botSessions,
+      this.#desktops,
+      () => this.#owned(row.id),
+      signal,
+    );
   }
 }
 
 export interface CoreAgentToolsMethods {
   installAgentTool(request: ui.InstallAgentToolRequest): Promise<ui.InstallAgentToolResponse>;
   refreshAgentTools(request: ui.RefreshAgentToolsRequest): Promise<ui.RefreshAgentToolsResponse>;
-  runAgentTool(request: ui.RunAgentToolRequest): Promise<ui.RunAgentToolResponse>;
+  runAgentTool(request: ui.RunAgentToolRequest, signal?: AbortSignal): Promise<ui.RunAgentToolResponse>;
   setAgentToolEnabled(request: ui.SetAgentToolEnabledRequest): Promise<ui.WorkerOperationResponse>;
 }
 
@@ -460,8 +488,18 @@ export const coreAgentToolsMethods: CoreAgentToolsMethods = {
   refreshAgentTools(this: GatewayCore, request) {
     return this.agentTools.refresh(request);
   },
-  runAgentTool(this: GatewayCore, request) {
-    return this.agentTools.run(request);
+  async runAgentTool(this: GatewayCore, request, signal) {
+    if (request.expectedBotGrantRevision || request.expectedDesktopGrantRevision)
+      return this.agentTools.run(request, signal);
+
+    if (request.operation?.tool !== AgentTool.BROWSER) return this.agentTools.run(request);
+
+    const settings = await coreSettings(this, (s) => s.user(this[coreState].options.userId));
+
+    return this.agentTools.run({
+      ...request,
+      operation: { ...request.operation, showBrowserWindow: settings.agentToolDefaults?.browser?.showWindow ?? false },
+    });
   },
   setAgentToolEnabled(this: GatewayCore, request) {
     return this.agentTools.setEnabled(request);

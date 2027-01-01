@@ -1,4 +1,5 @@
 import { str } from "@canopy/domain/json";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { AutomationCall } from "../agent-tools-mcp/session-policy.ts";
 import {
@@ -94,16 +95,56 @@ export function fromRef(
   return { ...proof, unique: source.unique || proof.unique };
 }
 
-export function describes(proof: DesktopWindowProof | undefined, target: DesktopTarget | undefined) {
+export function continuedRefTarget(proof: DesktopWindowProof, target: DesktopTarget, scope?: DesktopWindowProof) {
+  if (
+    (scope?.app && scope.app !== target.app) ||
+    (scope?.id && scope.id !== target.identity.id) ||
+    (proof.app && proof.app !== target.app) ||
+    proof.pid !== target.identity.pid ||
+    proof.process_instance !== target.identity.process_instance ||
+    (proof.id ? proof.id !== target.identity.id : !target.unique || proof.app !== target.app)
+  )
+    return;
+
+  // A qualified ref can inherit its snapshot's exact ID while its AX owner proves only the process.
+  // Require a single window on every subsequent capture, starting before the action is dispatched.
+  return proof.unique && !target.unique ? { ...target, unique: true } : target;
+}
+
+/** Only narrow an existing capture. An app name alone never starts a capture or selects a new window. */
+export function continuedCommandTarget(command: string, scope: DesktopWindowProof | undefined, target: DesktopTarget) {
+  if (!scope || (scope.app && scope.app !== target.app)) return;
+
+  if (command === "press" || command === "focus-window") {
+    if (scope.id) return scope.id === target.identity.id ? target : undefined;
+  } else if (command !== "launch" && command !== "list-windows") return;
+
+  if (scope.id || !scope.app) return;
+
+  return target.unique ? target : { ...target, unique: true };
+}
+
+const unsent = z.object({
+  code: z.literal("ACTION_FAILED"),
+  disposition: z.object({ delivery: z.literal("not_delivered") }),
+});
+
+export function unsentDesktopAction(command: string, result: CallToolResult | undefined) {
+  const envelope = result?.structuredContent;
+
   return (
-    proof &&
-    target &&
-    (!proof.app || proof.app === target.app) &&
-    (!proof.unique || target.unique) &&
-    proof.pid === target.identity.pid &&
-    proof.process_instance === target.identity.process_instance &&
-    (proof.id ? proof.id === target.identity.id : target.unique && proof.app === target.app)
+    (command === "press" || command === "launch") &&
+    envelope?.["command"] === command &&
+    envelope["ok"] === false &&
+    unsent.safeParse(envelope["error"]).success
   );
+}
+
+// Some successful key reports omit the target. An explicit but unrecognized target must still fail closed.
+const keyReport = z.object({ target: z.never().optional(), after_action: z.never().optional() });
+
+export function unscopedKeyReport(data: ReturnType<typeof nativeData>) {
+  return keyReport.safeParse(data).success;
 }
 
 export function scopeProof(args: AutomationCall["arguments"]): DesktopWindowProof | undefined {

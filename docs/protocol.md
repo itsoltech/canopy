@@ -1,5 +1,291 @@
 # Protokół gateway ↔ worker
 
+Status (2027-01-01, kod źródłowy). [Zdalny Agent Desktop](automation-tools.md#operacje-zdalne-agent-desktop)
+korzysta z MCP na docelowym workerze z `remote_desktop_mcp_v1`.
+`WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność w kanałach zależy od [wydania](release.md).
+
+- `ThreadSpec.remote_desktop_mcp` (526) rozszerza `remote_desktop_tools`
+  po uzgodnieniu `remote_desktop_mcp_v1` z workerem wątku. Bez tej flagi
+  starszy gateway dostaje wyłącznie żądania z podstawowego katalogu.
+- `RunAgentToolRequest.use_desktop_mcp` (5) sygnalizuje zgodę obejmującą
+  nowy zakres. Między gatewayami wymaga `linked_desktop_mcp_v1` i
+  `bot_desktop_grant_revision_v1` po obu stronach tego samego bezpośredniego
+  połączenia. Starszy worker lub partner z obsługą rewizji może nadal wykonywać
+  podstawowe operacje w tle. Nowe operacje wymagają aktualizacji. Dotyczy to
+  też `press` i `open`, gdy celem jest Linux lub nie udało się potwierdzić
+  systemu operacyjnego komputera.
+- `RunAgentTool.desktop_mcp` (11) niesie nazwę i argumenty pojedynczego
+  wywołania. `catalog` i `mcp` korzystają z sesji `remote-<id tury>` lub
+  `bot-<id tury>`. Gateway docelowy sprawdza też podstawowe operacje i tłumaczy
+  je na MCP. Tylko on dodaje do `RemoteDesktopCall` zgodę na wejście fizyczne,
+  zgodę na pracę przy blokadzie i aktualną rewizję dostępu. Odrzuca te pola,
+  jeśli ustawił je wywołujący. Rewizja obowiązuje przy dopuszczeniu polecenia
+  i przy publikacji wyniku. Jej zmiana wyklucza użycie poprzedniej sesji MCP
+  i dowodu odczytu okna do pracy przy blokadzie.
+- Worker weryfikuje schemat zainstalowanego narzędzia i ograniczenia Canopy.
+  Przy przerwaniu żądania gateway może wysłać `cancel-desktop` z identyfikatorem
+  polecenia w `target` na tym samym połączeniu i w tej samej sesji.
+  Wycofanie zgody blokuje zwrot danych. Nie cofa już dostarczonych zdarzeń.
+  Worker zamyka procesy MCP po utracie łącza lub trzech minutach bezczynności.
+- `AgentToolOutput.desktop_error` (6) zawiera wyłącznie komunikat ze wspólnej
+  listy, bez surowego błędu, obrazu ani tekstu odpowiedzi. Wynik może zawierać
+  do 512 KiB tekstu lub 4 MiB PNG. Po niepewnym wyniku gateway nie wysyła
+  operacji ponownie. Potwierdzenie bota wiąże skrót argumentów z wywołaniem.
+
+Status (2026-12-29, kod źródłowy). [Creative](./creative.md) dodaje metodę UI
+`CreativeEdit` oraz polecenie `creative_edit` (246) z wynikiem `CommandResult.creative_edit`
+(248). Wymaga `creative_edit_v1` na bieżącym połączeniu. Wersja `WORKER_LINK_PROTOCOL`
+pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-27, kod źródłowy). Pole `playful_mode` (931) w żądaniach UI
+`CreateThreadRequest`, `SendMessageRequest` i `EditQueuedTurnRequest` włącza
+[wskazówki dla agenta](ui-api.md#wskazówki-dla-agenta) dla danej wiadomości.
+Dotyczy także `SwitchThreadProviderRequest.message`. Brak pola oznacza `false`.
+Gateway dodaje wskazówkę do `input.text` w `StartTurn` lub `SteerTurn` za treścią
+wiadomości, zachowując pozycje wzmianek. W API UI pole `playful_shortcuts` (932)
+w `Turn` i `Steer` zawiera rodzaj skrótu i zakres UTF-16 `[start, end)` odpowiednio
+w `message_text` i `text`. Brak pola oznacza pustą listę. `PlayfulShortcut.hint` (4)
+zawiera instrukcję dla tej frazy z chwili wysyłki. Pusty tekst wyłącza podgląd.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-26, kod źródłowy). [Autoresearch](autoresearch.md) dodaje metodę UI
+`Autoresearch`, polecenie `evaluate_research` (243) i wynik `research_evaluation` (246).
+[Synchronizacja rund i przypięć](ui-api.md#autoresearch) odbywa się między
+klientem a gatewayem. Utworzenie wątku planowania w projekcie wymaga od workera
+`worktrees` i `thread_worktree_switch_v1`. Przy **No project** planista działa
+bez obu tych funkcji. Pomiary wymagają `full_access`. Worker obsługuje zwykły
+pomiar przez `autoresearch_v1`. Walidacja, zmiany kodu, argumenty, etapy, powtórzenia
+i scenariusze wymagają `autoresearch_v2`. Gateway nie wysyła flagi `preflight`
+starszemu workerowi, który mógłby ją zignorować i uruchomić skrypt.
+Nowe pola `ResearchEvaluation` obejmują zakres ścieżek, treść plików,
+obraz kontenera, argumenty, nazwę etapu, część budżetu i numer powtórzenia.
+Polecenie działa na bieżącym połączeniu, poza dziennikiem i trwałą kolejką poleceń.
+Gateway zapisuje fakt wysłania przed natywną próbą i nie powtarza jej po utracie
+odpowiedzi. Kolejne wywołania w próbie mają wspólny identyfikator eksperymentu.
+
+W [eksperymencie rozproszonym](autoresearch.md#badanie-rozproszone) każdy worker
+musi obsługiwać `autoresearch_v2`, a przy wybranych plikach także
+`autoresearch_files_v1`. Pole `assets_json` wskazuje wersje wejść i ścieżki
+wyjść w żądaniu oraz listę zapisanych plików w odpowiedzi. Osobne wywołania
+`evaluate_research` przenoszą w `transfer_json` operację i jej parametry
+(`publish`, `probe`, `read`, `write`, `restore`). Pole binarne `transfer_chunk`
+przenosi do 512 KiB. Worker docelowy zgłasza pozycję zapisu i przed udostępnieniem
+pliku sprawdza jego SHA-256. Gateway zapisuje fazę każdej próby. Po rozłączeniu
+może wznowić kopiowanie przed pomiarem lub po zapisaniu odpowiedzi.
+
+[Usunięcie badania](autoresearch.md#usuwanie-badania) zleca workerowi sprzątanie
+przez `evaluate_research`. Gateway wymaga `full_access` i `autoresearch_cleanup_v1`.
+W `transfer_json` operacja `remove` wskazuje projekt, skrót i rozmiar prywatnej
+wersji. Operacja `removeScenario` używa skrótu konfiguracji, rozmiaru zero,
+pierwotnego workspace’u i identyfikatora zadania w `experiment_id`. Odpowiedź
+potwierdza skrót, rozmiar i `offset=-1`. Brak potwierdzenia pozostawia operację
+w kolejce gatewaya. Przed kolejną próbą gateway ponownie sprawdza powiązania
+ocalałych badań z plikami. Transfer, walidacja, start i odtwarzanie wersji
+nie nakładają się z ich usuwaniem.
+
+W [scenariuszu v2](autoresearch.md#scenariusz-v2) `scenario_json` w żądaniu
+przenosi akcję, ścieżkę, skrót pliku, ostatni zaimportowany indeks i ewentualną
+hipotezę. Odpowiedź w `ResearchMeasurement` przenosi status i porcję prób.
+Gateway generuje osobny UUID zadania, zapisuje zamiar startu przed wysłaniem
+i używa tego samego identyfikatora przy ponowieniu. Worker rezerwuje katalog
+zadania przed startem i odrzuca spóźniony start po zatrzymaniu. Gateway zapisuje
+porcję i rewizję atomowo, kończy import po ostatniej stronie.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-26, kod źródłowy). API UI udostępnia ustawienie konta
+[Tips and examples](#wskazówki-i-przykłady-w-api-ui) w polu `GeneralSettings.tips_and_examples` (4).
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-26, kod źródłowy). Worker obsługuje [stałą powłokę wątku](execution.md#stała-powłoka-wątku)
+i [sesję SSH](execution.md#stała-sesja-ssh) przez lokalny MCP i istniejące pytania o zgodę.
+Gateway potwierdza obsługę zgód SSH właściciela polem `Welcome.ssh_owner_approval_v1` (13).
+Wersja `WORKER_LINK_PROTOCOL`
+pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-23, kod źródłowy). Worker z `agent_browser_resume_v1` obsługuje
+[automatyczne wznowienie po zwrocie przeglądarki](#interaktywny-podgląd-wątku).
+`agent_browser_reset_v1` pozwala właścicielowi zamknąć zablokowaną sesję. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-23, kod źródłowy). Opcjonalne pole `ForkSpec.prior_context` (5) przenosi
+wiadomości do [forka z chronioną historią Codexa](codex-adapter.md#sekrety-projektu).
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). Worker wątku z `remote_desktop_v1` obsługuje
+[`ThreadSpec.remote_desktop_tools` (525)](automation-tools.md#agent-desktop-na-innym-komputerze).
+Serwer MCP `agent_remote_desktop` przekazuje `list_desktops` i `use_desktop`
+przez `AgentToolCall.tool_name = route_agent_desktop`. Gateway sprawdza właściciela,
+aktywne połączenie, pochodzenie zlecenia i tryb tury. Zgoda właściciela dotyczy
+konkretnej tury, połączenia źródłowego, workera docelowego i rewizji dostępu.
+Gateway nadaje sesję `remote-<id tury>`. Do wykonania wystarcza istniejący
+`RunAgentTool` z `expected_desktop_grant_revision`. Gateway celu sprawdza rewizję
+także przy przekazaniu komendy i odbiorze wyniku. Gateway źródła sprawdza dostęp
+przed wysłaniem odpowiedzi. Po rozłączeniu worker nie ponawia wywołania.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). [Przejęcie przeglądarki](#interaktywny-podgląd-wątku)
+obsługuje odtwarzanie filtrów tekstu po restarcie workera z `agent_browser_masks_v1`.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). Worker z `bot_automation_v1` obsługuje
+[Browser i Device w prywatnym czacie](bots.md#przeglądarka-i-urządzenia-w-czacie).
+Gateway wiąże `RunAgentTool` z sesją `browser-<id karty>` lub `device-<id karty>`.
+Model nie podaje nazwy sesji. `GetOverviewRequest.bot_automation` umożliwia
+odświeżenie listy urządzeń. `WorkerAgentTool.bot_grant_revision` identyfikuje
+wersję uprawnienia dla konkretnego narzędzia. Puste pole wyklucza bezpośrednią
+operację. Połączone gatewaye wymagają `bot_automation_grant_revision_v1`.
+Gateway workera sprawdza `RunAgentToolRequest.expected_bot_grant_revision`
+przed operacją i przed oddaniem wyniku, także dla klatek podglądu.
+
+Po zakończeniu odpowiedzi gateway wysyła techniczne `release`. Worker zamyka
+przeglądarkę lub zwalnia rezerwację urządzenia. Jeśli polecenie nie dotrze,
+worker zwalnia sesję po trzech minutach bezczynności. Natywne procesy Browser
+i Device mają dodatkowy limit pięciu minut bezczynności.
+Worker zapisuje identyfikatory wykorzystanych sesji
+i stan zamykania przeglądarki w lokalnym pliku `bot-automation.sqlite`.
+Spóźnione polecenie nie może otworzyć zakończonej sesji ponownie.
+W `bot_tool_calls` pozostaje potwierdzenie czynności, a zamiast argumentów
+`value` i `target` gateway zapisuje skróty związane z wywołaniem.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). [Bezpośredni Desktop bota](bots.md#dostęp-bota-do-pulpitu)
+korzysta z `RunAgentTool` w sesji `bot-<id tury>`. Gateway ustala sesję,
+weryfikuje zgodę i wysyła jedną operację do wybranego workera.
+`RunAgentToolRequest.expected_desktop_grant_revision` wskazuje wersję uprawnienia
+z karty zgody. Gateway workera porównuje ją przed wysłaniem polecenia i po
+otrzymaniu wyniku, także przy pobieraniu klatki podglądu. Przy połączeniu
+między gatewayami obie strony muszą obsługiwać `bot_desktop_grant_revision_v1`.
+Wynik otrzymuje model bota. W `bot_tool_calls` gateway przechowuje potwierdzenie operacji
+bez treści odczytu i obrazu. Zamiast wpisywanego tekstu zapisuje skrót związany
+z wywołaniem. Po przerwaniu operacji jej powtórne dostarczenie z tym samym
+identyfikatorem nie wykonuje jej drugi raz. Odrębny podgląd klienta pobiera
+zrzuty PNG przez `WatchAgentPreview` z `bot_id` i `bot_turn_id`, bez ACK.
+`InterruptBot.expected_turn_id` chroni kolejną odpowiedź przed spóźnionym Stop.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). [Podgląd wątku](#interaktywny-podgląd-wątku)
+i zlecenia bota używa osobnego połączenia HTTP/2 po uzgodnieniu
+`agent_preview_stream_v1`. Pełny widok obsługuje do 60 klatek/s.
+Klient może poprosić o bieżące źródło Mini przy otwieraniu `WatchThread`.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Worker przesyła [rozmiar scratch](diagnostics.md#331-bieżąca-zajętość-plików-canopy)
+jako opcjonalne pole `DiagnosticsStorage.scratch_bytes` (6). Starszy gateway
+pomija to pole, a zamknięta lista kategorii pozostaje zgodna pomiędzy wersjami.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. [Dostępność w wydaniach](release.md)
+
+Status (2026-12-20, kod źródłowy). Desktop w trybie Remote korzysta z istniejącego
+polecenia [`RevealFile`](#folder-i-pliki-wątku) na własnym workerze. Wersja
+`WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-17, kod źródłowy). Gateway korzysta z listy aktywnych tur i kursorów z `Hello` przy [odzyskiwaniu przeterminowanych startów](durability.md#34-start-po-awarii). Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Po [zmianie katalogu](#katalog-kolejnej-tury) w ACP gateway przygotowuje sesję na tym samym profilu i przekazuje historię w pierwszej turze. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). [Browser Preview](#interaktywny-podgląd-wątku)
+obsługuje zamykanie kart przez `close-tab`. Wersja `WORKER_LINK_PROTOCOL`
+pozostaje bez zmian.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Pole `RewindThread.before_provider_turn_ref` (12)
+i capability `thread_rewind_before_v1` pozwalają potwierdzić granicę przed
+zatrzymaną wiadomością Claude. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). WorkerLink przekazuje [pliki dołączone do odpowiedzi na pytania](#pliki-w-odpowiedziach-na-pytania) przez dodatkowe pola i capability `question_attachments_v1`.
+Gateway pomija powtórną wysyłkę decyzji podjętej w trakcie publikowania prośby.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Opcjonalne pole `BotConversationSession.login_continuation` (10) przenosi identyfikator zgody oraz skróty SHA-256 dostępnych potwierdzeń operacji. Gateway sprawdza je ponownie przed wysłaniem do zatwierdzonego workera. Pole służy wyłącznie do [weryfikacji sesji](bots-harness.md#wznowienie-sesji). Wywołania nadal ogranicza `RunBotTurn.tools`. Starszy worker pomija pole i zachowuje wymóg wznowienia sesji. Starszy gateway nie wysyła pola, więc worker również wymaga wznowienia. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). [Allow physical input](automation-tools.md#grant-workera-i-uprawnienia-tury)
+jest osobną zgodą workera w UI API. WorkerLink nadal przenosi wynik w `ThreadSpec`.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). `VaultGrant.browser_worker_id` (7) wskazuje workera upoważnionego do logowania lub wypełnienia formularza. Pusta wartość oznacza brak takiej zgody. `lease_vault_login` wymaga `browser_only_v3` i `project_logins_v1`. Autoryzacja wiąże aktywne wywołanie, turę, połączenie i konkretny wpis. `ThreadSecretDelivery.memory_only` pozostaje włączone. Flaga `login` odróżnia login od pól profilu. `GetPersonalVaultRequest.activity_cursor` pobiera kolejną stronę `PersonalVault.activity` wskazaną przez `next_activity_cursor`. Historia zawiera do 40 zdarzeń właściciela na stronę.
+
+Status (2026-12-15, kod źródłowy). Opcjonalne pole `WorkerLinkDiagnostics.host_resources` przenosi [bieżące pomiary komputera workera](diagnostics.md#zasoby-komputera-workera) przy wynegocjowanym `worker_diagnostics_v1`. Starszy odbiorca pomija pole. Identyfikatory serii i wersja `WORKER_LINK_PROTOCOL` pozostają bez zmian.
+
+Status (2026-12-15, kod źródłowy). [Przejęcie przeglądarki](#interaktywny-podgląd-wątku) wymaga capability workera `agent_browser_handoff_v3`. `BotConversationSession.browser_report` (9) oznacza prywatny raport bota po zwrocie sterowania lub z wątku z loginem sejfu. Gateway wysyła pusty katalog wykonawczy, a `withheld_tools` służy wyłącznie do porównania uprawnień sesji. Dla delegacji Browser gateway wymaga dodatkowo `browser_only_v3` i ustawia `ThreadSpec.browser_only` (524). Worker wyłącza wyszukiwanie w sieci dla raportu. Przy utracie sesji może odtworzyć raport z dostępnej historii. Decyzje sejfu mają osobne warunki wznowienia opisane powyżej. `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+
+Status (2026-12-15, kod źródłowy). [Sejf osobisty](bots.md#sejf-osobisty) dodaje `GetPersonalVault` i `UpdatePersonalVault` do lokalnego API właściciela oraz identyfikator karty w zdarzeniu rozmowy. W `BotConversationSession.withheld_tools` (8) gateway przesyła workerowi aktualne opisy narzędzi ukrytych na czas prywatnej kontynuacji. Służą wyłącznie do porównania uprawnień sesji. Do wywołań dopuszczony jest tylko katalog `RunBotTurn.tools`. Kontynuacja wymaga `bot_vault_resume_v1`. Starszy worker wymaga aktualizacji przed wznowieniem. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+
+Status (2026-12-15, kod źródłowy). Gateway utrzymuje [połączenie głosowe Discorda](#połączenia-głosowe-codexa) niezależnie od klienta. Rozszerzenie `ManageDiscordAccess` nie zmienia ramek WorkerLink ani wersji `WORKER_LINK_PROTOCOL`.
+
+Status (2026-12-14, kod źródłowy). Stały worker z `docker_pool_tailscale_v1` obsługuje [Tailscale dla pul Docker](worker-pools.md#tailscale-dla-pul). Przejściowe zapytanie `DockerPoolOperation` zawiera tryb `tailscale` i tylko dla `enroll` lub `start` jednorazowy `tailscale_key`. Gateway sprawdza tę deklarację przed wysłaniem zapytania. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+
+Status (2026-12-14, kod źródłowy). [Sesja głosowa wątku Codexa](#połączenia-głosowe-codexa)
+przenosi pytania i wypowiedzi użytkownika przez rozszerzone ramki sygnalizacyjne.
+Transkrypcja w historii wątku pozwala automatycznie nadać tytuł i nazwę gałęzi.
+Zmiana jest addytywna. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+
+Status (2026-12-14, kod źródłowy). [Automatyzacje w API UI](#automatyzacje-w-api-ui)
+dodają siedem metod do `GatewayService`, w tym odczyt danych z integracji
+oraz odczyt i zapis scenariuszy testowych. Lista zgłoszeń przekazuje także
+datę utworzenia i priorytet. Kontrakt workera i wersja
+`WORKER_LINK_PROTOCOL` pozostają bez zmian.
+
+Status (2026-12-14, kod źródłowy). Worker z `agent_tool_updates_v1` obsługuje
+[aktualizacje narzędzi automatyzacji](#lokalne-narzędzia-automatyzacji).
+Rozszerzenie jest addytywne. `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+
+Status (2026-12-14, kod źródłowy). [Dostęp do aplikacji w tle na macOS](#dostęp-do-aplikacji-w-tle-na-macos)
+wymaga odpowiedzi gatewaya zgodnej ze stanem sesji i uprawnieniami tury.
+API UI rozszerzono o ustawienie dostępu przy blokadzie i zdarzenie aktywności.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+
+Status (2026-12-14, kod źródłowy). [Połączenia głosowe Codexa](#połączenia-głosowe-codexa) obsługują Discorda bez trasy tekstowej przez `discord_account_id`. Gateway sprawdza powiązanie właściciela i filtruje dźwięk oraz kontekst. Worker nadal używa `discord_voice_v1`. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+
+Status (2026-12-13, kod źródłowy). Dzięki `docker_pool_host_v1` gateway może zlecić [obsługę puli Docker](#host-puli-docker) stałemu workerowi. Rozszerzenie zachowuje `WORKER_LINK_PROTOCOL = 1`. Dostępność w kanałach opisują [wydania](release.md).
+
+Status (2026-12-13, kod źródłowy). [Pule workerów](worker-pools.md) dodają operację `WorkspaceCopyOperation.pool_snapshot` oraz wynik `pool_preview`. Przy klonowaniu przez SSH worker docelowy otrzymuje paczkę Git z jednym commitem i kończy operacją `pool_clone_finish` (12). Starszy worker nie opublikuje paczki jako zwykłego workspace’u. Zaktualizuj obraz puli przed użyciem klonowania. Weryfikacja powrotu używa `ThreadTransferInspect.verify_pool_checkout` i `ThreadTransferSummary.checkout_sha256`. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Brak obsługi migawki zatrzymuje eksport, a brak potwierdzenia po powrocie blokuje automatyczne usunięcie.
+
+Status (2026-12-13, kod źródłowy). W API UI pole `Thread.policy_paused_turn_id`
+(1112) wskazuje turę, po której gateway [wstrzymał kolejkę](execution.md#pauza-po-odrzuceniu-prośby).
+Pusta wartość oznacza brak pauzy lub starszy gateway. Format wiadomości workera
+i wersja protokołu pozostają bez zmian.
+
+Status (2026-12-12, kod źródłowy). [Lista zgłoszeń](#lista-zgłoszeń-w-api-ui) może zwrócić powiązane wątki. Kontrakt workera pozostaje bez zmian.
+
+Status (2026-12-12, kod źródłowy). Po zakończeniu sprzątania worker zwalnia
+przypisania katalogu, dostawcy i instancji wątku. Zmiana zachowuje format
+wiadomości i wersję protokołu.
+
+Status gałęzi rozwojowej (2026-12-12). [Transport HTTP/2](#transport-http2) używa większych okien odbioru w obu kierunkach. [Pobieranie plików wątku](#folder-i-pliki-wątku) obsługuje równoległe zakresy bez zmiany formatu wiadomości i wersji protokołu.
+
+Status gałęzi rozwojowej (2026-12-12). [Odczyt plików wątku](#folder-i-pliki-wątku) obsługuje podgląd siatek i animowanych scen 3D z rewizją i opcjonalną kompresją zakresów.
+
+Status gałęzi rozwojowej (2026-12-14). [Sterowanie oknem administratora na Windows](automation-tools.md#sterowanie-oknem-administratora-na-windows)
+korzysta z `authorize_local_automation`. Gateway odrzuca `READ_ONLY`.
+W `FULL_AUTO` i `FULL_ACCESS` od razu zapisuje decyzję z `automatic: true`,
+bez oczekującej karty i bez nadawania zgody na turę lub wątek. W `ASK` i
+`ACCEPT_EDITS` sprawdza zapamiętaną zgodę albo pyta właściciela.
+Po sprawdzeniu bieżących uprawnień gateway zwraca
+`desktop-elevation-approved-v1` w `AgentToolResult.content`. Zwykła odpowiedź
+starszego gatewaya nie uruchamia UAC. Worker przekazuje identyfikator zaakceptowanego
+wywołania w `elevationId` obok `tool`, `name` i `arguments` przy każdym kolejnym
+poleceniu sterowania i przy zakończeniu. Gateway wiąże go z żywym łączem, turą,
+wątkiem i tożsamością okna. Po restarcie identyfikator traci ważność.
+Gdy właściciel wybrał zgodę na turę lub wątek, gateway może zatwierdzić nową
+prośbę na tym samym workerze bez kolejnego pytania. Każda prośba ma własny
+identyfikator i wymaga osobnego potwierdzenia UAC. Zakres zgody pozostaje
+w gatewayu i nie trafia do pola `allow_for_session` harnessu.
+
+Status gałęzi rozwojowej (2026-12-12). Po odtworzeniu dziennika worker zgłasza `worker_cold_start_v1` w `Hello` do pierwszego udanego połączenia. Po odebraniu `Welcome` pomija tę flagę w kolejnych połączeniach procesu. Wraz z `running_turns` umożliwia to [rozliczenie poleceń Codexa przyjętych bez zdarzenia startu](durability.md#34-start-po-awarii). Starsze pary zachowują dotychczasowe zasady.
+
+Status gałęzi rozwojowej (2026-12-13). [Połączenia głosowe Codexa](#połączenia-głosowe-codexa) używają Realtime V3. Sygnalizacja między gatewayem a workerem rozróżnia błąd 504 kanału sterującego. Zachowuje format i flagę `codex_voice_v1`.
+
+Status gałęzi rozwojowej (2026-12-12). Worker uzupełnia brakujące poziomy rozumowania modeli Codexa z katalogu CLIProxyAPI. [Modele, effort i steer](#modele-effort-i-steer)
+
+Status gałęzi rozwojowej (2026-12-12). Nagrania audio zachowują `kind = file`
+i rozpoznany MIME. Worker może dołączyć krótkie nagrania bezpośrednio do
+wejścia obsługującego je modelu. [Załączniki w tekście](#załączniki-w-tekście)
+
+Status gałęzi rozwojowej (2026-12-11). Ręczne odświeżenie katalogu może objąć jeden profil dostawcy. Gateway scala wynik z katalogiem workera i publikuje go w `OverviewUpdate.models`. [Modele, effort i steer](#modele-effort-i-steer)
+
 Status (2026-12-09, kod źródłowy). Worker zgłasza `generate_text_image_v1` dla obrazu referencyjnego w izolowanym `GenerateText`. [Generowanie kształtu maskotki](bots.md#generowanie-kształtu-maskotki)
 
 Status (2026-12-09, kod źródłowy). Worker Codexa zachowuje powiązanie sesji po przydziale sekretu jako pliku. [Sekrety projektu w Codexie](codex-adapter.md#sekrety-projektu)
@@ -166,6 +452,12 @@ Status (2026-11-24): worker ogłasza `thread_worktree_switch_v1`. Gateway udost�
 Kolejny `StartTurn` przekazuje docelowy cwd. Raporty `ThreadGitHead` zawierają katalog, którego dotyczył
 odczyt. Gateway sprawdza go przy zapisie HEAD, również gdy raport przyszedł już po przełączeniu.
 Po przełączeniu dalsze komendy sesji wymagają zgodnego workera także przy ponownej dostawie.
+Dla Groka, Antigravity i konfigurowalnego ACP gateway wymaga również `thread_provider_switch_v1`.
+Przed pierwszym `StartTurn` po zmianie katalogu wysyła `PrepareThreadProvider` z docelowym
+katalogiem, tym samym profilem i `allow_native=false`. Po potwierdzeniu nowego ID sesji
+przekazuje historię przez `StartTurn.prior_context`. Gateway porównuje numer początku tury,
+która zmieniła katalog, z granicą historii zatwierdzonej sesji. Nieudana próba przygotowania
+nie przesuwa tej granicy.
 Szczegóły opisuje [zmiana worktree przez agenta](worktrees.md#zmiana-worktree-przez-agenta).
 
 ## Dostawa sekretu projektu
@@ -402,8 +694,11 @@ pominięty i zachowuje start z lokalnej bazy.
 
 ## Domyślne ustawienia narzędzi agentów
 
-Status (2026-11-25): ustawienia i wybór trybu fizycznego Desktop są zaimplementowane
-w kodzie; dostępność nightly/beta/stable wynika z promocji wydań ([release.md](release.md)).
+Status (2026-12-15, kod źródłowy). `BrowserSessionDefaults.show_window` (4)
+pozwala właścicielowi włączyć okno Chrome na pulpicie workera. Domyślna wartość
+to `false`. Dla operacji jednorazowych gateway wpisuje ustawienie właściciela
+do `RunAgentTool.show_browser_window` (10), nadpisując wartość z żądania klienta.
+Dostępność nightly/beta/stable wynika z promocji wydań ([release.md](release.md)).
 
 Addytywne `ThreadSpec.agent_tool_defaults` (522) i
 `StartAgentPreview.agent_tool_defaults` (5) przenoszą `AgentToolSessionDefaults`
@@ -412,8 +707,17 @@ Desktop i Device. Brak sekcji lub wartości oznacza dotychczasowe domyślne zach
 opcjonalne `allow_boot=false` zachowuje jawne wyłączenie. Starsze workery ignorują
 nowe pola, a `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Worker zachowuje istniejącą
 sesję Browser, stosuje aplikację Desktop tylko jako brakujący cel i nie uruchamia
-urządzeń przy biernym Preview. `DesktopSessionDefaults.allow_physical_input` (2)
-zezwala na uruchomienie Desktop MCP w trybie fizycznym od kolejnej tury.
+urządzeń przy biernym Preview.
+
+Dla Agent Desktop gateway zwraca opcjonalne `WorkerAgentTool.allow_physical_input` (11).
+Pole `SetAgentToolEnabledRequest.allow_physical_input` (7), także `false`, zmienia
+wyłącznie zgodę wskazanego workera. Nie można go łączyć z `allow_locked_use`
+ani ustawieniami udostępniania urządzeń. Nadanie zgody wymaga aktywnego połączenia
+i włączonego Agent Desktop. Wyłączenie narzędzia usuwa zgodę. Gateway pomija
+dawną wartość konta przy odczycie, zapisie i synchronizacji.
+Przy tworzeniu wątku i rozpoczęciu tury gateway ustawia
+`DesktopSessionDefaults.allow_physical_input` (2) w `ThreadSpec` wyłącznie
+dla workera z tą zgodą i dostępnym Agent Desktop. Nie zmienia uprawnień trwającej tury.
 Szczegóły: [automation-tools.md](automation-tools.md#domyślne-ustawienia-sesji).
 
 ## Status zmian i pull wątku
@@ -531,6 +835,13 @@ diagnostyczno-operacyjnymi: nie trafiają do outboxa ani do ponawialnego zestawu
 komend workera. Postęp instalacji wraca jako `agent_tool_progress`; gateway
 przechowuje tylko ograniczony, zredagowany log do panelu workera.
 
+`AgentToolInfo.managed` (13) identyfikuje binarkę z prywatnego katalogu workera.
+`active_version` (14) wskazuje dokładną wersję wybraną przez worker, a `version`
+jest wynikiem pomiaru. Gateway wysyła `InstallAgentTool.upgrade_only` (5)
+wyłącznie przy capability `agent_tool_updates_v1`, ze sprawdzoną nowszą wersją
+zarządzanego pakietu. Worker ponownie sprawdza cel po uzyskaniu dostępu do
+instalatora. Bez tej flagi obsługuje instalację i naprawę wersji wybranej na workerze.
+
 Przy tworzeniu wątku i przed startem kolejnej tury gateway owner-scoped dobiera
 gotowe narzędzia z grantu workera i wpisuje wyłącznie ich identyfikatory do
 `ThreadSpec.local_mcp_tools` (pole 521). Worker rozwiązuje binarkę, uruchamia
@@ -564,14 +875,61 @@ Przy starszym workerze klient korzysta z dostępnych zdarzeń tury.
 Gateway rejestruje odbiorcę sygnałów przed odczytem pierwszego okna historii.
 Wywołanie zatwierdzone w czasie wysyłania snapshotu dociera do niego po snapshocie.
 
-Aktywność jest wyłącznie fan-outem na żywo: nie wchodzi do `ThreadSnapshot`,
-transkryptu, journala, replayu ani lustra i nie jest zwracana przez catch-up
-historii. Nowa strona i przeładowanie nie wywołują mini podglądu na podstawie
-starych wywołań. Gateway zachowuje istniejące sprawdzanie właściciela, workera,
-grantu, stanu wątku i łącza; mini podgląd używa tych samych limitów Preview, z
-limitem klienta 12 klatek na sekundę dla Desktop i 4 dla Browser i Device.
+Przy `WatchThreadRequest.include_preview_activity` (818) obserwacja sekwencyjna
+na pierwszym planie może otrzymać `automation_activity` również przy otwarciu
+z kursorem. Gateway domu wątku sprawdza właściciela, trwającą turę, workera,
+łącze i uprawnienia, w tym rezerwację zdalnego urządzenia. W pamięci procesu
+śledzi do 32 wywołań w każdym z maksymalnie 256 wątków. Dotyczy to wywołań
+z sygnałem zakończenia, poza pracą na zablokowanym pulpicie. Przez 15 sekund
+od zakończenia ostatniego wywołania może wskazać źródło między akcjami.
+Wtedy ustawia `ThreadAutomationActivity.settled` (13) i zeruje `reports_completion`.
+Pole `resume_after_seq` (14) wskazuje numer ostatniego zdarzenia wątku przy
+sprawdzeniu źródła. Dzięki temu wcześniejsza praca z zaległej partii historii
+nie zamyka właśnie przywróconej miniatury.
+Domyślnie obserwator dostaje tylko nowe zdarzenia. Aktywność nie wchodzi do
+`ThreadSnapshot`, transkryptu, journala, replayu ani lustra.
+
+Mini podgląd używa tych samych limitów Preview, z
+limitem 15 klatek/s w webie i Canopy Desktop oraz 10 klatek/s na telefonie.
+W czacie bota klient ogranicza częstotliwość ACK w miniaturze. Powiększenie
+obrazu przywraca pełne tempo podglądu bez zmiany subskrypcji.
 Zasady rozpoznawania celu i przekazania do interaktywnego panelu:
 [automation-tools.md](automation-tools.md#automatyczny-mini-preview).
+
+#### Dostęp do aplikacji w tle na macOS
+
+Gateway udostępnia opcjonalne pole `WorkerAgentTool.allow_locked_use` (9)
+dla Agent Desktop na macOS z `desktop_locked_use_v1` i `local_automation_completion_v1`.
+Brak pola oznacza brak obsługi. Domyślna wartość to `false`.
+Przesłanie `SetAgentToolEnabledRequest.allow_locked_use` (6), także `false`,
+zmienia tylko to ustawienie. Nadanie dostępu wymaga aktywnego połączenia
+i włączonego Agent Desktop. Wyłączenie działa też offline. Zmiana głównego
+dostępu kasuje zgodę na pracę przy blokadzie.
+
+Dla `desktop_background` worker przekazuje w `authorize_local_automation`
+narzędzie Desktop, nazwę operacji i parametry `action`, `app`, `locked` oraz
+odpowiednio `window_id` i `ref_id`. Dla kliknięcia i zmiany wartości może
+dodać `controlRole` z listy rozpoznawanych typów kontrolek. Stan blokady
+pochodzi z sesji workera, a typ kontrolki z ostatniego odczytu okna.
+Prośba pomija treść `value`, etykiety i tytuł okna. Gateway sprawdza platformę
+`darwin`, właściciela, grant Desktop i aktywną turę. W `ASK` i `ACCEPT_EDITS`
+pyta właściciela o każdą operację. W `FULL_AUTO` i `FULL_ACCESS` zezwala na nią
+bez pytania. `READ_ONLY` blokuje dostęp. Gateway ponownie sprawdza uprawnienia
+przed przekazaniem decyzji workerowi. Nie przechowuje zgody na aplikację.
+
+Przy blokadzie gateway sprawdza też, czy od początku autoryzacji obowiązuje
+ta sama zgoda dla tego Maca i połączenia. Wyłączenie i ponowne włączenie
+nie przywraca oczekującej prośby. Worker wymaga w `AgentToolResult.content`
+odpowiedzi `desktop-background-locked-approved-v1` przy blokadzie i
+`desktop-background-approved-v1` po odblokowaniu. Odrzuca zwykłe `allowed`
+i przerywa operację, gdy stan sesji zmieni się przed wysłaniem.
+
+Przy blokadzie gateway publikuje `ThreadUpdate.locked_desktop_activity` (819)
+po autoryzacji oraz `automation_activity_reset` (818) z identyfikatorem
+wywołania po zakończeniu. Zdarzenie służy wyłącznie do wyświetlenia statusu
+na żywo. Nie zawiera danych okna ani nazwy aplikacji, nie trafia do dziennika
+i nie uruchamia Preview.
+[Operacje i ograniczenia](automation-tools.md#locked-use-na-macos)
 
 #### Agent Device na innym workerze
 
@@ -588,6 +946,70 @@ W tekście odpowiedzi MCP na zdalną rezerwację, instalację i otwarcie aplikac
 `WatchAgentPreviewRequest.remote_device` sygnalizuje obsługę współdzielonych urządzeń. Jawny wybór wskazuje `device_worker_id`, a wznowienie konkretnego podglądu może wskazać `device_lease_id`. Cel i zdarzenie Preview niosą identyfikatory wykonawcy i rezerwacji. W `ThreadAutomationActivity` pole `worker_id` wciąż oznacza workera wątku. Dodatkowe `executor_worker_id` i `device_lease_id` pozwalają mini Preview rozpoznać urządzenie obsługujące tę operację.
 
 ### Interaktywny podgląd wątku
+
+**Zamykanie kart Browser (2026-12-16).** Worker ustawia `AgentPreviewTarget.can_close_tab` (10),
+gdy karta ma stały identyfikator i jest otwarta jeszcze inna karta. Bez tej flagi
+klient pomija przycisk zamykania, także przy starszym workerze.
+Gateway przyjmuje `AgentPreviewInput.kind = close-tab` tylko w Browser Preview.
+Pole `text` przenosi identyfikator karty z listy. W kolejce sesji worker porównuje
+go z bieżącym podglądem i wynikiem `tab list`. Pomija brakującą lub ostatnią kartę.
+Zamknięcie karty podczas przejęcia pozostawia narzędzia wstrzymane.
+
+**Przejęcie przeglądarki (2026-12-15).** Klient łączy się bezpośrednio z gatewayem wątku. Worker może działać na innym komputerze. Połączenie przez inny gateway jest wyłączone. W `WatchAgentPreviewRequest.browser_handoff_id` (9) właściciel podaje identyfikator oczekującej [prośby o przejęcie](agent-bus.md#pytania-platformy-ask_user-i-get_answers) lub `manual` dla ręcznego sterowania z Preview. Puste pole zachowuje dotychczasowe działanie. Gateway sprawdza aktualny grant Browser, połączenie z workerem i powiązanie prośby z wątkiem. Do workera trafia `StartAgentPreview.browser_handoff_id` (8). Klient może udostępnić sterowanie dopiero po otrzymaniu zgodnego `AgentPreviewEvent.browser_handoff_id` (21) w stanie `ready` lub `frame`. Brak potwierdzenia oznacza, że nie wolno wprowadzać prywatnych danych.
+
+Zamknięcie, utrata połączenia i zwykłe zwolnienie klawiszy (`release`) pozostawiają narzędzia Agent Browser wstrzymane. Powrót wymaga osobnego `AgentPreviewInput` o rodzaju `return-browser`. Tylko potwierdzenie `closed` z `browser_returned` (22) i identyfikatorem tej samej prośby na tym samym strumieniu pozwala gatewayowi zapisać odpowiedź i wznowić zadanie. Dwukrotne potwierdzenie nie powtarza odpowiedzi. Jeśli łącze zerwie się podczas zwrotu przed otrzymaniem potwierdzenia, sprawdź stan i otwórz ponownie oczekującą kartę. Powrót z `manual` zezwala na filtrowany odczyt i ograniczone działania w tej samej witrynie bez odpowiedzi na pytanie. Zwrot nie jest potwierdzeniem płatności.
+
+**Odtwarzanie filtrów (2026-12-23).** Przy autoryzowanym przejęciu i capability
+`agent_browser_masks_v1` gateway przekazuje przez bieżące łącze workera
+`StartAgentPreview.browser_mask_key` (9). Klucz 32 B pochodzi z HKDF-SHA256
+z `CANOPY_SECRETS_KEY` w zakresie właściciela, workera i wątku. Ręczne przejęcie
+i prośba w tym samym wątku na tym samym workerze używają tego samego klucza.
+Klucz nie trafia do klienta, Chrome, dziennika ani outboxa. Bez tego pola działa
+przejęcie w bieżącym procesie, bez odzyskania filtrów po restarcie.
+
+Dla workera z `agent_browser_resume_v1` gateway przekazuje ten sam klucz
+w opcjonalnym polu `AgentToolResult.browser_mask_key` (6) w odpowiedzi na
+`authorize_local_automation`. Wymaga dopuszczonego `agent_browser_snapshot`
+dla sesji o identyfikatorze wątku. Klucz przechodzi wyłącznie przez aktywne
+łącze. Nie trafia do trwałego wyniku, procesu MCP ani modelu. Worker może
+wznowić filtrowany odczyt tylko po wcześniejszym zwrocie, weryfikacji
+[stanu strony i filtrów](secrets.md#wpisanie-przez-właściciela-w-preview)
+i ponownym sprawdzeniu aktywności wywołania. Nie wysyła `browser_returned`
+ani odpowiedzi na pytanie. Starszy gateway pomija pole, więc do odtworzenia
+filtrów potrzebny jest ponowny zwrot. Wersja WorkerLink pozostaje bez zmian.
+
+Jeśli `session info` i `session list` potwierdzają brak uruchomionej
+przeglądarki w zwykłej sesji bez trwałego profilu, nowe dozwolone
+`agent_browser_open` może rozpocząć czystą sesję. Sam błąd połączenia
+z Chrome nie wystarcza do usunięcia ochrony.
+
+Gdy worker nie potwierdzi, że pola prywatne są puste, lub nie może chronić
+wcześniejszych wpisów, wysyła `return-blocked` bez obrazu i z identyfikatorem
+aktywnego przejęcia. Gateway przyjmuje taki stan wyłącznie w odpowiedzi na
+próbę zwrotu. Zachowuje go niezależnie od kolejnych klatek i przekazuje tylko
+stały komunikat o utracie filtrów albo o konieczności sprawdzenia formularzy.
+Właściciel zachowuje sterowanie, a zadanie czeka. Udany zwrot pozostawia
+[ograniczenia odczytu i działań](secrets.md#wpisanie-przez-właściciela-w-preview)
+do końca sesji przeglądarki.
+
+**Reset przeglądarki (2026-12-23).** Właściciel wywołuje `ResetThreadBrowser`
+bezpośrednio na gatewayu wątku. Gateway sprawdza aktywny wątek, bieżące
+połączenie z jego workerem, uprawnienie do Browser i `agent_browser_reset_v1`.
+Wysyła jednorazowe polecenie `RunAgentTool` z `operation=reset-browser`,
+`session=thread_id` i tokenem w `value`. Zwykłe RPC `RunAgentTool` odrzuca tę
+operację. Polecenie nie trafia do trwałej kolejki ani do dziennika workera.
+
+Puste `token` w żądaniu oznacza sprawdzenie blokady bez zamykania kart.
+Worker zwraca pusty wynik albo losowy token ważny do dwóch minut dla danej
+sesji w tym procesie. Ponowne przejęcie i zwrot unieważniają token.
+Po potwierdzeniu przez właściciela klient wysyła token na ten sam adres.
+Worker zużywa go przed próbą zamknięcia, zatrzymuje podglądy, ponownie
+sprawdza blokadę w kolejce sesji i potwierdza brak sesji w Agent Browser
+przed usunięciem ochrony. Nieudana próba wymaga nowego sprawdzenia.
+Zakończenie strumienia nie zastępuje odpowiedzi RPC. Reset nie wysyła
+`browser_returned`, nie odpowiada na pytanie i nie wznawia tury.
+
+W prywatnym czacie bota `BotMessage.browser_thread_id` (462) i `browser_handoff_id` (461) kierują do prośby w delegowanym wątku. Historia zawiera opis zadania i decyzję. Obraz i wejście podczas przejęcia przechodzą przez nietrwały kanał Preview. Blokada dotyczy narzędzi Canopy Browser. Nadal trzeba ufać workerowi i działającym na nim procesom, a przed oddaniem sterowania zakończyć lub wyczyścić prywatne formularze.
 
 Aktualizacja (2026-11-25). Klatka Desktop może zawierać `AgentPreviewEvent.cursor`
 (pole 16). Worker podaje położenie akcji względem lewego górnego rogu obrazu
@@ -613,12 +1035,29 @@ Status (2026-11-17): potwierdzenia klienta web/desktop po narysowaniu klatki
 zaimplementowane w kodzie; dostępność kanałów wynika z promocji wydań
 ([release.md](release.md)).
 
-Capability `agent_preview_v1` dopuszcza `GatewayMessage.agent_preview = 823`
-(`AgentPreviewCommand`: start, stop, input, ack) oraz
-`WorkerMessage.agent_preview = 823` (`AgentPreviewEvent`: connecting, ready,
-frame, error, closed). UI używa `WatchAgentPreview` i `SendAgentPreviewInput`.
-To addytywne pola i RPC z wygenerowanymi kontraktami; `WORKER_LINK_PROTOCOL`
-pozostaje bez zmian, zamrożone `update/v1` nie jest zmieniane.
+UI używa `WatchAgentPreview`, `SendAgentPreviewInput` i `AckAgentPreview`.
+Worker zgłasza `agent_preview_v1`. Dodatkowe `agent_preview_stream_v1`
+pozwala gatewayowi odesłać w `Welcome.preview_stream_id` (12) losowy identyfikator
+bieżącej sesji. Zasady są wspólne dla wątków i zleceń botów.
+
+1. Przez `WorkerLinkService.Connect` gateway wysyła `start` i `stop`
+   w `GatewayMessage.agent_preview` (823). Na żądanie worker otwiera drugą
+   sesję HTTP/2 z tym samym adresem i zasadami weryfikacji TLS. Po 30 s
+   bez otwartych wywołań transport zwalnia bezczynną sesję.
+2. Każdy widz otrzymuje własne dwukierunkowe RPC `WorkerLinkService.Preview`.
+   Gateway sprawdza poświadczenie workera, nagłówek `canopy-preview-stream`
+   względem bieżącego połączenia i `canopy-preview-id` względem oczekującej
+   subskrypcji. Dopuszcza jedno podłączenie w ciągu 10 s. Dopiero początkowy
+   ACK 0 uruchamia przechwytywanie.
+3. Worker wysyła `AgentPreviewEvent` z obrazem i metadanymi. Gateway przesyła
+   w drugą stronę `AgentPreviewCommand` z ACK i wejściem. Kolejka workera ma
+   do 8 zdarzeń i 2 MiB plus 8 × 32 KiB na metadane. Kolejka gatewaya mieści
+   32 polecenia. Przepełnienie lub utrata RPC kończy daną subskrypcję.
+   Utrata głównego połączenia zamyka jego podglądy.
+4. Starsza para bez uzgodnionego identyfikatora używa dotychczasowych pól
+   `GatewayMessage.agent_preview` i `WorkerMessage.agent_preview` (823).
+   Po negocjacji gateway ignoruje obrazy na głównym strumieniu. Awaria RPC
+   podglądu nie przełącza go na strumień synchronizacji.
 
 Gateway wyprowadza worker i sesję z należącego do właściciela wątku. Klient
 wybiera tylko narzędzie i cel (platforma/aplikacja/okno/urządzenie), bez
@@ -637,24 +1076,42 @@ i czekać na rezerwację przed Ready. Jednorazowe `RunAgentTool` wymaga Ready.
 | Granica | Kontrakt |
 |---|---|
 | Sesje | Najwyżej 4 watchy na worker, 64 łącznie w gatewayu; podglądy tego samego celu współdzielą backend workera. |
-| Częstotliwość | `max_fps` 1–20, domyślnie 12; faktyczna częstotliwość zależy od backendu i odbiorcy. |
+| Częstotliwość | `max_fps` 1–60. Przy wartości 0 gateway wybiera 60 dla `client_ack=true` i 12 w pozostałych przypadkach. Bez osobnej sesji workera lub bez potwierdzeń klienta obowiązuje pułap 20. Worker dodatkowo [dostosowuje tempo do źródła](automation-tools.md#interaktywny-preview-wątku). |
 | Klatki | Do 2 MiB PNG/JPEG, wymiary obrazu i viewportu do 8192 na oś. Zrzuty na żywo mają dłuższą krawędź do 1600 px. Obraz z wyniku MCP zachowuje oryginalne bajty w limicie 2 MiB. Większy obraz worker skaluje i kompresuje do JPEG. |
 | Metadane | Do 32 KiB bez bajtów obrazu, najwyżej 64 cele. |
 | Wejście | Do 64 zdarzeń i 32 KiB zakodowanej partii, tekst pojedynczego zdarzenia do 8 KiB, `key`/`code` do 128 B. |
 | Wskaźnik | Współrzędne znormalizowane 0–1 względem obrazu bez letterboxingu; skończone delty kółka o wartości bezwzględnej do 100 000, `button` 0–2, maska `buttons` do 7, `modifiers` do 15. |
 | Tempo wejścia | Na podgląd: 256 zdarzeń/s, z zapasem na jednorazową serię 256 zdarzeń. |
-| ACK i dzierżawa | Jedna niepotwierdzona klatka i najnowsza oczekująca; wyłącznie ACK jej `frame_id` zwalnia następną wysyłkę. Znany ACK, również 0 przed pierwszą klatką, odnawia 15-sekundową dzierżawę. Dla `WatchAgentPreviewRequest.client_ack=true` gateway czeka na `AckAgentPreview` po narysowaniu klatki w UI. Domyślnie potwierdza odbiór kolejnej wiadomości po `yield`. Co sekundę ponawia ostatni rzeczywiście potwierdzony ACK; heartbeat nie potwierdza nieobejrzanej klatki. |
+| ACK i dzierżawa | Jedna niepotwierdzona klatka i najnowsza oczekująca; wyłącznie ACK jej `frame_id` zwalnia następną wysyłkę. Znany ACK, również 0 przed pierwszą klatką, odnawia 15-sekundową dzierżawę. Dla `WatchAgentPreviewRequest.client_ack=true` gateway czeka na `AckAgentPreview` od klienta. Web i Desktop potwierdzają narysowanie, a telefon przyjęcie klatki. Przy `client_ack=false` gateway potwierdza odbiór po `yield`. Co sekundę ponawia ostatni rzeczywiście potwierdzony ACK; heartbeat nie potwierdza nieobejrzanej klatki. |
 | Trwałość | Klatki, wejście i sterowanie mają wyłącznie przejściowy stan bieżącej sesji: bez outboxa, journala, transkryptu, replay ani lustra komputera. Tymczasowe pliki zrzutów są sprzątane przy zamknięciu backendu. |
 
 Błąd pojedynczej operacji wejścia wraca jako `ready` z `detail` i zwalnia
 wejście danego odbiorcy bez zamykania podglądu. `error` i `closed` kończą watch.
 
 Browser odbiera natywny strumień WebSocket `agent-browser` na workerze; Desktop
-i Device używają anulowalnych pętli zrzutów. Oba tryby mają ten sam transport
-WorkerLink → gateway → BFF SSE, bez wystawiania klientowi portów narzędzia.
+i Device używają anulowalnych pętli zrzutów. Gateway przekazuje klatki do BFF
+lub aplikacji mobilnej bez wystawiania klientowi portów narzędzia.
+[Połączone komputery](linked-computers.md#osobne-połączenie-podglądu)
+negocjują osobną sesję na każdym odcinku trasy.
 Obsługiwane wejście i ograniczenia backendów: [automation-tools.md](automation-tools.md#interaktywny-preview-wątku).
 
 ### Trwałe odpowiedzi obrazami
+
+Status (2026-12-15, kod źródłowy). [Pliki między wątkami](agent-bus.md#pliki-między-wątkami)
+korzystają z eksportu z katalogu roboczego. Worker z `thread_file_export_v1`
+obsługuje pełny limit pliku właściciela w `ExportThreadImage`. Dla workera,
+który ogłasza tylko `thread_image_replies_v1`, gateway ogranicza żądanie
+do 20 MiB na plik. Format komend i wersja `WORKER_LINK_PROTOCOL` pozostają
+bez zmian. Dostępność według [release.md](release.md).
+
+Dla `send_message.files` gateway stosuje limity liczby plików, rozmiaru pliku
+i rozmiaru wiadomości właściciela. Rezerwacja na 300 s zajmuje jedno miejsce
+transferu i obejmuje jeden plik naraz. Eksport pojedynczego pliku trwa do 60 s.
+Przy wielu plikach gateway odkłada je kolejno w prywatnym pliku tymczasowym.
+W jednej transakcji zwalnia rezerwację, zapisuje wynik i wiąże wszystkie
+załączniki z turą odbiorcy. Pliki nie wchodzą do limitów publikacji mediów
+na turę. Worker odbiorcy pobiera je przez
+`FetchBlob` dla `StartTurn` albo `SteerTurn`.
 
 Aktualizacja (2026-11-28): `message_delegating_bot` używa tego samego
 ograniczonego eksportu bajtów dla jawnie wybranych plików z workspace’u. Gateway
@@ -672,8 +1129,9 @@ Addytywna capability `thread_image_replies_v1` dopuszcza nietrwałe
 zamrożone `update/v1` nie zmienia się. Starszy worker dostaje jawną odmowę
 „Update this computer to show images in Canopy.”, bez wysłania nieznanej komendy.
 
-Gateway sprawdza ownera, przypięcie workera i aktywną turę. Rezerwuje budżet
-przed alokacją: 1 transfer na wątek, 2 na worker, 100 plików / 200 MiB na turę.
+Gateway sprawdza właściciela, przypięcie workera i aktywną turę. Dopuszcza
+1 transfer na wątek i 2 na workera. Przy publikacji mediów rezerwuje budżet
+przed alokacją. W turze można opublikować do 100 plików o łącznym rozmiarze 200 MiB.
 Wywołanie obejmuje 1–10 obrazów, maks. 20 MiB na plik i 50 MiB łącznie;
 niższe limity załączników właściciela mają pierwszeństwo. Liczymy większy
 z rozmiarów wejścia i wyniku normalizacji. Rezerwacja ma lease 60 s i token
@@ -906,13 +1364,22 @@ Starsze workery/komputery nie dostają ramek; capability linku trafia do
 `extra_capabilities`, zgodnie z limitem starego handshake. `update/v1` bez zmian.
 
 - **Worker inicjuje połączenie.** Edge device może stać za NAT-em. Nie otwieramy na nim portów.
-- **Jeden strumień dwukierunkowy na workera:** `WorkerLinkService.Connect(stream WorkerMessage) returns (stream GatewayMessage)`.
+- **Główny strumień dwukierunkowy na workera:** `WorkerLinkService.Connect(stream WorkerMessage) returns (stream GatewayMessage)`.
   - w górę: handshake, heartbeaty, transkrypty, wyniki komend, prośby o uprawnienia, wywołania szyny agentów,
   - w dół: komendy, potwierdzenia zapisu, decyzje o uprawnieniach, wyniki szyny agentów.
 - **Transport:** gRPC po HTTP/2 + TLS. Reverse proxy przed gateway musi przepuszczać HTTP/2 i długie strumienie (bez krótkich timeoutów bezczynności).
 - **Gateway jest źródłem prawdy** o agentach i uprawnieniach. **Worker jest źródłem prawdy** o tym, które katalogi wolno użyć na urządzeniu.
 
 ### Transport HTTP/2
+
+Wspólny klient gRPC, serwer procesu i listener Network access ustawiają okno
+odbioru HTTP/2 na 2 MiB zarówno dla strumienia (`initialWindowSize`), jak
+i całej sesji (`setLocalWindowSize`). Przy domyślnych 65 535 bajtach nadawca
+na długiej trasie wielokrotnie czekał na uzupełnienie okna w trakcie jednej
+porcji pliku. Zmiana samego okna sesji w Bun może zatrzymać uzupełnianie
+okna strumienia. Oba ustawienia stosujemy razem, również po ponownym połączeniu.
+Każda strona ogłasza swój limit niezależnie. Limity wielkości wiadomości,
+kolejek aplikacji i kredyt zdarzeń pozostają bez zmian.
 
 Gateway i worker używają ConnectRPC na `node:http2` w Bun; transport obsługuje h2c,
 TLS i interoperacyjność z `@grpc/grpc-js` na Node. Przy zamykaniu gateway najpierw
@@ -927,6 +1394,38 @@ rozpoznaje się po `error.cause.code`, np. `DEPTH_ZERO_SELF_SIGNED_CERT`.
 Klient grpc-js na Node 26 łączący się po IP wymaga `grpc.ssl_target_name_override`
 z nazwą certyfikatu. Peer Node w testach jest bundlowany przez
 `Bun.build({ target: "node" })`, ponieważ wygenerowane TS zawiera enumy wymagające transformacji.
+
+## Host puli Docker
+
+Worker zgłasza `docker_pool_host_v1` w `Hello`. Flaga oznacza obsługę protokołu.
+Gateway wybiera stałego workera właściciela z tą flagą i sprawdza dostęp do
+Dockera osobnym poleceniem `probe`. Starszy worker nie dostaje tych poleceń.
+
+Gateway wysyła `Command.docker_pool` (242) przez bieżące połączenie.
+Worker sprawdza parametry obrazu, limity CPU, pamięci i czasu życia, adres
+HTTPS gatewaya i opcjonalny odcisk certyfikatu. Przyjmuje tylko wymienione
+operacje. Argumenty CLI i polecenia wewnątrz kontenera ustala sterownik.
+Odpowiedź trafia do `CommandResult.docker_pool` (245).
+
+| `action` | `resource` | `DockerPoolResult.value` po sukcesie |
+|---|---|---|
+| `probe` | puste | Potwierdzenie dostępu do silnika i lokalnego obrazu dla Linuksa |
+| `identity` | puste | SHA-256 identyfikatora silnika Docker |
+| `create` | UUID zadania | Nazwa kontenera `canopy-pool-<UUID>` |
+| `inspect` | Nazwa kontenera lub UUID zadania | `running`, `stopped`, `missing` lub `pending` |
+| `enroll`, `setup`, `start`, `stop` | Nazwa kontenera | Pusty ciąg |
+| `destroy` | Nazwa kontenera lub UUID zadania | Pusty ciąg |
+
+Gdy gateway utraci wynik `create`, UUID wystarcza do sprawdzenia i usunięcia
+kontenera. Przy podanym `expected_engine` sterownik przed operacją na zasobie
+porównuje skrót identyfikatora silnika z oczekiwanym. Zmiana silnika kończy
+operację błędem, także przy sprawdzaniu, czy kontener nadal istnieje.
+
+Tylko `enroll` przyjmuje jednorazowy `token`. Sterownik przekazuje go przez
+stdin. Worker zwraca ustalone komunikaty błędów bez wyjścia procesu. Wywołania
+CLI mają limity czasu i mogą działać równolegle. Polecenia i odpowiedzi omijają
+outbox gatewaya oraz dziennik workera. Po zerwaniu połączenia WorkerLink nie
+odtwarza ich na nowym łączu. [Konfiguracja puli](worker-pool-drivers.md#docker)
 
 ## Cykl życia połączenia
 
@@ -1003,7 +1502,7 @@ sequenceDiagram
     participant W as Worker
     participant J as Lokalny dziennik (bun:sqlite)
     participant GW as Gateway
-    participant DB as PostgreSQL
+    participant DB as SQLite
 
     SDK->>W: zdarzenie
     W->>J: append(thread_id, journal_seq, event_id, event)
@@ -1030,12 +1529,12 @@ Zasady:
   surogatów i dosłowny tekst `\u0000` pozostają bez zmian. Ta sama reguła obejmuje
   projekcje itemów, tekst botów, wyniki komend i wygenerowane tytuły. Stary dziennik
   z taką treścią opróżnia się sam po aktualizacji gatewaya; nie należy go usuwać.
-- Inny błąd danych lub ograniczeń PostgreSQL (SQLSTATE klasy `22` / `23`) uruchamia izolację zdarzeń
+- Inny błąd danych lub ograniczeń bazy uruchamia izolację zdarzeń
   w odrzuconej partii. Gateway zapisuje oryginalny protobuf do 256 KiB (powyżej limitu tylko metadane) na 7 dni w
   `worker_event_quarantine`, ostrzeżenie `event_quarantined` w historii oraz kursor
   dziennika w jednej transakcji. Ostrzeżenie zachowuje `event_id`, więc replay nie
   powiela go. Dopiero commit pozwala wysłać ACK. Kolejne zdarzenia są przyjmowane
-  bez rozłączania workera. Log zawiera identyfikatory i SQLSTATE, bez treści zdarzenia.
+  bez rozłączania workera. Gateway mapuje błędy ograniczeń SQLite na kody SQLSTATE klasy `23`. Log zawiera identyfikatory i SQLSTATE, bez treści zdarzenia.
   Boty stosują tę samą kwarantannę i umieszczają ostrzeżenie w zapisywanym tekście tury.
 - Archiwizacja nie blokuje wyników istniejącej tury ani zdarzeń między turami.
   Zdarzenia nieznanej tury są izolowane z powodem `archived_thread`, bez tworzenia
@@ -1071,6 +1570,11 @@ Zasady:
   Oczekujące sprzątanie nie wygasa i blokuje nowe starty oraz purge historii,
   także po szybkim przywróceniu. Przywrócenie nie odtwarza zasobów; dopiero
   kolejna wiadomość może ponownie załadować sesję z zachowaną historią.
+  Worker usuwa przypisania wątku dopiero po powodzeniu wszystkich etapów.
+  Spóźniony start sprzed zwolnienia nie przejmuje nowego przypisania.
+  Przed zmianą katalogu lub operacją Git worker sprawdza też, czy dziennik
+  wskazuje trwające tury lub zadania w tle. Odczyt obejmuje identyfikatory
+  właścicieli pracy i pomija treści zadań.
   Nie wymaga to zmiany wersji protokołu:
   stary worker korzysta z ochrony ingestu gatewaya, a nowy worker ze starym
   gatewayem korzysta z trwałego wstrzymania journali po drainie ingestu.
@@ -1090,9 +1594,15 @@ odczytuje tę generację z wyniku komendy także po ponownym połączeniu.
 Podgląd checkpointu (`preview`) nie wysyła promptu do modelu.
 Oryginalna sesja zostaje do undo; żadne pliki nie są cofane bez `restore_files`.
 
+Przy braku punktu poprzedniej tury Claude `before_provider_turn_ref` wskazuje
+UUID zatrzymanego wejścia. Pole wyklucza `after_provider_turn_ref`, `empty`,
+`restore_files` i Undo. Gateway wymaga `thread_rewind_before_v1` przy podglądzie
+i zapisie zamiaru. Ponowne dostarczenie komendy czeka na zgodnego workera.
+Numer `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+
 | Komenda | Efekt na workerze | Wynik |
 |---|---|---|
-| `CreateThread` | Walidacja absolutnego, istniejącego katalogu `cwd` i profilu dostawcy. Nowy wątek u dostawcy albo fork (`ForkSpec`: Claude `forkSession`, Codex `thread/fork`). | `CommandResult` + `thread_ready` (`provider_thread_id`) |
+| `CreateThread` | Walidacja absolutnego, istniejącego katalogu `cwd` i profilu dostawcy. Nowy wątek u dostawcy albo fork (`ForkSpec`: Claude `forkSession`, Codex `thread/fork` lub `thread/start` z historią Canopy). | `CommandResult` + `thread_ready` (`provider_thread_id`) |
 | `StartTurn` | Nowa tura. Wątek jest wznawiany w razie potrzeby (Claude `resume`, Codex `thread/resume`) na podstawie pełnego `ThreadSpec`. Idempotentne po `turn_id`. | `CommandResult` + zdarzenia tury |
 | `InterruptTurn` | Przerwanie tury (Claude `interrupt()`, Codex `turn/interrupt`). Zadania w tle działają dalej. | `CommandResult` + `turn_finished` (interrupted); `TURN_NOT_RUNNING`, gdy ten proces tury nie prowadzi (gateway kończy ją u siebie) |
 | `UnloadThread` | Zatrzymanie pracy wątku i zwolnienie jego procesów, sesji, podglądów oraz uchwytów. Historia zostaje; przywrócenie samo nie uruchamia zasobów. | `CommandResult` po zakończeniu sprzątania |
@@ -1109,9 +1619,10 @@ Oryginalna sesja zostaje do undo; żadne pliki nie są cofane bez `restore_files
   - Worker wysyła ten wynik kolejką danych dopiero po wysłaniu zdarzeń wątku, które ma już w dzienniku. Każde polecenie czeka na stan dziennika z chwili własnego wyniku. Jeśli zdarzenia nie wyjdą w ciągu 30 s (np. wstrzymany wątek), worker porzuca oczekiwanie i nie odpowiada. Gateway ponawia wtedy to samo polecenie, a dziennik zwraca zapamiętany wynik z nowym stanem.
   - Gateway zatrzymuje wynik, dopóki nie potwierdzi zdarzeń wątku do najwyższego `journal_seq` odebranego przed wynikiem. Prawdziwy `turn_finished` ustala więc wynik tury przed zakończeniem awaryjnym. Późniejsze zdarzenia wątku nie wydłużają oczekiwania.
   - Oczekiwanie kończą termin polecenia, rozłączenie i zwolnienie zdarzeń nieznanego wątku. Bez wyniku polecenie zostaje w outboxie i trafi do workera ponownie.
+- Do forka Codexa gateway dołącza w `ForkSpec.prior_context` do 64 KiB wiadomości z odziedziczonych tur. Stosuje zapisane granice każdego źródła i maskowanie historii. Pomija wyniki narzędzi oraz wejścia z poleceniami powłoki. Tylko worker zna znaczniki użycia sekretu projektu i tylko wtedy korzysta z tego pola. Pusty ciąg oznacza brak wiadomości. Brak pola ze starszego gatewaya powoduje odmowę utworzenia chronionego forka. Starszy worker ignoruje pole i zachowuje dotychczasowe ograniczenie.
 - `thread_ready.replaces_provider_thread_id` wskazuje sesję, którą worker zastąpił. Gateway porównuje ten identyfikator z bieżącym. Bieżący adapter Codexa używa tej ścieżki po utracie pustego rolloutu. Dla starszych workerów gateway przyjmuje również wymianę sesji po zakończonej turze z wydanym sekretem lub loginem projektu. Sprawdza przydział dla poprzedniej sesji i oba identyfikatory w zdarzeniu workera. Następna tura przy starcie dostaje nowy identyfikator sesji. W turze zaczętej poleceniem `!` przypisanie następuje przy pierwszym natywnym `provider_turn_ref` Codexa. Wcześniejsze tury zachowują swoje identyfikatory.
 - Gateway czeka na `CommandResult` z timeoutem (np. 10 s). Brak odpowiedzi to błąd w UI, nie cicha porażka.
-- Komendy są trwałe: outbox w PostgreSQL z `expires_at` zależnym od typu. Po `Welcome` gateway dosyła niepotwierdzone komendy, worker deduplikuje po `command_id` (pamięta wyniki). Przeterminowana komenda kończy się błędem w UI. Szczegóły: [durability.md](durability.md#42-outbox-komend).
+- Gateway zapisuje komendy w outboxie z `expires_at` zależnym od typu. Po `Welcome` dosyła niepotwierdzone komendy, które nadal można dostarczyć. Worker deduplikuje po `command_id` (pamięta wyniki). Przeterminowany `StartTurn` o niepewnym wyniku wymaga `worker_cold_start_v1`, pełnej listy `running_turns` i odtworzenia dziennika wątku. Szczegóły: [durability.md](durability.md#42-outbox-komend).
 - `WORKER_DRAINING`: worker w trakcie zatrzymania nie przyjmuje nowych tur. Komenda zostaje w outboxie i trafi do workera po restarcie.
 
 ## Interakcje z użytkownikiem (zgody, pytania, formularze)
@@ -1121,6 +1632,11 @@ Oryginalna sesja zostaje do undo; żadne pliki nie są cofane bez `restore_files
 3. Gateway zapisuje `interaction_requests`, dodaje item `interaction_prompt` na oś czasu i powiadamia UI.
 4. Użytkownik odpowiada. Gateway wysyła `InteractionResponse`.
 5. Worker zwraca odpowiedź dostawcy (Codex: `accept` / `acceptForSession` / `decline` / `cancel`).
+
+Jeśli w chwili rejestracji prośba nadal czeka na decyzję, odpowiedź wysyła kod
+zapisujący tę decyzję. Dotyczy to też automatycznej zgody w trybie Full access.
+Po publikacji prośby gateway odsyła z bazy tylko decyzję znaną już przy rejestracji
+lub potwierdzenie wygaśnięcia prośby albo zatrzymania delegacji.
 
 Zgody, pytania i formularze nie mają własnego terminu odpowiedzi: czekają do decyzji albo zakończenia tury lub zatrzymania wątku. Samo zerwanie połączenia z gateway nie oznacza odmowy ani wygaśnięcia, dopóki tura nadal działa na workerze. Po `Welcome` ten sam proces workera ponownie wysyła oczekujące interakcje z tym samym `request_id`; gateway zachowuje jeden item na osi czasu. Odpowiedź zapisana w gateway podczas rozłączenia lub utracona w drodze jest odsyłana z bazy po ponowieniu prośby, a worker przekazuje ją dostawcy tylko raz. Szczegóły: [execution.md](execution.md#6-interakcje-z-użytkownikiem).
 
@@ -1137,11 +1653,78 @@ Zgody, pytania i formularze nie mają własnego terminu odpowiedzi: czekają do 
 - Worker waliduje na urządzeniu i odpowiada `ConfigApplied` (`applied`, `issues`, wykryci dostawcy, dostępność profili). Błąd krytyczny = worker zostaje przy poprzedniej konfiguracji.
 - Lokalnie worker ma tylko połączenie z gateway. Szczegóły: [worker-config.md](worker-config.md).
 
+## Połączenia głosowe Codexa
+
+Strumień `WatchCodexVoice` wskazuje jeden cel przez `thread_id` albo `bot_id`.
+Gateway sprawdza właściciela, moduł, dostawcę i dostępność workera. Jedno połączenie zajmuje
+jeden wątek lub bota. Worker może obsłużyć do czterech takich połączeń naraz.
+
+Gateway przypisuje losowy `session_id` do bieżącego WorkerLink. `CodexVoiceCommand`
+przenosi `start` z ofertą SDP i opcjonalnym polem `voice` z żądania, `heartbeat` i `stop`. `CodexVoiceEvent` zwraca
+`connecting`, `answer` z odpowiedzią SDP, `closed` lub `error`. Ramki są ulotne.
+Gateway nie zapisuje ich w kolejce poleceń. Trwałe polecenie prywatnej rozmowy bota `RunBotTurn`
+wiąże turę z połączeniem przez `voice_session_id`. Worker przyjmie je tylko raz
+dla aktywnej sesji tego bota na tym samym łączu.
+
+Po odpowiedzi SDP gateway może wysłać akcję `question` z treścią
+`question_context` i losowym `question_token` ważnym dla jednego pytania
+w tej sesji. Pusty token zamyka pytanie. Worker zwraca `question_reply`
+z tokenem i końcową transkrypcją wypowiedzi użytkownika. Gateway nie przekazuje
+tych ramek klientowi. Sam wybiera oczekujące pytanie, sprawdza sesję i token,
+a odpowiedź zapisuje przez zwykły mechanizm interakcji. Boty i Discord
+nie korzystają z tych pól. Starszy worker pomija nieznaną akcję, a starszy
+gateway nie wysyła pytań. Nadal można odpowiadać w panelu wątku.
+
+W historii wątku worker oznacza końcową transkrypcję użytkownika polem
+`UserMessage.voice_transcript` w zdarzeniu `item_completed` bez identyfikatora tury.
+Po zapisie gateway może zlecić [nadanie tytułu](thread-titles.md) i
+[nazwy gałęzi](worktrees.md#nazwy-gałęzi). Starsze workery nie wysyłają
+oznaczenia, więc ich transkrypcje nie uruchamiają generowania nazw.
+
+Flaga `codex_voice_v1` potwierdza obsługę sygnalizacji przez workera. Dostęp do
+[Realtime V3](codex-adapter.md#rozmowy-głosowe) zależy od konta i wybranej instancji.
+Gateway dopuszcza wspólny zestaw głosów obsługiwanych wersji Codexa. Puste pole `voice` w żądaniu pozostawia
+ustawienia Codexa bez zmian. Jeśli worker ustawił głos przy tworzeniu sesji, zwraca
+jego nazwę w `answer.voice`. Gateway przekazuje ją tylko wtedy, gdy zgadza się z żądaniem.
+Przy braku potwierdzenia klient zachowuje głos sesji. Realtime V3 nie pozwala
+zmienić go po zestawieniu połączenia.
+
+Po odpowiedzi SDP worker może zwrócić `error` z kodem `sideband_timeout` w polu
+`detail`, jeśli usługa zwróciła HTTP 504 podczas otwierania WebSocketu Realtime.
+Gateway zamienia kod na komunikat dla użytkownika. Przy innych błędach workera
+zachowuje ogólny komunikat i pomija otrzymane szczegóły.
+
+Na odpowiedź SDP gateway czeka do 45 s. Co 4 s ponownie sprawdza cel i łącze,
+odnawia dzierżawę workera i wysyła do klienta `heartbeat`. Worker zamyka rozmowę
+po 15 s bez odnowienia. Zamknięcie strumienia, utrata łącza lub zmiana przypisania
+kończy rozmowę. Ponowne połączenie wymaga nowej oferty.
+
+Dla [Discorda](bots.md#kanał-głosowy-discorda) gateway po zaproszeniu lub akcji
+[`join`](ui-api.md#tryb-głosowy) sam prowadzi strumień sygnalizacji. Korzysta z tych
+samych pól co klient wywołujący bezpośrednio `WatchCodexVoice`, czyli `bot_id`, `discord_account_id` (8),
+`discord_channel_id` i `discord_owner_id`. Starszy klient wskazuje konto przez `discord_route_id`
+zamiast `discord_account_id`. Gateway sprawdza wtedy także kanał i autora zapisanej trasy.
+W obu przypadkach wymagane jest [powiązanie konta właściciela](ui-api.md#tryb-głosowy)
+i jego obecność na kanale. Pola `thread_id`, `sdp` i `voice` muszą być puste.
+Gateway wymaga obu flag `codex_voice_v1` i `discord_voice_v1`. Sam tworzy ofertę WebRTC
+i wysyła `discord_start` z profilem, modelem i kontekstem kanału. Odpowiedź SDP
+pozostaje w gatewayu. Dopiero po zestawieniu WebRTC i szyfrowania DAVE gateway
+przekazuje do UI stan `ready`. Każda aktualizacja `discord_context` zastępuje
+poprzedni zestaw osób udostępniających głos i wskazówki o mówcach. Nazwy i tymczasowe
+oznaczenia uczestników trafiają do modelu dopiero po uzyskaniu zgody. Worker nie przyjmie tej sesji jako celu
+`RunBotTurn`. Dźwięk płynie między Discordem, gatewayem i usługą głosową poza
+WorkerLink. Token Discorda pozostaje w gatewayu. Gateway odnawia dzierżawę
+po zamknięciu panelu. Kończy ją m.in. po `leave`, wyjściu właściciela z kanału,
+wycofaniu zgody lub utracie połączenia. Bezpośrednie wywołanie `WatchCodexVoice`
+przez starszego klienta nadal wiąże rozmowę z czasem życia strumienia klienta.
+
+[Szczegóły adaptera Codex](codex-adapter.md#rozmowy-głosowe) · [Kolejka bota](bots.md#rozmowa-głosowa-z-botem-codex)
+
 ## Modele, effort i steer
 
 **Katalog modeli.** Po każdej zastosowanej konfiguracji (i ponownie po połączeniu) worker wysyła `ModelCatalog`: dla każdej pary dostawca + profil listę `ModelInfo` (`id`, `resolved_model`, nazwa, `hidden`, `legacy`, `is_default`, `efforts`, `default_effort`) albo `detail`, gdy lista jest niepełna. Bez tury modelu:
 
-- Codex: `model/list` app-servera (katalog wbudowany, ten sam dla każdego dostawcy modeli, ze stronicowaniem i `includeHidden`). Profil CLIProxyAPI dodatkowo pyta pośrednika (`GET /v1/models`): zostają modele katalogu, które pośrednik obsługuje, a jego pozostałe zgodne modele dochodzą bez danych o wysiłku.
+- Codex pobiera katalog konta przez `model/list` app-servera ze stronicowaniem i `includeHidden`. Przy ręcznym odświeżeniu natywnego profilu worker unieważnia pamięć podręczną katalogu CLI. Profil CLIProxyAPI dodatkowo pyta pośrednika (`GET /v1/models`): zostają modele katalogu, które pośrednik obsługuje, a jego pozostałe zgodne modele dochodzą do listy. Brakujące poziomy wysiłku worker pobiera z `GET /v1/models?client_version=<wersja CLI>` dla tego samego identyfikatora modelu. [Adapter Codexa](codex-adapter.md)
 - Claude: `Query.supportedModels()` zapytania bez promptu (Claude Code startuje i odpowiada na żądania sterujące, model nie jest wołany, ok. 0,5 s). Z profilem CLIProxyAPI Claude Code sam dołącza modele pośrednika (`CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY`).
 - Grok: ACP `initialize`, `_meta.modelState.availableModels`; nazwy i wysiłki pochodzą z CLI. Profil CLIProxyAPI przecina listę z `GET /v1/models` i dołącza pozostałe zgodne modele Grok bez zgadywania wysiłku.
 
@@ -1170,6 +1753,7 @@ Modele czatu zgodne z harnessem pozostają także bez danych o wysiłku (puste `
 Nieczytane, bo zależą od folderu wątku, a katalog jest per worker: projektowy `.codex/config.toml`, ustawienia projektu i lokalne Claude (`.claude/settings*.json`), a także warstwy systemowe i zarządzane (`/etc/codex`, managed settings Claude, `maxEffortLevel`). Nieczytelny plik = brak ustawienia. Profil workera (native albo CLIProxyAPI) nie zmienia tego wyboru: ustawienie harnessu dotyczy wszystkich jego profili.
 
 Gateway zapisuje ostatni katalog workera (`worker_model_catalogs`) i odświeża go komendą `ListModels`.
+Pola `provider` i `profile_id` wskazują instancję. Gateway scala odpowiedź w jednej transakcji z katalogiem tej samej wersji konfiguracji. Worker zachowuje scalony katalog do ponownego połączenia. Błąd polecenia pozostawia zapisany katalog. Udana odpowiedź zastępuje listę wskazanej instancji także wtedy, gdy dostawca zwrócił pustą listę.
 Odczyt katalogów wymaga właściciela z kontekstu gatewaya i obejmuje tylko jego
 niezarchiwizowane workery oraz workery współdzielone (bez właściciela). Dotyczy to
 także powiadomień o zmianach modeli instancji i konfiguracji dostawców. W magazynie
@@ -1181,6 +1765,36 @@ pusta lista zwraca zero katalogów.
 **Model i wysiłek tury.** `StartTurn.model` / `effort` to wartości rozstrzygnięte przez gateway (nadpisanie z wiadomości, inaczej domyślne wątku). Codex dostaje je w `turn/start`, zawsze jawnie: bez wyboru domyślny model katalogu i jego `default_effort` (wyżej), bo nadpisanie w Codexie obowiązuje także kolejne tury. Claude dostaje `model` i `effort` w `query()` (`low | medium | high | xhigh | max`; inna wartość = błąd startu tury); bez wyboru skonfigurowany domyślny wysiłek dla tego modelu, jeśli jest.
 
 **Tryb uprawnień tury.** `StartTurn.permission_mode` to tryb rozstrzygnięty przez gateway, zawsze ustawiony: nadpisanie z wiadomości (`SendMessage.permission_mode`), inaczej domyślny wątku (`ThreadSpec.permission_mode`, zmieniany przez `UpdateThread`). Tura zapisuje go w `turns.permission_mode` (w kolejce: nadpisanie albo pusty). `UNSPECIFIED` (starszy gateway) = tryb wątku. Steer dołącza do tury w toku z jej trybem; nadpisanie steera obowiązuje, gdy wiadomość wraca do kolejki. `UpdateThread` i wybór kolejnej wiadomości nadal dotyczą następnych tur; osobne `UpdateTurnPermissions` zmienia bieżącą turę Claude.
+
+**Stała powłoka wątku.** Worker wystawia `thread_shell` w prywatnym katalogu
+MCP wątku według [trybu tury i dostępności sandboxa](execution.md#stała-powłoka-wątku).
+Wywołanie nie przyjmuje identyfikatora wątku, trybu uprawnień ani ścieżki
+programu powłoki od modelu. Żądanie zgody to `InteractionRequest` typu
+`PERMISSION` z `tool_name = thread_shell`, identyfikatorami wątku, tury i itemu
+oraz `command`, opcjonalnym `cwd` i `reason` w `request_json`.
+Gateway stosuje zwykłe zasady kierowania pytań do właściciela lub rodzica.
+Odpowiedź dotyczy tylko tej komendy, nawet gdy starszy klient ustawi
+`allow_for_session`. Zmiana trybu w trakcie tury unieważnia oczekującą zgodę
+i zamyka proces. Historia dostaje `commandExecution` z treścią polecenia.
+W obu narzędziach `expires_at` ogranicza czas na zgodę do 120 sekund lub
+wcześniejszego terminu wywołania. Worker ponownie sprawdza dostęp tuż
+przed wykonaniem. Odrzuca też powtórny `call_id` w obrębie tury.
+
+**Sesja SSH.** Worker osobno wystawia [`ssh_shell`](execution.md#stała-sesja-ssh).
+W trybach wymagających zgody wysyła `PERMISSION` z `tool_name = ssh_shell`
+przed otwarciem połączenia i przed każdym zdalnym poleceniem.
+Przy otwarciu `command` wskazuje cel SSH i port. Przy wykonaniu `command`
+zawiera polecenie, `reason` wskazuje konto, cel i zgłoszoną nazwę maszyny,
+a `cwd` ostatni potwierdzony katalog na serwerze.
+W `ASK` i `ACCEPT_EDITS` worker wymaga `Welcome.ssh_owner_approval_v1`.
+Gateway wymaga uwierzytelnionego właściciela i ponownie sprawdza ważność
+tury. Odrzuca odpowiedzi rodzica i botów, wywołania przez łącze komputerów
+oraz `allow_for_session`. Nie zatwierdza takich próśb automatycznie po zmianie
+trybu i nie odtwarza zgody po ponownym połączeniu. W `FULL_ACCESS` worker
+nie wysyła pytania. `status` i `close` nie wykonują poleceń zdalnych.
+Identyfikator sesji w wyniku narzędzia służy wykryciu pomyłki. Worker sprawdza
+uprawnienia aktywnej tury niezależnie od identyfikatora. Proces OpenSSH i klucze
+pozostają na workerze. Historia dostaje `commandExecution` z oznaczeniem SSH.
 
 **Profile Sandbox.** Status (2026-11-22): zapis powiązania i sprawdzanie
 gotowości w gatewayu zaimplementowane. Dostępność w kanałach wynika z
@@ -1338,7 +1952,13 @@ polami `FetchBlob.bot_tool_call_id` i `FetchBlob.attachment_id`. Gateway sprawdz
 zakres rozmowy i uprawnienia do oryginału przy pobraniu.
 Szczegóły: [bots-harness.md](bots-harness.md#obrazy-użytkownika).
 
-Pliki, które użytkownik dołącza do wiadomości ([ui-api.md](ui-api.md#załączniki)). Gateway trzyma bajty (blob), worker pobiera je, zanim przekaże turę harnessowi.
+Pliki, które użytkownik dołącza do wiadomości ([ui-api.md](ui-api.md#załączniki)).
+Gateway trzyma bajty (blob), worker pobiera je przed przekazaniem tury do adaptera.
+Domyślnie użytkownik może wysłać 40 MiB na plik i 100 MiB na wiadomość.
+Zapisane limity właściciela nadal obowiązują. Dźwięk ma `kind = file`
+i rozpoznany `mime_type`, bez zmiany kontraktu i transportu. Przy nagraniach
+notatka wymienia `media_info` i `listen_audio`, przy filmach także `view_video`.
+Dostępność narzędzi zależy od workera i możliwości modelu.
 
 - `Hello.attachments_root` (+ capability `attachments`): katalog załączników na urządzeniu, `<data_dir>/attachments` (ścieżka absolutna). Gateway zapisuje go z raportem workera (`workers.capabilities.attachmentsRoot`). Pusty = worker bez załączników: `SendMessage` / `CreateThread` z załącznikami do jego wątku są odrzucane z powodem.
 - Plik: `<attachments_root>/<thread_id>/<attachment_id>/<nazwa>` (separator według systemu workera, nazwa bez katalogów i znaków sterujących, `safeFileName`). Gateway liczy tę ścieżkę przy przyjęciu wiadomości i wpisuje ją do notatki platformy w tekście tury.
@@ -1349,20 +1969,45 @@ Pliki, które użytkownik dołącza do wiadomości ([ui-api.md](ui-api.md#załą
   4. sprawdza sha256 i rozmiar, zapisuje atomowo (`.part` + rename, pliki `0600`, katalogi `0700`).
   Brak pliku u gateway: `ATTACHMENT_UNAVAILABLE`, ostateczny (tura `failed` z powodem). Zerwane połączenie, uszkodzone bajty, przekroczony czas (120 s na plik): nieostateczny, gateway dostarcza `StartTurn` ponownie.
 - Worker offline: wiadomość czeka w kolejce razem z załącznikami (bajty są w gateway), transfer nastąpi przy starcie tury po połączeniu workera. Nowego wątku na workerze offline UI i tak nie wysyła.
-- Steer z załącznikami wymaga capability workera `steer_attachments_v1` (rozszerzenie addytywne, `WORKER_LINK_PROTOCOL = 1`). Gateway zapisuje pełne wejście z notatką ścieżek, cytatami i wzmiankami oraz `SteerTurn` w outboxie w jednej transakcji. Worker pobiera i sprawdza pliki przez ten sam `FetchBlob` co przy `StartTurn`, zapisuje je atomowo w katalogu wątku, po czym ponownie sprawdza dokładne id trwającej tury i dopiero wtedy wywołuje steer harnessu. Notatka ścieżek jest zawsze obecna; Codex może dodatkowo dostać natywne obrazy, Claude dostaje tekst ze ścieżkami do `view_image`.
+- Steer z załącznikami wymaga capability workera `steer_attachments_v1` (rozszerzenie addytywne, `WORKER_LINK_PROTOCOL = 1`). Gateway zapisuje pełne wejście z notatką ścieżek, cytatami i wzmiankami oraz `SteerTurn` w outboxie w jednej transakcji. Worker pobiera i sprawdza pliki przez ten sam `FetchBlob` co przy `StartTurn`, zapisuje je atomowo w katalogu wątku, po czym ponownie sprawdza dokładne id trwającej tury i dopiero wtedy wywołuje steer harnessu. Notatka ścieżek jest zawsze obecna; Codex może dodatkowo dostać natywne obrazy i audio, Claude dostaje tekst ze ścieżkami do `view_image`.
 - Koniec tury podczas transferu, odmowa harnessu i brak capability starszego workera zamieniają steer w jedną turę kolejki z tymi samymi plikami i powodem. Steer z kolejki wraca do tej samej tury na swoim miejscu. Ponowienie `client_request_id` zwraca zapisany wynik; outbox i journal obsługują reconnect i restart workera. Grok ACP nie obsługuje wejścia w trakcie tury, więc również z plikami korzysta z tego fallbacku.
+
+### Pliki w odpowiedziach na pytania
+
+`Interaction.answer_attachments` (252) informuje klienta o obsłudze plików przez gateway.
+`AnswerInteractionRequest.attachments` (9) wskazuje pliki w kolejności numerów w zestawie.
+Każdy `AnswerAttachment` podaje id uploadu, indeks pytania od zera i pozycję znacznika
+w tekście odpowiedzi w jednostkach UTF-16. Gateway sprawdza właściciela, limity całego
+zestawu, pozycję oraz nazwę pliku w jawnej odpowiedzi. Wiąże upload z wątkiem i turą
+pytającą w transakcji zapisu decyzji. Ścieżki workera ustala sam.
+
+- Natywne pytanie dostaje pliki w `InteractionResponse.attachments` (8). Gateway dodaje
+  listę ścieżek do pierwszej odpowiedzi z plikiem w kopii dla harnessu. Worker utrzymuje
+  pytanie do zakończenia pobierania i weryfikacji. Ponowienie po `Welcome` zwraca te same pliki.
+- Wynik `ask_user` lub `get_answers` ze statusem `answered` dostaje `AgentToolResult.attachments`
+  i pole `attachment_note` z listą ścieżek. Worker pobiera i sprawdza pliki, zanim zwróci wynik.
+- Odpowiedź asynchroniczna trafia do `SteerTurn` lub `StartTurn` jako `UserInput` z plikami
+  i zakresami znaczników. Odmowa steera zachowuje pliki na następną turę.
+
+Dla pytań natywnych i synchronicznych gateway wymaga od workera `question_attachments_v1`.
+Przy braku obsługi odrzuca wysyłkę z plikami i pozostawia pytanie otwarte do poprawy.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
 
 ### Załączniki w tekście
 
 Użytkownik może umieścić plik w tekście wiadomości (plakietka w kompozytorze, [ui-api.md](ui-api.md#załączniki-w-tekście)). Pozycja to wzmianka `MentionKind.ATTACHMENT` (8): `name` = `attachment_id`, `label` = nazwa pliku, zakres w tekście. Gateway numeruje pliki w kolejności w tekście (umieszczone najpierw, potem reszta), notatka platformy podaje każdy jako `Attachment N: <ścieżka>`, a znacznik w dostarczonym tekście ma postać `[Attachment N: nazwa]`. `UserInput.attachments` mają tę samą kolejność, `UserInput.mentions` zakresy znaczników.
 
-Worker dzieli tekst za znacznikiem każdego umieszczonego obrazu i wstawia tam obraz (`attachments/inline.ts`):
+Worker dzieli tekst za znacznikiem każdego obsługiwanego obrazu lub nagrania
+i wstawia tam treść załącznika (`attachments/inline.ts`). Krótkie audio bez
+znacznika trafia za tekst. Do bezpośredniego wejścia audio kwalifikują się WAV,
+MP3, M4A, Ogg i WebM z dźwiękiem do 2 MiB na plik. Pozostałe pliki zachowują
+ścieżki w notatce.
 
 | Harness | Kolejność treści | Obraz | Inny plik |
 |---|---|---|---|
 | Claude | bloki `text` i `image` jednej wiadomości użytkownika | base64, przeskalowany jak `view_image` (najwyżej 2000 px, poniżej 5 MB base64); nieczytelny zostaje znacznikiem | znacznik + ścieżka w notatce (`Read`) |
-| Codex | itemy `text` (każdy z własnymi `text_elements`) i `localImage {path}` w `turn/start` | Codex czyta plik sam | znacznik + ścieżka |
-| Grok | bloki ACP `text` i `image` w `session/prompt` | tylko z capability `promptCapabilities.image`, inaczej znacznik | znacznik + ścieżka |
+| Codex | itemy `text` (każdy z własnymi `text_elements`), `localImage` i `localAudio` w `turn/start` | Codex czyta plik sam | audio przy obsłudze przez model i zgodnym rozszerzeniu, poza tym znacznik + ścieżka |
+| ACP | bloki `text`, `image` i `audio` w `session/prompt` | tylko z capability `promptCapabilities.image`, inaczej znacznik | audio z `promptCapabilities.audio`, poza tym znacznik + ścieżka |
 
 Na żywo Claude (SDK stream-json) i Codex (`turn/start`) poprawnie wskazały liczbę z obrazu „Attachment 2” i „Attachment 1”, gdy dwa obrazy stały między fragmentami tekstu. Grok ma test na skryptowanym CLI. Echo `userMessage` Codexa łączy fragmenty tekstu nowymi liniami, więc worker zastępuje jego tekst tekstem wysłanym (zakresy wzmianek zostają poprawne).
 
@@ -1455,6 +2100,10 @@ wyłącznie dla lokalnego BFF desktopu uwierzytelnionego tokenem usługi; gatewa
 sprawdza dodatni kontekst uwierzytelnienia, rolę `desktop`, właściciela wątku
 i `desktop_bundled` w aktualnym Hello workera. Nie przekazuje tej metody do
 połączonych komputerów i nie przyjmuje zdalnych tokenów urządzeń.
+W trybie Remote osobne `RevealDesktopThreadFile` wymaga [potwierdzonej sesji
+desktopu](network-access.md#uwierzytelnianie-na-listenerze) dla workera wątku.
+Obie metody wysyłają to samo polecenie z katalogiem wątku i wskazówkami
+z tury źródłowej. Identyfikator sesji pozostaje na granicy API gatewaya.
 Worker rozstrzyga ścieżkę w katalogach wątku, z kontrolą granicy po `realpath`;
 szerszy zakres odczytu podglądu nie rozszerza tej akcji.
 Finder/Explorer wskazuje plik; Linux używa `org.freedesktop.FileManager1.ShowItems`
@@ -1572,6 +2221,29 @@ Pusty `sha256` nie uprawnia do edycji ani usunięcia. Zapis i usunięcie wymagaj
 dysku daje `FILE_CHANGED`, więc edycja nie nadpisze cudzej zmiany. `OpenFile` używa `open`,
 `explorer.exe` albo `xdg-open`. Połączone komputery przekazują do domu wątku odczyt, zapis i usunięcie, ale nie `OpenThreadFile`: plik otworzyłby się na innym komputerze.
 
+`CreativeEdit(thread_id, path, action_json)` zwraca `result_json`. Tylko uwierzytelniony
+właściciel może wywołać tę metodę w gatewayu wątku. Gateway nie przyjmuje jej przez
+łącze między komputerami ani od agenta. Sam wybiera workera (także zdalnego)
+i ustawia `workspace` na `threads.cwd`. Wymaga `thread_files_v1`, `thread_exact_file_path_v1`
+i dokładnej ścieżki manifestu `./…creative.json` w tym katalogu.
+
+Odczyt pliku i `inspect` nie uruchamiają kodu projektu. Każde `start` wymaga potwierdzenia
+uruchomienia zaufanego projektu, pliku wejściowego i ewentualnej zmiany wskazanego
+pliku źródłowego (`trusted: true`). Gateway odrzuca start w wątku z profilem sandboxa.
+Gateway i worker wymagają zgody workera na `full_access` i wykluczają sesje
+`browserOnly`. `status` i `cancel` wymagają ID zadania, tego samego wątku, katalogu
+i manifestu. Wynik pozostaje w pamięci workera przez 30 minut po zakończeniu.
+Polecenia nie tworzą tury, nie trafiają do trwałej kolejki ani do dziennika workera
+i nie są ponawiane po utracie odpowiedzi.
+
+Gateway chroni cały katalog wątku przed transferem do odpowiedzi na `start`.
+Worker śledzi zadanie od sprawdzania źródeł do zamknięcia procesu CLI i kanału IPC.
+Utrata połączenia z gatewayem, zmiana katalogu, `unloadThread` i zatrzymanie workera
+anulują render. Worker potwierdza `unloadThread` dopiero po zakończeniu procesu.
+Render w innym wątku w tym samym lub zagnieżdżonym katalogu blokuje eksport.
+Zwykła aktualizacja czeka na zakończenie renderu bez limitu czasu. Podczas
+przygotowania do restartu worker odrzuca nowe uruchomienia.
+
 Addytywne `thread_file_preview_v1` dodaje do `FileRequest` `workspace`, `preferred_paths` oraz
 `include_binary`. Gateway przekazuje surową ścieżkę i rzeczywiste `threads.cwd`; worker rozstrzyga
 nazwę na komputerze wykonującym wątek. Goła nazwa preferuje ścieżki z tego samego turnu (wskazanego
@@ -1624,6 +2296,29 @@ liczby bajtów przerywa pobieranie. Gateway wysyła żądania zakresów tylko do
 z `thread_file_download_v1` i `thread_file_preview_v1`.
 BFF wymaga potwierdzenia obsługi zakresu od domu. Zmiana nie podnosi
 `WORKER_LINK_PROTOCOL`.
+
+Po ustaleniu rewizji [BFF może zlecić kilka zakresów równolegle](ui-api.md#pliki-wątku).
+Każdy odczyt ma własny identyfikator komendy i kontrolę właściciela.
+Gateway kończy odczyty bazy przed oczekiwaniem na workera. Anulowanie RPC
+zwalnia oczekujące zapytanie i jego timer. Worker może dokończyć wysłaną już
+komendę, a spóźniona odpowiedź nie trafia do kolejnego odczytu. Nietrwałe
+`ReadFile` pomija odczyt wyniku z dziennika workera.
+
+Podgląd modeli STL, OBJ, 3MF, GLB, glTF i FBX używa `ThreadFileRequest.omit_large_model_content`
+(8) i `FileRequest.omit_large_model_content` (12). Gateway przekazuje tę opcję
+workerowi z obsługą pobierania. Dla modelu powyżej 400 KiB worker pomija wtedy
+treść podglądu, zachowując metadane oraz zwykłe zasady wyznaczania `sha256`
+i `truncated`. Pole `FileContent.model_revision` (21) / `ThreadFile.model_revision`
+(22) identyfikuje wersję tak jak pierwsza porcja pobierania. Pozwala odrzucić
+nieaktualny podgląd również dla pliku bez hasha. Nie uprawnia do mutacji.
+
+`FileDownloadRange.accept_gzip` (4) pozwala workerowi skompresować porcję.
+`FileDownloadChunk.gzip_original_bytes` (3) podaje liczbę bajtów źródłowych
+w pojedynczym członie gzip. Zero oznacza zwykłą porcję, także u starszego
+workera. Offset, limit, rewizja i rozmiar pliku nadal dotyczą oryginału.
+BFF sprawdza długość i ciągłość zakresów, a dla gzip także nagłówek,
+rozmiar w stopce i spójność kodowania kolejnych porcji.
+Rozszerzenie jest addytywne i nie zmienia `WORKER_LINK_PROTOCOL`.
 
 ## CLI dostawców
 
@@ -1684,7 +2379,7 @@ Szczegóły: [etap 4](agent-environment.md#marketplace-i-pluginy--protokół-eta
 - Kolejka wejściowa gatewaya mieści całe okno zdarzeń workera (1000 zdarzeń, 16 MiB), po 16 B na nagłówek każdej ramki i zapas na inne ramki (256 miejsc, 8 MiB). Pozwala to odczytać wynik polecenia, gdy wcześniejsze zdarzenia czekają jeszcze na zapis. Kolejność zdarzeń w kolejce odpowiada kolejności na łączu. Obie strony używają limitu z `EVENT_CREDIT`.
 - Gateway czeka na miejsce po przekroczeniu budżetu kolejki. Może się to zdarzyć przy starszym workerze bez okna wysyłki, zdarzeniach większych niż 4 MiB, wznowieniu wysyłki innych wątków po 30 s bez postępu albo przy dużej liczbie pozostałych ramek. Pojedyncza ramka większa niż budżet może zająć pustą kolejkę.
 - Przy wysyłaniu nadawcy asynchroniczni czekają po zapełnieniu 256 miejsc lub 16 MiB. Nadawcy synchroniczni mogą wykorzystać dodatkowe 1024 miejsca i 16 MiB. Koszt pojedynczej większej ramki synchronicznej jest ograniczony do rezerwy, więc mieści się obok pełnego budżetu zapisów asynchronicznych. Oba końce czekają na miejsce przy wysyłaniu środowiska agenta. Podczas zatoru kolejne odświeżenia zachowują najnowszy oczekujący stan. Gateway czeka również na miejsce dla wyników narzędzi. Limit rozmiaru wiadomości RPC nadal obowiązuje.
-- Wyjście obsługuje w pierwszej kolejności osobną kolejkę sterującą (256 ramek, 8 MiB, w tym 128 miejsc i 4 MiB zarezerwowane dla nadawców synchronicznych). Obejmuje handshake, heartbeat i echo, potwierdzenia, interakcje, wyniki poleceń, raporty CLI i konfiguracji, postęp poleceń oraz Drain. Ramki od 64 KiB przechodzą kolejką danych, z wyjątkiem Welcome. Fragmenty załączników, klatki podglądu, polecenia i ich wyniki oraz potwierdzenia zapisu czekają na miejsce. Interakcja, pomyślny wynik UnloadThread i `TURN_NOT_RUNNING` dla InterruptTurn zachowują kolejność za zdarzeniami własnego wątku.
+- Wyjście obsługuje w pierwszej kolejności osobną kolejkę sterującą (256 ramek, 8 MiB, w tym 128 miejsc i 4 MiB zarezerwowane dla nadawców synchronicznych). Obejmuje handshake, heartbeat i echo, potwierdzenia, interakcje, wyniki poleceń, raporty CLI i konfiguracji, postęp poleceń oraz Drain. Ramki od 64 KiB przechodzą kolejką danych, z wyjątkiem Welcome. Fragmenty załączników, klatki podglądu starszych workerów, polecenia i ich wyniki oraz potwierdzenia zapisu czekają na miejsce. Interakcja, pomyślny wynik UnloadThread i `TURN_NOT_RUNNING` dla InterruptTurn zachowują kolejność za zdarzeniami własnego wątku.
 - Gdy na wysłanie czeka ramka danych (np. polecenie), gateway po najwyżej 32 potwierdzeniach `EventAck` wysyła pierwszą ramkę z kolejki danych. Kolejność wewnątrz obu kolejek jest zachowana. Zapis zdarzenia w gatewayu i usunięcie go z journala workera to osobne etapy. Polecenie może dotrzeć do workera, gdy potwierdzenie zapisanego zdarzenia wciąż czeka na wysłanie.
 - Po Welcome worker usuwa wpisy do potwierdzonych kursorów. Jedna pompa dla zdarzeń bieżących i zaległych czyta SQLite w kolejności `journal_seq` każdego wątku. Pobiera stronę do 64 zdarzeń i 1 MiB, po czym dopuszcza do wysyłki następny gotowy wątek. Pojedyncze większe zdarzenie otrzymuje osobną stronę. Przed zdarzeniem pompa kończy wysyłkę potrzebnych fragmentów podglądu.
 - Aktywne okno obejmuje do 1000 niepotwierdzonych zdarzeń na połączenie i 250 na wątek. Budżet wynosi odpowiednio 16 MiB i 4 MiB. Koszt zdarzenia to długość jego zapisanego protobufu, maksymalnie 4 MiB. Pojedyncze większe zdarzenie zajmuje w ten sposób całe okno bajtowe wątku. W pamięci okna pozostają numery i rozmiary. Kumulatywny `EventAck` zwalnia miejsca po usunięciu potwierdzonego prefiksu z SQLite. Rozłączenie usuwa ulotne okno, a następne Welcome wyznacza początek powtórki.
@@ -1698,7 +2393,9 @@ Status (2026-11-16): zaimplementowane; dostępność według [release.md](releas
 
 Capability `thread_storage_cleanup_v1` oznacza addytywną obsługę wiadomości
 `GatewayMessage.thread_storage_cleanup = 844`. Gateway wysyła do połączonego workera
-partię do 128 dokładnych zakresów po zakończeniu trwałego purge. Zakres ma UUID wątku,
+partię do 32 dokładnych zakresów po zakończeniu trwałego purge. Worker nadal
+przyjmuje do 128 zakresów. [Postęp sprzątania](database-retention.md#pliki-workera-po-purge)
+dotyczy bieżącego połączenia. Zakres ma UUID wątku,
 dostawcę, profil i listę identyfikatorów sesji; nie przenosi ścieżek ani decyzji o wieku.
 Worker odpowiada tym samym `request_id` dopiero po zatrzymaniu bezczynnych runtime'ów,
 sprawdzeniu journala i usunięciu lokalnych plików, a przy częściowej gotowości zachowuje
@@ -1774,7 +2471,7 @@ encode/decode, żeby nie liczyć tych samych bajtów dwukrotnie. Wyników nie za
 `CANOPY_SYNC_LEGACY=1` w tym samym scenariuszu wyłącza nowe capability koalescencji
 na obu komputerach, zachowując te same limity buforów. Pozwala porównać format protokołu
 w jednym checkoutcie. `processCpuMicros` mierzy cały proces dwóch gatewayów i klientów
-w oknie aktywności, bez CPU osobnego Postgresa. Liczniki `textDeltas` i `batches` opisują
+w oknie aktywności, razem z ich bazami SQLite. Liczniki `textDeltas` i `batches` opisują
 ramki tekstowe, `deltas` checkpointy; lustro liczy pełną projekcję/deltę tylko na ramce startowej,
 a `messages/bytes` obejmują wszystkie fragmenty.
 
@@ -1787,7 +2484,7 @@ CANOPY_SYNC_METRICS=1 CANOPY_SYNC_PROCESSES=1 bun run check:tmp tests/integratio
 Dom, komputer oglądający i most BFF działają w trzech procesach Bun. Każdy raportuje
 `process.cpuUsage()` w około 30-sekundowym oknie aktywności i osobnym oknie 10,2 s
 po turze, wraz z p99 i maksimum opóźnienia pętli zdarzeń. Gateway zawiera fixture workera;
-kontroler, czytniki watchy, klient telefonu i PostgreSQL nie wchodzą do sumy tych trzech
+kontroler, czytniki watchy i klient telefonu nie wchodzą do sumy tych trzech
 procesów. To rozbicie i pomiar jednoprocesowy mają różne granice; nie porównuj ich sum
 bezpośrednio. Powtarzaj pomiary na tym samym dev, tym samym fixture i bez profilera
 dla tabel CPU. Przy porównaniu wersji przenieś wyłącznie fixture i definicje liczników.
@@ -1862,6 +2559,61 @@ numery linii niezależnie od lokalnych ustawień wyświetlania Git. Przekroczeni
 z `complete=false`, bez niejawnie przyciętej listy lub częściowego patcha.
 Pozostałe jawne wyniki to `NOT_REPOSITORY`, `SNAPSHOT_EXPIRED`, `BUSY` i `CHANGED`.
 
+## Wskazówki i przykłady w API UI
+
+Opcjonalne pole [`GeneralSettings.tips_and_examples`](../proto/canopy/ui/v1/gateway.proto)
+steruje automatycznymi wskazówkami i przykładami na koncie właściciela.
+`GetSettings`, `UpdateUserSettings` i `OverviewUpdate.user_settings` zwracają w sekcji
+`general` jawną wartość `true` albo `false`. Brak pola w odpowiedzi oznacza starszy
+gateway. Klient włącza wskazówki tylko przy `true`. Pominięcie pola przy zapisie
+sekcji `general` zachowuje dotychczasowy wybór.
+
+Przy pierwszym uruchomieniu nowej instalacji gateway zapisuje w `user_settings`
+lokalną wartość domyślną `tipsAndExamplesDefault = true` w tej samej transakcji
+co `gateway_onboarding.first_version`. Restart ani aktualizacja
+nie włączają wskazówek. Bez zapisanej wartości wskazówki są wyłączone.
+Niezależnie od tego `ClientCapabilities.offer_onboarding` określa, czy wersja
+gatewaya pozwala na [automatyczne powitanie](onboarding.md#1-pierwszy-wątek).
+
+Zmiana ustawienia przez właściciela zapisuje `general.tipsAndExamples` i ma
+pierwszeństwo przed wartością domyślną. [Połączone komputery](linked-computers.md#konkretny-protokół-wspólna-konfiguracja)
+synchronizują ten wybór przez `config_sync`, gdy obie strony udostępniają konfigurację. Samo połączenie z nową
+instalacją lub edycja potwierdzeń pozostawia dotychczasowe wartości domyślne.
+
+## Automatyzacje w API UI
+
+Właściciel wywołuje metody [GatewayService](../proto/canopy/ui/v1/gateway.proto)
+na swoim gatewayu. Żadna z nich nie przyjmuje wywołań przez łącze komputerów.
+`ListAutomations` zwraca listę automatyzacji. `SaveAutomation` przyjmuje nazwę,
+stan włączenia i graf w polu `graph_json`. Przy edycji, ręcznym uruchomieniu
+(`RunAutomation`) i usuwaniu (`DeleteAutomation`) klient przesyła `id` i `revision`.
+Usunięcie zwraca `google.protobuf.Empty`, a zapis i uruchomienie zwracają
+[Automation](../proto/canopy/ui/v1/automations.proto).
+
+`Automation.status` opisuje wynik ostatniego sprawdzenia lub błąd.
+Historia `runs` zawiera zdarzenie, stan i szczegóły każdego uruchomienia
+oraz identyfikatory powiązanych wątków. `Automation.next_run_at` i
+`AutomationRun.started_at` to daty z czasem w formacie ISO 8601.
+
+`ListAutomationSamples` przyjmuje konfigurację wyzwalacza w `trigger_json`
+i zwraca przykładowe zdarzenia z integracji. Każdy element `events_json`
+zawiera jedno zdarzenie w formacie JSON. Klient może pobrać dane przed
+zapisaniem grafu. Pobranie nie uruchamia akcji przepływu.
+
+`ListAutomationScenarios` pobiera dla `automation_id` zestaw `AutomationScenarios`
+z własną rewizją, niezależną od rewizji grafu. Każdy scenariusz zawiera nazwę
+(`name`), zdarzenie testowe (`event_json`) i oczekiwaną ścieżkę (`expected_path`).
+`event_json` zawiera płaski obiekt JSON. Ścieżka składa się z kolejnych
+kroków w formacie `id.kind.port`, oddzielonych znakiem `/`. Przykładowo
+`start.issue.next/check.condition.yes` oznacza przejście od wyzwalacza
+zgłoszeń do warunku i wybór wyjścia **Yes**.
+[Reguły walidacji](../packages/domain/src/automation-testing.ts) pozwalają
+zachować scenariusze również po zmianie grafu.
+
+`SaveAutomationScenarios` przyjmuje `automation_id`, bieżącą rewizję zestawu
+(`revision`) i całą listę `scenarios`. Po zapisie zwraca zestaw z nową rewizją.
+Przy konflikcie rewizji klient musi ponownie pobrać zestaw.
+
 ## Lista zgłoszeń w API UI
 
 `ConnectorService.ListIssues` i `GatewayService.ListIssues` mają wspólny
@@ -1873,4 +2625,16 @@ Kursor i migawka obowiązują dla jednej kombinacji właściciela, połączenia 
 filtrów przez pięć minut. Wznowienie sprawdza aktualny dostęp do witryn Jira
 oraz tożsamość repozytoriów zwracanych przez natywne źródła GitHub.
 Wygaśnięcie lub zmiana zwraca `FailedPrecondition`.
+
+`IssueListItem.created_at` (20) to opcjonalna data utworzenia zgłoszenia.
+`IssueListItem.priority` (21) to nazwa priorytetu w Jira lub Linear.
+Brak priorytetu daje pusty tekst.
+
+`ListIssuesRequest.include_threads` (14) włącza `IssueListItem.thread_history`
+(19). Gateway dołącza historię do kopii zwracanej strony po scaleniu źródeł.
+Odczytuje ją na nowo także przy wznowieniu kursora. `IssueThreadHistory`
+zawiera do 10 wątków, najpierw aktywne, w każdej grupie ostatnio zmienione
+na początku. `IssueThread` zawiera do 5 dostępnych `PullRequestLink` z polami
+`summary` i `stale`. `more` i `more_pull_requests` oznaczają skróconą listę.
+Starszy klient domyślnie nie żąda historii, a starszy gateway pomija to pole.
 [Lista Issues](ui-api.md#lista-issues)

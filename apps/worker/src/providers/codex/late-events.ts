@@ -20,13 +20,15 @@ export function warnLateEvent(ctx: CodexThreadContext, entry: Entry, notificatio
     }
   })();
 
-  if (!turnId || !entry.finishedTurns.has(turnId) || entry.warnedLateTurns.has(turnId)) return;
-  entry.warnedLateTurns.add(turnId);
+  const finished = turnId && entry.finishedTurns.get(turnId);
+
+  if (!finished || finished.warnedLate) return;
+  finished.warnedLate = true;
   ctx.options.log?.(
     JSON.stringify({
       event: "codex_late_turn_event",
       threadId: entry.platformId,
-      turnId: entry.codexToPlatform.get(turnId),
+      turnId: finished.platformId,
       providerTurnId: turnId,
       method: notification.method,
     }),

@@ -49,7 +49,10 @@ function Screens() {
       }}
     >
       <Stack.Screen name="index" />
+      <Stack.Screen name="explore" />
+      <Stack.Screen name="setup" />
       <Stack.Protected guard={threadsEnabled}>
+        <Stack.Screen name="today" />
         <Stack.Screen
           name="thread/[id]"
           options={({ route }) =>
@@ -63,6 +66,7 @@ function Screens() {
         <Stack.Screen name="pull-request/[id]" />
       </Stack.Protected>
       <Stack.Protected guard={botsEnabled}>
+        <Stack.Screen name="create-bot" />
         <Stack.Screen name="bot/[id]" />
         <Stack.Screen name="bot-room/[id]" />
         <Stack.Screen name="bot-exchange/[id]" />

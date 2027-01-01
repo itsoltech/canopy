@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { InteractionKind, Provider } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { GatewayStore } from "@canopy/gateway/store";
 import { initializeModuleExecution } from "../../apps/gateway/src/store/module-transitions.ts";
@@ -10,7 +9,7 @@ import { moduleDisabledMessage } from "../../apps/gateway/src/store/module-acces
 import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
 import { eventually, failure } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("owner module settings on the gateway", () => {
+describe("owner module settings on the gateway", () => {
   const { suite, add, read, send, settled } = botsSuite();
 
   async function modules(...enabled: string[]) {
@@ -135,8 +134,9 @@ describe.skipIf(!dockerAvailable)("owner module settings on the gateway", () => 
         Effect.flatMap(
           SqlClient.SqlClient,
           (sql) =>
-            sql`UPDATE user_settings SET settings = (settings - 'suspendedModule') ||
-          '{"modules":{"enabled":["threads"]}}'::jsonb WHERE user_id = ${userId}::uuid`,
+            sql`UPDATE user_settings
+            SET settings = json_set(json_remove(settings, '$.suspendedModule'), '$.modules', json('{"enabled":["threads"]}'))
+            WHERE user_id = ${userId}`,
         ),
       );
       await runtime.runPromise(initializeModuleExecution(userId));
@@ -329,6 +329,12 @@ describe.skipIf(!dockerAvailable)("owner module settings on the gateway", () => 
       );
 
       await modules("threads");
+
+      // The pending permission may already have sent a notice from the same thread.
+      const threadMessages = async () =>
+        (await read(owner.id)).messages.filter((m) => m.senderId === threadId).map((m) => m.id);
+
+      const beforeFinish = await threadMessages();
       expect((await read(owner.id)).approvals.some((a) => a.requestId === requestId)).toBe(false);
       expect((await suite.gw.api.listThreadApprovals({ threadId })).approvals).toEqual([]);
       expect(await failure(suite.gw.api.answerBotApproval({ approvalId: requestId, approve: true }))).toContain(
@@ -346,10 +352,11 @@ describe.skipIf(!dockerAvailable)("owner module settings on the gateway", () => 
       expect(cross.isError).toBe(true);
       expect(cross.content).toContain("Enable both");
       worker.finish(threadId, turnId, "Private completion");
-      await eventually(snapshot, (s) => s.turns[0]?.status === "completed");
+      const finished = await eventually(snapshot, (s) => s.turns[0]?.status === "completed");
+      expect(finished.turns[0]?.status).toBe("completed");
       await modules("threads", "bots");
       await suite.current.bots.run((s) => s.deliver(suite.gw.userId));
-      expect((await read(owner.id)).messages.some((m) => m.senderId === threadId)).toBe(false);
+      expect(await threadMessages()).toEqual(beforeFinish);
     } finally {
       worker.holdTurns = false;
       await modules("threads", "bots");

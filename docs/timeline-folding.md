@@ -1,5 +1,49 @@
 # Zwijanie pracy na osi wątku
 
+Status (2026-12-28, kod źródłowy). Web i Desktop ustawiają [brakującą pracę](#niepełne-okno-pracy)
+według pozycji pierwszego wpisu tury. Kolejne kontynuacje tego samego celu
+bez wczytanej treści mają wspólny wiersz doczytywania.
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-28, kod źródłowy). W webie i Desktopie [praca po ostatnim
+steerze](#segmenty-tury-przy-steerach-i-po-pokazanej-odpowiedzi) zachowuje licznik
+aktywnego celu także wtedy, gdy worker przypisał ją do wysłanej wiadomości
+ze statusem `queued`. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-26, kod źródłowy). W webie i Desktopie podsumowania zwiniętych
+grup narzędzi i konsultacji z doradcą są przygaszone. Najechanie kursorem,
+fokus z klawiatury lub rozwinięcie przywraca pełne krycie. Statusy, rozumowanie
+i wiadomości agenta zachowują swój kontrast. Tło i lewy pasek pojawiają się
+po rozwinięciu grupy lub pojedynczego wywołania.
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). W webie i Desktopie nagłówek pracy lub grupy
+narzędzi pozostaje w miejscu również wtedy, gdy podczas rozwijania znikają
+wiersze spoza widoku. Przy zwijaniu lista wznawia śledzenie końca dopiero wtedy,
+gdy nie musi już przesuwać nagłówka w górę. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). W webie, Desktopie i na telefonie wiersz
+„Compacting context…” zastępuje pusty nagłówek „Working” podczas
+[kompaktowania](transcript.md#bieżące-okno-kontekstu). Nagłówek wraca po
+zakończeniu operacji lub gdy pojawi się dalsza praca w segmencie.
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). Web, Desktop, iOS i Android pokazują
+transkrypcję rozmowy i tekst agenta w kolejności pierwszego zapisu wiadomości
+(`first_seq`) w danym wątku. Jeśli w czasie pracy agenta rozmowa trwa dalej,
+wcześniejsze wypowiedzi widać nad późniejszą odpowiedzią tekstową. Rozwinięcie
+pracy pokazuje także komentarze agenta w ich miejscu między wypowiedziami.
+Zwinięcie pracy pozostawia transkrypcję widoczną. Wypowiedzi po odpowiedzi
+pozostają za stopką tury. Dostępność w kanałach zależy od [wydania](release.md).
+
+Gdy Codex przekazuje
+zadanie z [rozmowy głosowej](ui-api.md#tryb-głosowy) do wątku, oś pomija
+techniczny wpis `<realtime_delegation>` i komunikat o zakończeniu pracy w tle.
+Jeśli sąsiednia transkrypcja użytkownika odpowiada treści `<input>`, widok
+pokazuje ją raz, przed pracą agenta. Zachowuje identyfikator wypowiedzi
+do cytowania. Kolejne polecenia głosowe w tej samej turze zachowują swoje
+miejsce w rozmowie. Zasady dotyczą także wcześniej zapisanych rozmów.
+
 Status (2026-12-06, kod źródłowy). W aplikacji na iOS i Androida przesunięcie
 wątku w lewo odsłania godziny widocznych wiadomości do chwili puszczenia palca.
 W przeglądarce bez najeżdżania kursorem data i godzina są widoczne pod wiadomością.
@@ -144,6 +188,15 @@ wysokości podczas streamingu; pozycję czytelnika utrzymuje kotwiczenie osi.
 
 ## Segmenty tury przy steerach i po pokazanej odpowiedzi
 
+W starszych sesjach Codexa kontynuacja celu i wysłana wiadomość mogą wskazywać
+tę samą pracę pod dwoma identyfikatorami. Web i Desktop rozpoznają to po
+dostarczonym steerze skierowanym do pustej, aktywnej tury celu. Jego echo
+(`userMessage.clientId`) musi należeć do jedynej wcześniejszej wiadomości
+w stanie `queued` z `dispatched`. Wtedy „Working for” pod ostatnim steerem
+pokazuje czas od startu tury celu. Poprzednie segmenty zachowują swoje liczniki.
+Widok pozostawia tury osobno, jeśli cel ma własne wpisy lub brakuje potwierdzenia
+dostarczenia. Historia, kolejka i adresaci poleceń pozostają bez zmian.
+
 Ta sama tura może dostać steer podczas pracy, wykonać `context_compaction` albo pracować dalej po wiadomości `final_answer`. Podział liczy wspólne `workSegments` (`packages/domain/src/work-fold.ts`): każdy steer i każdy item `context_compaction` zaczyna segment przed dalszą pracą; wiadomość `final_answer`, po której przyszedł jakikolwiek niepusty wiersz tury, kończy swój segment i jest jego odpowiedzią. Potwierdzona odpowiedź zostaje na swoim miejscu.
 
 - Każdy segment ma własny fold z licznikami swojej pracy, własny slot odpowiedzi i własny stan otwarcia. Tylko ostatni nagłówek pokazuje trwającą pracę. Steer kończy poprzednią pracę: wcześniejsze segmenty stosują „After the turn” i unieważniają ręczny wybór wykonany podczas ich pracy. Collapse zamyka je od razu, nawet bez dalszych itemów agenta; Keep open pozostawia je otwarte. Nowy segment stosuje „While working”. Wybór wykonany po steerze w zakończonym segmencie pozostaje ważny przy kolejnych steerach, odpowiedzi i końcu tury oraz późnych itemach.
@@ -167,10 +220,11 @@ W web grupy i itemy są osobnymi wirtualnymi wierszami; zamknięte grupy nie mon
 
 Web/desktop i mobile pokazują tekst agenta zwykłą typografią wiadomości, także wewnątrz
 foldu. Odpowiedź pozostaje w osobnym slocie pod pracą. Narzędzia i ich grupy mają mniejszy
-tekst kontekstu pracy, ikonę Tabler, neutralne tło oraz cienką lewą krawędź. Jednorodne
-grupy zachowują ikonę rodzaju pracy, mieszane używają listy kroków. Szczegóły narzędzi
-zachowują kompaktowy układ. W rozwiniętym wierszu tło i lewa krawędź obejmują
-nagłówek oraz szczegóły; kod i wynik mają wspólny wewnętrzny inset 8 px (web od `sm`: 12 px).
+tekst kontekstu pracy i ikonę Tabler. Jednorodne grupy zachowują ikonę rodzaju pracy,
+mieszane używają listy kroków. W webie i Desktopie zwinięty nagłówek ma przezroczyste
+tło, które podświetla się po najechaniu. W aplikacji mobilnej neutralne tło i cienka
+lewa krawędź są widoczne także po zwinięciu. W rozwiniętym wierszu obejmują nagłówek
+i szczegóły. Kod i wynik mają wspólne wcięcie 8 px. W webie od progu `sm` wynosi ono 12 px.
 Grupa kontynuuje tę samą powierzchnię przez osobne wirtualne wiersze, z dolnymi
 rogami tylko na ostatnim dziecku. Narzędzia wewnątrz grupy mają wcięcie zamiast
 kolejnych ramek i teł. Metadane fragmentu grupy są prymitywne, więc nie naruszają
@@ -188,7 +242,7 @@ neutralne także po błędzie, odrzuceniu i przerwaniu. Kolor ma tylko ikona lub
 Zwarta etykieta grupy podaje liczbę elementów ze statusem o najwyższym priorytecie
 (odrzucenie, przerwanie, działanie). Po rozwinięciu widać stany poszczególnych wywołań.
 Na telefonie widoczna jest ikona i liczba, pełna etykieta pozostaje dostępna dla czytnika.
-Wcięcia i krawędzie nie zależą od stanu. Reguły grupowania,
+Zmiana widoczności lewej krawędzi nie przesuwa tekstu ani ikon. Reguły grupowania,
 klucze wierszy, pamięć rozwinięcia i kotwiczenie pozostają wspólne. Szczegóły web
 rozwijają tor grid `0fr` → `1fr` bez pomiaru wysokości, na tokenach `fast` / `smoothOut`;
 zamknięte szczegóły są odmontowane. Rogi nagłówka zmieniają się na tych samych tokenach.
@@ -205,9 +259,16 @@ natychmiast. Stan ręcznego przełączenia grupy jest lokalny; nie przebudowuje 
 
 ## Niepełne okno pracy
 
-Watch `sequence` ma niezależne okna tur i itemów. Rekord zakończonej tury bez
-jej itemów nie oznacza pustej pracy. Web/desktop pokazuje w tym miejscu zwarty
-wiersz „Show earlier work”. Pierwsza tura z okna itemów również może być niepełna.
+Watch `sequence` ma niezależne okna tur i itemów. Kolejność wykonania tur może
+odbiegać od kolejności ich dodania do kolejki. Jeśli pierwszy wpis tury poprzedza
+wczytane okno, web i Desktop umieszczają „Show earlier work” w miejscu tej pracy.
+Gdy kilka kolejnych zakończonych kontynuacji celu czeka na całą treść, widok
+pokazuje tylko najbliższą z nich. Grupowanie kończy się przy zmianie dnia,
+celu lub zakresu cofnięcia, a także przy wczytanej wiadomości lub komunikacie.
+Gdy pierwsza strona zajmuje mniej niż ekran, wolne miejsce nad wiadomościami
+pozwala doczytać starsze wpisy bez przesuwania ostatniej odpowiedzi.
+
+Pierwsza tura z okna itemów również może być niepełna.
 Zachowuje już odczytane segmenty, steery oraz odpowiedź, z tym samym wierszem nad
 pracą. Gdy luka jest widoczna lub znajdzie się do 240 px nad albo pod widokiem,
 klient pobiera starszą stronę. Po jej wstawieniu ponownie sprawdza pozycję luki.

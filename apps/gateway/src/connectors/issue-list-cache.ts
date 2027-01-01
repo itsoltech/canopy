@@ -1,5 +1,7 @@
+import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { repositoryDenied } from "../github/http-failure.ts";
 import type { DiagnosticReason } from "../module-lists/diagnostics.ts";
+import type { SavedIssueSource } from "./issue-list-sources.ts";
 import type { IssuePage } from "./issue-providers/list-common.ts";
 
 /** What a cached source collection covers: a kept partial read carries when it is read again. */
@@ -37,14 +39,70 @@ export const transientFailure = (pages: readonly IssuePage[]) =>
   !denied(pages) &&
   pages.every((page) => hasData(page) || page.state === "rate_limited" || page.state === "unavailable");
 
-/**
- * Authorized rows a read kept past its deadline, such as page 1 before a later page timed out. Other transient
- * causes are read again at once, as before.
- */
+/** Retain readable pages when another page or site failed temporarily. */
 export const retainable = (pages: readonly IssuePage[]) =>
-  transientFailure(pages) &&
-  pages.some((page) => page.items.length > 0) &&
-  reasons(pages).every((reason) => !transient.has(reason) || reason === "deadline_exceeded");
+  transientFailure(pages) && pages.some((page) => page.items.length > 0);
 
-/** When a kept partial read is read again. */
-export const partialRetryAt = (at: number) => at + PARTIAL_RETRY_MS;
+export function partialRetryAt(now: number, pages: readonly IssuePage[]) {
+  let until = now + PARTIAL_RETRY_MS;
+
+  for (const page of pages) {
+    for (const note of page.diagnostics ?? []) {
+      if (note.retryAt) until = Math.max(until, timestampMs(note.retryAt));
+    }
+  }
+
+  return until;
+}
+
+/** Polls for other sources must not keep starting a read that just failed. No issue content is kept here. */
+export class IssueBackoff {
+  readonly #failures = new Map<string, { until: number; pages: IssuePage[] }>();
+
+  record(id: string, pages: IssuePage[], now: number) {
+    this.#failures.delete(id);
+
+    if (cacheable(pages) && !denied(pages)) return;
+    const until = partialRetryAt(now, pages);
+
+    this.#failures.set(id, { until, pages: pages.map((page) => ({ ...page, items: [] })) });
+
+    if (this.#failures.size > 256) {
+      const oldest = this.#failures.keys().next().value;
+
+      if (oldest !== undefined) this.#failures.delete(oldest);
+    }
+  }
+
+  get(id: string, now: number) {
+    const failure = this.#failures.get(id);
+
+    if (!failure) return;
+
+    if (now < failure.until) return failure.pages;
+    this.#failures.delete(id);
+
+    return undefined;
+  }
+}
+
+/** A failed repository cannot contribute rows to a saved view, even on a multi-alias HTTP denial. */
+export function afterIssueFailure(pages: IssuePage[], saved: SavedIssueSource) {
+  const notes = pages.flatMap((page) => page.diagnostics ?? []);
+  const lost = notes.filter((note) => repositoryDenied(note.reason));
+
+  if (!saved || notes.some((note) => note.reason === "reconnect_required") || lost.some((note) => !note.subject))
+    return { pages, meta: { stale: false, refreshing: false } };
+
+  const excluded = new Set(lost.map((note) => note.subject.toLowerCase()));
+
+  return {
+    pages: saved.pages.map((page) => ({
+      ...page,
+      items: page.items.filter((row) => !excluded.has(row.repositoryName?.toLowerCase() ?? "")),
+      state: "partial",
+      diagnostics: [...(page.diagnostics ?? []), ...notes],
+    })),
+    meta: { ...saved.meta, stale: true, refreshing: false },
+  };
+}

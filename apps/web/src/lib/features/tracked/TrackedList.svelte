@@ -9,7 +9,7 @@
 
 <script lang="ts" generics="Row">
   import "#lib/features/navigation/sidebar-rows.css";
-  import { untrack, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -21,7 +21,7 @@
   import TouchTarget from "#lib/shared/ui/TouchTarget.svelte";
   import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import WindowedList from "#lib/shared/ui/WindowedList.svelte";
-  import { revealRow, rowNav } from "./row-nav.ts";
+  import { holdRow, revealRow, rowNav } from "./row-nav.ts";
   import type { TrackedStatus } from "./tracked-feed.svelte.ts";
 
   /**
@@ -150,6 +150,21 @@
     const timer = setTimeout(() => (dim = true), DIM_AFTER_MS);
 
     return () => clearTimeout(timer);
+  });
+
+  $effect.pre(() => {
+    if (!list || pending) return;
+    const offsets = new Map<string, number>();
+    let above = 0;
+
+    for (const entry of entries) {
+      offsets.set(entry.key, above);
+      above += entry.kind === "heading" ? HEADING : ROW;
+    }
+
+    const restore = holdRow(list, offsets);
+
+    if (restore) void tick().then(restore);
   });
 
   let revealed: string | undefined;

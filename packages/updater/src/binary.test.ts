@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
-import { confirmStartup, readUpdateRecord, stageBinaryUpdate, superviseBinary } from "./binary.ts";
+import { confirmStartup, readUpdateRecord, rollbackBinary, stageBinaryUpdate, superviseBinary } from "./binary.ts";
 import { whenIdle } from "./idle.ts";
 import { ReleaseSource, type ReleaseAsset } from "./release.ts";
 
@@ -63,6 +63,30 @@ describe.skipIf(process.platform === "win32")("binary update and independent rol
     expect(await process.exited).toBe(0);
     await confirmStartup(binaryPath, "2.0.0");
     expect(await readUpdateRecord(binaryPath)).toMatchObject({ commandId: "update-1", state: "succeeded" });
+  });
+  test("a pending database migration keeps the installed gateway until startup confirmation", async () => {
+    const binaryPath = await fixture();
+    const backup = binaryPath + ".bak";
+    const installed = "2.0.0";
+    await writeFile(backup, oldBinary);
+    await writeFile(binaryPath, installed);
+
+    const pending: records.UpdateRecord = {
+      commandId: "legacy-migration",
+      previousVersion: "1.0.0",
+      version: "2.0.0",
+      state: "migrating_database",
+      reason: "",
+    };
+
+    await writeFile(binaryPath + ".update.json", JSON.stringify(pending));
+    await rollbackBinary(binaryPath, "startup timeout");
+    await records.clearUpdateResult(binaryPath);
+    expect(await readFile(binaryPath, "utf8")).toBe(installed);
+    expect(await readFile(backup, "utf8")).toBe(oldBinary);
+    expect(await readUpdateRecord(binaryPath)).toEqual(pending);
+    await confirmStartup(binaryPath, pending.version);
+    expect(await readUpdateRecord(binaryPath)).toEqual({ ...pending, state: "succeeded" });
   });
   test("a killed staging process releases its kernel lock and its partial download is reclaimed", async () => {
     const binaryPath = await fixture();

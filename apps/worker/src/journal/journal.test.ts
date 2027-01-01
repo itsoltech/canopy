@@ -14,6 +14,7 @@ import {
   ItemStatus,
   TurnOutcome,
 } from "@canopy/contracts";
+import { WORKER_OOM_CONTINUATION } from "@canopy/domain";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
 import { Journal, type ThreadEventInit } from "./journal.ts";
@@ -479,5 +480,30 @@ describe("Journal", () => {
       j.append("t1", { turnId: "u1", body: { case: "turnFinished", value: { outcome: TurnOutcome.COMPLETED } } }),
     );
     expect(await withJournal(path, (j) => j.openTurns())).toEqual([]);
+  });
+
+  test("retry context survives ACKs, a worker restart and repeated retries without crossing threads", async () => {
+    const path = freshPath();
+    const request = "Finish the migration without repeating completed side effects";
+
+    await withJournal(path, (journal) =>
+      Effect.gen(function* () {
+        yield* journal.rememberRequest("thread-a", request);
+        yield* journal.rememberRequest("thread-b", "Another request");
+        yield* journal.ack("thread-a", 100n);
+      }),
+    );
+
+    await withJournal(path, (journal) =>
+      Effect.gen(function* () {
+        yield* journal.rememberRequest("thread-a", "Continue");
+        yield* journal.rememberRequest("thread-a", WORKER_OOM_CONTINUATION);
+        expect(yield* journal.recoveryInstructions("thread-a")).toContain(JSON.stringify(request));
+        expect(yield* journal.recoveryInstructions("thread-a")).not.toContain("Another request");
+        expect(yield* journal.recoveryInstructions("unknown-thread")).toBe("");
+        yield* journal.rememberRequest("thread-a", "A new task");
+        expect(yield* journal.recoveryInstructions("thread-a")).not.toContain(request);
+      }),
+    );
   });
 });

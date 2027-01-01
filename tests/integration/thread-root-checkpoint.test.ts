@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { WorkspaceStore } from "@canopy/domain/workspace";
 import { WorkspaceFileConflict } from "@canopy/domain/workspace-file";
@@ -10,7 +9,7 @@ import { observeWorkspaceFile } from "@canopy/domain/workspace-changes";
 import { eventually } from "./support/gateway.ts";
 import { worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("document root checkpoints across watch lifetimes", () => {
+describe("document root checkpoints across watch lifetimes", () => {
   const dir = tempDir("canopy-root-checkpoint-");
   let home: Awaited<ReturnType<typeof worktreeFixture>>;
 

@@ -1,11 +1,65 @@
+import { isDeepStrictEqual } from "node:util";
+import { Provider } from "@canopy/contracts";
+import type { AppliedConfig } from "../config/remote.ts";
+import { providersOf, type ResolvedProfile } from "../providers/profiles.ts";
+import type { HostContext } from "../runtime/host-context.ts";
 import { Effect } from "effect";
 import type { CodexAppServer, ServerRequestHandler } from "../providers/codex/app-server.ts";
 import { readCodexBotAuthRoute, type CodexBotAuthRoute } from "../providers/codex/bot-auth-route.ts";
 import { codexBotLoginScope, type CodexBotLoginScope } from "../providers/codex/profile-auth.ts";
 import { BotHarnessFailure, type BotHarnessContext } from "./types.ts";
 
+export function selectedCodexLogin(
+  ctx: HostContext,
+  profile: ResolvedProfile,
+  admitted: AppliedConfig,
+  signal: AbortSignal,
+) {
+  const key = `codex/${profile.id}`;
+  const generation = ctx.state.loginGenerations.get(key);
+
+  const checkProfile = () => {
+    signal.throwIfAborted();
+    const config = ctx.state.config;
+
+    const current = config?.profiles.find((p) => p.config.id === profile.id && providersOf(p.config).includes("codex"));
+
+    if (
+      ctx.state.loginGenerations.get(key) !== generation ||
+      !config?.codex.enabled ||
+      profile.kind !== "native" ||
+      !isDeepStrictEqual(current?.resolved, profile) ||
+      !(profile.runtime.ownLogin || config.codex.linkDeviceLogin) ||
+      (!profile.runtime.executablePath && admitted.codex.executable !== config.codex.executable)
+    )
+      throw new BotHarnessFailure("connection_changed");
+  };
+
+  return async (destination: CodexBotAuthRoute, scope?: CodexBotLoginScope) => {
+    checkProfile();
+
+    const login = await ctx.ops.runCodex(
+      Provider.CODEX,
+      (threads) => {
+        checkProfile();
+
+        return threads.botLogin(destination, scope);
+      },
+      ctx.ops.codexGroupOf(profile.id),
+    );
+
+    checkProfile();
+
+    return login;
+  };
+}
+
 /** A bot process owns one turn. Only its selected profile may renew that turn's identity. */
-export function codexBotAuth(ctx: BotHarnessContext) {
+export function codexBotAuth(
+  ctx: Pick<BotHarnessContext, "profile" | "codexLogin" | "signal"> & {
+    session: Pick<BotHarnessContext["session"], "cwd" | "linkLogin">;
+  },
+) {
   let loginScope: CodexBotLoginScope | undefined;
   let destination: CodexBotAuthRoute | undefined;
   const denied = () => new BotHarnessFailure("auth_required", "Could not use the selected Codex login.");

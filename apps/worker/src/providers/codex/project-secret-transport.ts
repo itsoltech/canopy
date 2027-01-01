@@ -1,10 +1,62 @@
 import { zstdDecompressSync } from "node:zlib";
-import type { JsonValue } from "@canopy/domain";
+import { Option, Schema } from "effect";
+import type { JsonObject, JsonValue } from "@canopy/domain";
+import type { CodexAppServerLaunch } from "./launch.ts";
+import { projectSecretHookClient } from "./project-secret-hooks.ts";
 import { decodeJson, isJsonObject, isString } from "../json.ts";
+
+function egressProxyConfigured(env: CodexAppServerLaunch["env"]) {
+  return Object.entries(env).some(([name, value]) => /^(?:http|https|all)_proxy$/i.test(name) && Boolean(value));
+}
+
+export function secretRelayTransport(launch: CodexAppServerLaunch) {
+  const inference = launch.httpInference;
+  const nativeInference = launch.nativeInference;
+
+  const client = launch.command.some((argument) => /^hooks[.=]/.test(argument))
+    ? undefined
+    : projectSecretHookClient(launch);
+
+  if ((!inference && !nativeInference) || egressProxyConfigured(launch.env) || egressProxyConfigured(process.env))
+    return undefined;
+
+  return { inference, nativeInference, client };
+}
 
 // The base URL belongs to a single configured inference provider. Never relay an
 // arbitrary path, follow an upstream redirect, or send an unparsed model body.
 const inferencePaths = new Set(["responses", "responses/compact", "memories/trace_summarize"]);
+
+export const responsesBody = Schema.is(
+  Schema.Struct({
+    model: Schema.NonEmptyString,
+    input: Schema.Array(Schema.Struct({ type: Schema.NonEmptyString })),
+  }),
+);
+
+const turnMetadata = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ turn_id: Schema.NonEmptyString })),
+);
+
+// The provider request may reach the relay before the app-server publishes turn/started.
+// Only the same turn observed on both channels can unlock a file lease.
+export function filteredTurn() {
+  let active: string | undefined;
+  let routed: string | undefined;
+
+  return {
+    begin(turn: string) {
+      active = turn;
+
+      return active === routed;
+    },
+    observe(headers: Headers) {
+      routed = Option.getOrUndefined(turnMetadata(headers.get("x-codex-turn-metadata")))?.turn_id;
+
+      return routed !== undefined && active === routed;
+    },
+  };
+}
 
 const MAX_COMPRESSED_BODY_BYTES = 16 * 1024 * 1024;
 const MAX_JSON_BODY_BYTES = 64 * 1024 * 1024;
@@ -136,8 +188,9 @@ function decodeRequestText(
 export async function redactModelRequest(
   request: Request,
   path: string,
-  admit: () => Promise<((text: string) => string) | undefined>,
+  admit: (body: JsonObject) => Promise<JsonValue | undefined>,
   resolveUpstream: (headers: Headers) => URL | undefined,
+  observe: () => TransformStream<Uint8Array, Uint8Array> | undefined,
 ): Promise<Response> {
   if (request.method !== "POST" || !codexModelPath(path)) return new Response(null, { status: 404 });
 
@@ -169,13 +222,13 @@ export async function redactModelRequest(
     if (!isJsonObject(incoming)) return new Response(null, { status: 400 });
 
     const headers = relayHeaders(request.headers);
-    const redact = await admit();
+    const safe = await admit(incoming);
 
-    if (!redact) return new Response(null, { status: 409 });
+    if (!safe) return new Response(null, { status: 409 });
     const upstream = resolveUpstream(headers);
 
     if (!upstream) return new Response(null, { status: 409 });
-    const body = JSON.stringify(redactCodexJson(incoming, redact));
+    const body = JSON.stringify(safe);
     headers.set("accept-encoding", "identity");
     const url = new URL(path, upstream);
     url.search = new URL(request.url).search;
@@ -194,7 +247,9 @@ export async function redactModelRequest(
       return new Response(null, { status: 502 });
     }
 
-    return new Response(response.body, {
+    const tracker = response.ok && path === "responses" && observe();
+
+    return new Response(tracker && response.body ? response.body.pipeThrough(tracker) : response.body, {
       status: response.status,
       headers: relayHeaders(response.headers),
     });

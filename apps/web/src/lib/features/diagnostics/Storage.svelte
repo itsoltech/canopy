@@ -10,7 +10,7 @@
 
 {#if snapshot.computers.length || snapshot.desktopStorage}
   <SettingsGroup title="Canopy storage" description={storageHelp} cards>
-    <p class="px-1 text-sm text-muted">{storageTotalsHelp}</p>
+    <p class="px-1 text-sm text-muted">{storageTotalsHelp(snapshot.computers)}</p>
     {#each snapshot.computers as computer (computer.computerId)}
       <SettingsCard>
         <h3 class="border-b border-zinc-950/5 px-4 py-3 font-medium wrap-anywhere dark:border-white/8">

@@ -11,15 +11,19 @@ import { agentBusToolSpecs, agentBusToolsFor, VIEW_IMAGE_TOOL, viewImageSpec, ty
 import { WORKTREE_CLIENT_TIMEOUT_MS } from "@canopy/domain/worktree-timing";
 import { ListToolsRequestSchema, ToolSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import type { ViewImageResult } from "../../images/index.ts";
+import { mediaSpecs } from "../../media/index.ts";
+import { mediaToolResult, type McpMediaOptions } from "../mcp-media.ts";
 import { toolCallId } from "../tool-call-id.ts";
 import { connectorImages } from "../mcp-connector-result.ts";
 import { threadMemoryTools } from "../memory-tools.ts";
+import { sshShellTool } from "../ssh-shell-tool.ts";
+import { threadShellTool } from "../thread-shell-tool.ts";
 import { BUS_SERVER } from "./mapping.ts";
 import type { JsonValue } from "@canopy/domain";
 import { Schema } from "effect";
 import { decodeJsonObject, isString } from "../json.ts";
 import { threadSecretOutputGuard } from "../../runtime/thread-secrets.ts";
+import { claudeConnectorLoading } from "./connector-loading.ts";
 
 const decodeExtra = Schema.decodeUnknownSync(
   Schema.Struct({ _meta: Schema.optionalKey(Schema.UndefinedOr(Schema.JsonObject)) }),
@@ -28,27 +32,30 @@ const decodeExtra = Schema.decodeUnknownSync(
 interface BusTool extends Omit<SdkMcpToolDefinition, "inputSchema"> {
   inputSchema: Tool["inputSchema"];
   argumentSchema: z.ZodType;
+  alwaysLoad?: boolean;
+}
+
+export interface ClaudeToolFlags {
+  readonly enableMemory: boolean;
+  readonly enableThreadShell: boolean;
+  readonly enableSshShell: boolean;
+  readonly enableAdvisor: boolean;
+  readonly enableWorktreeSwitch: boolean;
+  readonly enablePluginProposal: boolean;
+  readonly hasDelegatingBot: boolean;
 }
 
 /**
  * Agent bus tools for Claude: an in-process MCP server "canopy" (tools `mcp__canopy__<name>`),
- * built from the same definitions as Codex's dynamicTools (packages/domain). The worker only forwards
- * calls to the gateway (AgentToolCall), which authorizes and runs them (docs/agent-bus.md).
- * The same server carries view_image, which the worker runs itself (images/view-image.ts) and which every thread has.
+ * built from the same definitions as Codex's dynamicTools (packages/domain). The host routes
+ * agent bus calls to the gateway and authorizes shell commands locally. Media and both
+ * shells can be available independently of the bus.
  */
-
-export interface ClaudeBusOptions {
+export interface ClaudeBusOptions extends McpMediaOptions, Partial<ClaudeToolFlags> {
   readonly connectorTools?: readonly ConnectorTool[];
   readonly threadId: string;
   readonly depth: number;
-  readonly enableMemory?: boolean;
-  readonly enableAdvisor?: boolean;
-  readonly enableWorktreeSwitch?: boolean;
-  readonly enablePluginProposal?: boolean;
-  readonly hasDelegatingBot?: boolean;
-  /** Agent bus tools (ThreadSpec.enable_agent_bus); view_image is there either way when viewImage is set. */
   readonly agentBus: boolean;
-  viewImage?(path: string): Promise<ViewImageResult>;
   /** Platform turn running now (the call's source turn). */
   turnId(): string;
   /** tool_use id of a call by tool name and arguments, from the streamed assistant message. */
@@ -92,14 +99,33 @@ export function claudeBusToolNames(
 export const CLAUDE_VIEW_IMAGE_TOOL = `mcp__${BUS_SERVER}__${VIEW_IMAGE_TOOL}`;
 
 export function claudeBusServer(options: ClaudeBusOptions): McpSdkServerConfigWithInstance {
-  const tools = [
+  const { readMedia } = options;
+  const { eagerAccounts } = claudeConnectorLoading(options.connectorTools ?? []);
+
+  const tools: BusTool[] = [
     ...busTools(options),
+    ...(readMedia
+      ? mediaSpecs(false).map((spec) =>
+          platformTool(spec, async (args) => {
+            const { content, isError } = await mediaToolResult(
+              readMedia,
+              options.threadId,
+              spec.name,
+              decodeJsonObject(args),
+              false,
+            );
+
+            return { content, isError };
+          }),
+        )
+      : []),
     ...(options.connectorTools ?? []).map((spec) => ({
       name: spec.name,
       description: spec.description,
       inputSchema: ToolSchema.shape.inputSchema.parse(JSON.parse(spec.inputSchemaJson)),
       // The remote server validates its own arguments. Retain every field for approval and forwarding.
       argumentSchema: z.looseObject({}),
+      alwaysLoad: !spec.accountId || eagerAccounts.has(spec.accountId),
       handler: remoteToolHandler(options, spec.name, spec.accountId),
     })),
     ...(options.viewImage ? [viewImageTool(options.viewImage, threadSecretOutputGuard(options.threadId).redact)] : []),
@@ -119,12 +145,12 @@ export function claudeBusServer(options: ClaudeBusOptions): McpSdkServerConfigWi
 
   // Advertise the source JSON Schemas directly so keywords such as if/then/else survive the SDK transport.
   server.instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: tools.map(({ name, description, inputSchema }) => ({
+    tools: tools.map(({ name, description, inputSchema, alwaysLoad }) => ({
       name,
       description,
       inputSchema,
-      // Always in the prompt: deferred behind tool search, models do not find them (seen live).
-      _meta: { "anthropic/alwaysLoad": true },
+      // Keep platform tools and small connector accounts eager; large connector accounts defer to ToolSearch.
+      ...(alwaysLoad !== false && { _meta: { "anthropic/alwaysLoad": true } }),
     })),
   }));
 
@@ -139,10 +165,10 @@ function platformTool(spec: ToolJsonSpec, handler: SdkMcpToolDefinition["handler
   return { ...spec, inputSchema, argumentSchema, handler };
 }
 
-function viewImageTool(view: (path: string) => Promise<ViewImageResult>, redact: (text: string) => string): BusTool {
+function viewImageTool(view: NonNullable<McpMediaOptions["viewImage"]>, redact: (text: string) => string): BusTool {
   return platformTool(viewImageSpec(), async (rawArgs) => {
     const args = decodeJsonObject(rawArgs);
-    const result = await view(isString(args["path"]) ? args["path"] : "");
+    const result = await view(isString(args["path"]) ? args["path"] : "", args["original"] === true);
 
     if (!result.ok) return { content: [{ type: "text" as const, text: redact(result.message) }], isError: true };
 
@@ -168,6 +194,8 @@ function busTools(options: ClaudeBusOptions): BusTool[] {
         )
       : []),
     ...threadMemoryTools(options.enableMemory),
+    ...(options.enableThreadShell ? [threadShellTool] : []),
+    ...(options.enableSshShell ? [sshShellTool] : []),
     ...(options.enableAdvisor ? [advisorTool] : []),
   ].map((spec) => platformTool(spec, remoteToolHandler(options, spec.name)));
 }

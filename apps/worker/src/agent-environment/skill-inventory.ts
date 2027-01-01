@@ -83,7 +83,20 @@ function reconcileTarget(
   return status;
 }
 
-export function inventorySkills(
+export function finishScan<T>(scan: Generator<void, T>): T {
+  let step = scan.next();
+
+  while (!step.done) step = scan.next();
+
+  return step.value;
+}
+
+export function inventorySkills(...args: Parameters<typeof inventorySkillSteps>) {
+  return finishScan(inventorySkillSteps(...args));
+}
+
+/** Each boundary is outside directory handles, journal writes and ownership checks. */
+export function* inventorySkillSteps(
   desired: AgentEnvironmentDesired,
   homes: EnvironmentHomes,
   ledger: SkillLedger,
@@ -114,6 +127,7 @@ export function inventorySkills(
     const status = reconcileTarget(target, ledger, archiveHome, actions.get(target.targetId), budget);
 
     if (status) skills.push(status);
+    yield;
   }
 
   const byPath = new Set(skills.map((status) => status.path));
@@ -189,6 +203,8 @@ export function inventorySkills(
     } catch {
       scanned = false;
     }
+
+    yield;
   }
 
   return { skills, scanned };

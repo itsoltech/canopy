@@ -17,7 +17,7 @@ import { SETTINGS_GUIDE_TOOL } from "./settings-guide.ts";
  *
  * - Two levels: main threads (depth 0) orchestrate; side threads (depth 1) cannot start
  *   or control other threads, and are not offered those tools at all.
- * - The communication domain is one thread tree: wait for any other thread of the tree (children, parent, siblings).
+ * - Wait for another thread in the tree or an independent thread started directly by the caller on this gateway.
  *   Messages and reads reach any thread of the same owner, like the user writing there (other trees, projects,
  *   workers); threads of other owners look like missing ones.
  * - Control (interrupt, close, answering interactions, schedules of others) only over own descendants.
@@ -33,6 +33,8 @@ export interface ThreadNode {
   readonly depth: number;
   /** Parent first, root last. Empty for the root. */
   readonly ancestorIds: readonly string[];
+  /** Verified local start_thread source for waits. This is not a parent relationship. */
+  readonly startedByThreadId?: string;
   /** The user the thread belongs to. */
   readonly ownerId: string;
   readonly provider: string;
@@ -159,6 +161,8 @@ export function authorizeBusCall(
 
       return call.args.continuation ? hopsDecision(facts, limits, false) : allow;
     case "show_images":
+    case "show_model":
+    case "show_timeline":
     case "show_video":
     case "import_image_reply":
     case "render_visual":
@@ -166,24 +170,28 @@ export function authorizeBusCall(
     case "list_project_secrets":
     case "request_secret":
     case "update_tasks":
+    case "link_pull_request":
       return caller.archived ? deny("this thread is archived") : allow;
     case "message_delegating_bot":
     case "ask_user":
-      if (caller.archived) return deny("this thread is archived");
-
-      return hopsDecision(facts, limits, false);
+    case "watch_pr_checks":
+    case "create_watchdog":
+      return caller.archived ? deny("this thread is archived") : hopsDecision(facts, limits, false);
     case "read_provider_history":
     case "get_answers":
+    case SETTINGS_GUIDE_TOOL:
+    case "list_threads":
+    case "list_interactions":
+    case "list_schedules":
+    case "list_pr_watches":
+    case "cancel_pr_watch":
+    case "list_watchdogs":
+    case "cancel_watchdog":
       return allow;
     case "list_agents":
       return facts.callerRestricted && (call.args.project !== undefined || call.args.worker !== undefined)
         ? deny("Placement discovery is unavailable in restricted threads.")
         : allow;
-    case SETTINGS_GUIDE_TOOL:
-    case "list_threads":
-    case "list_interactions":
-    case "list_schedules":
-      return allow;
 
     case "spawn_thread":
       return authorizeSpawn(call, facts, limits);
@@ -210,9 +218,12 @@ export function authorizeBusCall(
 
     case "wait_threads": {
       for (const id of call.args.thread_ids) {
-        const target = inTree(facts, id);
+        const target = sameOwner(facts, id);
 
         if (Result.isFailure(target)) return deny(target.failure);
+
+        if (target.success.rootId !== caller.rootId && target.success.startedByThreadId !== caller.id)
+          return deny(`thread ${id} not found in your thread tree or among threads you started`);
       }
 
       return allow;
@@ -220,7 +231,11 @@ export function authorizeBusCall(
 
     case "get_thread":
     case "read_thread": {
-      const target = sameOwner(facts, call.args.thread_id);
+      const id = call.args.thread_id ?? caller.id;
+
+      if (call.tool === "read_thread" && id === caller.id)
+        return call.args.view === "items" ? deny("Use the messages view to read your own thread.") : allow;
+      const target = sameOwner(facts, id);
 
       return Result.isFailure(target) ? deny(target.failure) : allow;
     }
@@ -260,17 +275,6 @@ export function authorizeBusCall(
 
       return Result.isFailure(target) ? deny(target.failure) : allow;
     }
-
-    case "link_pull_request":
-      return caller.archived ? deny("this thread is archived") : allow;
-    // CI watches of the caller's own linked pull requests; the gateway scopes them to the calling thread.
-    case "watch_pr_checks":
-      if (caller.archived) return deny("this thread is archived");
-
-      return hopsDecision(facts, limits, false);
-    case "list_pr_watches":
-    case "cancel_pr_watch":
-      return allow;
 
     case "cancel_schedule": {
       const schedule = facts.schedule;

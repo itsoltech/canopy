@@ -1,3 +1,4 @@
+import { inputAttachment } from "../store/attachments.ts";
 import { create } from "@bufbuild/protobuf";
 import { CommandSchema, type ThreadSpec } from "@canopy/contracts";
 import { DEFAULT_BUS_LIMITS } from "@canopy/domain";
@@ -6,28 +7,21 @@ import { sandboxCommandThread } from "../store/thread-sandbox.ts";
 import { storedShellResult } from "../store/shell-input.ts";
 import { permissionModeOf, type TurnRow } from "../store/index.ts";
 import { mentionsFromJson } from "../store/mentions.ts";
+import { workerPrompt } from "../store/playful-prompt.ts";
 import type { queuedTurnSettings } from "./turn-start-settings.ts";
 
 function queuedTurnInput(turn: TurnRow, userId: string) {
   if (turn.trigger === "advisor_review") return { text: advisorFollowupPrompt(turn.input.advisorReportOnly) };
 
   return {
-    text: turn.input.text ?? "",
+    text: workerPrompt(turn.input),
     shellCommand: turn.input.shellCommand,
     shellInputId: turn.input.shellInputId ?? "",
     shellResult: storedShellResult(turn.input.shellResult),
     authorUserId: turn.trigger === "recovery" || turn.input.roomDelegatingBotId ? "" : userId,
     authorAgentId: turn.input.roomDelegatingBotId ?? "",
     mentions: mentionsFromJson(turn.input.delivered),
-    attachments: (turn.input.attachments ?? []).map((a) => ({
-      attachmentId: a.id,
-      sha256: a.sha256,
-      sizeBytes: BigInt(a.sizeBytes),
-      mimeType: a.mimeType,
-      name: a.name,
-      path: a.path,
-      kind: a.kind,
-    })),
+    attachments: (turn.input.attachments ?? []).map(inputAttachment),
   };
 }
 

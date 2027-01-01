@@ -18,26 +18,34 @@
   import Crumb from "#lib/features/navigation/Crumb.svelte";
   import TopBar from "#lib/features/navigation/TopBar.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { effectiveDefaults } from "#lib/features/settings/thread-defaults.ts";
   import { useNewThreadPlacement } from "#lib/features/projects/new-thread-placement.svelte.ts";
+  import { trackDraftPlacement } from "#lib/features/projects/draft-placement.svelte.ts";
   import ProjectPicker from "#lib/features/projects/ProjectPicker.svelte";
+  import { codexVoiceMode } from "#lib/features/voice/realtime-voice.ts";
+  import VoiceButton from "#lib/features/voice/VoiceButton.svelte";
   import ComposerBox from "#lib/features/threads/components/ComposerBox.svelte";
   import NewThreadHeading from "#lib/features/threads/components/NewThreadHeading.svelte";
+  import NewThreadTasks from "#lib/features/threads/components/NewThreadTasks.svelte";
+  import { missingMaterial } from "#lib/features/explore/example-input.ts";
   import { useNewThreadSuggestion } from "#lib/features/threads/new-thread-suggestion.svelte.ts";
   import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import { FileIntake, provideFileIntake } from "#lib/features/attachments/file-intake.svelte.ts";
   import FileDropOverlay from "#lib/features/attachments/FileDropOverlay.svelte";
-  import { limitsOf } from "#lib/features/attachments/draft.svelte.ts";
+  import { draftLimits } from "#lib/features/attachments/draft.svelte.ts";
   import { MentionSources } from "#lib/features/mentions/sources.svelte.ts";
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
   import { NewThreadRole } from "#lib/features/agent-roles/new-thread-role.svelte.ts";
   import { agentRolesEnabled, hasRoleMentions } from "#lib/features/agent-roles/enabled.ts";
   import { advisorPlacement } from "#lib/features/models/advisor.ts";
+  import Alert from "#lib/shared/ui/Alert.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import CenteredContent from "#lib/shared/ui/CenteredContent.svelte";
   import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
   import Skeleton from "#lib/shared/ui/Skeleton.svelte";
+  import TextLink from "#lib/shared/ui/TextLink.svelte";
   import ImportSuggestion from "#lib/features/imports/ImportSuggestion.svelte";
   import { WorkspaceDraft } from "#lib/features/worktrees/workspace-draft.svelte.ts";
   import { NewThreadModelChoice } from "#lib/features/models/new-thread-model-choice.svelte.ts";
@@ -60,7 +68,7 @@
   const overview = useOverview();
   const capabilities = useGatewayCapabilities();
   const settings = useSettings();
-  const saved = $derived(webDrafts.get(newThreadDraftTarget, () => limitsOf(settings.attachmentLimits)));
+  const saved = $derived(webDrafts.get(newThreadDraftTarget, draftLimits(settings)));
   const pending = $derived(new URLSearchParams(saved.pendingForm));
   const pendingRequestId = $derived(pending.get("clientRequestId"));
 
@@ -101,6 +109,8 @@
       : undefined,
   );
 
+  trackDraftPlacement(() => ({ draft: saved, search: page.url.search, workspace, manual: placement.picked }), place);
+
   onNavigate(({ from, to, type }) => {
     if (to?.route.id === "/threads/new" && (type === "link" || from?.url.search !== to.url.search)) {
       return () => {
@@ -112,11 +122,13 @@
 
   let branchBusy = $state(false);
 
+  let creation = $state<NewThreadForm>();
   let composer = $state<ComposerBox>();
 
   focusComposerOnEntry(
     () => composer,
     () => busy || saved.locked,
+    () => placement.resuming || Boolean(missingInput),
   );
 
   const pickProject = (next: ProjectChoice) => {
@@ -223,17 +235,20 @@
   let busy = $state(false);
   const quotes = useQuoteDrafts();
 
+  const cited = $derived(quotes.list(saved.quoteKey).length > 0);
+
+  const missingInput = $derived(
+    !draft.attached.length && !saved.mentions.length && !cited ? missingMaterial(saved.text) : undefined,
+  );
+
+  const empty = $derived(!saved.text.length && !saved.mentions.length && !draft.attached.length && !cited);
+  const editable = $derived(webDrafts.ready && !busy && !saved.locked && !placement.waitingForScope);
+  const suggest = $derived(editable && empty);
+
   const suggestions = useNewThreadSuggestion(
     () => suggestionWorkspaceId,
     () => settings.projects.get(suggestionProject?.id ?? "")?.threadSuggestions,
-    () =>
-      webDrafts.ready &&
-      !busy &&
-      !saved.locked &&
-      !saved.text.length &&
-      !saved.mentions.length &&
-      !draft.files.length &&
-      !quotes.list(saved.quoteKey).length,
+    () => suggest,
   );
 
   function useSuggestion(issue: ui.IssueSearchMatch) {
@@ -269,6 +284,7 @@
     project: () => project,
     workspace: () => workspace,
     worker: () => worker,
+    hasLocalWorker: () => overview.ownWorkers.some((item) => !item.revokedAt),
     unavailable: () => unavailable,
     live: () => overview.connection === "live",
     place,
@@ -278,7 +294,7 @@
     sandboxRefusal: () => sandboxRefusal,
     roleProblem: () => role.problem,
     roleMentionsOff: () => !rolesOn && hasRoleMentions(saved.mentions),
-    filesBlocker: () => draft.blocker,
+    filesBlocker: () => draft.blocker ?? missingInput?.hint,
   });
 
   usePageTitle(() => [projectNameForTitle(project), "New thread"]);
@@ -301,27 +317,41 @@
 
   <CenteredContent bottomClass="composer-bottom" class="max-w-(--chat-width)">
     {#if !placement.waitingForScope}<NewThreadHeading
-        hasProject={Boolean(project || (placement.hasTarget && overview.projectChoices.length))}
         suggestion={suggestions.current}
         onuse={useSuggestion}
-        class={project ? "mb-12 sm:mb-10" : "mb-8"}
+        class={[
+          project ? "mb-12 sm:mb-10" : "mb-8",
+          project && !suggestions.enabled && "max-sm:[@media(max-height:44rem)]:sr-only",
+        ]}
       />{/if}
 
     {#if placement.waitingForScope}
       <div role="status" aria-label="Loading application"><Skeleton class="h-32 w-full" /></div>
     {:else if !project && overview.projectChoices.length && placement.hasTarget}
-      <div class="mx-auto w-fit max-w-full">
+      <div class="mx-auto grid w-fit max-w-full justify-items-center gap-2">
+        {#if placement.resuming}
+          <p role="status" class="text-center text-base/6 text-muted sm:text-sm/6">
+            Choose a project to continue your draft.
+          </p>
+        {/if}
         <ProjectPicker projects={overview.projectChoices} value={undefined} onselect={pickProject} />
       </div>
     {:else if !project}
       <div class="grid justify-items-center gap-4 text-center">
-        <p class="text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
-          Add a project directory on a worker to start a thread.
-        </p>
-        <ButtonLink href="/projects" variant="primary">Open projects</ButtonLink>
+        {#if overview.connection === "live"}
+          <p class="text-base/6 text-muted sm:text-sm/6">Choose a computer to run your agent.</p>
+          <ButtonLink href="/setup" variant="primary">Set up Canopy</ButtonLink>
+        {:else}
+          <p class="text-base/6 text-muted sm:text-sm/6" role="status">
+            {overview.connection === "unavailable"
+              ? "Reconnect to the gateway to start a thread."
+              : "Waiting for the gateway…"}
+          </p>
+        {/if}
       </div>
     {:else}
       <NewThreadForm
+        bind:this={creation}
         draft={saved}
         projectId={workspace?.projectId ?? project.id}
         workspaceId={workspace?.id ?? ""}
@@ -337,9 +367,22 @@
         onremember={(id) => placement.remember(id)}
         onsending={sending}
       >
+        {#if blockers.setupLink && blockers.workerNote}
+          <Alert tone="warning">
+            {blockers.workerNote}
+            <TextLink
+              href={blockers.setupLink.href}
+              onclick={() => {
+                if (worker && !worker.nodeId) devicePreferences.setView({ onboardingWorkerId: worker.id });
+              }}>{blockers.setupLink.label}</TextLink
+            >
+          </Alert>
+        {/if}
         <ComposerBox
           bind:this={composer}
+          newThread
           shell
+          casualPlaceholder
           shellUnavailable={permissions.shellUnavailable}
           bind:value={saved.text}
           bind:mentions={saved.mentions}
@@ -354,6 +397,17 @@
           {draft}
         >
           {#snippet drafts()}<DraftActions draft={saved} disabled={busy} />{/snippet}
+          {#snippet context()}
+            {#if permissions.provider === Provider.CODEX && capabilities?.supportsMethod("WatchCodexVoice") !== false}
+              <VoiceButton
+                mode={codexVoiceMode(worker, selected?.profileId)}
+                disabled={!webDrafts.ready || busy || saved.locked || !blockers.canSend}
+                reason={empty ? blockers.reason : "Clear the draft before starting voice mode."}
+                onstart={(trigger) => creation?.startVoice(trigger)}
+                class="pointer-coarse:mr-1.5 pointer-coarse:ml-2.5"
+              />
+            {/if}
+          {/snippet}
           {#snippet controls()}
             <NewThreadAgentControls
               {project}
@@ -362,7 +416,6 @@
               {workerId}
               {role}
               choice={modelChoice}
-              {permissions}
               draft={saved}
               {advisorDefault}
               disabled={busy || saved.locked}
@@ -375,8 +428,8 @@
               {workspace}
               {worker}
               {place}
-              permissions={workspace && modelChoice.selected ? undefined : permissions}
-              workerNote={blockers.workerNote}
+              {permissions}
+              workerNote={blockers.setupLink ? undefined : blockers.workerNote}
               workspaceNote={blockers.workspaceNote}
               disabled={busy || saved.locked}
               bind:branchBusy
@@ -389,7 +442,23 @@
       </NewThreadForm>
     {/if}
     {#if !project}<PendingDraft draft={saved} />{/if}
+    <NewThreadTasks
+      {missingInput}
+      prompt={editable ? saved.text : ""}
+      mentions={saved.mentions}
+      files={draft.attached}
+      oninsert={editable && !cited ? composer?.useSeedText : undefined}
+      ondisabled={() => composer?.focus(true)}
+      project={suggestionProject ?? project}
+      {worker}
+      suggest={suggest && !suggestions.current?.issue}
+      class="mt-4"
+    />
   </CenteredContent>
-  <ImportSuggestion />
+  {#if settings.tipsEnabled}
+    <div class="shrink-0 [&>*]:static">
+      <ImportSuggestion class="pb-4" />
+    </div>
+  {/if}
   <FileDropOverlay {intake} />
 </div>

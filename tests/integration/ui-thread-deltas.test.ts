@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toBinary, toJson } from "@bufbuild/protobuf";
 import { ItemSchema, ItemStatus, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("UI checkpoints over the real gateway", () => {
+describe("UI checkpoints over the real gateway", () => {
   let gw: TestGateway;
   let store: ComputerStore;
   let id: string;
@@ -52,12 +51,13 @@ describe.skipIf(!dockerAvailable)("UI checkpoints over the real gateway", () => 
     });
 
     await store.query(
-      `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-      SELECT $1::uuid,'item-' || n,'command_execution','completed',$2::jsonb || jsonb_build_object('itemId','item-' || n),n,n
-      FROM generate_series(1,3000) n`,
+      `WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 3000)
+      INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+      SELECT $1,'item-' || n,'command_execution','completed',json_patch($2, json_object('itemId','item-' || n)),n,n
+      FROM s`,
       [id, JSON.stringify(toJson(ItemSchema, item))],
     );
-    await store.query("UPDATE threads SET last_seq=3000 WHERE id=$1::uuid", [id]);
+    await store.query("UPDATE threads SET last_seq=3000 WHERE id=$1", [id]);
     base = applyThreadUpdate(undefined, await open());
   }, 60_000);
 
@@ -75,10 +75,10 @@ describe.skipIf(!dockerAvailable)("UI checkpoints over the real gateway", () => 
   });
 
   test("upserts and tombstones reconstruct the same history as a fresh client", async () => {
-    await store.query("DELETE FROM thread_items WHERE thread_id=$1::uuid AND item_id='item-3'", [id]);
+    await store.query("DELETE FROM thread_items WHERE thread_id=$1 AND item_id='item-3'", [id]);
     await store.query(
-      `UPDATE thread_items SET content=jsonb_set(content,'{commandExecution,output}','"changed output"'::jsonb)
-      WHERE thread_id=$1::uuid AND item_id='item-2'`,
+      `UPDATE thread_items SET content=json_set(content,'$.commandExecution.output','changed output')
+      WHERE thread_id=$1 AND item_id='item-2'`,
       [id],
     );
     const update = await open(base.cursor);
@@ -108,7 +108,7 @@ describe.skipIf(!dockerAvailable)("UI checkpoints over the real gateway", () => 
 
   test("the same cursor survives a gateway restart", async () => {
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,
@@ -122,29 +122,30 @@ describe.skipIf(!dockerAvailable)("UI checkpoints over the real gateway", () => 
 
   test("a gap and an epoch reset force full state instead of partial history", async () => {
     const cursor = applyThreadUpdate(undefined, await open()).cursor;
-    await store.query("UPDATE threads SET title='After gap' WHERE id=$1::uuid", [id]);
-    await store.query("DELETE FROM computer_thread_changes WHERE owner_user_id=$1::uuid AND revision>$2::bigint", [
+    await store.query("UPDATE threads SET title='After gap' WHERE id=$1", [id]);
+    await store.query("DELETE FROM computer_thread_changes WHERE owner_user_id=$1 AND revision>$2", [
       gw.userId,
-      cursor.split(":")[1],
+      Number(cursor.split(":")[1]),
     ]);
     expect((await open(cursor)).change.case).toBe("snapshot");
-    await store.query("UPDATE computer_thread_clock SET epoch=gen_random_uuid() WHERE owner_user_id=$1::uuid", [
+    await store.query("UPDATE computer_thread_clock SET epoch=$2 WHERE owner_user_id=$1", [
       gw.userId,
+      crypto.randomUUID(),
     ]);
     expect((await open(cursor)).change.case).toBe("snapshot");
   });
 
   test("a foreign-owner thread cannot be read even with a valid cursor", async () => {
     const foreign = crypto.randomUUID();
-    await store.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Foreign','user')", [
+    await store.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Foreign','user')", [
       foreign,
       `${foreign}@test.invalid`,
     ]);
     const foreignThread = crypto.randomUUID();
     await store.query(
       `INSERT INTO threads(id,root_thread_id,owner_user_id,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status)
-      SELECT $1::uuid,$1::uuid,$2::uuid,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status
-      FROM threads WHERE id=$3::uuid`,
+      SELECT $1,$1,$2,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status
+      FROM threads WHERE id=$3`,
       [foreignThread, foreign, id],
     );
     await expect(

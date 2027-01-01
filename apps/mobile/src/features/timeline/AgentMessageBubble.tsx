@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Pressable, Text, View, type PressableProps } from "react-native";
 import { firstLine } from "@canopy/domain/first-line";
 import { Icon } from "../../ui/Icon";
 import { styles, useTypography } from "../../ui/theme";
+import { useMessageDisclosure } from "../../ui/thread-scroll-items";
 import { useTone } from "../../ui/tone";
 
 /**
@@ -27,7 +28,7 @@ export function AgentMessageBubble({
 }) {
   const type = useTypography();
   const violet = useTone("violet");
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useMessageDisclosure();
   const line = firstLine(text);
   const folds = rich || line.more || line.text.length > 60;
 

@@ -7,6 +7,7 @@ import { threadRowPlace } from "@canopy/domain/git-heads";
 import { Provider } from "@canopy/contracts";
 import { providerKeys } from "@canopy/ui/providers";
 import { activityOf, unseenResult, workState } from "@canopy/domain/thread-activity";
+import { isResearchExecution } from "@canopy/domain/thread-notification";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
 import {
   isDesktopActivityRoute,
@@ -61,6 +62,8 @@ function threadActivity(thread: ui.Thread): Activity | undefined {
   if (work === "needs" || (thread.hasPendingRequests && thread.interactionRoute !== "parent"))
     return { state: thread.noticeInteractionKind === "permission" ? "approval" : "answer", at };
 
+  if (isResearchExecution(thread)) return;
+
   if (work === "starting" || work === "running" || work === "background") return { state: "working", at };
   const result = unseenResult(thread);
 
@@ -105,7 +108,7 @@ function botActivity(bot: bots.Bot, executing: boolean, now: number): Activity |
   return bot.unreadCount > 0 ? { state: "completed", at } : undefined;
 }
 
-function collectActivity({ threads, bots, computers, staleBotHomes, botExecuting, now }: ActivitySources) {
+export function collectActivity({ threads, bots, computers, staleBotHomes, botExecuting, now }: ActivitySources) {
   const activities: ActivityEntry[] = [];
   let expiresAt = Infinity;
 
@@ -124,7 +127,10 @@ function collectActivity({ threads, bots, computers, staleBotHomes, botExecuting
   if (threads)
     for (const thread of threads.values()) {
       if (
+        (thread.startedAutomatically && !isResearchExecution(thread)) ||
+        // Older gateways still identify subagents and scheduled threads.
         thread.spawnedByAgent ||
+        thread.scheduleId ||
         thread.deletedAt ||
         thread.archivedAt ||
         thread.status === "archived" ||

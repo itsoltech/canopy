@@ -16,6 +16,7 @@ import { configNotices, manageConfigNotice } from "../config-sync/notices.ts";
 import { configLock, emptyRecord } from "../config-sync/persistence.ts";
 import { saveRecords } from "../config-sync/record-batches.ts";
 import { watchConfig } from "../config-sync/stream.ts";
+import { pruneThreadReplication } from "../maintenance/thread-replication.ts";
 import { gatewayServices } from "../runtime.ts";
 import {
   freezeTransfer,
@@ -304,6 +305,75 @@ test("sealed SQLite records renew durable content leases without reviving stale 
   }
 });
 
+test("SQLite sealed replay stops at the original byte budget before decoding a damaged later record", async () => {
+  const fixture = database();
+  let store = fixture.open();
+  const thread = crypto.randomUUID();
+  const project = crypto.randomUUID();
+  const text = "a".repeat(19000);
+
+  try {
+    await store.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1,$2,'Range','range')", [
+      project,
+      fixture.owner,
+    ]);
+    await store.query(
+      `INSERT INTO threads(id,project_id,owner_user_id,root_thread_id,kind,runtime,provider,status_detail)
+        VALUES($1,$2,$3,$1,'main','gateway','openai',$4)`,
+      [thread, project, fixture.owner, "detail".repeat(5000)],
+    );
+
+    for (let i = 1; i <= 4; i++) {
+      const itemId = "reply-" + i;
+      await store.query(
+        `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+          VALUES($1,$2,'agent_message','completed',$3,$4,$4)`,
+        [thread, itemId, JSON.stringify({ itemId, agentMessage: { text } }), i],
+      );
+    }
+
+    const initial = await readThreadRange(store, create(ui.ThreadSyncCursorSchema, { threadId: thread }));
+    expect(initial.records.map((r) => r.key)).toEqual([
+      "thread:" + thread,
+      "item:reply-1",
+      "item:reply-2",
+      "item:reply-3",
+    ]);
+    expect(
+      await store.query(
+        `SELECT count(*) AS n FROM thread_replication_journal WHERE thread_id=$1 AND kind='item'
+           AND original_bytes>19000 AND length(payload)<original_bytes`,
+        [thread],
+      ),
+    ).toEqual([{ n: 4 }]);
+
+    const header = initial.records[0]!.content!;
+
+    expect(
+      await store.query(
+        `SELECT canopy_sha256(canopy_unpack(data,original_bytes)) AS digest,original_bytes
+         FROM thread_replication_content WHERE thread_id=$1 AND sha256=$2 AND length(data)<original_bytes`,
+        [thread, header.sha256],
+      ),
+    ).toEqual([{ digest: header.sha256, original_bytes: Number(header.sizeBytes) }]);
+
+    await store.query(
+      "UPDATE thread_replication_journal SET payload=zeroblob(19000),original_bytes=NULL WHERE thread_id=$1 AND seq=$2",
+      [thread, initial.headSeq],
+    );
+    await store.runtime.dispose();
+    store = fixture.open();
+    const cursor = create(ui.ThreadSyncCursorSchema, { threadId: thread, epoch: initial.epoch });
+    const head = { epoch: initial.epoch, seq: initial.headSeq };
+    const replay = await readThreadRange(store, cursor, 0n, "", head);
+    expect(toBinary(ui.ThreadSyncBatchSchema, replay)).toEqual(toBinary(ui.ThreadSyncBatchSchema, initial));
+    cursor.appliedSeq = replay.appliedSeq;
+    await expect(readThreadRange(store, cursor, 0n, "", head)).rejects.toThrow("could not be decoded");
+  } finally {
+    await store.runtime.dispose();
+  }
+});
+
 test("config blob serving preserves the bytes of a PostgreSQL-hashed nested artifact", async () => {
   const fixture = database();
   const store = fixture.open();
@@ -582,7 +652,8 @@ test("moved legacy history seeds a bounded public record and preserves its full 
     project = crypto.randomUUID(),
     thread = crypto.randomUUID();
 
-  const notice = create(ui.ThreadNoticeSchema, { seq: 9007199254740993n, notice: { message: "α".repeat(150000) } });
+  const message = "α".repeat(2048) + Array.from({ length: 40000 }, (_, i) => "α" + i).join("");
+  const notice = create(ui.ThreadNoticeSchema, { seq: 9007199254740993n, notice: { message } });
   const snapshot = create(ui.ThreadSnapshotSchema, { notices: [notice] });
   const payload = toBinary(ui.ThreadNoticeSchema, notice);
 
@@ -618,15 +689,53 @@ test("moved legacy history seeds a bounded public record and preserves its full 
     ]);
     expect(
       await store.query(
-        "SELECT octet_length(data) AS bytes FROM thread_replication_content WHERE thread_id=$1 AND sha256=$2",
+        "SELECT original_bytes,length(data)<original_bytes AS compressed FROM thread_replication_content WHERE thread_id=$1 AND sha256=$2",
         [thread, skillDigest(payload)],
       ),
-    ).toEqual([{ bytes: payload.length }]);
+    ).toEqual([{ original_bytes: payload.length, compressed: 1 }]);
     const batch = await readThreadRange(store, create(ui.ThreadSyncCursorSchema, { threadId: thread.toUpperCase() }));
     expect(batch.records.find((r) => r.key === "thread:" + thread)?.value.case).toBe("thread");
     const moved = batch.records.find((r) => r.value.case === "notice");
     expect(moved?.position).toBe(notice.seq);
     expect(moved?.content?.sha256).toBe(skillDigest(payload));
+
+    const read = (offset: number) =>
+      readRangeContent(
+        store.runtime,
+        fixture.owner,
+        create(ui.ThreadSyncContentRequestSchema, {
+          threadId: thread,
+          sha256: moved!.content!.sha256,
+          offset: BigInt(offset),
+          length: 100000,
+        }),
+      );
+
+    for (let offset = 0; offset < payload.length; offset += 48 * 1024) {
+      const chunk = await read(offset);
+      expect(chunk.offset).toBe(BigInt(offset));
+      expect(chunk.sizeBytes).toBe(BigInt(payload.length));
+      expect(Buffer.from(chunk.data).equals(payload.subarray(offset, offset + 48 * 1024))).toBe(true);
+    }
+
+    expect((await read(payload.length)).data).toHaveLength(0);
+    await expect(read(payload.length + 1)).rejects.toThrow("offset is out of range");
+
+    // Rebuild a pre-index reference from the sealed journal while its bytes are packed.
+    await store.query(
+      `UPDATE thread_replication_journal SET content_indexed=false,content_sha256=NULL
+        WHERE thread_id=$1 AND seq=$2 AND original_bytes IS NOT NULL`,
+      [thread, moved!.seq],
+    );
+    await store.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) => sql.withTransaction(pruneThreadReplication(sql, fixture.owner))),
+    );
+    expect(
+      await store.query(
+        "SELECT content_sha256 FROM thread_replication_journal WHERE thread_id=$1 AND seq=$2 AND original_bytes IS NOT NULL",
+        [thread, moved!.seq],
+      ),
+    ).toEqual([{ content_sha256: skillDigest(payload) }]);
     expect(
       (
         await store.query<{ n: number }>(

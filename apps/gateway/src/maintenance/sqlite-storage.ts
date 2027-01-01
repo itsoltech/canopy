@@ -1,50 +1,77 @@
+import { Database } from "bun:sqlite";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { sqliteStatus } from "@canopy/db/sqlite-bootstrap";
 import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
 
-/** SQLite reclaims free pages across the whole database. Measuring the allocation for
- * each B-tree does not require decoding any stored rows or attachment contents. */
-export function inspectSqliteStorage(path: string) {
-  requireDatabase(path);
+interface Allocation {
+  databaseBytes: string;
+  freeBytes: string;
+  usedBytes: string;
+}
 
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
+interface Relation {
+  table: string;
+  tableBytes: string;
+  indexBytes: string;
+  totalBytes: string;
+}
 
-      const [db] = yield* sql<{ databaseBytes: string; freeBytes: string }>`
-      SELECT CAST(p.page_count * s.page_size AS TEXT) AS databaseBytes,
-             CAST(f.freelist_count * s.page_size AS TEXT) AS freeBytes
-      FROM pragma_page_count p, pragma_page_size s, pragma_freelist_count f`;
+/** All three counts come from the same SQLite snapshot, including pages still in the WAL. */
+function allocation(db: Database) {
+  const size = db
+    .query<Allocation, []>(`
+    SELECT CAST(p.page_count * s.page_size AS TEXT) AS databaseBytes,
+           CAST(f.freelist_count * s.page_size AS TEXT) AS freeBytes,
+           CAST((p.page_count - f.freelist_count) * s.page_size AS TEXT) AS usedBytes
+    FROM pragma_page_count p, pragma_page_size s, pragma_freelist_count f`)
+    .get();
 
-      const relations = yield* sql<{ table: string; tableBytes: string; indexBytes: string; totalBytes: string }>`
+  if (!size) throw new Error("Missing SQLite page statistics.");
+
+  return size;
+}
+
+/** The summary reads only page counters. A table breakdown walks every B-tree, even on a quiet server. */
+export function inspectSqliteStorage(path: string, summary: boolean, installationId?: string) {
+  requireDatabase(path, installationId);
+  using db = new Database(path, { readonly: true });
+
+  return db
+    .transaction(() => {
+      const size = allocation(db);
+
+      if (summary) return size;
+
+      const relations = db
+        .query<Relation, []>(`
       SELECT s.tbl_name AS "table",
         CAST(sum(CASE WHEN s.type='table' THEN d.pgsize ELSE 0 END) AS TEXT) AS tableBytes,
         CAST(sum(CASE WHEN s.type='index' THEN d.pgsize ELSE 0 END) AS TEXT) AS indexBytes,
         CAST(sum(d.pgsize) AS TEXT) AS totalBytes
       FROM dbstat('main',1) d JOIN sqlite_schema s ON s.name=d.name
-      GROUP BY s.tbl_name ORDER BY sum(d.pgsize) DESC,s.tbl_name`;
+      GROUP BY s.tbl_name ORDER BY sum(d.pgsize) DESC,s.tbl_name`)
+        .all();
 
-      return { ...db, relations };
-    }).pipe(Effect.provide(sqliteLayer(path, { existing: true }))),
-  );
+      return { ...size, relations };
+    })
+    .deferred();
 }
 
-export async function reclaimSqliteStorage(path: string) {
-  requireDatabase(path);
+export async function reclaimSqliteStorage(path: string, installationId?: string) {
   using _lease = acquireSqliteLifecycle(path);
-
-  return await Effect.runPromise(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`VACUUM`;
-
-      return { reclaimed: "database" };
-    }).pipe(Effect.provide(sqliteLayer(path, { existing: true }))),
+  const before = inspectSqliteStorage(path, true, installationId);
+  await Effect.runPromise(
+    SqlClient.SqlClient.use((sql) => sql`VACUUM`).pipe(
+      Effect.provide(sqliteLayer(path, { existing: true, readConnections: 0 })),
+    ),
   );
+  const after = inspectSqliteStorage(path, true, installationId);
+
+  return { reclaimed: "database", before, after };
 }
 
-function requireDatabase(path: string) {
-  if (sqliteStatus(path) !== "ready") throw new Error("The authoritative SQLite database is missing.");
+function requireDatabase(path: string, installationId?: string) {
+  if (sqliteStatus(path, installationId) !== "ready") throw new Error("The authoritative SQLite database is missing.");
 }

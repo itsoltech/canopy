@@ -1,4 +1,5 @@
-import { useContext } from "react";
+import type { PickerAnchor } from "./PickerPopover";
+import { useContext, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import type { IconName } from "@canopy/ui/icons";
 import { Icon } from "./Icon";
@@ -48,7 +49,9 @@ export function raised(c: Colors): ViewStyle {
 
 /** Web: Button. `busy` swaps the icon for a spinner and disables the button; the label stays. */
 export function Button({
+  ref,
   title,
+  titleContent,
   onPress,
   variant = "secondary",
   size: explicitSize,
@@ -61,7 +64,10 @@ export function Button({
   multiline = false,
   reserveTouchTarget = false,
 }: {
+  ref?: PickerAnchor;
   title: string;
+  /** Inline styling only. The original title remains the accessible label. */
+  titleContent?: ReactNode;
   onPress: () => void;
   variant?: ButtonVariant;
   /** Settings actions, group headers and banners default to `sm`. Sheet footers default to `md`. */
@@ -92,6 +98,7 @@ export function Button({
   return (
     <Skeleton style={settings ? { maxWidth: "100%", alignSelf: alignSelf ?? alignment } : undefined}>
       <Pressable
+        ref={ref}
         accessibilityRole="button"
         accessibilityLabel={label ?? title}
         accessibilityHint={hint}
@@ -139,7 +146,7 @@ export function Button({
                 { color: l.text, flexShrink: 1, textAlign: "center" },
               ]}
             >
-              {title}
+              {titleContent ?? title}
             </Text>
           </View>
         )}
@@ -150,6 +157,7 @@ export function Button({
 
 /** Web: IconButton. Ghost by default: the icon rests a step lighter and darkens while pressed. */
 export function IconButton({
+  ref,
   icon,
   iconSize,
   label,
@@ -162,6 +170,7 @@ export function IconButton({
   color,
   round = false,
 }: {
+  ref?: PickerAnchor;
   icon: IconName;
   iconSize?: number;
   label: string;
@@ -192,6 +201,7 @@ export function IconButton({
 
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: disabled || busy || loading, busy }}

@@ -47,8 +47,7 @@ export function managedPlugins(
     throw new Error("Managed plugin activation changed locally. Resolve its drift before starting a new session.");
 
   return Object.values(index.plugins).map((plugin) => {
-    if (harness === "codex") assertCodexPluginSlot(plugin.path);
-    const tree = readSkillTree(plugin.path);
+    const tree = harness === "codex" ? assertCodexPluginSlot(plugin.path) : readSkillTree(plugin.path);
 
     const files = harness === "claude" ? tree.files.filter((f) => !isClaudeCacheMarker(f.path)) : tree.files;
 

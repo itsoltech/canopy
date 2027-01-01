@@ -33,7 +33,28 @@ export function sameDesktopWindow(
   );
 }
 
+// Agent Desktop normalizes macOS AX roles. Only send recognized control types, never arbitrary AX content.
+export const controlRole = z.enum([
+  "button",
+  "checkbox",
+  "combobox",
+  "datefield",
+  "disclosure",
+  "incrementor",
+  "link",
+  "menubutton",
+  "menuitem",
+  "radiobutton",
+  "slider",
+  "switch",
+  "tab",
+  "textfield",
+  "timefield",
+  "treeitem",
+]);
+
 const refSource = z.object({
+  role: controlRole.optional().catch(undefined),
   source_window_id: desktopWindowIdentity.shape.id.optional(),
   source_window_title: z.string().nullish(),
   pid: desktopWindowIdentity.shape.pid,
@@ -76,6 +97,7 @@ export interface DesktopTarget {
 }
 
 export interface DesktopWindowProof {
+  role?: z.infer<typeof controlRole> | undefined;
   app?: string | undefined;
   id?: string | undefined;
   unique?: boolean | undefined;
@@ -152,6 +174,7 @@ export function readDesktopRef(session: string, env: ToolEnv, ref: string): Desk
   if (!source.source_window_id && source.source_window_title !== "") return null;
 
   return {
+    role: source.role,
     id: source.source_window_id,
     app: source.source_app ?? undefined,
     pid: source.pid,

@@ -1,8 +1,16 @@
-import { onMount } from "svelte";
+import { getContext, onMount, setContext } from "svelte";
 import type { DesktopStatus } from "@canopy/ui/desktop";
 
-/** Read this computer's runtime state independently of the gateway. */
+const key = Symbol("desktop-status");
+
+/** Share the shell's bridge subscription with descendants, including every message with file links. */
 export function useDesktopStatus() {
+  const shared = getContext<ReturnType<typeof watchDesktopStatus> | undefined>(key);
+
+  return shared ?? setContext(key, watchDesktopStatus());
+}
+
+function watchDesktopStatus() {
   let status = $state<DesktopStatus>();
 
   onMount(() => {

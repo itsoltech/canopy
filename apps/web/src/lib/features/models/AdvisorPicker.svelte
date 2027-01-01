@@ -174,7 +174,7 @@
   allowCustom={false}
   notice={workerId ? models.errors.get(workerId) : undefined}
   refreshing={workerId ? models.refreshing.has(workerId) : false}
-  onrefresh={workerId ? () => void models.refresh(workerId) : undefined}
+  onrefresh={workerId ? (target) => void models.refresh(workerId, target) : undefined}
   onchoice={(key) => onchange(key === "inherit" ? undefined : advisorOff())}
   onselect={(next) => {
     onchange(advisorConfig(next, effective));

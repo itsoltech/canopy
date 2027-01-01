@@ -7,6 +7,7 @@
   import GitHubAgentAccess from "./GitHubAgentAccess.svelte";
   import * as api from "./api.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+  import { connectorHref } from "#lib/features/connectors/connector-task.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
@@ -136,8 +137,8 @@
             Connect to GitHub’s MCP server with a personal access token or your own OAuth app.
           </p>
           <div class="flex flex-wrap gap-2">
-            <ButtonLink size="sm" href="/connectors?add=github">Connect GitHub MCP</ButtonLink>
-            <ButtonLink size="sm" href="/connectors?add=custom">Connect custom MCP server</ButtonLink>
+            <ButtonLink size="sm" href={connectorHref("/connectors?add=github")}>Connect GitHub MCP</ButtonLink>
+            <ButtonLink size="sm" href={connectorHref("/connectors?add=custom")}>Connect custom MCP server</ButtonLink>
           </div>
         {:else}
           <p class="text-sm/5 text-zinc-500 dark:text-zinc-400">

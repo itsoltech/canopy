@@ -1,9 +1,10 @@
 import { FileResolution, type ThreadDirectoryPage, type ThreadFilesUpdate, type ui } from "@canopy/contracts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import { isExactThreadFilePath, joinThreadPath } from "./thread-files.ts";
+import { FILE_EDIT_BYTES, isExactThreadFilePath, joinThreadPath } from "./thread-files.ts";
 import type { FilePosition } from "./file-references.ts";
 
-export const FILE_EDIT_BYTES = 400 * 1024;
+export { FILE_EDIT_BYTES };
+
 export const FILE_PREVIEW_BYTES = 2 * 1024 * 1024;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -17,6 +18,8 @@ export interface WorkspaceFileTarget {
 }
 
 export interface WorkspaceFileApi {
+  /** Drop client state tied to the loaded contents, even if the tab stays open. */
+  onRelease?(document: WorkspaceFile): void;
   watchFiles?(
     request: MessageInitShape<typeof ui.WatchThreadFilesRequestSchema>,
     signal: AbortSignal,
@@ -26,7 +29,13 @@ export interface WorkspaceFileApi {
     request: MessageInitShape<typeof ui.ListThreadDirectoryRequestSchema>,
     signal: AbortSignal,
   ): Promise<ThreadDirectoryPage>;
-  read(target: WorkspaceFileTarget, path: string, hash: string, signal: AbortSignal): Promise<ui.ThreadFile>;
+  read(
+    target: WorkspaceFileTarget,
+    path: string,
+    hash: string,
+    signal: AbortSignal,
+    includeModelSource?: boolean,
+  ): Promise<ui.ThreadFile>;
   write(
     target: WorkspaceFileTarget,
     path: string,
@@ -40,6 +49,23 @@ export interface WorkspaceFileApi {
 export class WorkspaceFileConflict extends Error {}
 
 export class WorkspaceAccessRevoked extends Error {}
+
+// A streamed model can have a revision without a complete hash. Keep the mounted
+// preview only while both version fields and the resolved source still match.
+function samePreview(base: ui.ThreadFile, file: ui.ThreadFile): boolean {
+  return (
+    Boolean(file.sha256 || file.modelRevision) &&
+    file.sha256 === base.sha256 &&
+    file.modelRevision === base.modelRevision &&
+    file.rootIdentity === base.rootIdentity &&
+    file.path === base.path &&
+    file.relativePath === base.relativePath &&
+    file.size === base.size &&
+    file.binary === base.binary &&
+    file.truncated === base.truncated &&
+    file.content.length <= base.content.length
+  );
+}
 
 /** A document survives tab switches. Only metadata is persisted; bytes and drafts stay in memory. */
 export class WorkspaceFile {
@@ -68,6 +94,7 @@ export class WorkspaceFile {
   watchStatus = "";
   stale = false;
   readOnlyReason = "";
+  includeModelSource = false;
 
   constructor(
     readonly target: WorkspaceFileTarget,
@@ -100,6 +127,7 @@ export class WorkspaceFile {
       !this.#rootChanged &&
       !this.readOnlyReason &&
       this.file?.sha256 &&
+      this.file.size === BigInt(this.bytes) &&
       !this.file.binary &&
       !this.file.truncated &&
       !this.file.readOnly &&
@@ -146,6 +174,7 @@ export class WorkspaceFile {
         selected ?? this.reloadPath,
         selected ? "" : (this.file?.sha256 ?? ""),
         read.signal,
+        this.includeModelSource,
       );
 
       if (read.signal.aborted) return;
@@ -220,7 +249,7 @@ export class WorkspaceFile {
     this.#refresh = controller;
 
     try {
-      const file = await this.api.read(this.target, this.reloadPath, "", controller.signal);
+      const file = await this.api.read(this.target, this.reloadPath, "", controller.signal, this.includeModelSource);
 
       if (controller.signal.aborted || this.file !== base) return;
 
@@ -228,10 +257,11 @@ export class WorkspaceFile {
       this.stale = false;
       this.watchStatus = "";
       const found = file.resolution === FileResolution.FOUND || file.resolution === FileResolution.UNSPECIFIED;
+      const unchanged = this.dirty ? file.sha256 && file.sha256 === base.sha256 : samePreview(base, file);
 
-      if (found) this.file = { ...base, readOnly: file.readOnly };
+      if (found && file.readOnly !== base.readOnly) this.file = { ...base, readOnly: file.readOnly };
 
-      if (found && file.sha256 && file.sha256 === base.sha256) {
+      if (found && unchanged) {
         this.changedOnDisk = false;
         this.removedOnDisk = false;
         this.diskText = undefined;
@@ -384,6 +414,7 @@ export class WorkspaceFile {
     this.diskText = undefined;
     this.changedOnDisk = false;
     this.removedOnDisk = false;
+    this.api.onRelease?.(this);
   }
 
   /** Revocation fences late mutations and clears bytes even while an old view still holds this object. */
@@ -394,6 +425,7 @@ export class WorkspaceFile {
     this.text = this.draft = "";
     this.diskText = undefined;
     this.error = "File access ended. Reopen the thread to check access.";
+    this.api.onRelease?.(this);
   }
 }
 

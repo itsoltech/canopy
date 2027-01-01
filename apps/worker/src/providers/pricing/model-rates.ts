@@ -35,7 +35,13 @@ const pacificDate = new Intl.DateTimeFormat("en-CA", {
 const region = z.object({ region: z.object({ equals: z.string() }).strict() }).strict();
 const regional = z.union([region, z.object({ not: region }).strict()]);
 
-const multiplier = z.object({ when: z.union([tier, regional]), factor: z.object({ text: price }).strict() }).strict();
+// Live requests never use Batch. Keep other conditions strict so an unknown rule cannot change a text price silently.
+const batchOnly = z.object({ batch: z.object({ equals: z.literal(true) }).strict() }).strict();
+const optionalCondition = z.union([tier, regional, batchOnly]);
+
+// A factor can also name other modalities, e.g. audio. Only the text factor applies to these counters.
+const textFactor = z.object({ text: price });
+const multiplier = z.object({ when: optionalCondition, factor: textFactor }).strict();
 
 const model = z.object({
   schema: z.literal(2),
@@ -48,11 +54,11 @@ const model = z.object({
 
 const scheduledMultiplier = z.object({
   when: z.object({ date: dateCondition }).strict(),
-  factor: z.object({ text: price }),
+  factor: textFactor,
 });
 
 // Standard token estimates exclude optional tiers and regional surcharges. Their factors may vary by modality.
-const nonStandardMultiplier = z.object({ when: z.union([tier, regional]), factor: z.object({}) });
+const nonStandardMultiplier = z.object({ when: optionalCondition, factor: z.object({}) });
 
 const standardModel = model.extend({
   cost: model.shape.cost.extend({

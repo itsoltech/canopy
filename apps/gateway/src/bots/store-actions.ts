@@ -1,3 +1,8 @@
+import { automationKind, checkBotAutomation } from "./automation-approval.ts";
+import { checkDesktopTask, checkDirectDesktop } from "./desktop-approval.ts";
+import { checkVaultDelegation } from "./vault-browser.ts";
+import { isDeepStrictEqual } from "node:util";
+import { reviewsOwnerCommand } from "./owner-action.ts";
 import { currentOwnerAccess, lostContext } from "../messengers/run-context-grant.ts";
 import { bindWatchReturn } from "./watch-return-access.ts";
 import { authorizedStoredCall, authorizeStoredTool } from "./tool-origin.ts";
@@ -13,9 +18,10 @@ import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts
 import { DISCORD_SUBSCRIPTION_POST_TOOL } from "../messengers/discord-text.ts";
 import { TELEGRAM_SUBSCRIPTION_POST_TOOL } from "../messengers/telegram-text.ts";
 import { recordDirectPost } from "../messengers/store-activity.ts";
+import { checkBotPoolCall } from "./task-pools.ts";
 import { requireProtectedApproval } from "./approval-admission.ts";
 
-function requireWaitingHarness(sql: SqlClient.SqlClient, turnId: string) {
+export function requireWaitingHarness(sql: SqlClient.SqlClient, turnId: string) {
   return Effect.gen(function* () {
     const ended = yield* sql`SELECT turn_id FROM bot_harness_turns WHERE turn_id = ${turnId} AND outcome IS NOT NULL`;
 
@@ -45,7 +51,25 @@ function admitPlatformAction(
     yield* authorizeThreadAction(sql, turn.bot_id, call);
     const live = yield* core.fenced(turn, owner);
     const saved = yield* authorizedStoredCall(sql, live, call);
+
+    if (
+      reviewsOwnerCommand(saved) &&
+      (!isDeepStrictEqual(saved.arguments, call.arguments) || live.input !== turn.input)
+    )
+      return yield* Effect.fail(new Invalid("The request changed. Submit a new request."));
+
+    if (saved.status !== "completed" && saved.status !== "interrupted") yield* checkDesktopTask(sql, live, call, saved);
+    yield* checkVaultDelegation(sql, live, call, saved, owner);
     yield* checkBotProjectMutation(sql, live, call, projectScope);
+
+    if (
+      call.tool.source === "platform" &&
+      call.tool.name === "start_thread" &&
+      (call.arguments["pool_id"] !== undefined || saved.arguments["pool_id"] !== undefined)
+    ) {
+      if (!owner) return yield* Effect.fail(new Invalid("Temporary workers require a local project."));
+      yield* checkBotPoolCall(sql, owner, live, call, saved);
+    }
 
     return saved;
   });
@@ -110,10 +134,17 @@ function startRemoteCall(
       yield* requireExternalSource(sql, turn);
       yield* requireWaitingHarness(sql, turn.id);
       yield* requireProtectedApproval(sql, turn, saved);
+      const kind = saved.tool.source === "platform" ? automationKind(saved.tool.name) : undefined;
+
+      const grant = yield* kind
+        ? checkBotAutomation(sql, turn, call, saved, kind)
+        : checkDirectDesktop(sql, turn, call, saved);
 
       if (linked && call.tool.source === "platform" && ["start_thread", "send_message"].includes(call.tool.name))
         yield* bindWatchReturn(sql, turn, call);
       yield* markRemoteCall(sql, turn, call, linked);
+
+      return grant;
     }),
   );
 }
@@ -124,7 +155,7 @@ export function interruptRemoteCalls(sql: SqlClient.SqlClient, turnId: string) {
     result='{"error":"interrupted: gateway restarted during remote call; outcome unknown; do not retry without user confirmation"}'
     WHERE turn_id=${turnId} AND status='running'
       AND (tool->>'source'='mcp' OR linked_remote
-        OR (tool->>'source'='platform' AND tool->>'name' IN ('write_file', 'delete_file', 'preview_skill', ${SLACK_SUBSCRIPTION_POST_TOOL}, ${TELEGRAM_SUBSCRIPTION_POST_TOOL}, ${DISCORD_SUBSCRIPTION_POST_TOOL})))`;
+        OR (tool->>'source'='platform' AND tool->>'name' IN ('edit_slack_message','edit_telegram_message','edit_discord_message','use_desktop','use_browser','use_device', 'write_file', 'delete_file', 'preview_skill', ${SLACK_SUBSCRIPTION_POST_TOOL}, ${TELEGRAM_SUBSCRIPTION_POST_TOOL}, ${DISCORD_SUBSCRIPTION_POST_TOOL})))`;
 }
 
 export function platformActions(sql: SqlClient.SqlClient, core: BotCore) {

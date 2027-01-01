@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
+  import ThreadPriority from "#lib/features/today/ThreadPriority.svelte";
   import { canGenerateTitle } from "../title-actions.ts";
   import { browser } from "$app/env";
   import type { ui } from "@canopy/contracts";
@@ -28,6 +30,7 @@
       thread,
       actions.overview.project(thread.projectId)?.name ?? "project",
       actions.settings.sidebar.pinnedThreadIds.includes(thread.id),
+      devicePreferences.view.automaticSection,
       Boolean(away),
       capabilities?.linkedComputers ?? false,
       onThisComputer(thread, actions.overview.worker(thread.workerId), capabilities?.ownGateway ?? false),
@@ -45,6 +48,7 @@
 <div role="group" aria-label="Thread" class={className}>
   {#each items as item, index (item.id)}
     {#if index > 0 && items[index - 1]?.group !== item.group}<MenuSeparator />{/if}
+    {#if item.id === "pin" && devicePreferences.values.showToday === "on"}<ThreadPriority id={thread.id} />{/if}
     {#if item.id === "settings"}
       <MenuSub label="Copy" icon="document-duplicate">
         <MenuItem icon="link" onselect={() => void actions.copy(actions.link(thread))}>Link</MenuItem>

@@ -1,3 +1,4 @@
+import { showAside, usePlayful } from "../playful/mode";
 import { supportsSessionFork } from "@canopy/domain/harnesses";
 import { useRef, useState } from "react";
 import { Alert, type StyleProp, type ViewStyle } from "react-native";
@@ -12,6 +13,7 @@ export function ForkAction({ turn, style }: { turn: ui.Turn; style?: StyleProp<V
   const { client } = useSession();
   const directory = useTimelineDirectory();
   const layout = useLayout();
+  const playful = usePlayful();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const thread = useTimelineThread(directory.currentId);
@@ -31,10 +33,15 @@ export function ForkAction({ turn, style }: { turn: ui.Turn; style?: StyleProp<V
     setBusy(true);
 
     try {
-      const result = await client.api.createThread({ forkThreadId: directory.currentId, forkAtTurnId: turn.id });
+      const result = await client.api.createThread({
+        forkThreadId: directory.currentId,
+        forkAtTurnId: turn.id,
+        forkSelection: directory.forkSelection?.(),
+      });
 
       if (!result.thread) throw new Error("Missing fork");
       layout.openThread(result.thread.id);
+      showAside(result.thread.id, "fork", playful.line("fork"));
     } catch {
       Alert.alert("Could not fork the thread", "Check the home computer's connection, then try again.");
     } finally {

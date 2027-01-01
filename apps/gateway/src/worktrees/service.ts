@@ -6,7 +6,7 @@ import {
   prepareScheduledWorkspace,
   prepareSpawnWorkspace,
 } from "./automation.ts";
-import { nameBranchAfterTurn, nameBranchLater } from "./branch-naming.ts";
+import { nameBranchFromConversation, nameBranchLater } from "./branch-naming.ts";
 import { reconcileCheckout } from "./checkout-result.ts";
 import { WorktreeCleanupSchedule } from "./cleanup-schedule.ts";
 import { continueThreadInWorktree } from "./continue-thread.ts";
@@ -16,6 +16,7 @@ import { saveGitHeads } from "./heads.ts";
 import { cleanupWorktrees, listWorktrees, removeWorktree, revealWorktree } from "./inventory.ts";
 import { removeEntry, scanEntry } from "./lifecycle.ts";
 import type { WorktreeHost } from "./ports.ts";
+import { cleanResearchTrees } from "./research-cleanup.ts";
 import { getWorktreeSettings, updateWorktreeSettings } from "./settings-scope.ts";
 import { switchAgentWorktree } from "./switch-agent-worktree.ts";
 import { ThreadBranches } from "./thread-branches.ts";
@@ -61,6 +62,10 @@ export class WorktreeService {
 
   cleanupWorktrees(request: ui.CleanupWorktreesRequest) {
     return cleanupWorktrees(this.host, request);
+  }
+
+  cleanResearchWorktrees(signal: AbortSignal) {
+    return cleanResearchTrees(this.host, signal);
   }
 
   removeWorktree(request: ui.RemoveWorktreeRequest) {
@@ -127,8 +132,8 @@ export class WorktreeService {
     nameBranchLater(this.host, ...args);
   }
 
-  nameBranchAfterTurn(threadId: string) {
-    nameBranchAfterTurn(this.host, threadId);
+  nameBranchFromConversation(threadId: string) {
+    nameBranchFromConversation(this.host, threadId);
   }
 
   nameAutomationBranch(...args: Args<typeof nameAutomationBranch>) {

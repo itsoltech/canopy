@@ -1,3 +1,4 @@
+import { canQuoteThread } from "./canQuoteThread";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BackHandler, View } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
@@ -8,7 +9,7 @@ import { ChatBlurTarget } from "../navigation/ChatBlurTarget";
 import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
 import { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
-import { useThreadSnapshot } from "../../state/thread";
+import { useLockedTurnId, useThreadSnapshot } from "../../state/thread";
 import { Notice } from "../../ui/components";
 import { ChatKeyboard } from "../composer/ChatKeyboard";
 import { DropZone } from "../attachments/FileIntake";
@@ -16,13 +17,15 @@ import { useOverview } from "../../state/overview";
 import { useOverviewThread } from "../../state/overview-threads";
 import { ThreadHeader } from "./ThreadHeader";
 import { ThreadFinishTimeline } from "../bot-rooms/ThreadFinishTimeline";
-import { useFollowingList } from "../../ui/useFollowingList";
+import { useThreadFollowing } from "./timeline-layout";
 import { usePersistentDraft } from "../drafts/usePersistentMessage";
 import { isFinishedGoal, takesGoals } from "./GoalSheet";
 import { useThreadTray } from "./tray/useThreadTray";
 import { ThreadTray } from "./tray/ThreadTray";
 import { BackgroundTasksChip, runningTasks } from "./tray/BackgroundTasksChip";
+import { WatchdogsChip, activeWatchdogs } from "./tray/WatchdogsChip";
 import { ThreadSheets } from "./ThreadSheets";
+import { ThreadMiniPreview } from "../preview/ThreadMiniPreview";
 import { useComputerHome } from "../computers/presence";
 import { splitId } from "@canopy/domain/computers";
 import { useFloatingComposer } from "../composer/useFloatingComposer";
@@ -36,47 +39,22 @@ import { useThreadStop } from "./useThreadStop";
 import { useMobileOpening } from "../settings/client-diagnostics";
 import { threadCacheCurrent } from "@canopy/client-state/thread-warm-set";
 import { useDevicePreferences } from "../settings/device-preferences";
-import { WorkspaceContext } from "../workspace/context";
+import { ThreadCreative } from "../creative/ThreadCreative";
 import { WorkspaceFile } from "../workspace/WorkspaceFile";
 import { VisibilityScope } from "../../ui/viewport";
 import { WorkspaceModule } from "../workspace/WorkspaceModule";
+import { useThreadReading } from "./useThreadReading";
 import { useThreadRewind } from "./useThreadRewind";
 import { RewindSheet } from "./RewindSheet";
 import { Button } from "../../ui/Button";
+import { releasePreparation } from "./ThreadTimeline";
+import { useReplyContext } from "./useReplySuggestionSend";
+import { ThreadAnswerActions } from "./AnswerActions";
 import { activeReplySource } from "./reply-suggestions";
 import { useThreadCreation } from "../new-thread/useThreadCreation";
 import { ThreadComposerDock, type ThreadComposerBridge } from "./ThreadComposerDock";
 
 export type ThreadState = ReturnType<typeof useThreadState>;
-
-function useReplyContext(
-  replies: ReturnType<typeof useThreadSend>["replies"],
-  replyDisabled: boolean,
-  retryDisabled: boolean,
-) {
-  const sendRef = useRef(replies.send);
-  sendRef.current = replies.send;
-  const continueRef = useRef(replies.continueTurn);
-  continueRef.current = replies.continueTurn;
-  const retryRef = useRef(replies.retry);
-  retryRef.current = replies.retry;
-
-  return useMemo(
-    () => ({
-      activeId: replyDisabled ? undefined : replies.activeId,
-      send: (itemId: string, text: string) => {
-        if (!replyDisabled) sendRef.current(itemId, text);
-      },
-      continueTurn: replyDisabled
-        ? undefined
-        : (request: ui.SwitchThreadProviderRequest) => continueRef.current(request),
-      unconfirmed: replies.unconfirmed,
-      retry: () => retryRef.current(),
-      retryDisabled,
-    }),
-    [replyDisabled, replies.activeId, replies.unconfirmed, retryDisabled],
-  );
-}
 
 function useDropDraft(bridge: React.RefObject<ThreadComposerBridge | null>) {
   return useMemo(
@@ -97,7 +75,7 @@ function useThreadState(id: string) {
   const creation = useThreadCreation(id, true);
   const workspace = store.view(id);
   const threadVisible = useSyncExternalStore(store.subscribe, () => workspace.active === "thread");
-  const { snapshot, setSnapshot, stream, history, syncStatus, view } = useThreadSnapshot(id);
+  const { snapshot, setSnapshot, stream, history, syncStatus, view, locked, previewActivity } = useThreadSnapshot(id);
   const { warming, projects, workers } = useOverview();
   useMobileOpening(
     id,
@@ -111,12 +89,8 @@ function useThreadState(id: string) {
   // Subscribe only to coarse flags (empty/non-empty, lock, choices) so typing never re-renders the thread screen.
   const screenDraftKey = useSyncExternalStore(draft.subscribe, draft.screenStateKey);
   const hasDraft = screenDraftKey.startsWith("1:");
-
-  const following = useFollowingList<ui.Turn>(
-    true,
-    hasDraft ? threadComposerHeight : compactThreadComposerHeight,
-    creation?.preparationAnchor?.distance,
-  );
+  const turns = useMemo(() => visibleTurns(snapshot), [snapshot]);
+  const { following, prompt, initialTurn } = useThreadFollowing(creation, turns, hasDraft);
 
   const draftLocked = Boolean(draft.locked || draft.reconciling);
   const composerBridge = useRef<ThreadComposerBridge | null>(null);
@@ -137,7 +111,7 @@ function useThreadState(id: string) {
     bridge: composerBridge,
     connection,
     thread,
-    canSteer: settings.canSteer,
+    settings,
     setSnapshot,
     onSend: following.resumeFollowing,
     replySourceId: activeReplySource(snapshot),
@@ -146,8 +120,6 @@ function useThreadState(id: string) {
   const { stop, stopping } = useThreadStop(id, snapshot, connection, setError);
 
   const tray = useThreadTray({ id, snapshot, setSnapshot, thread, canSteer: settings.canSteer });
-
-  const turns = useMemo(() => visibleTurns(snapshot), [snapshot]);
 
   const rewind = useThreadRewind(
     id,
@@ -168,7 +140,7 @@ function useThreadState(id: string) {
   const blocked =
     hardBlocked || busy || replies.unconfirmed || !available || rewind.busy || Boolean(thread?.rewindPending);
 
-  const replyDisabled = blocked || !online || stream.connection !== "live" || draftLocked;
+  const replyDisabled = blocked || !online || stream.connection !== "live" || draftLocked || tray.requests.quoting;
 
   const retryDisabled =
     hardBlocked ||
@@ -189,7 +161,11 @@ function useThreadState(id: string) {
     client,
     ready,
     snapshot,
+    lockedTurnId: useLockedTurnId(locked, home.away || worker?.online === false),
+    previewActivity,
     creation,
+    prompt,
+    initialTurn,
     view,
     busy,
     waiting,
@@ -210,8 +186,8 @@ function useThreadState(id: string) {
     ...tray,
     settings,
     turns,
-    send: (delivery: ui.MessageDelivery, choices?: Parameters<typeof send>[1]) => {
-      if (!blocked) return send(delivery, choices, settings.target);
+    send: (delivery: ui.MessageDelivery) => {
+      if (!blocked && !tray.requests.quoting) return send(delivery);
     },
     stop,
     stopDisabled: hardBlocked || stopping,
@@ -221,7 +197,7 @@ function useThreadState(id: string) {
     hasDraft,
     draftLocked,
     composerBridge,
-    addQuote,
+    addQuote: tray.requests.addToAnswer ?? addQuote,
     dropDraft,
     rewind,
     replies: replyContext,
@@ -242,14 +218,13 @@ function useThreadComposer(state: ThreadState) {
   return {
     ...composer,
     showLatest: () => {
-      if (creation) creation.preparationAnchor = undefined;
+      releasePreparation(creation);
       composer.showLatest();
     },
   };
 }
 
 function useThreadWorkspace(id: string, thread: ui.Thread | undefined) {
-  const { warming } = useOverview();
   const { workspace: store } = useSession();
   const workspace = useSyncExternalStore(store.subscribe, () => store.view(id));
   useSyncExternalStore(store.subscribe, () => workspace.active);
@@ -257,10 +232,6 @@ function useThreadWorkspace(id: string, thread: ui.Thread | undefined) {
   useEffect(() => {
     if (thread) store.bindCheckout(workspace, thread);
   }, [store, workspace, thread]);
-
-  useEffect(() => {
-    warming?.yieldToNavigation();
-  }, [warming, workspace.active]);
 
   useEffect(() => {
     store.touch(workspace);
@@ -284,6 +255,7 @@ function useThreadWorkspace(id: string, thread: ui.Thread | undefined) {
 
 export function ThreadScreen({ id }: { id: string }) {
   const state = useThreadState(id);
+  const interaction = useThreadReading(state);
   const { viewLoaded } = useDevicePreferences();
   const workspace = useThreadWorkspace(id, state.thread);
   const fileTab = workspace.currentFile;
@@ -300,7 +272,12 @@ export function ThreadScreen({ id }: { id: string }) {
   if (!session) return <Redirect href="/pair" />;
 
   return (
-    <WorkspaceContext.Provider value={workspace}>
+    <ThreadCreative
+      key={id}
+      workspace={workspace}
+      snapshot={state.worktreeRemoved ? undefined : snapshot}
+      onQuote={canQuoteThread(state) ? state.addQuote : undefined}
+    >
       <ChatScreenFrame
         blurContent={false}
         header={
@@ -336,7 +313,12 @@ export function ThreadScreen({ id }: { id: string }) {
         }
       >
         <ChatKeyboard composerHeight={composer.height}>
+          {/* Toggling the reading handlers must not detach the focused input from its native parent. */}
           <View
+            collapsable={false}
+            onTouchStart={interaction?.touchStart}
+            onTouchEnd={interaction?.touchEnd}
+            onTouchCancel={interaction?.touchEnd}
             style={[
               { flex: 1 },
               activeTab ? { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, opacity: 0 } : undefined,
@@ -346,10 +328,12 @@ export function ThreadScreen({ id }: { id: string }) {
             importantForAccessibility={activeTab ? "no-hide-descendants" : "auto"}
           >
             <VisibilityScope visible={!activeTab}>
-              <DropZone draft={state.dropDraft} disabled={blocked || state.home.away}>
-                <ChatBlurTarget>
-                  {viewLoaded && <ThreadFinishTimeline state={state} composer={composer} />}
-                </ChatBlurTarget>
+              <DropZone draft={state.dropDraft} disabled={blocked || state.requests.quoting}>
+                <ThreadAnswerActions state={state} onPreview={() => setSheet("preview")} onDraft={composer.showLatest}>
+                  <ChatBlurTarget>
+                    {viewLoaded && <ThreadFinishTimeline state={state} composer={composer} />}
+                  </ChatBlurTarget>
+                </ThreadAnswerActions>
                 <ThreadComposerDock
                   id={id}
                   draft={state.draft}
@@ -358,7 +342,7 @@ export function ThreadScreen({ id }: { id: string }) {
                   composer={composer}
                   bridge={state.composerBridge}
                   accessory={<ThreadStatus state={state} />}
-                  tray={state.archived ? undefined : <ThreadTray state={state} onGoal={() => setSheet("goal")} />}
+                  tray={state.archived ? undefined : <ThreadTray state={state} />}
                 />
               </DropZone>
             </VisibilityScope>
@@ -379,10 +363,11 @@ export function ThreadScreen({ id }: { id: string }) {
             </ChatBlurTarget>
           )}
         </ChatKeyboard>
+        {!activeTab && !sheet && <ThreadMiniPreview state={state} reserve={composer.reserve} />}
         <ThreadSheets state={state} sheet={sheet} onClose={() => setSheet(null)} />
         {!state.worktreeRemoved && <RewindSheet state={state.rewind} />}
       </ChatScreenFrame>
-    </WorkspaceContext.Provider>
+    </ThreadCreative>
   );
 }
 
@@ -428,6 +413,12 @@ function ThreadStatus({ state }: { state: ThreadState }) {
       <BackgroundTasksChip
         noticeHeight={noticeHeight}
         tasks={runningTasks(state.snapshot)}
+        threadId={state.thread?.id ?? ""}
+        disabled={home.away || state.stream.connection !== "live"}
+      />
+      <WatchdogsChip
+        noticeHeight={noticeHeight}
+        watchdogs={activeWatchdogs(state.snapshot)}
         threadId={state.thread?.id ?? ""}
         disabled={home.away || state.stream.connection !== "live"}
       />

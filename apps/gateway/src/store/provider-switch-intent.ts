@@ -8,8 +8,11 @@ import { Invalid } from "./errors.ts";
 import type { ThreadRow, TurnRow } from "./rows.ts";
 import { queuePositions, DISPATCHED, PENDING_PROVIDER_SWITCH, PREPARED_SWITCH } from "./turn-select.ts";
 
-export interface ProviderSwitchIntent {
-  requestDigest: string;
+export type ProviderSwitchIntent = (
+  | { requestDigest: string; worktreeSwitch?: never; audioRecovery?: never }
+  | { worktreeSwitch: { permissionMode: string }; requestDigest?: never; audioRecovery?: never }
+  | { audioRecovery: { permissionMode: string }; requestDigest?: never; worktreeSwitch?: never }
+) & {
   provider: Harness;
   profileId: string;
   sourceProvider: Harness;
@@ -17,7 +20,7 @@ export interface ProviderSwitchIntent {
   sourceBindingId: string;
   sourceSessionId: string;
   continueTurnId: string;
-}
+};
 
 export const sameSource = (thread: ThreadRow, intent: ProviderSwitchIntent) =>
   thread.provider === intent.sourceProvider &&
@@ -64,6 +67,37 @@ export function queuedProviderSwitch(threadId: string) {
   );
 }
 
+/** A new session on the same profile changes only the binding of already queued messages. */
+export function rebindQueuedProvider(
+  sql: SqlClient.SqlClient,
+  thread: ThreadRow,
+  intent: ProviderSwitchIntent,
+  bindingId: string,
+  sessionId: string,
+) {
+  return Effect.gen(function* () {
+    const input = isSqlite(sql)
+      ? sql`json_set(input,'$.providerSelection.bindingId',${bindingId})`
+      : sql`jsonb_set(input,'{providerSelection,bindingId}',to_jsonb(${bindingId}::text))`;
+
+    yield* sql`UPDATE turns SET input=${input},revision=revision+1
+      WHERE thread_id=${thread.id} AND status='queued' AND rewind_id IS NULL
+        AND input->'providerSelection'->>'bindingId'=${intent.sourceBindingId}
+        AND input->'providerSelection'->>'provider'=${intent.provider}
+        AND input->'providerSelection'->>'profileId'=${intent.profileId}`;
+
+    // A profile change queued behind this message still expects the original session.
+    // Advance only its matching source, keeping the owner's target and request digest.
+    const pending = yield* queuedProviderSwitch(thread.id);
+
+    if (!pending?.provider_switch?.requestDigest || !sameSource(thread, pending.provider_switch)) return;
+    const updated = { ...pending.provider_switch, sourceBindingId: bindingId, sourceSessionId: sessionId };
+
+    yield* sql`UPDATE turns SET provider_switch=${JSON.stringify(updated)},revision=revision+1
+      WHERE thread_id=${thread.id} AND id=${pending.id}`;
+  });
+}
+
 /** A continuation can reuse only an input already delivered in this owner's current, visible thread. */
 export function limitContinuation(threadId: string, turnId: string) {
   return SqlClient.SqlClient.use((sql) =>
@@ -102,15 +136,16 @@ export function prioritizeContinuation(
   sql: SqlClient.SqlClient,
   threadId: string,
   turnId: string,
-  intent: ProviderSwitchIntent,
+  intent?: ProviderSwitchIntent,
 ) {
   return Effect.gen(function* () {
-    const superseded = isSqlite(sql)
-      ? yield* sql<{ id: string }>`UPDATE turns AS u SET status='cancelled', completed_at=${databaseNow(sql)}
+    const superseded =
+      intent?.continueTurnId && isSqlite(sql)
+        ? yield* sql<{ id: string }>`UPDATE turns AS u SET status='cancelled', completed_at=${databaseNow(sql)}
         WHERE u.thread_id=${threadId} AND u.status='queued' AND u.trigger='recovery'
           AND u.resume_reason='provider_quota' AND u.resumes_turn_id=${intent.continueTurnId}
           AND NOT ${sql.literal(DISPATCHED)} RETURNING id`
-      : [];
+        : [];
 
     const rows = yield* sql<{ id: string; ordinal: number }>`
       SELECT u.id,u.ordinal FROM turns u WHERE u.thread_id=${threadId} AND u.status='queued'
@@ -120,11 +155,15 @@ export function prioritizeContinuation(
     const rebound = rows.filter((row) => row.id !== turnId).map((row) => row.id);
     const ids = [turnId, ...rebound];
     yield* sql`UPDATE turns SET ordinal=-ordinal WHERE thread_id=${threadId} AND id IN (${uuidSet(sql, ids)})`;
-    const binding = JSON.stringify({ provider: intent.provider, profileId: intent.profileId, bindingId: turnId });
 
-    const selection = isSqlite(sql)
-      ? sql`json_set(u.input,'$.providerSelection',json(${binding}))`
-      : sql`jsonb_set(u.input,'{providerSelection}',${binding}::jsonb)`;
+    const binding =
+      intent && JSON.stringify({ provider: intent.provider, profileId: intent.profileId, bindingId: turnId });
+
+    const selection = !binding
+      ? sql`u.input`
+      : isSqlite(sql)
+        ? sql`json_set(u.input,'$.providerSelection',json(${binding}))`
+        : sql`jsonb_set(u.input,'{providerSelection}',${binding}::jsonb)`;
 
     yield* sql`UPDATE turns AS u SET ordinal=o.ordinal, revision=u.revision + CASE WHEN u.id=${turnId} THEN 0 ELSE 1 END, input=CASE WHEN u.id=${turnId} THEN u.input ELSE ${selection} END
       FROM (${queuePositions(

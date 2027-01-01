@@ -5,7 +5,6 @@ export const PLUGIN_AUDIO_MIME = "audio/wav";
 export const MAX_PACKAGE_PIXELS = 8_000_000;
 
 const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
-const maxImageSide = 2048;
 
 const allowedDepths = new Map([
   [0, [1, 2, 4, 8, 16]],
@@ -30,7 +29,7 @@ function validTransparency(color: number, size: number, paletteSize: number) {
   return color === 3 && size > 0 && size <= paletteSize;
 }
 
-function isStaticPng(bytes: Uint8Array<ArrayBuffer>): boolean {
+export function isStaticPng(bytes: Uint8Array<ArrayBuffer>, maxImageSide: number): boolean {
   if (bytes.length < 45 || pngSignature.some((value, index) => bytes[index] !== value)) return false;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const width = view.getUint32(16);
@@ -132,7 +131,7 @@ function isPcmWave(bytes: Uint8Array<ArrayBuffer>): boolean {
 }
 
 export function verifyPluginAsset(path: string, bytes: Uint8Array<ArrayBuffer>) {
-  if (path.endsWith(".png") && isStaticPng(bytes)) {
+  if (path.endsWith(".png") && isStaticPng(bytes, 2048)) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
     return { type: PLUGIN_IMAGE_MIME, pixels: view.getUint32(16) * view.getUint32(20) };

@@ -76,10 +76,11 @@ export async function requireThreadAudience(
   id: string,
   audiences: readonly string[],
   writing: boolean,
+  denial = THREAD_AUDIENCE_ERROR,
 ) {
   if (!audiences.length && !writing) return;
 
-  if (!(await matchesThreadAudience(core, id, audiences))) throw new Invalid(THREAD_AUDIENCE_ERROR);
+  if (!(await matchesThreadAudience(core, id, audiences))) throw new Invalid(denial);
 }
 
 async function matchesThreadAudience(core: GatewayCore, id: string, audiences: readonly string[]) {
@@ -87,6 +88,9 @@ async function matchesThreadAudience(core: GatewayCore, id: string, audiences: r
 
   return actions.run(threadInAudience(options.userId, id, audiences));
 }
+
+const MESSAGE_UNAVAILABLE = "This run cannot send to that thread. Ask the owner to check its status and access.";
+const READ_UNAVAILABLE = "This run cannot read that thread. Ask the owner to check it in Canopy.";
 
 /** Project-scope sends can cross audiences without granting a route back into the source conversation. */
 export async function authorizeBotThreadMessage(
@@ -97,27 +101,25 @@ export async function authorizeBotThreadMessage(
   audiences: readonly string[],
   mode: "prepare" | "execute",
 ) {
-  const projectTextOnly = !forwardingIds(call.arguments).length;
-
-  if (audiences.length) {
-    if ((await matchesThreadAudience(core, id, audiences)) || (await sharedDelegatedThreads(core, turn, id)).length)
-      return;
-
-    if (projectTextOnly && (await canSendToProjectThread(core, turn, id))) return { projectControl: true as const };
-    throw new Invalid(THREAD_AUDIENCE_ERROR);
-  }
-
   const { actions, options } = core[coreState];
-
   const target = await actions.run(botMessageTarget(options.userId, turn, call.id, id));
 
-  if (!target) throw new Invalid(THREAD_AUDIENCE_ERROR);
+  if (!target) throw new Invalid(MESSAGE_UNAVAILABLE);
 
-  if (!target.restricted || (await sharedDelegatedThreads(core, turn, id)).length) return;
+  const inScope = audiences.length ? audiences.includes(target.memory_audience) : target.memory_audience === "";
+  const shared = inScope || (await sharedDelegatedThreads(core, turn, id)).length > 0;
 
-  if (target.memory_audience === (await botThreadAudience(core, turn))) return;
+  if (target.archived) {
+    if (audiences.length && !shared) throw new Invalid(MESSAGE_UNAVAILABLE);
+    throw new Invalid("This thread is archived. Restore it before sending a message.");
+  }
 
-  if (projectTextOnly && (await canSendToProjectThread(core, turn, id))) return { projectControl: true as const };
+  if (shared || (!audiences.length && target.memory_audience === (await botThreadAudience(core, turn)))) return;
+
+  if (!forwardingIds(call.arguments).length && (await canSendToProjectThread(core, turn, id)))
+    return { projectControl: true as const };
+
+  if (audiences.length) throw new Invalid(MESSAGE_UNAVAILABLE);
 
   if (mode === "execute" && !target.approved) throw new Invalid("Sending to this thread needs your approval.");
 
@@ -301,7 +303,8 @@ export async function authorizeBotThreadCall(
       if (access) return access;
     } else {
       const writable = writing && access.ownerAccess ? ["", delegationAudience(turn, access)] : audiences;
-      await requireThreadAudience(core, ref, writable, writing);
+      const denial = name === "get_thread" || name === "read_thread" ? READ_UNAVAILABLE : THREAD_AUDIENCE_ERROR;
+      await requireThreadAudience(core, ref, writable, writing, denial);
     }
   }
 

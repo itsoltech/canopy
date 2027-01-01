@@ -47,6 +47,8 @@ export function workerUpdateSnapshot(
         }),
     targetVersion: targetVersion ?? "",
     downloadProgress: state === "downloading" ? w.status.downloadProgress : undefined,
+    forceUpdateCommandId:
+      connected && versionAhead(version, w.version) && targetVersion === version ? (w.waitingCommandId ?? "") : "",
     connected,
   });
 }

@@ -44,7 +44,7 @@ moments, we allow ourselves a warm, human sentence (§6). Inspiration: ASD-STE10
    time for older ones. Format with `Intl`/`toLocale*`, never by hand. Plurals are
    correct (`1 thread`, `2 threads`).
 10. **Sentence case** everywhere (titles, buttons, menus): `Add worker`, not
-    `Add Worker`. Proper names stay as they are (Canopy, Claude, PostgreSQL).
+    `Add Worker`. Proper names stay as they are (Canopy, Claude, Tailscale).
 11. **Punctuation.** Sentences in descriptions end with a period. Titles, buttons,
     labels, menu items and short statuses have none. Use the ellipsis `…` (one
     character) only for an ongoing action (`Starting Canopy…`). Use typographic quotes
@@ -64,26 +64,32 @@ appear only as the literal name used by an external tool).
 
 | Term | Meaning | Don't write |
 |---|---|---|
+| Stream Deck | the device and app that show Canopy actions on keys | StreamDeck, Streamdeck |
+| Decisions | open questions, forms and approvals for the owner | inbox, notifications |
 | module | Threads or Bots, which the owner can turn on or off | mode, product |
 | thread | a conversation with an agent in a project directory | chat, conversation (those are bot words), session |
 | draft | an unsent prompt, including its citations, files and explicit choices; the `Drafts` tab lists prompts from other devices for the current composer | message in progress, synced prompt |
 | suggested reply | an optional user message proposed by the agent; clicking it sends its full text | quick action, command |
 | side thread | a thread branched off another thread | sub-thread, child thread, branch |
+| detach, reattach | separate a thread from the one that started it for grouping and archiving, or restore that link | unpin, fork, take ownership |
 | snooze, wake | move a thread to `Snoozed` and mute its alerts, or bring it back | pause, resume, unarchive |
 | turn | one request and the agent's answer in a thread | run, request, round |
 | Sandbox | the thread permission mode that runs commands within the agent's sandbox | Full auto |
 | sandbox profile | a named set of network rules for commands in a thread's sandbox | provider profile |
 | diff | changes in the thread’s directory compared with Git HEAD | patch viewer |
+| Creative | the workspace view for a rendered composition, its timeline and its versions | Studio, creative mode |
+| Mix | the waveform of the rendered soundtrack in Creative | master track |
 | review | a draft of comments on a diff, sent to the agent together | feedback batch |
 | automatic review | a consultation that starts when a plan, file changes or a final answer is ready for the advisor | watchdog, second pass |
 | citation | an inline token containing a quoted passage; `Cite` inserts it, `quote` names its text | footnote, reference |
 | artifact | an image, gallery, video or visual the agent publishes in a thread | asset, deliverable |
 | visual | an interactive explanation the agent publishes in a thread; controls change it locally (`Visual` in titles) | widget, app, embed, applet |
 | desktop widget | a plugin's floating display over other apps, placed by the owner from the plugin's settings | desktop app, visual |
+| floating window | a thread or bot chat that stays above other apps in Canopy Desktop | detached thread, popout |
 | reference | a link to an issue, pull request or thread inserted from the composer | citation (a quotation) |
 | reference image | an image the model uses to generate a bot's shape | avatar upload |
 | base branch | the local or remote branch used to start a new worktree | base ref (except when accepting a commit or another Git ref) |
-| Agent options | the mobile New thread sheet for model, agent role, speed and advisor | advanced settings |
+| Advanced options | the mobile New thread sheet for the agent role and advisor, with a shortcut to the model menu | advanced settings |
 | shell command | an owner's command entered with a leading `!`; runs when delivered | terminal message, bash mode |
 | agent | a coding agent working in a thread, such as Claude, Codex, Grok, Antigravity or OpenCode | assistant, AI, model (a model is something else) |
 | agent role | project instructions and optional model settings for a thread or subagent. Use **role** once the context is clear | persona, agent preset |
@@ -92,11 +98,26 @@ appear only as the literal name used by an external tool).
 | alias | an alternate search term for a memory note | tag, keyword (in Memory) |
 | subagent | an agent started by another agent in a side thread | sub-agent, child agent |
 | model | the model an agent uses | engine, LLM |
+| 3D model | a file with geometry that opens in the 3D preview | asset, artifact |
+| Lighting | controls for shading, studio reflections, shadows and light intensity | light rig, shader |
+| Scene | the hierarchy of objects and bones in a 3D model | outliner |
+| Materials | the view with the model's colors and textures | textured mode |
+| Rig | the overlay showing bones and joints | armature |
+| Weights | the view showing how much a bone affects each vertex | weight paint |
+| animation clip | a named motion embedded in a 3D file | take |
+| build plate | the surface on which the printer places objects. Use “Plate 1” for a numbered plate. | tray |
+| print profile | printer, process and filament settings in a 3MF project | print config |
+| slicer | an app that prepares a model for 3D printing | printer driver |
+| CAD | an orthographic drawing with dimensions measured on the mesh | CAD editor |
+| Follow agent | the switch that lets the agent change the view in the 3D side panel | autoplay, live sync |
+| Target | the dimension the agent specified for comparison with the mesh | reference truth |
 | advisor | the model the main agent can ask for a second opinion | supervisor, watchdog |
 | speed | the provider's execution speed, such as Standard, Fast or Ultrafast | service tier (outside technical details) |
 | API equivalent | estimated value of token consumption at the model's API prices | actual charge, billed cost (for estimates) |
 | usage ping | daily signal that helps estimate active Canopy installations and app versions | activity log, usage tracking |
 | context | the model's context window; variant labels use `1M context` | context length |
+| priority | a thread the owner adds to the daily plan in **Today** or moves to **Tomorrow** | task, pin, reminder |
+| daily target | the suggested number of open priorities for today | quota, hard limit |
 | task list | the steps an agent plans for its current work and marks done as it goes, from `update_tasks` or the agent's own plan (`Tasks` in titles); background work is a `background task` | todo list, to do, checklist |
 | issue | a task from Jira, Linear or GitHub Issues, listed in the Issues view or selected in a thread's composer | ticket, work item |
 | tracker | the service an issue comes from: GitHub, Linear or Jira, as in the Issues filter **Tracker** | provider, source (for issues) |
@@ -115,8 +136,17 @@ appear only as the literal name used by an external tool).
 | management key | the CLIProxyAPI key that lets Canopy read a proxy's accounts | admin key, management password |
 | gateway | Canopy's central service that the UI connects to | server, backend, hub |
 | push relay | the service that sends mobile push notifications from a gateway | proxy, tunnel |
+| voice mode | a live call with a Codex agent or bot using the microphone | audio mode, realtime session |
+| Call, End call | start or end a live voice conversation with a bot on web and desktop | record, send voice note |
+| Allow once, Deny | decide a single thread tool request in bot chat | Approve, Discard (for thread permissions) |
 | worker | the Canopy process that runs agents on a computer | runner, agent host, node |
+| worker pool | a group of workers Canopy can start on demand with the same setup and limits | fleet, cluster, provisioner |
+| Docker host | where the Docker engine runs a pool’s containers | daemon, node |
+| deploy key | an SSH key that lets the gateway read a project’s Git repository | worker key, login key |
+| Check connection | verify access to the infrastructure without starting a worker | probe, dry run |
+| Test worker | start a worker without a project, check its connection and profile, then delete it | smoke test, test provisioning |
 | physical input | permission for Agent Desktop to move the pointer, change window focus and send keystrokes | headed mode, mouse mode |
+| Allow use while locked | permission for Agent Desktop to use supported open apps while a Mac stays locked | unlock access, virtual desktop |
 | computer | a physical machine running Canopy or a worker | machine, host, box, node |
 | device | a phone or tablet paired with Canopy | phone app, client |
 | Access ID | identifier of an individual grant in Settings → Devices when pairing details match | device ID, computer ID |
@@ -137,6 +167,12 @@ appear only as the literal name used by an external tool).
 | Discord Bot | a Discord bot connected with its bot token that receives and replies to messages | Discord app, Discord account |
 | messenger account | a reusable Slack Bot, Telegram Bot or Discord Bot connection managed in Connectors → Messaging | connector, MCP account |
 | message route | a bot’s allowed senders, channels and response destination for a connected messenger account | subscription, webhook |
+| personal vault | private entries the owner can share with one bot for a specific website and task | password manager, project secrets |
+| Allow sign-in | let this bot sign in on its trusted worker for tasks the owner requests on this website. The bot can reuse the session until it expires or the owner revokes access | Share password, Sign in now |
+| Allow form filling | let this bot fill the listed billing or shipping fields on this website using the approved worker until the owner revokes access. The owner reviews and submits the form and makes any payment | Submit form, Allow checkout |
+| Vault history | the owner’s record of vault actions and results across local bots, sites and tasks. Sending data to the browser doesn’t confirm sign-in or form submission | Browser history, payment confirmation |
+| Take control | use the thread’s live browser while Canopy pauses the agent’s Browser tools | Open checkout, private mode |
+| Return control | let the agent read filtered page text and use ordinary visible controls on the same site. Returning from a card also answers the request. The owner handles payments | Confirm payment, Done |
 | project login | a test account in a project’s Logins and secrets that agents sign in with in Agent Browser; the agent never sees its password | credential, test user, saved account |
 | connected account | an external app account from Connectors | integration, service, app login |
 | public origin | the scheme, address and optional port that an external app uses to reach the Canopy MCP server | MCP endpoint, listen address |
@@ -146,8 +182,36 @@ appear only as the literal name used by an external tool).
 | listen interface | the local network address selected for the MCP listener | public origin |
 | Tool accounts | the section for connected accounts that provide tools to agents and bots | Your accounts (when distinguishing from Slack Bot accounts) |
 | allowed action | a standing bot approval rule explicitly saved by the owner | trusted prompt, automatic grant |
+| routine | a recurring task a bot performs on a schedule | cron job |
+| run history | a routine’s past and current runs, their results and the bot’s actions | event log |
 | event trigger | a bot's subscription to chosen Canopy events of named resources; each match starts a background run | webhook, listener, subscription |
+| Automations | the view for workflows and scheduled tasks | |
+| Autoresearch | the view for checking hypotheses against sources or measured results | |
+| research draft | a local copy of an unfinished research setup, including the planning thread’s replies | |
+| brief | the research question, method, project, worker, model and limits sent to the planning agent | |
+| item target | the minimum number of unique items in a research collection and its optional pass rate | |
+| pass rate | the percentage of unique items that pass independent review | |
+| primary worker | the worker that runs the research agents, measures the baseline and keeps the selected files | master node |
+| parallel trials | trials measured at the same time on different workers | parallelism |
+| saved inputs | versions of the files an evaluator can read in each trial | |
+| saved outputs | versions of the files kept from a completed measurement | |
+| evaluator | the project script that measures each trial | |
+| baseline | the starting measurement, using the default settings or a selected earlier trial | |
+| proposal | settings a planning agent suggests or changes an agent proposes for one trial | |
+| implementer | the agent that turns a research hypothesis into code or parameters | |
+| screening stage | an early measurement that can rule out a trial before a full evaluation | |
+| Pareto frontier | results where improving one objective would mean giving up ground on another | |
+| scenario file | a project file that tells the worker’s installed research program how to run an experiment | |
+| Branch map | the view showing which round each hypothesis builds on | lineage graph |
+| Best eligible | the best result that meets the run’s limits | incumbent |
+| Best observed | the best measured value, even if it fell outside a required limit | raw leader |
+| workflow | a trigger, optional conditions and actions on threads | pipeline, flow |
+| trigger | what starts a workflow | |
+| scenario | saved test inputs and the expected path through a workflow | fixture |
+| linked thread | in Automations, a thread a workflow created for an issue or pull request in the same project | |
+| step | a trigger, condition or action in the workflow editor | node |
 | schedule | a scheduled message or wake-up | cron, job, timer |
+| process watchdog | a background watcher on a command, background task or process ID that wakes a thread on stdout changes, matching output or exit | monitor, poller |
 | custom theme | a named theme with its own light and dark colors, saved on the device | user theme, personal palette |
 | theme editor | the Appearance → Themes view that creates or edits a custom theme | theme builder, style editor, theme generator |
 | Interface density | the Appearance → Interface choice between Standard and Compact | |
@@ -223,7 +287,7 @@ sentence. The button uses the same verb and object, `danger` variant; focus star
 
 An -ing verb plus an ellipsis: `Checking for updates…`. Show a percentage in one place
 only (the bar **or** the text). Long steps say what is happening and whether it happens
-only once: `Downloading PostgreSQL 17… Local mode needs this only once.`
+only once: `Building the search index… Canopy does this only once.`
 Numbers that change live (percentages, counters, timers) use tabular digits
 (`tabular-nums`) and never sit in the middle of a sentence, so the text around them
 doesn't move.
@@ -267,8 +331,8 @@ shell. Bot composers keep their conversation-specific placeholders.
 ### 4.10 First run (onboarding)
 
 One sentence on what the screen is for, then the choice. State the dependencies a
-feature really needs before the choice (`Canopy downloads PostgreSQL once and sets it up
-for you.`). Don't promise things another text contradicts a moment later.
+feature really needs before the choice (`Local mode needs an agent CLI on this
+computer.`). Don't promise things another text contradicts a moment later.
 
 ## 5. Information density
 
@@ -281,8 +345,8 @@ for you.`). Don't promise things another text contradicts a moment later.
 - **Skip minor external gaps silently.** Optional data from tools we don't control (no
   release notes for Grok, no icon, no model description): just don't show it. No
   "No release notes available".
-- **Escalate serious dependencies.** Something a feature can't work without (PostgreSQL
-  for local mode, a missing agent CLI, no worker for a project): say clearly what is
+- **Escalate serious dependencies.** Something a feature can't work without (a
+  missing agent CLI, no worker for a project): say clearly what is
   needed and what to do, with an action where possible.
 - Don't show empty sections, empty disclosures, or actions with nothing to do
   (`Update all` when everything is up to date).

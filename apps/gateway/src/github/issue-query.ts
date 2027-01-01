@@ -16,7 +16,7 @@ export const ISSUE_BROWSE_PAGE = 50;
 export const issueBrowseFields =
   "hasIssuesEnabled " +
   `issues(first:${ISSUE_BROWSE_PAGE},orderBy:{field:UPDATED_AT,direction:DESC},states:$states,filterBy:$filterBy,after:$after)` +
-  "{pageInfo{hasNextPage endCursor} nodes{number title bodyText url state updatedAt author{login} " +
+  "{pageInfo{hasNextPage endCursor} nodes{number title bodyText url state createdAt updatedAt author{login} " +
   "assignees(first:10){nodes{login}}}}";
 
 export const issueBrowseTypes = { states: "[IssueState!]", filterBy: "IssueFilters", after: "String" } as const;
@@ -65,6 +65,7 @@ function restShape(node: JsonObject) {
     body: str(node["bodyText"]).slice(0, PREVIEW_LENGTH),
     html_url: str(node["url"]),
     state: str(node["state"]).toLowerCase(),
+    created_at: str(node["createdAt"]),
     updated_at: str(node["updatedAt"]),
     assignees: assignees.filter(isJsonObject),
     ...(isJsonObject(author) && { user: author }),

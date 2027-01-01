@@ -10,13 +10,14 @@ const thumb = 24;
 const inset = rail / 2;
 
 interface EffortSliderProps {
+  compact?: boolean;
   steps: string[];
   value: string;
   onSelect: (effort: string) => void;
 }
 
 /** Pointer movement previews the nearest stop; only release or an accessibility action commits it. */
-export function EffortSlider({ steps, value, onSelect }: EffortSliderProps) {
+export function EffortSlider({ steps, value, onSelect, compact }: EffortSliderProps) {
   const c = useColors();
   const [preview, onPreview] = useState<string>();
   const [width, setWidth] = useState(0);
@@ -75,7 +76,7 @@ export function EffortSlider({ steps, value, onSelect }: EffortSliderProps) {
       onResponderRelease={({ nativeEvent }) => commit(stepAt(nativeEvent.locationX))}
       onResponderTerminate={() => updatePreview(undefined)}
       onResponderTerminationRequest={() => false}
-      style={{ paddingVertical: 8, gap: 8 }}
+      style={{ paddingVertical: compact ? 2 : 8, gap: compact ? 2 : 8 }}
     >
       <View pointerEvents="none" style={[s.rail, { backgroundColor: c.rule }]}>
         {index >= 0 && (
@@ -99,28 +100,37 @@ export function EffortSlider({ steps, value, onSelect }: EffortSliderProps) {
           ]}
         />
       </View>
-      <View pointerEvents="none" style={{ flexDirection: "row" }} importantForAccessibility="no-hide-descendants">
-        {steps.map((step, i) => {
-          const end = i === 0 || i === last;
+      {compact ? (
+        <Text
+          pointerEvents="none"
+          style={[styles.overlayMeta, { color: c.text, textAlign: "center", fontFamily: font.medium }]}
+        >
+          {effortLabel(preview ?? value)}
+        </Text>
+      ) : (
+        <View pointerEvents="none" style={{ flexDirection: "row" }} importantForAccessibility="no-hide-descendants">
+          {steps.map((step, i) => {
+            const end = i === 0 || i === last;
 
-          return (
-            <Text
-              key={step}
-              style={[
-                styles.overlayMeta,
-                {
-                  flex: end ? 1.4 : 2,
-                  color: i === index ? c.text : c.muted,
-                  fontFamily: i === index ? font.semibold : font.regular,
-                  textAlign: i === 0 ? "left" : i === last ? "right" : "center",
-                },
-              ]}
-            >
-              {effortLabel(step)}
-            </Text>
-          );
-        })}
-      </View>
+            return (
+              <Text
+                key={step}
+                style={[
+                  styles.overlayMeta,
+                  {
+                    flex: end ? 1.4 : 2,
+                    color: i === index ? c.text : c.muted,
+                    fontFamily: i === index ? font.semibold : font.regular,
+                    textAlign: i === 0 ? "left" : i === last ? "right" : "center",
+                  },
+                ]}
+              >
+                {effortLabel(step)}
+              </Text>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 }

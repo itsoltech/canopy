@@ -2,7 +2,7 @@ import { createContext, useContext, useId, type ReactNode } from "react";
 import { Platform, View } from "react-native";
 import { KeyboardGestureArea } from "react-native-keyboard-controller";
 
-const InputID = createContext<string | undefined>(undefined);
+export const InputID = createContext<string | undefined>(undefined);
 
 export function useChatInputID() {
   return useContext(InputID);

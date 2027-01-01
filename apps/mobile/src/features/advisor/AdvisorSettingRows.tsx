@@ -55,7 +55,23 @@ export function AdvisorSettingRows({
         expanded={open}
         onPress={() => setOpen(true)}
         disabled={disabled}
-      />
+      >
+        <ModelPickerSheet
+          title={advisorCopy.pick}
+          visible={open}
+          onClose={() => setOpen(false)}
+          sections={sections}
+          showProfile={sections.length > 1}
+          value={value ? chosen?.key : undefined}
+          choices={[
+            ...(inheritable ? [{ key: "inherit", label: advisorCopy.inherit, description: inheritedName }] : []),
+            { key: "off", label: advisorCopy.off, description: advisorCopy.offDetail },
+          ]}
+          choice={inheriting ? "inherit" : !advisorOn(value) ? "off" : undefined}
+          onChoice={(key) => onChange(key === "inherit" ? undefined : advisorConfig())}
+          onSelect={(next) => onChange(advisorConfig(next, effective))}
+        />
+      </SettingSelectRow>
       {advisorOn(effective) && (
         <AdvisorEffortRow value={effective} choice={chosen} disabled={disabled} onChange={onChange} />
       )}
@@ -78,21 +94,6 @@ export function AdvisorSettingRows({
             onChange={(checked) => onChange({ ...value, [key]: checked })}
           />
         ))}
-      <ModelPickerSheet
-        title={advisorCopy.pick}
-        visible={open}
-        onClose={() => setOpen(false)}
-        sections={sections}
-        showProfile={sections.length > 1}
-        value={value ? chosen?.key : undefined}
-        choices={[
-          ...(inheritable ? [{ key: "inherit", label: advisorCopy.inherit, description: inheritedName }] : []),
-          { key: "off", label: advisorCopy.off, description: advisorCopy.offDetail },
-        ]}
-        choice={inheriting ? "inherit" : !advisorOn(value) ? "off" : undefined}
-        onChoice={(key) => onChange(key === "inherit" ? undefined : advisorConfig())}
-        onSelect={(next) => onChange(advisorConfig(next, effective))}
-      />
     </>
   );
 }

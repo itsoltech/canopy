@@ -26,10 +26,12 @@ export function PullRequestScreen({
   id,
   threadId,
   embedded = false,
+  renderThreadActions,
 }: {
   id: string;
   threadId?: string;
   embedded?: boolean;
+  renderThreadActions?: (snapshot: github.PullRequestSnapshot) => React.ReactNode;
 }) {
   const { client, queries, online } = useSession();
   const key = `GetPullRequest:${id}`;
@@ -110,6 +112,7 @@ export function PullRequestScreen({
           oncontext={threadId ? (action) => void prepare(action) : undefined}
         />
       )}
+      {data && renderThreadActions?.(data)}
       <Segmented
         options={[
           { value: "summary", label: "Summary" },

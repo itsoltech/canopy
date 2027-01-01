@@ -29,6 +29,7 @@ export function reportBytes(value: ui.WorkerLinkDiagnostics) {
   return (
     4096 +
     (value.storage ? 1024 : 0) +
+    (value.hostResources ? 768 : 0) +
     histogramBytes(value.rtt) +
     histogramBytes(value.jitter) +
     value.measures.reduce((sum, row) => sum + 256 + histogramBytes(row.histogram), 0)
@@ -94,4 +95,23 @@ export function workerMeasures(value: ui.WorkerLinkDiagnostics) {
   }
 
   return measures;
+}
+
+function capacity(value: ui.HostCapacity | undefined) {
+  if (!value || !value.totalBytes || value.availableBytes > value.totalBytes) return;
+
+  return create(ui.HostCapacitySchema, { availableBytes: value.availableBytes, totalBytes: value.totalBytes });
+}
+
+/** Keep valid readings independently, discarding any unknown fields from workers and linked gateways. */
+export function hostResources(value: ui.WorkerHostResources | undefined) {
+  if (!value || !Number.isFinite(value.sampleAgeMs) || value.sampleAgeMs < 0 || value.sampleAgeMs > 90_000) return;
+  const { cpuPercent, sampleAgeMs } = value;
+  const memory = capacity(value.memory);
+  const disk = capacity(value.disk);
+  const cpu = cpuPercent !== undefined && cpuPercent >= 0 && cpuPercent <= 100 ? cpuPercent : undefined;
+
+  if (cpu === undefined && !memory && !disk) return;
+
+  return create(ui.WorkerHostResourcesSchema, { cpuPercent: cpu, memory, disk, sampleAgeMs });
 }

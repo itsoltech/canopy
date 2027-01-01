@@ -1,6 +1,7 @@
 import type { DeviceSessionDefaults, RunAgentTool } from "@canopy/contracts";
 import { DEVICE_INVENTORY_PROBE_MS } from "@canopy/domain/device-inventory";
 import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";
+import { botSession } from "./bot-scope.ts";
 import { DevicePool } from "./device-pool.ts";
 import { createDeviceBackend } from "./device-backend.ts";
 import { WorkerDeviceInventory } from "./device-inventory.ts";
@@ -74,7 +75,9 @@ export class DeviceAutomation {
   }
 
   release(threadId: string): Promise<void> {
-    return this.#pool.release(agentToolSession(threadId));
+    const session = agentToolSession(threadId);
+
+    return botSession(session) ? this.#pool.retire(session) : this.#pool.release(session);
   }
 
   close(): Promise<void> {
@@ -138,6 +141,7 @@ export class DeviceAutomation {
           platform: scope.platform || defaults?.platform,
         }),
         ...(scope.deviceId && { deviceId: scope.deviceId }),
+        ...(botSession(session) && { bot: true }),
         boot: false,
         wait: false,
         timeoutMs: DEVICE_INVENTORY_PROBE_MS,

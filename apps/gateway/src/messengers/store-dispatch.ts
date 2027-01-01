@@ -1,26 +1,14 @@
 import { currentBotInput, messengerRecipient } from "../bot-current-input.ts";
-import { databaseNow, arrayValues, isSqlite, rowLock, readStrings } from "./sql.ts";
-import { lockedOwnerModule, ownerModule } from "../store/module-access.ts";
+import { databaseNow, arrayValues, rowLock, readStrings } from "./sql.ts";
+import { lockedOwnerModule } from "../store/module-access.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { activeConversation, currentChannelEpoch } from "./conversation-access.ts";
 import { linkedMessengerActive } from "./linked-account.ts";
 import type { MessengerProvider } from "./provider.ts";
+import { bufferedMessages, dispatchCandidates, type BufferConversation, type BufferedMessage } from "./store-buffer.ts";
 import { inboundActivity } from "./store-activity.ts";
-import type { ConversationRow, RouteRow, SteerInput } from "./types.ts";
-
-interface BufferedMessage {
-  id: string;
-  source_message_id: string;
-  author_id: string;
-  author_name: string | null;
-  text: string;
-  slack_file_ids: string[] | string;
-  provider_timestamp: string;
-  received_at: Date | string;
-  input_id: string | null;
-  unconfirmed: boolean;
-}
+import type { SteerInput } from "./types.ts";
 
 function messageLine(message: BufferedMessage) {
   return JSON.stringify({
@@ -87,19 +75,16 @@ function dispatchConversation(sql: SqlClient.SqlClient, owner: string, id: strin
 
       if (!(yield* activeConversation(sql, botId, id))) return undefined;
 
-      const conversation = (yield* sql<
-        ConversationRow & RouteRow
-      >`SELECT c.*,r.bot_id,r.account_id,r.observe,r.delivery,r.user_ids,
+      const conversation =
+        (yield* sql<BufferConversation>`SELECT c.*,r.bot_id,r.account_id,r.observe,r.delivery,r.user_ids,
         (r.channel_context AND c.channel_id IN (${arrayValues(sql, sql`r.channel_ids`)})) AS channel_context
       FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id WHERE c.id=${id} ${rowLock(sql, sql`FOR UPDATE OF c`)}`)[0]!;
 
       yield* recoverUnconfirmed(sql, id);
 
-      const messages =
-        yield* sql<BufferedMessage>`SELECT CAST(m.id AS TEXT) AS id,m.source_message_id,m.author_id,m.author_name,m.text,m.slack_file_ids,m.provider_timestamp,m.received_at,m.input_id,i.status='unconfirmed' AS unconfirmed FROM bot_channel_messages m
-      LEFT JOIN bot_channel_inputs i ON i.id=m.input_id WHERE m.conversation_id=${id} AND m.state='buffered'
-      AND (${bots[0].provider !== "telegram"} OR m.text<>'' OR ${isSqlite(sql) ? sql`json_array_length(m.slack_file_ids)` : sql`cardinality(m.slack_file_ids)`}>0)
-      AND NOT m.deleted AND m.author_id IN ${sql.in(readStrings(conversation.user_ids))} ORDER BY m.received_at,m.id LIMIT 40`;
+      const messages = yield* bufferedMessages(sql, conversation, bots[0].provider, Boolean(active));
+
+      if (!messages) return undefined;
 
       if (!messages.length) {
         yield* sql`UPDATE bot_channel_conversations SET first_received_at=NULL,last_received_at=NULL WHERE id=${id}`;
@@ -162,7 +147,7 @@ function dispatchConversation(sql: SqlClient.SqlClient, owner: string, id: strin
       yield* resetBufferClock(sql, id, now, !active);
       yield* sql`UPDATE bots SET revision=revision+1 WHERE id=${botId}`;
 
-      if (!active) return undefined;
+      if (!active) return "queued" as const;
       const provider = bots[0].provider;
 
       const source = {
@@ -200,34 +185,31 @@ function dispatchConversation(sql: SqlClient.SqlClient, owner: string, id: strin
 }
 
 export function messengerDispatch(sql: SqlClient.SqlClient) {
-  return {
-    dispatch: (owner: string, now: Date) =>
-      Effect.gen(function* () {
-        // Start with the two sparse queues before checking routes for the candidate conversations.
-        // CROSS JOIN keeps SQLite from walking a busy route's entire conversation history.
-        const candidates = yield* sql<{ id: string }>`WITH pending(id) AS (
-          SELECT id FROM bot_channel_conversations WHERE first_received_at IS NOT NULL
-          UNION
-          SELECT i.conversation_id FROM bot_channel_inputs i JOIN bot_turns t ON t.id=i.turn_id
-          WHERE i.status='attempted' AND t.status NOT IN ('queued','running','waiting')
-        )
-        SELECT c.id FROM pending CROSS JOIN bot_channel_conversations c
-        JOIN bot_channel_routes r ON r.id=c.route_id JOIN messenger_accounts a ON a.id=r.account_id
-        WHERE c.id=pending.id AND r.owner_user_id=${owner} AND a.owner_user_id=r.owner_user_id AND ${ownerModule(sql, owner, "bots")}
-        AND r.deleted_at IS NULL AND a.enabled AND a.deleted_at IS NULL AND ${linkedMessengerActive(sql)}
-        AND (c.channel_id IN (${arrayValues(sql, sql`r.channel_ids`)}) OR (r.direct_messages AND c.direct))
-        ORDER BY c.first_received_at NULLS FIRST,c.id LIMIT 100`;
+  const dispatchBatch = (owner: string, now: Date) =>
+    Effect.gen(function* () {
+      const candidates = yield* dispatchCandidates(sql, owner, now);
+      const steers: SteerInput[] = [];
+      const outbound = new Set<string>();
+      let queued = false;
 
-        const steers: SteerInput[] = [];
-
-        for (const candidate of candidates) {
-          const steer = yield* dispatchConversation(sql, owner, candidate.id, now);
-
-          if (steer) steers.push(steer);
+      for (const candidate of candidates) {
+        if (candidate.kind === "outbound") {
+          outbound.add(candidate.id);
+          continue;
         }
 
-        return steers;
-      }),
+        const result = yield* dispatchConversation(sql, owner, candidate.id, now);
+
+        if (result === "queued") queued = true;
+        else if (result) steers.push(result);
+      }
+
+      return { steers, outbound, queued };
+    });
+
+  return {
+    dispatchBatch,
+    dispatch: (owner: string, now: Date) => dispatchBatch(owner, now).pipe(Effect.map((batch) => batch.steers)),
     settleSteer: (owner: string, inputId: string, applied: boolean, expectedTurnId?: string) =>
       sql.withTransaction(
         Effect.gen(function* () {

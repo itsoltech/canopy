@@ -4,11 +4,14 @@
   import { page } from "$app/state";
   import { onMount, onDestroy, untrack } from "svelte";
   import { threadCache } from "#lib/features/threads/thread-cache.ts";
+  import { newThreadVoice } from "#lib/features/threads/new-thread-voice.svelte.ts";
   import { newThreadComposerFocus } from "#lib/features/threads/new-thread-composer-focus.ts";
   import { botCache } from "#lib/features/bots/cache.ts";
   import { MediaQuery } from "svelte/reactivity";
   import ShellNavigation from "#lib/features/navigation/ShellNavigation.svelte";
+  import Guide from "#lib/features/explore/Guide.svelte";
   import UsageDialog from "#lib/features/usage/UsageDialog.svelte";
+  import DecisionsDialog from "#lib/features/decisions/DecisionsDialog.svelte";
   import ActivityDialog from "#lib/features/activity/ActivityDialog.svelte";
   import { applyViewGeometry } from "#lib/features/settings/appearance.ts";
   import { SettingsState, provideSettings } from "#lib/features/settings/settings-state.svelte.ts";
@@ -51,9 +54,11 @@
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import GatewayCompatibility from "#lib/features/desktop/GatewayCompatibility.svelte";
   import { useDesktopStatus } from "#lib/features/desktop/desktop-status.svelte.ts";
+  import { availableTools } from "#lib/features/settings/optional-tools.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
   import { watchNotifications } from "#lib/features/notifications/watch.svelte.ts";
+  import { connectStreamDeck } from "#lib/features/desktop/stream-deck.ts";
   import { watchActivityNotch } from "#lib/features/desktop/activity-notch.svelte.ts";
   import WhatsNewHost from "#lib/features/updates/WhatsNewHost.svelte";
   import { threadWarmSet } from "@canopy/client-state/thread-warm-set";
@@ -71,19 +76,16 @@
 
   let { children }: { children: Snippet } = $props();
   let usageOpen = $state(false);
-  let activityOpen = $state(false);
+  let decisions = $state<ReturnType<typeof DecisionsDialog>>();
+  let activity = $state<ReturnType<typeof ActivityDialog>>();
 
   function openUsage() {
     menuOpen = false;
     usageOpen = true;
   }
 
-  function openActivity() {
-    menuOpen = false;
-    activityOpen = true;
-  }
-
   onDestroy(() => {
+    newThreadVoice.cancel();
     threadCache.clear();
     botCache.clear();
   });
@@ -121,7 +123,12 @@
 
   const threadsEnabled = $derived(settings.loaded && settings.moduleEnabled("threads"));
   const botsEnabled = $derived(settings.loaded && settings.moduleEnabled("bots"));
-  const firstRun = $derived(firstRunView(page.url, overview, capabilities));
+  const tools = $derived(availableTools(settings, capabilities));
+
+  const firstRun = $derived(
+    settings.loaded && !settings.tipsEnabled ? "app" : firstRunView(page.url, overview, capabilities),
+  );
+
   const showIntroduction = $derived(threadsEnabled && firstRun === "intro");
   const setupRoute = $derived(page.url.pathname === "/setup" || page.url.pathname.startsWith("/setup/"));
 
@@ -148,22 +155,25 @@
     if (target && !page.shallow && !capabilities.incompatible) untrack(() => void goto(target, { replace: true }));
   });
 
-  const warmIds = $derived(
-    threadWarmSet(
-      [...overview.threads.values()],
+  const warmIds = $derived.by(() => {
+    const filtered = sidebarThreads(
+      overview.threads,
+      {
+        ...settings.sidebar,
+        projectIds: expandProjectIds(settings.sidebar.projectIds, overview.projectChoices),
+        workerIds: capabilities.archiveWorkerFilter ? devicePreferences.view.workerIds : [],
+        includeAutoresearch: devicePreferences.view.includeAutoresearch,
+      },
+      overview.warmQuery,
+      (id) => overview.project(id)?.name ?? "",
+    );
+
+    return threadWarmSet(
+      [...filtered.byId.values()],
       settings.sidebar.pinnedThreadIds,
-      sidebarThreads(
-        [...overview.threads.values()],
-        {
-          ...settings.sidebar,
-          projectIds: expandProjectIds(settings.sidebar.projectIds, overview.projectChoices),
-          workerIds: capabilities.archiveWorkerFilter ? devicePreferences.view.workerIds : [],
-        },
-        overview.warmQuery,
-        (id) => overview.project(id)?.name ?? "",
-      ).roots.map((thread) => thread.id),
-    ),
-  );
+      filtered.roots.map((thread) => thread.id),
+    );
+  });
 
   const activeId = $derived(threadsEnabled ? (page.params.threadId ?? "") : "");
 
@@ -212,7 +222,7 @@
 
   onMount(() => keybindings.connect());
 
-  onMount(() => watchNotifications(overview, settings, () => page.url.pathname));
+  onMount(() => watchNotifications(overview, settings, () => page.url));
 
   onMount(() => watchActivityNotch(overview, settings, capabilities));
 
@@ -270,8 +280,17 @@
   });
 
   provideShell({
+    get openActivity() {
+      return activity?.show;
+    },
+    get openDecisions() {
+      return decisions?.show;
+    },
     openMenu: () => (menuOpen = true),
     sidebar,
+    get sidebarHidden() {
+      return wide.current ? !shellView.sidebarShown : !menuOpen;
+    },
     get workspaceWidth() {
       return shellView.workspaceWidth;
     },
@@ -293,6 +312,7 @@
     const activation =
       navigation.type === "link" && navigation.to?.route.id === "/threads/new" ? navigation.event : undefined;
 
+    newThreadVoice.navigate(navigation);
     newThreadComposerFocus.navigate(activation, navigation.complete);
 
     // A link clicked during an in-flight navigation can skip beforeNavigate.
@@ -327,6 +347,24 @@
     return loaded["id"] === threadId ? str(loaded["projectId"]) || undefined : undefined;
   });
 
+  const selectedProject = () =>
+    currentProjectId ??
+    (page.url.pathname === "/threads/new" ? page.url.searchParams.get("project") : undefined) ??
+    undefined;
+
+  onMount(() =>
+    connectStreamDeck({
+      overview,
+      settings,
+      gateway: capabilities,
+      project: selectedProject,
+      commands: () => palette.show(),
+      calendar: () => activity?.show,
+      decisions: () => decisions?.show,
+      usage: openUsage,
+    }),
+  );
+
   commands.add(
     appCommands({
       overview,
@@ -338,10 +376,7 @@
       addProject,
       openMenu: () => (menuOpen = true),
       currentThreadId: () => page.params.threadId,
-      currentProjectId: () =>
-        currentProjectId ??
-        (page.url.pathname === "/threads/new" ? page.url.searchParams.get("project") : undefined) ??
-        undefined,
+      currentProjectId: selectedProject,
     }),
   );
 
@@ -376,7 +411,6 @@
       currentThreadId={page.params.threadId}
       {currentProjectId}
       onOpenUsage={openUsage}
-      onOpenActivity={openActivity}
     />
   {/if}
 
@@ -428,7 +462,7 @@
           enabled={pluginsVisible}
           preserveOriginal
         >
-          <div class="min-h-0 flex-1">{@render children()}</div>
+          <Guide class="min-h-0 flex-1">{@render children()}</Guide>
         </PluginPoint>
       {/if}
     </main>
@@ -453,7 +487,12 @@
 <WorkspaceExit />
 <UsageDialog bind:open={usageOpen} />
 {#key capabilities.clientPreferencesScope}
-  <ActivityDialog bind:open={activityOpen} />
+  {#if settings.loaded && tools.showDecisions && devicePreferences.values.showDecisions === "on"}
+    <DecisionsDialog bind:this={decisions} closeMenu={() => (menuOpen = false)} />
+  {/if}
+  {#if tools.showActivity && devicePreferences.values.showActivity === "on"}
+    <ActivityDialog bind:this={activity} closeMenu={() => (menuOpen = false)} />
+  {/if}
 {/key}
 
 <style>

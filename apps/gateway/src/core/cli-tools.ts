@@ -455,6 +455,11 @@ export class CliTools {
           };
         }),
         ...acp,
+        ...(request.workerId
+          ? (targets[0]?.agentTools.flatMap(({ tool }) =>
+              tool?.managed ? (this.checks.agentTool(request.workerId, tool.tool) ?? []) : [],
+            ) ?? [])
+          : []),
       ],
       skipped,
     });

@@ -3,7 +3,7 @@ import { jsonRows } from "../sql-values.ts";
 import { turnVisible } from "./thread-history-sql.ts";
 import { snapshotItems } from "./thread-snapshot-items.ts";
 import { isSqlite } from "./storage-sql.ts";
-import { selectedTurns } from "./turn-select.ts";
+import { selectedTurns, turnsWithSources } from "./turn-select.ts";
 import { turnRows } from "./turn-record.ts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -94,8 +94,7 @@ export function threadSnapshot(
           selection && !projection
             ? []
             : yield* sql<TurnRow>`
-                SELECT u.*, s.*, (SELECT bt.bot_id FROM bot_tool_calls bc JOIN bot_turns bt ON bt.id = bc.turn_id WHERE bc.id = u.bot_call_id) AS bot_id FROM (${forkChain(sql, threadId)}) c
-                  CROSS JOIN turns u JOIN turn_sources s ON s.turn_id = u.id
+                ${turnsWithSources(sql, forkChain(sql, threadId))}
                  WHERE c.level > 0 AND u.thread_id = c.thread_id AND u.status <> 'queued' AND (c.upto_seq IS NULL OR u.last_seq <= c.upto_seq)
                    AND ${turnVisible(sql, sql`u.id`, sql`c.upto_seq`)}
                    AND ${selectedTurns(sql, selection?.turnIds ?? window?.ids)}

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { SETTINGS_GUIDE_TOOL, type SettingsGuideArgs } from "@canopy/domain";
 import { rendererSettingsNavigation } from "@canopy/domain/design/settings";
 import { findCanopySettings } from "../../apps/gateway/src/settings-guide.ts";
@@ -193,7 +192,7 @@ test("Network access purpose is available independently of verified navigation",
   ).toMatchObject({ status: "unconfirmed", search_suggestions: [] });
 });
 
-describe.skipIf(!dockerAvailable)("Canopy Settings guidance through chat", () => {
+describe("Canopy Settings guidance through chat", () => {
   let f: HarnessBots;
 
   beforeAll(async () => {

@@ -15,7 +15,7 @@ import { InstructionLedger } from "./ledger.ts";
 import { instructionTargets, type EnvironmentHomes } from "./targets.ts";
 import { reconcileInstruction } from "./reconcile.ts";
 import { SkillLedger } from "./skill-ledger.ts";
-import { inventorySkills } from "./skill-inventory.ts";
+import { finishScan, inventorySkillSteps } from "./skill-inventory.ts";
 import { validateSkillFiles, SKILL_TOTAL_BYTES } from "@canopy/domain/skill-artifact";
 import { validatePluginFiles } from "@canopy/domain/plugin-artifact";
 import { WorkerPlugins } from "./plugins.ts";
@@ -50,6 +50,7 @@ export class WorkerAgentEnvironment {
   #deviceCopies: AgentEnvironmentReport["skills"] = [];
   #skillInventoryRevision: bigint | undefined;
   #timer: ReturnType<typeof setInterval>;
+  #continuation: ReturnType<typeof setImmediate> | undefined;
 
   constructor(
     readonly options: {
@@ -60,7 +61,7 @@ export class WorkerAgentEnvironment {
     this.ledger = new InstructionLedger(options.homes().dataDir);
     this.skills = new SkillLedger(options.homes().dataDir);
     this.plugins = new WorkerPlugins(options.homes().dataDir);
-    this.#timer = setInterval(() => this.refresh(), 15_000);
+    this.#timer = setInterval(() => this.#poll(), 15_000);
     this.#timer.unref();
   }
 
@@ -152,7 +153,38 @@ export class WorkerAgentEnvironment {
     return previewLocalSkillCopy(status, deviceSkillInventoryRoots(this.options.homes()));
   }
 
+  // Only periodic reconciliation can yield. A new assignment or home configuration must
+  // supersede the entire pending scan before another target can touch the old destinations.
+  #poll(): void {
+    if (this.#continuation || !this.#desired) return;
+    const steps = this.#scan(false);
+
+    const resume = () => {
+      this.#continuation = undefined;
+      const until = performance.now() + 4;
+
+      do {
+        if (steps.next().done) return;
+      } while (performance.now() < until);
+
+      this.#continuation = setImmediate(resume);
+      this.#continuation.unref();
+    };
+
+    resume();
+  }
+
+  #cancelPoll(): void {
+    if (this.#continuation) clearImmediate(this.#continuation);
+    this.#continuation = undefined;
+  }
+
   refresh(force = false): void {
+    this.#cancelPoll();
+    finishScan(this.#scan(force));
+  }
+
+  *#scan(force: boolean) {
     if (!this.#desired) return;
     const desired = this.#desired;
     const report = create(AgentEnvironmentReportSchema, { revision: desired.revision });
@@ -180,7 +212,7 @@ export class WorkerAgentEnvironment {
 
     try {
       const unassigned = this.#deviceCopies.filter((copy) => !copy.skillId);
-      const inventory = inventorySkills(desired, this.options.homes(), this.skills, unassigned);
+      const inventory = yield* inventorySkillSteps(desired, this.options.homes(), this.skills, unassigned);
       report.skills = inventory.skills;
       report.skillInventoryScanned = inventory.scanned;
       this.#deviceCopies = report.skills.filter(
@@ -229,11 +261,13 @@ export class WorkerAgentEnvironment {
 
   stop(): void {
     clearInterval(this.#timer);
+    this.#cancelPoll();
   }
 }
 
 /** Skills and plugins share one report bound even when the same bundle targets many homes. */
 function boundComparisons(statuses: AgentEnvironmentReport["skills"]): void {
+  if (!statuses.some((status) => status.managedFiles.length || status.desiredFiles.length)) return;
   let bytes = 0;
 
   for (const status of statuses) {

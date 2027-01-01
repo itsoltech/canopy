@@ -1,4 +1,9 @@
-import type { Item } from "@canopy/contracts";
+import { ItemStatus, type Item } from "@canopy/contracts";
+
+/** A live compaction boundary supplies its own progress indicator until more work arrives. */
+export function isCompacting(item: Item): boolean {
+  return item.content.case === "contextCompaction" && item.status === ItemStatus.IN_PROGRESS;
+}
 
 /** Published results shown after the turn, outside its work fold. */
 export function isPublishedReply(content: Item["content"]): boolean {

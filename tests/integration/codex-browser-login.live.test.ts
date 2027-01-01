@@ -65,7 +65,7 @@ async function setupProject(
   rootPath: string,
 ) {
   const report = await manager.probe();
-  expect(report.tools?.find((tool) => tool.tool === AgentTool.BROWSER)?.ready).toBe(true);
+  expect(report.tools?.find((tool) => tool.tool === AgentTool.BROWSER)).toMatchObject({ installed: true, ready: true });
   gw.worker.link.send({ case: "agentToolsReport", value: report });
   gw.worker.holdTurns = true;
 
@@ -156,7 +156,10 @@ function browserBridge(gw: ScriptedTestGateway, manager: AgentTools, spec: Threa
         });
 
         if (!result.isError && call.toolName === "authorize_local_automation")
-          admitted?.(() => gw.worker.link.send({ case: "localAutomationFinished", value: { callId: call.callId } }));
+          admitted?.(
+            () => gw.worker.link.send({ case: "localAutomationFinished", value: { callId: call.callId } }),
+            () => gw.worker.started.has(turnId),
+          );
 
         return result;
       },

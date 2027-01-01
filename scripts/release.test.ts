@@ -1,35 +1,153 @@
 /** Behavioral dry-runs of the real config against a throwaway local clone; no GitHub or app services. */
-import { afterEach, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { afterAll, expect, test } from "bun:test";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import {
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { resolveVersion } from "./version.ts";
-import { releaseManifest, writeReleaseFiles } from "./release-manifest.ts";
-import { mergeDesktopUpdates } from "../apps/desktop/scripts/merge-update-metadata.ts";
-import { newestRelease } from "../apps/desktop/src/update-releases.ts";
 
 const root = resolve(import.meta.dir, "..");
-const temporaryDirectories: string[] = [];
+const workerScript = join(import.meta.dir, "fixtures/release-worker.mjs");
 
-afterEach(() => {
-  for (const dir of temporaryDirectories.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+interface WorkerRequest {
+  readonly id: number;
+  readonly kind: "pinned" | "semantic";
+  readonly cwd: string;
+  readonly dry: boolean;
+  readonly env: Readonly<Record<string, string>>;
+}
 
-function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), "canopy-release-unit-"));
-  temporaryDirectories.push(dir);
+interface WorkerResponse {
+  readonly id: number;
+  readonly ok: boolean;
+  readonly output: string;
+}
+
+interface PendingJob {
+  readonly request: WorkerRequest;
+  readonly resolve: (output: string) => void;
+  readonly reject: (error: Error) => void;
+}
+
+class NodeReleaseWorker {
+  readonly #child: ChildProcess;
+  readonly #stderrChunks: string[] = [];
+  #current: PendingJob | undefined;
+  #onIdle: (() => void) | undefined;
+
+  constructor() {
+    this.#child = spawn("node", [workerScript], {
+      cwd: root,
+      stdio: ["ignore", "ignore", "pipe", "ipc"],
+    });
+    this.#child.stderr?.setEncoding("utf8");
+    this.#child.stderr?.on("data", (chunk: string) => {
+      this.#stderrChunks.push(chunk);
+    });
+    this.#child.on("message", (message) => {
+      // SAFETY: The worker IPC protocol sends WorkerResponse objects back to the test harness.
+      const response = message as WorkerResponse;
+      const job = this.#current;
+      this.#current = undefined;
+
+      if (job) {
+        if (response.ok) job.resolve(response.output);
+        else job.reject(new Error(response.output));
+      }
+
+      const next = this.#onIdle;
+      this.#onIdle = undefined;
+      next?.();
+    });
+    this.#child.on("exit", (code) => {
+      const job = this.#current;
+      this.#current = undefined;
+
+      if (job) job.reject(new Error(`Release worker exited (${code ?? "signal"}): ${this.#stderrChunks.join("")}`));
+    });
+  }
+
+  run(job: PendingJob, onIdle: () => void) {
+    this.#current = job;
+    this.#onIdle = onIdle;
+    this.#child.send(job.request);
+  }
+
+  async close() {
+    if (this.#child.exitCode !== null || this.#child.signalCode !== null) return;
+
+    const exited = new Promise<void>((resolveExit) => {
+      this.#child.once("exit", () => resolveExit());
+    });
+
+    this.#child.send({ kind: "shutdown" });
+    await exited;
+  }
+}
+
+class ReleaseWorkerPool {
+  readonly #size: number;
+  readonly #workers: NodeReleaseWorker[] = [];
+  readonly #idle: NodeReleaseWorker[] = [];
+  readonly #queue: PendingJob[] = [];
+  #nextId = 1;
+
+  constructor(size: number) {
+    this.#size = size;
+  }
+
+  run(request: Omit<WorkerRequest, "id">): Promise<string> {
+    return new Promise((resolveJob, rejectJob) => {
+      this.#queue.push({
+        request: { ...request, id: this.#nextId++ },
+        resolve: resolveJob,
+        reject: rejectJob,
+      });
+      this.#dispatch();
+    });
+  }
+
+  #dispatch() {
+    while (this.#queue.length > 0) {
+      let worker = this.#idle.pop();
+
+      if (!worker && this.#workers.length < this.#size) {
+        worker = new NodeReleaseWorker();
+        this.#workers.push(worker);
+      }
+
+      if (!worker) return;
+      const job = this.#queue.shift()!;
+      const active = worker;
+      active.run(job, () => {
+        this.#idle.push(active);
+        this.#dispatch();
+      });
+    }
+  }
+
+  async close() {
+    await Promise.all(this.#workers.map((worker) => worker.close()));
+    this.#workers.length = 0;
+    this.#idle.length = 0;
+  }
+}
+
+const pool = new ReleaseWorkerPool(Math.min(4, Math.max(2, availableParallelism())));
+let templateDirectory: string | undefined;
+
+function getTemplateDirectory() {
+  if (templateDirectory) return templateDirectory;
+  const dir = mkdtempSync(join(tmpdir(), "canopy-release-template-"));
 
   const remote = join(dir, "origin.git"),
     cwd = join(dir, "checkout");
@@ -92,20 +210,49 @@ await releasePinned({
   git("branch", "next");
   git("branch", "dev");
   git("push", "origin", "main", "next", "dev", "--tags");
+  templateDirectory = dir;
 
-  async function run(dry = true, expectedVersion = ""): Promise<string> {
-    const result = Bun.spawn(["bunx", "--no-install", "semantic-release", ...(dry ? ["--dry-run"] : []), "--no-ci"], {
+  return dir;
+}
+
+afterAll(async () => {
+  await pool.close();
+
+  if (templateDirectory) {
+    rmSync(templateDirectory, { recursive: true, force: true });
+    templateDirectory = undefined;
+  }
+});
+
+function fixture() {
+  const dir = mkdtempSync(join(tmpdir(), "canopy-release-unit-"));
+  cpSync(getTemplateDirectory(), dir, { recursive: true, verbatimSymlinks: true });
+
+  const remote = join(dir, "origin.git"),
+    cwd = join(dir, "checkout");
+
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+  git("remote", "set-url", "origin", pathToFileURL(remote).href);
+
+  const semanticEnv = (expectedVersion = "") => ({
+    GITHUB_TOKEN: "",
+    GH_TOKEN: "",
+    GITHUB_ACTIONS: "",
+    GITHUB_REF: "",
+    GITHUB_SHA: "",
+    CI: "",
+    EXPECTED_VERSION: expectedVersion,
+  });
+
+  const run = (dry = true, expectedVersion = "") =>
+    pool.run({ kind: "semantic", cwd, dry, env: semanticEnv(expectedVersion) });
+
+  async function cliDryRun(expectedVersion = ""): Promise<string> {
+    const result = Bun.spawn(["bunx", "--no-install", "semantic-release", "--dry-run", "--no-ci"], {
       cwd,
-      env: {
-        ...process.env,
-        GITHUB_TOKEN: "",
-        GH_TOKEN: "",
-        GITHUB_ACTIONS: "",
-        GITHUB_REF: "",
-        GITHUB_SHA: "",
-        CI: "",
-        EXPECTED_VERSION: expectedVersion,
-      },
+      env: { ...process.env, ...semanticEnv(expectedVersion) },
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -126,19 +273,23 @@ await releasePinned({
   const remoteTags = () =>
     execFileSync("git", ["tag", "--list"], { cwd: remote, encoding: "utf8" }).trim().split("\n").sort();
 
+  const cleanup = () => rmSync(dir, { recursive: true, force: true });
+
   return {
     git,
     cwd,
     remoteTags,
     dryRun: () => run(),
+    cliDryRun,
     release: (dry = true) => run(dry),
     releases: (records: { tag_name: string; draft: boolean; prerelease: boolean }[]) =>
       writeFileSync(join(cwd, "releases.json"), JSON.stringify(records)),
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    cleanup,
+    [Symbol.dispose]: cleanup,
   };
 }
 
-async function runPinned(
+function runPinned(
   cwd: string,
   branch: string,
   sha: string,
@@ -147,10 +298,11 @@ async function runPinned(
   workflowBranch = branch,
   scope = "full",
 ) {
-  const child = Bun.spawn(["node", "pinned-release.mjs", "--no-ci", ...(dry ? ["--dry-run"] : [])], {
+  return pool.run({
+    kind: "pinned",
     cwd,
+    dry,
     env: {
-      ...Bun.env,
       GH_TOKEN: "",
       GITHUB_TOKEN: "",
       GITHUB_ACTIONS: "true",
@@ -164,27 +316,15 @@ async function runPinned(
       EXPECTED_SHA: sha,
       EXPECTED_VERSION: expectedVersion,
     },
-    stdout: "pipe",
-    stderr: "pipe",
   });
-
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-
-  if (code !== 0) throw new Error(stdout + stderr);
-
-  return stdout + stderr;
 }
 
-test("Release accepts the event SHA and rejects a checkout that differs from the dispatch", () => {
-  const repo = fixture();
+test.concurrent("Release accepts the event SHA and rejects a checkout that differs from the dispatch", async () => {
+  using repo = fixture();
   const expected = repo.git("rev-parse", "HEAD");
 
-  const run = (expectedSha: string) =>
-    Bun.spawnSync(["node", "pinned-release.mjs", "--dry-run", "--no-ci"], {
+  const runCli = async (expectedSha: string) => {
+    const child = Bun.spawn(["node", "pinned-release.mjs", "--dry-run", "--no-ci"], {
       cwd: repo.cwd,
       env: {
         ...process.env,
@@ -202,201 +342,68 @@ test("Release accepts the event SHA and rejects a checkout that differs from the
       stderr: "pipe",
     });
 
-  const current = run(expected);
-  expect(current.exitCode, current.stderr.toString()).toBe(0);
-  expect(current.stdout.toString()).not.toContain("Resuming");
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+
+    return { stdout, stderr, exitCode };
+  };
+
+  const current = await runCli(expected);
+  expect(current.exitCode, current.stderr).toBe(0);
+  expect(current.stdout).not.toContain("Resuming");
   repo.git("commit", "--allow-empty", "-m", "fix: branch moved");
   const newer = repo.git("rev-parse", "HEAD");
   repo.git("push", "origin", "main");
   repo.git("checkout", "--detach", expected);
-  const push = run(expected);
+  const push = await runCli(expected);
   expect(push.exitCode).toBe(0);
-  expect(push.stdout.toString()).not.toContain("Resuming");
-  const dispatch = run(newer);
+  expect(push.stdout).not.toContain("Resuming");
+  const dispatch = await runCli(newer);
   expect(dispatch.exitCode).not.toBe(0);
-  expect(dispatch.stderr.toString()).toContain("Checkout does not match EXPECTED_SHA");
+  expect(dispatch.stderr).toContain("Checkout does not match EXPECTED_SHA");
   expect(repo.remoteTags()).toEqual(["v0.1.0"]);
 }, 60_000);
 
-test("bootstrap branches produce no release, then feat produces stable, beta and nightly 0.2.0", async () => {
-  const repo = fixture();
+test.concurrent("bootstrap branches produce no release, then feat produces stable, beta and nightly 0.2.0", async () => {
+  using repo = fixture();
 
-  try {
-    for (const [branch, version] of [
-      ["main", "0.2.0"],
-      ["next", "0.2.0-beta.1"],
-      ["dev", "0.2.0-nightly.1"],
-    ]) {
-      repo.git("checkout", branch!);
-      expect(await repo.dryRun()).toContain("no new version is released");
-      repo.git("commit", "--allow-empty", "-m", "feat: add release fixture feature");
-      repo.git("push", "origin", branch!);
-      expect(await repo.dryRun()).toContain(`Published release ${version} on`);
-    }
-  } finally {
-    repo.cleanup();
+  for (const [branch, version] of [
+    ["main", "0.2.0"],
+    ["next", "0.2.0-beta.1"],
+    ["dev", "0.2.0-nightly.1"],
+  ]) {
+    repo.git("checkout", branch!);
+    expect(await repo.dryRun()).toContain("no new version is released");
+    repo.git("commit", "--allow-empty", "-m", "feat: add release fixture feature");
+    repo.git("push", "origin", branch!);
+    expect(await repo.dryRun()).toContain(`Published release ${version} on`);
   }
 }, 60_000);
 
-test("BREAKING CHANGE bumps minor while 0.x, and major after 1.0.0", async () => {
-  const repo = fixture();
+test.concurrent("BREAKING CHANGE bumps minor while 0.x, and major after 1.0.0", async () => {
+  using repo = fixture();
 
-  try {
-    repo.git("commit", "--allow-empty", "-m", "feat: change contract\n\nBREAKING CHANGE: require the new contract");
-    repo.git("push", "origin", "main");
-    expect(await repo.dryRun()).toContain("Published release 0.2.0 on");
-    repo.git("tag", "v1.0.0");
-    repo.git("commit", "--allow-empty", "-m", "feat: replace contract\n\nBREAKING CHANGE: remove the old contract");
-    repo.git("push", "origin", "main", "--tags");
-    expect(await repo.dryRun()).toContain("Published release 2.0.0 on");
-    const sha = repo.git("rev-parse", "HEAD");
-    repo.git("push", "origin", `${sha}:refs/heads/dev`);
-    repo.git("checkout", "--detach", sha);
-    repo.releases([{ tag_name: "v1.0.0", draft: false, prerelease: false }]);
-    expect(await runPinned(repo.cwd, "dev", sha)).toContain("Published release 2.0.0-nightly.1 on");
-  } finally {
-    repo.cleanup();
-  }
+  repo.git("commit", "--allow-empty", "-m", "feat: change contract\n\nBREAKING CHANGE: require the new contract");
+  repo.git("push", "origin", "main");
+  expect(await repo.dryRun()).toContain("Published release 0.2.0 on");
+  repo.git("tag", "v1.0.0");
+  repo.git("commit", "--allow-empty", "-m", "feat: replace contract\n\nBREAKING CHANGE: remove the old contract");
+  repo.git("push", "origin", "main", "--tags");
+  expect(await repo.dryRun()).toContain("Published release 2.0.0 on");
+  const sha = repo.git("rev-parse", "HEAD");
+  repo.git("push", "origin", `${sha}:refs/heads/dev`);
+  repo.git("checkout", "--detach", sha);
+  repo.releases([{ tag_name: "v1.0.0", draft: false, prerelease: false }]);
+  expect(await runPinned(repo.cwd, "dev", sha)).toContain("Published release 2.0.0-nightly.1 on");
 }, 60_000);
-
-test("release versions assign Docker aliases exclusively to their channel", () => {
-  const commit = "abc123456789";
-  expect(resolveVersion({ commit, tag: "v0.1.0" }).dockerTags).toEqual(["v0.1.0", "v0.1", "v0", "latest", "stable"]);
-  expect(resolveVersion({ commit, tag: "v0.2.0-beta.1" }).dockerTags).toEqual(["v0.2.0-beta.1", "beta"]);
-  expect(resolveVersion({ commit, tag: "v0.2.0-nightly.1" }).dockerTags).toEqual(["v0.2.0-nightly.1", "nightly"]);
-  expect(resolveVersion({ commit }).dockerTags).toEqual([]);
-});
-
-test("manifest preserves the exact version/channel and rejects contradictory release metadata", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "canopy-release-manifest-unit-"));
-  temporaryDirectories.push(directory);
-  writeFileSync(join(directory, "canopy-worker-linux-x64"), "fixture binary");
-
-  const env = {
-    GITHUB_SHA: "abc123456789",
-    CANOPY_VERSION: "0.2.0-beta.1",
-    CANOPY_RELEASE_TAG: "v0.2.0-beta.1",
-    CANOPY_CHANNEL: "beta",
-  };
-
-  const manifest = await releaseManifest(directory, env);
-  expect(manifest.version).toBe("0.2.0-beta.1");
-  expect(manifest.channel).toBe("beta");
-  expect(manifest.assets[0]?.url).toContain("/v0.2.0-beta.1/canopy-worker-linux-x64");
-  writeFileSync(join(directory, "beta-mac.yml"), "desktop feed");
-  writeFileSync(join(directory, "Canopy-0.2.0-beta.1-darwin-arm64.zip.blockmap"), "desktop blockmap");
-  expect((await releaseManifest(directory, env)).assets).toEqual(manifest.assets);
-  writeFileSync(join(directory, "nightly-mac.yml"), "wrong channel");
-  await expect(releaseManifest(directory, env)).rejects.toThrow("Not a release asset");
-  await expect(releaseManifest(directory, { ...env, CANOPY_CHANNEL: "stable" })).rejects.toThrow("must match");
-});
-
-test("publication reads the protocol constants from the release SHA instead of its tooling checkout", () => {
-  const { cwd, git } = fixture();
-  const directory = join(cwd, "assets");
-  const protocolPath = join(cwd, "packages/domain/src/release");
-  const protocolFile = join(protocolPath, "protocol.ts");
-  mkdirSync(directory);
-  mkdirSync(protocolPath, { recursive: true });
-
-  const verifier = "packages/updater/src/manifest-signature.ts";
-  mkdirSync(join(cwd, "packages/updater/src"), { recursive: true });
-  copyFileSync(join(root, verifier), join(cwd, verifier));
-
-  for (const name of ["release-manifest.ts", "version.ts"])
-    copyFileSync(join(root, "scripts", name), join(cwd, "scripts", name));
-  writeFileSync(protocolFile, "export const WORKER_LINK_PROTOCOL = 4;\nexport const UPDATE_PROTOCOL = 1;\n");
-  git("add", ".");
-  git("commit", "-m", "chore: fixture for released protocol");
-  const sha = git("rev-parse", "HEAD");
-  writeFileSync(protocolFile, "export const WORKER_LINK_PROTOCOL = 5;\nexport const UPDATE_PROTOCOL = 1;\n");
-
-  const child = Bun.spawnSync([process.execPath, "scripts/release-manifest.ts", directory], {
-    cwd,
-    env: {
-      ...Bun.env,
-      GITHUB_SHA: sha,
-      GITHUB_REF_TYPE: "branch",
-      CANOPY_VERSION: "0.2.0",
-      CANOPY_RELEASE_TAG: "v0.2.0",
-      CANOPY_CHANNEL: "stable",
-      CANOPY_PROTOCOL_REVISION: sha,
-    },
-  });
-
-  expect(child.exitCode).toBe(0);
-  expect(JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8")).protocol).toEqual({
-    worker_link: 4,
-    update: 1,
-  });
-});
-
-test.each([
-  { channel: "stable", version: "0.2.0", feeds: ["latest", "beta"] },
-  { channel: "beta", version: "0.2.0-beta.1", feeds: ["beta"] },
-  { channel: "nightly", version: "0.2.0-nightly.1", feeds: ["nightly"] },
-] as const)(
-  "Windows $channel publication preserves installer, feeds, blockmap and updater eligibility",
-  async ({ channel, version, feeds }) => {
-    const directory = mkdtempSync(join(tmpdir(), "canopy-release-windows-unit-"));
-    temporaryDirectories.push(directory);
-    const artifact = join(directory, "artifacts/desktop-windows-x64");
-    const assets = join(directory, "assets");
-    mkdirSync(artifact, { recursive: true });
-    const name = `Canopy-${version}-windows-x64.exe`;
-    const installer = Buffer.from(`Windows installer ${version}`);
-    const sha512 = createHash("sha512").update(installer).digest("base64");
-    writeFileSync(join(artifact, name), installer);
-    writeFileSync(join(artifact, `${name}.blockmap`), "Windows installer blockmap");
-    writeFileSync(
-      join(artifact, `${feeds[0]}.yml`),
-      JSON.stringify({ version, files: [{ url: name, sha512, size: installer.length }], path: name, sha512 }),
-    );
-
-    await mergeDesktopUpdates(join(directory, "artifacts"), assets, channel, version);
-
-    const manifest = await writeReleaseFiles(assets, {
-      CANOPY_VERSION: version,
-      CANOPY_CHANNEL: channel,
-      CANOPY_RELEASE_TAG: `v${version}`,
-      GITHUB_SHA: "abc123456789",
-    });
-
-    expect(manifest.assets).toEqual([expect.objectContaining({ app: "desktop", os: "windows", arch: "x64", name })]);
-    expect(readFileSync(join(assets, name))).toEqual(installer);
-
-    const checksums = readFileSync(join(assets, "checksums.txt"), "utf8");
-
-    for (const file of [name, `${name}.blockmap`, ...feeds.map((feed) => `${feed}.yml`)]) {
-      const contents = readFileSync(join(assets, file));
-      expect(checksums).toContain(`${createHash("sha256").update(contents).digest("hex")}  ${file}\n`);
-    }
-
-    for (const feed of feeds) {
-      expect(readFileSync(join(assets, `${feed}.yml`), "utf8")).toContain(sha512);
-      expect(
-        newestRelease(
-          [
-            {
-              tag_name: `v${version}`,
-              draft: false,
-              prerelease: channel !== "stable",
-              assets: readdirSync(assets).map((name) => ({ name })),
-            },
-          ],
-          "0.1.0",
-          feed === "latest" ? "stable" : feed,
-          `${feed}.yml`,
-        )?.tag_name,
-      ).toBe(`v${version}`);
-    }
-  },
-);
 
 const releaseRecord = (tag_name: string, draft = false) => ({ tag_name, draft, prerelease: tag_name.includes("-") });
 
-test("public Beta closes old Nightly drafts while a newer Nightly leaves its Stable promotion intact", async () => {
-  const repo = fixture();
+test.concurrent("public Beta closes old Nightly drafts while a newer Nightly leaves its Stable promotion intact", async () => {
+  using repo = fixture();
   repo.git("tag", "v0.5.0");
   repo.git("checkout", "dev");
   repo.git("commit", "--allow-empty", "-m", "feat: feature for stabilization");
@@ -455,10 +462,10 @@ test("public Beta closes old Nightly drafts while a newer Nightly leaves its Sta
   expect(await runPinned(repo.cwd, "main", repo.git("rev-parse", "HEAD"))).toContain("no new version is released");
 }, 60_000);
 
-test.each([{ annotated: false }, { annotated: true }])(
+test.concurrent.each([{ annotated: false }, { annotated: true }])(
   "nightly.147 remains visible beside beta.1 (annotated promotion: $annotated)",
   async ({ annotated }) => {
-    const repo = fixture();
+    using repo = fixture();
     repo.git("checkout", "dev");
     repo.git("commit", "--allow-empty", "-m", "feat: previous nightly");
     repo.git("tag", "v0.2.0-nightly.146");
@@ -489,8 +496,8 @@ test.each([{ annotated: false }, { annotated: true }])(
   60_000,
 );
 
-test("Beta fixes increment the counter until the stable branch reserves the core", async () => {
-  const repo = fixture();
+test.concurrent("Beta fixes increment the counter until the stable branch reserves the core", async () => {
+  using repo = fixture();
   const published: ReturnType<typeof releaseRecord>[] = [];
 
   const commitNext = (message: string) => {
@@ -539,8 +546,8 @@ test("Beta fixes increment the counter until the stable branch reserves the core
   expect(await runPinned(repo.cwd, "dev", repo.git("rev-parse", "HEAD"))).toContain("0.3.0-nightly.1");
 }, 60_000);
 
-test("legacy channel notes remain readable beside tag-specific promotion notes", async () => {
-  const repo = fixture();
+test.concurrent("legacy channel notes remain readable beside tag-specific promotion notes", async () => {
+  using repo = fixture();
   repo.git("checkout", "dev");
   repo.git("commit", "--allow-empty", "-m", "feat: legacy nightly");
   repo.git("tag", "v0.2.0-nightly.1");
@@ -549,13 +556,14 @@ test("legacy channel notes remain readable beside tag-specific promotion notes",
   repo.git("notes", "--ref=semantic-release-v0.2.0-beta.1", "add", "-m", '{"channels":["beta"]}');
   repo.git("commit", "--allow-empty", "-m", "fix: change after legacy nightly");
   repo.git("push", "origin", "dev", "--tags", "refs/notes/*:refs/notes/*");
-  expect(await repo.dryRun()).toContain("The next release version is 0.2.0-nightly.2");
+  // Exercise the real semantic-release CLI entrypoint once against the fixture's release.config.mjs.
+  expect(await repo.cliDryRun()).toContain("The next release version is 0.2.0-nightly.2");
 }, 60_000);
 
-test.each([{ dry: true }, { dry: false }])(
+test.concurrent.each([{ dry: true }, { dry: false }])(
   "existing tags outside branch history fail before tagging (dry run: $dry)",
   async ({ dry }) => {
-    const repo = fixture();
+    using repo = fixture();
     repo.git("checkout", "dev");
     repo.git("commit", "--allow-empty", "-m", "feat: current feature");
     const sha = repo.git("rev-parse", "HEAD");
@@ -577,14 +585,14 @@ test.each([{ dry: true }, { dry: false }])(
   60_000,
 );
 
-test.each([
+test.concurrent.each([
   ["dev", "0.2.0-nightly.1", "0.2.0-nightly.2"],
   ["next", "0.2.0-beta.1", "0.2.0-beta.2"],
   ["main", "0.2.0", "0.2.1"],
 ])(
   "%s releases consecutive pinned snapshots after the branch moves",
   async (branch, first, second) => {
-    const repo = fixture();
+    using repo = fixture();
     repo.git("checkout", branch!);
     repo.git("commit", "--allow-empty", "-m", "feat: first merge");
     const pinned = repo.git("rev-parse", "HEAD");
@@ -640,12 +648,52 @@ test.each([
     expect(await runPinned(repo.cwd, branch!, newer, false, second)).toContain(`Published release ${second} on`);
     expect(repo.git("ls-remote", "origin", `refs/tags/v${second}`)).toBe(`${newer}\trefs/tags/v${second}`);
     expect(repo.remoteTags()).toEqual([...previousTags, `v${first}`, `v${second}`].sort());
+    const notes = JSON.parse(readFileSync(join(repo.cwd, "draft.json"), "utf8")).body;
+    expect(notes).toContain(`/compare/v0.1.0...v${second}`);
+    expect(notes).toContain("first merge");
+    expect(notes).toContain("second merge");
+    expect(notes).not.toContain("third merge");
   },
   60_000,
 );
 
-test("Mobile-only Nightly reserves a version without a GitHub Release and can later publish that exact tag", async () => {
-  const repo = fixture();
+test.concurrent("Nightly notes span drafts and bare reservations from the last public release, including on recovery", async () => {
+  using repo = fixture();
+  repo.git("checkout", "dev");
+  const tag = (n: number) => `v0.2.0-nightly.${n}`;
+  const records = [releaseRecord(tag(28)), releaseRecord(tag(29), true), releaseRecord(tag(31), true)];
+  repo.releases(records);
+
+  for (const [index, header] of [
+    "fix: already shipped",
+    "feat: workflows",
+    "perf: faster sync",
+    "fix: previews",
+  ].entries()) {
+    repo.git("commit", "--allow-empty", "-m", header);
+    const name = tag(28 + index);
+    repo.git("tag", name);
+    repo.git("notes", `--ref=semantic-release-${name}`, "add", "-m", '{"channels":["nightly"]}');
+  }
+
+  repo.git("commit", "--allow-empty", "-m", "fix: desktop update");
+  repo.git("push", "origin", "dev", "--tags", "refs/notes/*:refs/notes/*");
+  const sha = repo.git("rev-parse", "HEAD");
+  const path = join(repo.cwd, "draft.json");
+  await runPinned(repo.cwd, "dev", sha, false, "0.2.0-nightly.32");
+  const draft = JSON.parse(readFileSync(path, "utf8"));
+  expect(draft.body).toContain(`/compare/${tag(28)}...${tag(32)}`);
+  expect(draft.body).not.toContain("already shipped");
+
+  for (const title of ["workflows", "faster sync", "previews", "desktop update"]) expect(draft.body).toContain(title);
+
+  rmSync(path);
+  await runPinned(repo.cwd, "dev", sha, false, "0.2.0-nightly.32");
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(draft);
+}, 60_000);
+
+test.concurrent("Mobile-only Nightly reserves a version without a GitHub Release and can later publish that exact tag", async () => {
+  using repo = fixture();
   const version = "0.2.0-nightly.1";
   const tag = `v${version}`;
 
@@ -673,10 +721,10 @@ test("Mobile-only Nightly reserves a version without a GitHub Release and can la
   const draft = JSON.parse(readFileSync(join(repo.cwd, "draft.json"), "utf8"));
 
   expect(draft).toMatchObject({ tag_name: tag, target_commitish: mobile, draft: true });
-});
+}, 60_000);
 
-test("Release refuses a pinned SHA removed from the branch by a force push", async () => {
-  const repo = fixture();
+test.concurrent("Release refuses a pinned SHA removed from the branch by a force push", async () => {
+  using repo = fixture();
   repo.git("checkout", "dev");
   repo.git("commit", "--allow-empty", "-m", "feat: removed feature");
   const pinned = repo.git("rev-parse", "HEAD");
@@ -690,14 +738,14 @@ test("Release refuses a pinned SHA removed from the branch by a force push", asy
   expect(repo.remoteTags()).toEqual(["v0.1.0"]);
 });
 
-test.each([
+test.concurrent.each([
   ["dev", "0.2.0-nightly.1"],
   ["next", "0.2.0-beta.1"],
   ["main", "0.2.0"],
 ])(
   "%s resumes the reserved version after a lost draft POST without changing any refs",
   async (branch, version) => {
-    const repo = fixture();
+    using repo = fixture();
     repo.git("checkout", branch!);
     repo.git("commit", "--allow-empty", "-m", "feat(web): reserved feature (#600)\n\nA long PR body");
     const sha = repo.git("rev-parse", "HEAD");
@@ -736,8 +784,8 @@ test.each([
   60_000,
 );
 
-test("recovery refuses ambiguous tags and missing channel metadata", async () => {
-  const repo = fixture();
+test.concurrent("recovery refuses ambiguous tags and missing channel metadata", async () => {
+  using repo = fixture();
   repo.git("checkout", "next");
   repo.git("commit", "--allow-empty", "-m", "feat: reserve beta");
   const sha = repo.git("rev-parse", "HEAD");
@@ -751,94 +799,4 @@ test("recovery refuses ambiguous tags and missing channel metadata", async () =>
   repo.git("tag", "v0.2.0-beta.2");
   repo.git("push", "origin", "--tags");
   await expect(runPinned(repo.cwd, "next", sha)).rejects.toThrow("Multiple release tags");
-});
-
-test("server-then-desktop publication keeps checksums.txt and manifest.json consistent and repeatable", async () => {
-  const base = mkdtempSync(join(tmpdir(), "canopy-release-stages-unit-"));
-  temporaryDirectories.push(base);
-
-  const assets = join(base, "release-assets"),
-    artifacts = join(base, "desktop-artifacts");
-
-  const version = "0.2.0-nightly.3";
-
-  const env = {
-    GITHUB_SHA: "abc123456789",
-    GITHUB_REPOSITORY: "itsoltech/canopy",
-    CANOPY_VERSION: version,
-    CANOPY_RELEASE_TAG: `v${version}`,
-    CANOPY_CHANNEL: "nightly",
-  };
-
-  mkdirSync(assets);
-
-  for (const name of ["canopy-gateway-linux-x64", "canopy-worker-linux-x64", "canopy-worker-windows-x64.exe"])
-    writeFileSync(join(assets, name), `binary ${name}`);
-  writeFileSync(join(assets, "canopy-worker-windows-x64.exe.licenses.txt"), "Canopy third-party notices\n");
-  const sha256 = (path: string) => new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
-
-  const consistent = (manifest: Awaited<ReturnType<typeof writeReleaseFiles>>) => {
-    const files = readdirSync(assets)
-      .filter((name) => name !== "checksums.txt" && name !== "manifest.json")
-      .sort();
-
-    const checksums = readFileSync(join(assets, "checksums.txt"), "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => line.split("  "));
-
-    expect(checksums.map(([, name]) => name)).toEqual(files);
-
-    for (const [hash, name] of checksums) expect(hash).toBe(sha256(join(assets, name!)));
-    expect(JSON.parse(readFileSync(join(assets, "manifest.json"), "utf8"))).toEqual(manifest);
-
-    for (const asset of manifest.assets) {
-      expect(files).toContain(asset.name);
-      expect(asset.sha256).toBe(sha256(join(assets, asset.name)));
-      expect(asset.url).toBe(`https://github.com/itsoltech/canopy/releases/download/v${version}/${asset.name}`);
-    }
-  };
-
-  // Stage 1: server assets only.
-  const server = await writeReleaseFiles(assets, env);
-  consistent(server);
-  expect(server.assets.map((asset) => asset.app)).toEqual(["gateway", "worker", "worker"]);
-  // Stage 2: one desktop target finished (the other failed); feeds are merged next to the binaries.
-  const linux = join(artifacts, "desktop-linux-x64");
-  mkdirSync(linux, { recursive: true });
-  const installer = `Canopy-${version}-linux-x64.AppImage`;
-  writeFileSync(join(linux, installer), "appimage");
-  writeFileSync(join(linux, `${installer}.blockmap`), "blockmap");
-  const sha512 = new Bun.CryptoHasher("sha512").update("appimage").digest("base64");
-  writeFileSync(
-    join(linux, "nightly-linux.yml"),
-    `version: ${version}\nfiles:\n  - url: ${installer}\n    sha512: ${sha512}\n    size: 8\npath: ${installer}\nsha512: ${sha512}\n`,
-  );
-  // download-artifact v5 flattens its output when only one target succeeds.
-  await mergeDesktopUpdates(linux, assets, "nightly", version);
-  const desktop = await writeReleaseFiles(assets, env);
-  consistent(desktop);
-  expect(desktop.assets.filter((asset) => asset.app !== "desktop")).toEqual([...server.assets]);
-  expect(desktop.assets.filter((asset) => asset.app === "desktop").map((asset) => asset.name)).toEqual([installer]);
-  expect(readFileSync(join(assets, "checksums.txt"), "utf8")).toContain("  nightly-linux.yml\n");
-  // "Re-run failed jobs" adds the missing target: the same files are merged again plus the new one.
-  const mac = join(artifacts, "desktop-darwin-arm64");
-  mkdirSync(mac);
-  const zip = `Canopy-${version}-darwin-arm64.zip`;
-  writeFileSync(join(mac, zip), "zip");
-  const zipSha512 = new Bun.CryptoHasher("sha512").update("zip").digest("base64");
-  writeFileSync(
-    join(mac, "nightly-mac.yml"),
-    `version: ${version}\nfiles:\n  - url: ${zip}\n    sha512: ${zipSha512}\n    size: 3\npath: ${zip}\nsha512: ${zipSha512}\n`,
-  );
-  const rerun = join(base, "rerun-assets");
-  mkdirSync(rerun);
-
-  for (const asset of server.assets) copyFileSync(join(assets, asset.name), join(rerun, asset.name));
-  await mergeDesktopUpdates(artifacts, rerun, "nightly", version);
-  const repeated = await writeReleaseFiles(rerun, env);
-  expect(repeated.assets.filter((asset) => asset.name !== zip)).toEqual([...desktop.assets]);
-  expect(repeated.assets.find((asset) => asset.name === zip)?.app).toBe("desktop");
-  const again = await writeReleaseFiles(rerun, env);
-  expect({ ...again, published_at: "" }).toEqual({ ...repeated, published_at: "" });
 });

@@ -1,13 +1,12 @@
-import { botStartedTurn } from "../store/bot-started-turn.ts";
-import { databaseNow, secondsFromNow, rowLock } from "../store/storage-sql.ts";
-import { daysFromNow, mutedThread, pushWallTime } from "./sql.ts";
+import { databaseNow, isSqlite, secondsFromNow, rowLock } from "../store/storage-sql.ts";
+import { daysFromNow, eligiblePushEvent, mutedThread, pushWallTime } from "./sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { ownerModule } from "../store/module-access.ts";
 
 import type { PushPlatform } from "./subscriptions.ts";
 
-export type PushEvent = "turn" | "interaction" | "message" | "approval";
+export type PushEvent = "turn" | "interaction" | "message" | "approval" | "autoresearch";
 
 export type PushJob = {
   id: string;
@@ -28,7 +27,15 @@ export const registered = (sql: SqlClient.SqlClient) => sql`
     AND d.revoked_at IS NULL AND d.client_kind = 'mobile' AND d.platform IN ('ios', 'android')
   JOIN mobile_push_subscriptions s ON s.device_id = d.id AND s.registration_id = o.registration_id AND s.expires_at > ${databaseNow(sql)}`;
 
+const finishedRun = (sql: SqlClient.SqlClient) =>
+  isSqlite(sql)
+    ? sql`EXISTS (SELECT 1 FROM autoresearch_runs r WHERE r.owner_user_id = o.owner_user_id AND r.id = o.destination_id
+      AND r.status IN ('completed','stopped','failed'))`
+    : sql`false`;
+
 const reachable = (sql: SqlClient.SqlClient) => sql`(
+  (o.event_kind = 'autoresearch' AND ${ownerModule(sql, sql`o.owner_user_id`, "threads")} AND ${finishedRun(sql)})
+  OR
   (o.event_kind IN ('turn', 'interaction') AND ${ownerModule(sql, sql`o.owner_user_id`, "threads")}
     AND EXISTS (SELECT 1 FROM threads t WHERE t.id = o.destination_id AND t.owner_user_id = o.owner_user_id
       AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.moved_to IS NULL AND t.origin <> 'agent'))
@@ -38,15 +45,8 @@ const reachable = (sql: SqlClient.SqlClient) => sql`(
       AND b.archived_at IS NULL AND b.deleted_at IS NULL AND b.moved_to IS NULL))
 )`;
 
-const deliverable = (sql: SqlClient.SqlClient) => sql`${reachable(sql)} AND (
-  o.event_kind NOT IN ('turn', 'interaction') OR (
-    NOT ${mutedThread(sql, sql`o.destination_id`, sql`o.owner_user_id`)}
-    AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = o.destination_id AND u.id =
-      CASE WHEN o.event_kind = 'turn' THEN o.event_id ELSE
-        (SELECT i.turn_id FROM interaction_requests i WHERE i.id = o.event_id AND i.thread_id = o.destination_id) END
-      AND ${sql.literal(botStartedTurn())})
-  )
-)`;
+const deliverable = (sql: SqlClient.SqlClient) => sql`${reachable(sql)} AND ${eligiblePushEvent(sql)}
+  AND (o.event_kind NOT IN ('turn', 'interaction') OR NOT ${mutedThread(sql, sql`o.destination_id`, sql`o.owner_user_id`)})`;
 
 export const resolveMobilePush = (owner: string, device: string, id: string) =>
   Effect.gen(function* () {
@@ -62,6 +62,8 @@ export const resolveMobilePush = (owner: string, device: string, id: string) =>
 
 /** The read, answer or expiry that makes a delivered push of row `o` stale. */
 export const dismissibleEvent = (sql: SqlClient.SqlClient) => sql`(
+  (o.event_kind = 'autoresearch' AND NOT ${finishedRun(sql)})
+  OR
   (o.event_kind = 'turn' AND EXISTS (
     SELECT 1 FROM turns u JOIN thread_reads r ON r.thread_id = u.thread_id AND r.user_id = o.owner_user_id
     WHERE u.id = o.event_id AND u.thread_id = o.destination_id AND NOT r.marked_unread

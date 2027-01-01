@@ -14,7 +14,9 @@ import { sharedAgentFields } from "./agent-defaults.ts";
 export const jsonValue = Schema.decodeUnknownSync(Schema.MutableJson);
 
 const retiredField = (kind: string, name: string) =>
-  (kind === "connector" && name === "allWorkers") || (kind === "worker" && name === "connectors");
+  (kind === "settings" && name === "agentToolDefaults.desktop.allowPhysicalInput") ||
+  (kind === "connector" && name === "allWorkers") ||
+  (kind === "worker" && name === "connectors");
 
 /** Secret values ride only on the link stream, keyed by version (see secrets.ts). */
 export function wireItem(row: ConfigRow, secrets: ReadonlyMap<string, string> = new Map()): link.ConfigItem {

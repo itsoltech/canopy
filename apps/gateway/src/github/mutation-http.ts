@@ -82,7 +82,10 @@ export async function mutationQueue<T>(scope: MutationQueueScope, use: (renew: (
         Code.ResourceExhausted,
       );
 
-    while (!(await run((s) => s.mutationPace(user))).length) await Bun.sleep(50);
+    const paceMs = http.mutationPaceMs;
+    const pollMs = Math.max(10, Math.min(50, Math.floor(paceMs / 4)));
+
+    while (!(await run((s) => s.mutationPace(user, paceMs))).length) await Bun.sleep(pollMs);
     // Reserve the preflight and mutation cost before sending, including lost responses.
     await run((s) => s.budgetRecord(user, "graphql", { cost: 2, failed: false }, http.now()));
 

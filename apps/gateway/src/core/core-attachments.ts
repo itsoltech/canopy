@@ -2,13 +2,14 @@ import { create } from "@bufbuild/protobuf";
 import { MentionKind, ui, type BlobChunk, type FetchBlob, type Mention } from "@canopy/contracts";
 import { Effect } from "effect";
 import { type WorkerConnection } from "../worker-link/index.ts";
-import { attachmentPath, attachmentsNote, formatSize, orderAttachments, withAttachmentsNote } from "@canopy/domain";
+import { attachmentPath, attachmentsNote, orderAttachments, withAttachmentsNote } from "@canopy/domain";
 import { AttachmentRejected, prepareAttachment } from "../attachments/prepare.ts";
-import { AttachmentStore, toUiAttachment, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
+import { attachmentSizeProblem } from "../store/attachment-limits.ts";
+import { AttachmentStore, toUiAttachment, storedAttachment, type StoredAttachment } from "../store/attachments.ts";
 import { NotFound } from "../store/index.ts";
 import { BLOB_CHUNK_BYTES, coreState, describeError, InvalidError, type TurnInputJson } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { ATTACHMENT_PREVIEW_BYTES } from "@canopy/domain/attachment-preview";
+import { ATTACHMENT_PREVIEW_BYTES, INLINE_AUDIO_TYPES } from "@canopy/domain/attachment-preview";
 import { previewBuffers } from "./preview-buffers.ts";
 import { acceptsPreview } from "../store/preview-policy.ts";
 import { workerBotAttachment } from "../bots/attachment-bytes.ts";
@@ -39,22 +40,6 @@ export function attachmentsInput(
   return { text: withAttachmentsNote(note, message), note, message, attachments: ordered };
 }
 
-function storedUpload(row: AttachmentRow, path: string): StoredAttachment {
-  return {
-    id: row.id,
-    name: row.name,
-    mimeType: row.mime_type,
-    kind: row.kind,
-    sizeBytes: Number(row.size_bytes),
-    ...(row.width && { width: row.width }),
-    ...(row.height && { height: row.height }),
-    sha256: row.sha256,
-    hasThumbnail: row.thumb_sha256 !== null,
-    ...(row.duration_ms && { durationMs: Number(row.duration_ms) }),
-    path,
-  };
-}
-
 /** Resolve uploads owned by the sender alongside files retained from this queued turn's stored input. */
 export async function coreMessageAttachments(
   hostContext: GatewayCore,
@@ -78,14 +63,9 @@ export async function coreMessageAttachments(
   const byId = new Map(uploads.map((row) => [row.id, row]));
   const files = ids.map((id) => kept.get(id) ?? byId.get(id)!);
 
-  if (files.filter((file) => /^github-pr-\d+-[a-f0-9]{12}\.md$/.test(file.name)).length > 3)
-    throw new InvalidError("up to 3 pull request contexts can be attached to one message");
-  const total = files.reduce((sum, file) => sum + ("path" in file ? file.sizeBytes : Number(file.size_bytes)), 0);
+  const problem = attachmentSizeProblem(files, limits);
 
-  if (total > limits.maxMessageBytes)
-    throw new InvalidError(
-      `the attachments are ${formatSize(total)}; a message can carry up to ${formatSize(limits.maxMessageBytes)}`,
-    );
+  if (problem) throw new InvalidError(problem);
   const destination = added.length ? await coreAttachments(hostContext, (s) => s.workerRoot(workerId)) : undefined;
 
   if (added.length && !destination?.root)
@@ -100,7 +80,7 @@ export async function coreMessageAttachments(
         files.map((file) =>
           "path" in file
             ? file
-            : storedUpload(file, attachmentPath(destination!.root, destination!.os, threadId, file.id, file.name)),
+            : storedAttachment(file, attachmentPath(destination!.root, destination!.os, threadId, file.id, file.name)),
         ),
         message,
         mentions,
@@ -247,7 +227,8 @@ export const coreAttachmentsMethods: CoreAttachmentsMethods = {
     return create(ui.GetAttachmentResponseSchema, {
       attachment: toUiAttachment(row),
       data: blob.data,
-      mimeType: blob.mimeType,
+      // Deduplication may have kept a generic or video MIME from before audio recognition.
+      mimeType: !thumbnail && INLINE_AUDIO_TYPES.has(row.mime_type) ? row.mime_type : blob.mimeType,
       truncated: preview && !thumbnail && BigInt(row.size_bytes) > BigInt(blob.data.length),
       totalSize: blob.totalSize,
       offset: BigInt(offset),

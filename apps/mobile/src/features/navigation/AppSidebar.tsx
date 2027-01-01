@@ -8,7 +8,8 @@ import { Redirect, router } from "expo-router";
 import { ScreenFrame, useContentStyleInsets } from "../../ui/ScreenFrame";
 import { SidebarFooter } from "./SidebarFooter";
 import { SidebarCopyJobs } from "../copy-jobs/SidebarCopyJobs";
-import { needsYou, workingTreeCount } from "@canopy/domain/thread-activity";
+import { needsYou } from "@canopy/domain/thread-activity";
+import { sidebarWorkingCount } from "@canopy/client-state/sidebar-threads";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
 import { useLayout } from "../../state/layout";
 import { useSession } from "../../state/session";
@@ -24,9 +25,12 @@ import { styles, useColors } from "../../ui/theme";
 import { SearchField } from "../../ui/SearchField";
 import { SettingsThreadList } from "./SettingsThreadList";
 import { useSidebarThreads } from "./useSidebarThreads";
-import { SidebarProjectFilter, SidebarSort } from "./SidebarThreadPickers";
+import { usePickerAnchor } from "../../ui/PickerPopover";
+import { SidebarFilterButton, SidebarProjectFilter, SidebarSort } from "./SidebarThreadPickers";
 import { useOpenSettingsSection } from "../settings/navigation";
 import { AddProjectSheet } from "../settings/AddProject";
+import { useDevicePreferences } from "../settings/device-preferences";
+import { DiscoveryLinks } from "../explore/DiscoveryLinks";
 
 function useSidebarState() {
   const { session, ready } = useSession();
@@ -34,6 +38,8 @@ function useSidebarState() {
   const { selectedModule: section, selectModule: setSection } = useLayout();
   const { modules, sidebar, updateSidebar } = useAppearance();
   const [queries, setQueries] = useState({ threads: "", bots: "" });
+  const sortAnchor = usePickerAnchor();
+  const filterAnchor = usePickerAnchor();
   const [threadPicker, setThreadPicker] = useState<"sort" | "filter" | null>(null);
   const selectedProjectId = sidebar.projectIds[0];
 
@@ -77,6 +83,8 @@ function useSidebarState() {
     botError,
     botsLoaded,
     botActivityLive,
+    sortAnchor,
+    filterAnchor,
     threadPicker,
     setThreadPicker,
     projectId,
@@ -103,6 +111,7 @@ function SidebarModuleTabs({
 }) {
   const c = useColors("sidebar-header");
   const threads = useVisibleOverviewThreads();
+  const { includeAutoresearch } = useDevicePreferences().view;
   const unread = useMemo(() => bots.reduce((sum, bot) => sum + (bot.archived ? 0 : bot.unreadCount), 0), [bots]);
 
   const activity = useMemo(() => {
@@ -112,11 +121,11 @@ function SidebarModuleTabs({
 
     return {
       working: {
-        threads: workingTreeCount(threads, lookup, (thread) => isThreadSnoozed(thread, lookup)),
+        threads: sidebarWorkingCount(threads, lookup, includeAutoresearch),
         bots: live ? liveBots.filter((bot) => bot.executing).length : 0,
       },
       attention: {
-        threads: threads.some((thread) => needsYou(thread) && !isThreadSnoozed(thread, lookup)),
+        threads: threads.some((thread) => !thread.deletedAt && needsYou(thread) && !isThreadSnoozed(thread, lookup)),
         bots: liveBots.some((bot) => {
           const request = bot.pendingApproval;
 
@@ -127,7 +136,7 @@ function SidebarModuleTabs({
         }),
       },
     };
-  }, [threads, botSummaries, live]);
+  }, [threads, botSummaries, live, includeAutoresearch]);
 
   return (
     <Segmented
@@ -160,8 +169,20 @@ function SidebarControls({
   const search = useRef<TextInputInstance>(null);
   const [addingProject, setAddingProject] = useState(false);
 
-  const { section, setSection, queries, setQueries, setThreadPicker, projectId, choices, bots, botSummaries, stream } =
-    state;
+  const {
+    section,
+    setSection,
+    queries,
+    setQueries,
+    setThreadPicker,
+    projectId,
+    choices,
+    bots,
+    botSummaries,
+    stream,
+    sortAnchor,
+    filterAnchor,
+  } = state;
 
   const filtered = section === "threads" ? choices.find((p) => p.id === projectId) : undefined;
 
@@ -172,10 +193,6 @@ function SidebarControls({
       : "Search threads";
 
   const actionSize = wide ? "sm" : "md";
-
-  const filterLabel = projectId
-    ? `Filter by project, ${filtered ? `${filtered.name} selected` : "active"}`
-    : "Filter by project";
 
   return (
     <>
@@ -215,17 +232,16 @@ function SidebarControls({
         ) : (
           <>
             <IconButton
+              ref={sortAnchor}
               icon="sort-descending"
               label="Sort threads"
               size={actionSize}
               onPress={() => setThreadPicker("sort")}
             />
-            <IconButton
-              icon="funnel"
-              label={filterLabel}
+            <SidebarFilterButton
+              anchor={filterAnchor}
+              project={projectId ? (filtered?.name ?? "") : undefined}
               size={actionSize}
-              variant={projectId ? "secondary" : "ghost"}
-              color={projectId ? c.accent : undefined}
               onPress={() => setThreadPicker("filter")}
             />
             <IconButton
@@ -243,6 +259,7 @@ function SidebarControls({
           </>
         )}
       </View>
+      <DiscoveryLinks query={queries[section].trim()} projectId={filtered?.id} />
     </>
   );
 }
@@ -259,10 +276,11 @@ function SidebarThreadsPane({
   const c = useColors("sidebar-list");
   const { projects, workers, loaded, query, projectId, setProjectId, stream, queries } = state;
   const navigation = useSidebarThreads(queries.threads);
+  const disconnected = ["offline", "unavailable", "error"].includes(stream.connection);
 
   const empty = useMemo(
     () =>
-      !loaded ? (
+      !loaded && !disconnected ? (
         <ListSkeleton lines={3} />
       ) : (
         <View style={{ alignItems: "flex-start", gap: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
@@ -271,7 +289,7 @@ function SidebarThreadsPane({
               ? "No threads in the selected projects."
               : query
                 ? `No thread matches “${query}”.`
-                : stream.connection === "unavailable"
+                : disconnected
                   ? "Threads appear when the gateway connects."
                   : "No threads yet. Select New thread above to start one."}
           </Text>
@@ -291,7 +309,7 @@ function SidebarThreadsPane({
           )}
         </View>
       ),
-    [loaded, c.muted, projectId, query, stream.connection, setProjectId, workers, openSettingsSection],
+    [loaded, c.muted, projectId, query, disconnected, setProjectId, workers, openSettingsSection],
   );
 
   return (
@@ -326,7 +344,7 @@ function SidebarLists({ state, header }: { state: ReturnType<typeof useSidebarSt
 function SidebarContent({ state }: { state: ReturnType<typeof useSidebarState> }) {
   const insets = useContentStyleInsets();
 
-  const header = useSidebarListHeader((beforeSwitch, focusSearch) => (
+  const header = useSidebarListHeader(state.queries.threads, (beforeSwitch, focusSearch) => (
     <SidebarControls state={state} beforeSwitch={beforeSwitch} focusSearch={focusSearch} />
   ));
 
@@ -342,7 +360,7 @@ function SidebarContent({ state }: { state: ReturnType<typeof useSidebarState> }
           overflow: "hidden",
         }}
       >
-        {/* Only the docking space is clipped. The brand stays inside its native cell for hit testing and accessibility. */}
+        {/* Only the list is clipped here. The brand behind it can travel through the status bar. */}
         <View style={{ flex: 1, marginTop: -header.brandHeight }}>
           <SidebarLists state={state} header={header} />
         </View>
@@ -361,6 +379,8 @@ export function AppSidebar() {
     session,
     workers,
     stream,
+    sortAnchor,
+    filterAnchor,
     threadPicker,
     setThreadPicker,
     choices,
@@ -369,11 +389,9 @@ export function AppSidebar() {
     projectId,
   } = state;
 
-  const pickersOpened = useRef({ sort: false, filter: false });
+  const [pickersOpened, setPickersOpened] = useState({ sort: false, filter: false });
 
-  if (threadPicker === "sort") pickersOpened.current.sort = true;
-
-  if (threadPicker === "filter") pickersOpened.current.filter = true;
+  if (threadPicker && !pickersOpened[threadPicker]) setPickersOpened({ ...pickersOpened, [threadPicker]: true });
 
   if (!ready) return <ListSkeleton />;
 
@@ -392,11 +410,12 @@ export function AppSidebar() {
       <SidebarContent state={state} />
       {state.section === "threads" && (
         <>
-          {pickersOpened.current.sort && (
-            <SidebarSort visible={threadPicker === "sort"} onClose={() => setThreadPicker(null)} />
+          {pickersOpened.sort && (
+            <SidebarSort anchor={sortAnchor} visible={threadPicker === "sort"} onClose={() => setThreadPicker(null)} />
           )}
-          {pickersOpened.current.filter && (
+          {pickersOpened.filter && (
             <SidebarProjectFilter
+              anchor={filterAnchor}
               choices={choices}
               projectAway={projectAway}
               setProjectId={setProjectId}

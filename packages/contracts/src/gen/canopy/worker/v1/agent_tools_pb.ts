@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/worker/v1/agent_tools.proto.
  */
 export const file_canopy_worker_v1_agent_tools: GenFile = /*@__PURE__*/
-  fileDesc("CiJjYW5vcHkvd29ya2VyL3YxL2FnZW50X3Rvb2xzLnByb3RvEhBjYW5vcHkud29ya2VyLnYxIskBChhBZ2VudFRvb2xTZXNzaW9uRGVmYXVsdHMSOQoHYnJvd3NlchgBIAEoCzIoLmNhbm9weS53b3JrZXIudjEuQnJvd3NlclNlc3Npb25EZWZhdWx0cxI5CgdkZXNrdG9wGAIgASgLMiguY2Fub3B5Lndvcmtlci52MS5EZXNrdG9wU2Vzc2lvbkRlZmF1bHRzEjcKBmRldmljZRgDIAEoCzInLmNhbm9weS53b3JrZXIudjEuRGV2aWNlU2Vzc2lvbkRlZmF1bHRzIpABChZCcm93c2VyU2Vzc2lvbkRlZmF1bHRzEhsKDnZpZXdwb3J0X3dpZHRoGAEgASgNSACIAQESHAoPdmlld3BvcnRfaGVpZ2h0GAIgASgNSAGIAQESFAoMY29sb3Jfc2NoZW1lGAMgASgJQhEKD192aWV3cG9ydF93aWR0aEISChBfdmlld3BvcnRfaGVpZ2h0IkMKFkRlc2t0b3BTZXNzaW9uRGVmYXVsdHMSCwoDYXBwGAEgASgJEhwKFGFsbG93X3BoeXNpY2FsX2lucHV0GAIgASgIIpMBChVEZXZpY2VTZXNzaW9uRGVmYXVsdHMSEAoIcGxhdGZvcm0YASABKAkSFwoKYWxsb3dfYm9vdBgCIAEoCEgAiAEBEiQKF2FjcXVpcmVfdGltZW91dF9zZWNvbmRzGAMgASgNSAGIAQFCDQoLX2FsbG93X2Jvb3RCGgoYX2FjcXVpcmVfdGltZW91dF9zZWNvbmRzIpYBChJSZW1vdGVEZXZpY2VUYXJnZXQSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCghwbGF0Zm9ybRgDIAEoCRIMCgRraW5kGAQgASgJEg4KBmJvb3RlZBgFIAEoCBIMCgRidXN5GAYgASgIEhgKC2Nhbl9pbnN0YWxsGAcgASgISACIAQFCDgoMX2Nhbl9pbnN0YWxsIogBCg9EZXZpY2VJbnZlbnRvcnkSNQoHZGV2aWNlcxgBIAMoCzIkLmNhbm9weS53b3JrZXIudjEuUmVtb3RlRGV2aWNlVGFyZ2V0Ei4KCmNoZWNrZWRfYXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBmRldGFpbBgDIAEoCSKBAQoNRGV2aWNlU2hhcmluZxITCgtwcm9qZWN0X2lkcxgBIAMoCRISCgpub19wcm9qZWN0GAIgASgIEhsKE3BoeXNpY2FsX2RldmljZV9pZHMYAyADKAkSGQoMYWxsX3Byb2plY3RzGAQgASgISACIAQFCDwoNX2FsbF9wcm9qZWN0cyK6AgoTUmVtb3RlRGV2aWNlQ29tbWFuZBIOCgZhY3Rpb24YASABKAkSEAoIbGVhc2VfaWQYAiABKAkSEQoJdGhyZWFkX2lkGAMgASgJEg8KB2NhbGxfaWQYBCABKAkSEQoJZGV2aWNlX2lkGAUgASgJEhAKCHBsYXRmb3JtGAYgASgJEgwKBG5hbWUYByABKAkSFgoOYXJndW1lbnRzX2pzb24YCCABKAkSDAoEYm9vdBgJIAEoCBISCgp0aW1lb3V0X21zGAogASgNEhIKCnByb2plY3RfaWQYCyABKAkSRwoTYWdlbnRfdG9vbF9kZWZhdWx0cxgMIAEoCzIqLmNhbm9weS53b3JrZXIudjEuQWdlbnRUb29sU2Vzc2lvbkRlZmF1bHRzEhMKC2RldmljZV9raW5kGA0gASgJIpQBChFSZW1vdGVEZXZpY2VSZXBseRI0CglpbnZlbnRvcnkYASABKAsyIS5jYW5vcHkud29ya2VyLnYxLkRldmljZUludmVudG9yeRI0CgZkZXZpY2UYAiABKAsyJC5jYW5vcHkud29ya2VyLnYxLlJlbW90ZURldmljZVRhcmdldBITCgtyZXN1bHRfanNvbhgDIAEoCSLDAQoWQWdlbnRUb29sSW5zdGFsbFN0YXR1cxISCgppbnN0YWxsX2lkGAEgASgJEg0KBXN0YXRlGAIgASgJEhYKDnRhcmdldF92ZXJzaW9uGAMgASgJEg0KBWVycm9yGAQgASgJEi4KCnN0YXJ0ZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC2ZpbmlzaGVkX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLSAgoNQWdlbnRUb29sSW5mbxIpCgR0b29sGAEgASgOMhsuY2Fub3B5Lndvcmtlci52MS5BZ2VudFRvb2wSFAoMcGFja2FnZV9uYW1lGAIgASgJEgwKBHBhdGgYAyABKAkSDwoHdmVyc2lvbhgEIAEoCRIRCglpbnN0YWxsZWQYBSABKAgSDQoFcmVhZHkYBiABKAgSEwoLaW5zdGFsbGFibGUYByABKAgSDgoGZGV0YWlsGAggASgJEhIKCnNjcmVlbnNob3QYCSABKAgSDgoGc3RyZWFtGAogASgIEjkKB2luc3RhbGwYCyABKAsyKC5jYW5vcHkud29ya2VyLnYxLkFnZW50VG9vbEluc3RhbGxTdGF0dXMSOwoQZGV2aWNlX2ludmVudG9yeRgMIAEoCzIhLmNhbm9weS53b3JrZXIudjEuRGV2aWNlSW52ZW50b3J5IowBChBBZ2VudFRvb2xzUmVwb3J0Ei4KBXRvb2xzGAEgAygLMh8uY2Fub3B5Lndvcmtlci52MS5BZ2VudFRvb2xJbmZvEgoKAm9zGAIgASgJEgwKBGFyY2gYAyABKAkSLgoKY2hlY2tlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiewoQSW5zdGFsbEFnZW50VG9vbBIpCgR0b29sGAEgASgOMhsuY2Fub3B5Lndvcmtlci52MS5BZ2VudFRvb2wSDwoHdmVyc2lvbhgCIAEoCRISCgppbnN0YWxsX2lkGAMgASgJEhcKD2luc3RhbGxfcnVudGltZRgEIAEoCCJhChFBZ2VudFRvb2xQcm9ncmVzcxISCgppbnN0YWxsX2lkGAEgASgJEikKBHRvb2wYAiABKA4yGy5jYW5vcHkud29ya2VyLnYxLkFnZW50VG9vbBINCgVsaW5lcxgDIAMoCSLBAQoMUnVuQWdlbnRUb29sEikKBHRvb2wYASABKA4yGy5jYW5vcHkud29ya2VyLnYxLkFnZW50VG9vbBIRCglvcGVyYXRpb24YAiABKAkSDgoGdGFyZ2V0GAMgASgJEg0KBXZhbHVlGAQgASgJEhAKCHBsYXRmb3JtGAUgASgJEg8KB3Nlc3Npb24YBiABKAkSCwoDYXBwGAcgASgJEhEKCXdpbmRvd19pZBgIIAEoCRIRCglkZXZpY2VfaWQYCSABKAkiZgoPQWdlbnRUb29sT3V0cHV0EhEKCW9wZXJhdGlvbhgBIAEoCRIMCgR0ZXh0GAIgASgJEhEKCW1pbWVfdHlwZRgDIAEoCRIMCgRkYXRhGAQgASgMEhEKCXRydW5jYXRlZBgFIAEoCCK3AQoSQWdlbnRQcmV2aWV3VGFyZ2V0EgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJEhAKCHBsYXRmb3JtGAMgASgJEgsKA2FwcBgEIAEoCRIRCgl3aW5kb3dfaWQYBSABKAkSEQoJZGV2aWNlX2lkGAYgASgJEg4KBmFjdGl2ZRgHIAEoCBIYChBkZXZpY2Vfd29ya2VyX2lkGAggASgJEhcKD2RldmljZV9sZWFzZV9pZBgJIAEoCSLyAQoRU3RhcnRBZ2VudFByZXZpZXcSEgoKcHJldmlld19pZBgBIAEoCRIRCgl0aHJlYWRfaWQYAiABKAkSLQoFc2NvcGUYAyABKAsyHi5jYW5vcHkud29ya2VyLnYxLlJ1bkFnZW50VG9vbBIPCgdtYXhfZnBzGAQgASgNEkcKE2FnZW50X3Rvb2xfZGVmYXVsdHMYBSABKAsyKi5jYW5vcHkud29ya2VyLnYxLkFnZW50VG9vbFNlc3Npb25EZWZhdWx0cxIUCgxmb2xsb3dfYWdlbnQYBiABKAgSFwoPZGV2aWNlX2xlYXNlX2lkGAcgASgJIiYKEFN0b3BBZ2VudFByZXZpZXcSEgoKcHJldmlld19pZBgBIAEoCSI3Cg9BZ2VudFByZXZpZXdBY2sSEgoKcHJldmlld19pZBgBIAEoCRIQCghmcmFtZV9pZBgCIAEoBCKJAgoRQWdlbnRQcmV2aWV3SW5wdXQSDAoEa2luZBgBIAEoCRIJCgF4GAIgASgBEgkKAXkYAyABKAESDwoHZGVsdGFfeBgEIAEoARIPCgdkZWx0YV95GAUgASgBEg4KBmJ1dHRvbhgGIAEoDRIPCgdidXR0b25zGAcgASgNEgsKA2tleRgIIAEoCRIMCgRjb2RlGAkgASgJEgwKBHRleHQYCiABKAkSEQoJbW9kaWZpZXJzGAsgASgNEg0KBXdpZHRoGAwgASgNEg4KBmhlaWdodBgNIAEoDRIyCgVsb2dpbhgOIAEoCzIjLmNhbm9weS53b3JrZXIudjEuQWdlbnRQcmV2aWV3TG9naW4idwoRQWdlbnRQcmV2aWV3TG9naW4SDAoEbmFtZRgBIAEoCRIMCgR0ZXh0GAIgASgJEhAKCHdlYnNpdGVzGAMgAygJEg4KBm1hc2tlZBgEIAEoCBINCgVmaWVsZBgFIAEoCRIVCg1leHBpcmVzX2F0X21zGAYgASgDImEKFkFnZW50UHJldmlld0lucHV0QmF0Y2gSEgoKcHJldmlld19pZBgBIAEoCRIzCgZpbnB1dHMYAiADKAsyIy5jYW5vcHkud29ya2VyLnYxLkFnZW50UHJldmlld0lucHV0IvQBChNBZ2VudFByZXZpZXdDb21tYW5kEjQKBXN0YXJ0GAEgASgLMiMuY2Fub3B5Lndvcmtlci52MS5TdGFydEFnZW50UHJldmlld0gAEjIKBHN0b3AYAiABKAsyIi5jYW5vcHkud29ya2VyLnYxLlN0b3BBZ2VudFByZXZpZXdIABI5CgVpbnB1dBgDIAEoCzIoLmNhbm9weS53b3JrZXIudjEuQWdlbnRQcmV2aWV3SW5wdXRCYXRjaEgAEjAKA2FjaxgEIAEoCzIhLmNhbm9weS53b3JrZXIudjEuQWdlbnRQcmV2aWV3QWNrSABCBgoEa2luZCJMChJBZ2VudFByZXZpZXdDdXJzb3ISEQoJYWN0aW9uX2lkGAEgASgJEgkKAXgYAiABKAESCQoBeRgDIAEoARINCgVjbGljaxgEIAEoCCLaAwoRQWdlbnRQcmV2aWV3RXZlbnQSEgoKcHJldmlld19pZBgBIAEoCRINCgVzdGF0ZRgCIAEoCRIQCghmcmFtZV9pZBgDIAEoBBIMCgRkYXRhGAQgASgMEhEKCW1pbWVfdHlwZRgFIAEoCRINCgV3aWR0aBgGIAEoDRIOCgZoZWlnaHQYByABKA0SFgoOdmlld3BvcnRfd2lkdGgYCCABKA0SFwoPdmlld3BvcnRfaGVpZ2h0GAkgASgNEgsKA3VybBgKIAEoCRINCgV0aXRsZRgLIAEoCRIOCgZkZXRhaWwYDCABKAkSNQoHdGFyZ2V0cxgNIAMoCzIkLmNhbm9weS53b3JrZXIudjEuQWdlbnRQcmV2aWV3VGFyZ2V0EhEKCXRhcmdldF9pZBgOIAEoCRIMCgRtb2RlGA8gASgJEjQKBmN1cnNvchgQIAEoCzIkLmNhbm9weS53b3JrZXIudjEuQWdlbnRQcmV2aWV3Q3Vyc29yEhcKD2ZvbGxvd2luZ19hZ2VudBgRIAEoCBIZChFhZ2VudF9vYnNlcnZhdGlvbhgSIAEoCBIYChBkZXZpY2Vfd29ya2VyX2lkGBMgASgJEhcKD2RldmljZV9sZWFzZV9pZBgUIAEoCSpuCglBZ2VudFRvb2wSGgoWQUdFTlRfVE9PTF9VTlNQRUNJRklFRBAAEhYKEkFHRU5UX1RPT0xfQlJPV1NFUhABEhYKEkFHRU5UX1RPT0xfREVTS1RPUBACEhUKEUFHRU5UX1RPT0xfREVWSUNFEANiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("CiJjYW5vcHkvd29ya2VyL3YxL2FnZW50X3Rvb2xzLnByb3RvEhBjYW5vcHkud29ya2VyLnYxIskBChhBZ2VudFRvb2xTZXNzaW9uRGVmYXVsdHMSOQoHYnJvd3NlchgBIAEoCzIoLmNhbm9weS53b3JrZXIudjEuQnJvd3NlclNlc3Npb25EZWZhdWx0cxI5CgdkZXNrdG9wGAIgASgLMiguY2Fub3B5Lndvcmtlci52MS5EZXNrdG9wU2Vzc2lvbkRlZmF1bHRzEjcKBmRldmljZRgDIAEoCzInLmNhbm9weS53b3JrZXIudjEuRGV2aWNlU2Vzc2lvbkRlZmF1bHRzIqUBChZCcm93c2VyU2Vzc2lvbkRlZmF1bHRzEhsKDnZpZXdwb3J0X3dpZHRoGAEgASgNSACIAQESHAoPdmlld3BvcnRfaGVpZ2h0GAIgASgNSAGIAQESFAoMY29sb3Jfc2NoZW1lGAMgASgJEhMKC3Nob3dfd2luZG93GAQgASgIQhEKD192aWV3cG9ydF93aWR0aEISChBfdmlld3BvcnRfaGVpZ2h0IkMKFkRlc2t0b3BTZXNzaW9uRGVmYXVsdHMSCwoDYXBwGAEgASgJEhwKFGFsbG93X3BoeXNpY2FsX2lucHV0GAIgASgIIpMBChVEZXZpY2VTZXNzaW9uRGVmYXVsdHMSEAoIcGxhdGZvcm0YASABKAkSFwoKYWxsb3dfYm9vdBgCIAEoCEgAiAEBEiQKF2FjcXVpcmVfdGltZW91dF9zZWNvbmRzGAMgASgNSAGIAQFCDQoLX2FsbG93X2Jvb3RCGgoYX2FjcXVpcmVfdGltZW91dF9zZWNvbmRzIpYBChJSZW1vdGVEZXZpY2VUYXJnZXQSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCghwbGF0Zm9ybRgDIAEoCRIMCgRraW5kGAQgASgJEg4KBmJvb3RlZBgFIAEoCBIMCgRidXN5GAYgASgIEhgKC2Nhbl9pbnN0YWxsGAcgASgISACIAQFCDgoMX2Nhbl9pbnN0YWxsIogBCg9EZXZpY2VJbnZlbnRvcnkSNQoHZGV2aWNlcxgBIAMoCzIkLmNhbm9weS53b3JrZXIudjEuUmVtb3RlRGV2aWNlVGFyZ2V0Ei4KCmNoZWNrZWRfYXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBmRldGFpbBgDIAEoCSKBAQoNRGV2aWNlU2hhcmluZxITCgtwcm9qZWN0X2lkcxgBIAMoCRISCgpub19wcm9qZWN0GAIgASgIEhsKE3BoeXNpY2FsX2RldmljZV9pZHMYAyADKAkSGQoMYWxsX3Byb2plY3RzGAQgASgISACIAQFCDwoNX2FsbF9wcm9qZWN0cyK6AgoTUmVtb3RlRGV2aWNlQ29tbWFuZBIOCgZhY3Rpb24YASABKAkSEAoIbGVhc2VfaWQYAiABKAkSEQoJdGhyZWFkX2lkGAMgASgJEg8KB2NhbGxfaWQYBCABKAkSEQoJZGV2aWNlX2lkGAUgASgJEhAKCHBsYXRmb3JtGAYgASgJEgwKBG5hbWUYByABKAkSFgoOYXJndW1lbnRzX2pzb24YCCABKAkSDAoEYm9vdBgJIAEoCBISCgp0aW1lb3V0X21zGAogASgNEhIKCnByb2plY3RfaWQYCyABKAkSRwoTYWdlbnRfdG9vbF9kZWZhdWx0cxgMIAEoCzIqLmNhbm9weS53b3JrZXIudjEuQWdlbnRUb29sU2Vzc2lvbkRlZmF1bHRzEhMKC2RldmljZV9raW5kGA0gASgJIpQBChFSZW1vdGVEZXZpY2VSZXBseRI0CglpbnZlbnRvcnkYASABKAsyIS5jYW5vcHkud29ya2VyLnYxLkRldmljZUludmVudG9yeRI0CgZkZXZpY2UYAiABKAsyJC5jYW5vcHkud29ya2VyLnYxLlJlbW90ZURldmljZVRhcmdldBITCgtyZXN1bHRfanNvbhgDIAEoCSLDAQoWQWdlbnRUb29sSW5zdGFsbFN0YXR1cxISCgppbnN0YWxsX2lkGAEgASgJEg0KBXN0YXRlGAIgASgJEhYKDnRhcmdldF92ZXJzaW9uGAMgASgJEg0KBWVycm9yGAQgASgJEi4KCnN0YXJ0ZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC2ZpbmlzaGVkX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCL7AgoNQWdlbnRUb29sSW5mbxIpCgR0b29sGAEgASgOMhsuY2Fub3B5Lndvcmtlci52MS5BZ2VudFRvb2wSFAoMcGFja2FnZV9uYW1lGAIgASgJEgwKBHBhdGgYAyABKAkSDwoHdmVyc2lvbhgEIAEoCRIRCglpbnN0YWxsZWQYBSABKAgSDQoFcmVhZHkYBiABKAgSEwoLaW5zdGFsbGFibGUYByABKAgSDgoGZGV0YWlsGAggASgJEhIKCnNjcmVlbnNob3QYCSABKAgSDgoGc3RyZWFtGAogASgIEjkKB2luc3RhbGwYCyABKAsyKC5jYW5vcHkud29ya2VyLnYxLkFnZW50VG9vbEluc3RhbGxTdGF0dXMSOwoQZGV2aWNlX2ludmVudG9yeRgMIAEoCzIhLmNhbm9weS53b3JrZXIudjEuRGV2aWNlSW52ZW50b3J5Eg8KB21hbmFnZWQYDSABKAgSFgoOYWN0aXZlX3ZlcnNpb24YDiABKAkijAEKEEFnZW50VG9vbHNSZXBvcnQSLgoFdG9vbHMYASADKAsyHy5jYW5vcHkud29ya2VyLnYxLkFnZW50VG9vbEluZm8SCgoCb3MYAiABKAkSDAoEYXJjaBgDIAEoCRIuCgpjaGVja2VkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKRAQoQSW5zdGFsbEFnZW50VG9vbBIpCgR0b29sGAEgASgOMhsuY2Fub3B5Lndvcmtlci52MS5BZ2VudFRvb2wSDwoHdmVyc2lvbhgCIAEoCRISCgppbnN0YWxsX2lkGAMgASgJEhcKD2luc3RhbGxfcnVudGltZRgEIAEoCBIUCgx1cGdyYWRlX29ubHkYBSABKAgiYQoRQWdlbnRUb29sUHJvZ3Jlc3MSEgoKaW5zdGFsbF9pZBgBIAEoCRIpCgR0b29sGAIgASgOMhsuY2Fub3B5Lndvcmtlci52MS5BZ2VudFRvb2wSDQoFbGluZXMYAyADKAkimAIKDFJ1bkFnZW50VG9vbBIpCgR0b29sGAEgASgOMhsuY2Fub3B5Lndvcmtlci52MS5BZ2VudFRvb2wSEQoJb3BlcmF0aW9uGAIgASgJEg4KBnRhcmdldBgDIAEoCRINCgV2YWx1ZRgEIAEoCRIQCghwbGF0Zm9ybRgFIAEoCRIPCgdzZXNzaW9uGAYgASgJEgsKA2FwcBgHIAEoCRIRCgl3aW5kb3dfaWQYCCABKAkSEQoJZGV2aWNlX2lkGAkgASgJEhsKE3Nob3dfYnJvd3Nlcl93aW5kb3cYCiABKAgSOAoLZGVza3RvcF9tY3AYCyABKAsyIy5jYW5vcHkud29ya2VyLnYxLlJlbW90ZURlc2t0b3BDYWxsIokBChFSZW1vdGVEZXNrdG9wQ2FsbBIMCgRuYW1lGAEgASgJEhYKDmFyZ3VtZW50c19qc29uGAIgASgJEhwKFGFsbG93X3BoeXNpY2FsX2lucHV0GAMgASgIEhgKEGFsbG93X2xvY2tlZF91c2UYBCABKAgSFgoOZ3JhbnRfcmV2aXNpb24YBSABKAkifQoPQWdlbnRUb29sT3V0cHV0EhEKCW9wZXJhdGlvbhgBIAEoCRIMCgR0ZXh0GAIgASgJEhEKCW1pbWVfdHlwZRgDIAEoCRIMCgRkYXRhGAQgASgMEhEKCXRydW5jYXRlZBgFIAEoCBIVCg1kZXNrdG9wX2Vycm9yGAYgASgJIs4BChJBZ2VudFByZXZpZXdUYXJnZXQSCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAkSEAoIcGxhdGZvcm0YAyABKAkSCwoDYXBwGAQgASgJEhEKCXdpbmRvd19pZBgFIAEoCRIRCglkZXZpY2VfaWQYBiABKAkSDgoGYWN0aXZlGAcgASgIEhgKEGRldmljZV93b3JrZXJfaWQYCCABKAkSFwoPZGV2aWNlX2xlYXNlX2lkGAkgASgJEhUKDWNhbl9jbG9zZV90YWIYCiABKAgiqAIKEVN0YXJ0QWdlbnRQcmV2aWV3EhIKCnByZXZpZXdfaWQYASABKAkSEQoJdGhyZWFkX2lkGAIgASgJEi0KBXNjb3BlGAMgASgLMh4uY2Fub3B5Lndvcmtlci52MS5SdW5BZ2VudFRvb2wSDwoHbWF4X2ZwcxgEIAEoDRJHChNhZ2VudF90b29sX2RlZmF1bHRzGAUgASgLMiouY2Fub3B5Lndvcmtlci52MS5BZ2VudFRvb2xTZXNzaW9uRGVmYXVsdHMSFAoMZm9sbG93X2FnZW50GAYgASgIEhcKD2RldmljZV9sZWFzZV9pZBgHIAEoCRIaChJicm93c2VyX2hhbmRvZmZfaWQYCCABKAkSGAoQYnJvd3Nlcl9tYXNrX2tleRgJIAEoDCImChBTdG9wQWdlbnRQcmV2aWV3EhIKCnByZXZpZXdfaWQYASABKAkiNwoPQWdlbnRQcmV2aWV3QWNrEhIKCnByZXZpZXdfaWQYASABKAkSEAoIZnJhbWVfaWQYAiABKAQiiQIKEUFnZW50UHJldmlld0lucHV0EgwKBGtpbmQYASABKAkSCQoBeBgCIAEoARIJCgF5GAMgASgBEg8KB2RlbHRhX3gYBCABKAESDwoHZGVsdGFfeRgFIAEoARIOCgZidXR0b24YBiABKA0SDwoHYnV0dG9ucxgHIAEoDRILCgNrZXkYCCABKAkSDAoEY29kZRgJIAEoCRIMCgR0ZXh0GAogASgJEhEKCW1vZGlmaWVycxgLIAEoDRINCgV3aWR0aBgMIAEoDRIOCgZoZWlnaHQYDSABKA0SMgoFbG9naW4YDiABKAsyIy5jYW5vcHkud29ya2VyLnYxLkFnZW50UHJldmlld0xvZ2luIncKEUFnZW50UHJldmlld0xvZ2luEgwKBG5hbWUYASABKAkSDAoEdGV4dBgCIAEoCRIQCgh3ZWJzaXRlcxgDIAMoCRIOCgZtYXNrZWQYBCABKAgSDQoFZmllbGQYBSABKAkSFQoNZXhwaXJlc19hdF9tcxgGIAEoAyJhChZBZ2VudFByZXZpZXdJbnB1dEJhdGNoEhIKCnByZXZpZXdfaWQYASABKAkSMwoGaW5wdXRzGAIgAygLMiMuY2Fub3B5Lndvcmtlci52MS5BZ2VudFByZXZpZXdJbnB1dCL0AQoTQWdlbnRQcmV2aWV3Q29tbWFuZBI0CgVzdGFydBgBIAEoCzIjLmNhbm9weS53b3JrZXIudjEuU3RhcnRBZ2VudFByZXZpZXdIABIyCgRzdG9wGAIgASgLMiIuY2Fub3B5Lndvcmtlci52MS5TdG9wQWdlbnRQcmV2aWV3SAASOQoFaW5wdXQYAyABKAsyKC5jYW5vcHkud29ya2VyLnYxLkFnZW50UHJldmlld0lucHV0QmF0Y2hIABIwCgNhY2sYBCABKAsyIS5jYW5vcHkud29ya2VyLnYxLkFnZW50UHJldmlld0Fja0gAQgYKBGtpbmQiTAoSQWdlbnRQcmV2aWV3Q3Vyc29yEhEKCWFjdGlvbl9pZBgBIAEoCRIJCgF4GAIgASgBEgkKAXkYAyABKAESDQoFY2xpY2sYBCABKAgikAQKEUFnZW50UHJldmlld0V2ZW50EhIKCnByZXZpZXdfaWQYASABKAkSDQoFc3RhdGUYAiABKAkSEAoIZnJhbWVfaWQYAyABKAQSDAoEZGF0YRgEIAEoDBIRCgltaW1lX3R5cGUYBSABKAkSDQoFd2lkdGgYBiABKA0SDgoGaGVpZ2h0GAcgASgNEhYKDnZpZXdwb3J0X3dpZHRoGAggASgNEhcKD3ZpZXdwb3J0X2hlaWdodBgJIAEoDRILCgN1cmwYCiABKAkSDQoFdGl0bGUYCyABKAkSDgoGZGV0YWlsGAwgASgJEjUKB3RhcmdldHMYDSADKAsyJC5jYW5vcHkud29ya2VyLnYxLkFnZW50UHJldmlld1RhcmdldBIRCgl0YXJnZXRfaWQYDiABKAkSDAoEbW9kZRgPIAEoCRI0CgZjdXJzb3IYECABKAsyJC5jYW5vcHkud29ya2VyLnYxLkFnZW50UHJldmlld0N1cnNvchIXCg9mb2xsb3dpbmdfYWdlbnQYESABKAgSGQoRYWdlbnRfb2JzZXJ2YXRpb24YEiABKAgSGAoQZGV2aWNlX3dvcmtlcl9pZBgTIAEoCRIXCg9kZXZpY2VfbGVhc2VfaWQYFCABKAkSGgoSYnJvd3Nlcl9oYW5kb2ZmX2lkGBUgASgJEhgKEGJyb3dzZXJfcmV0dXJuZWQYFiABKAgqbgoJQWdlbnRUb29sEhoKFkFHRU5UX1RPT0xfVU5TUEVDSUZJRUQQABIWChJBR0VOVF9UT09MX0JST1dTRVIQARIWChJBR0VOVF9UT09MX0RFU0tUT1AQAhIVChFBR0VOVF9UT09MX0RFVklDRRADYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * Account defaults used when a tool call does not select its own session options.
@@ -63,6 +63,13 @@ export type BrowserSessionDefaults = Message<"canopy.worker.v1.BrowserSessionDef
    * @generated from field: string color_scheme = 3;
    */
   colorScheme: string;
+
+  /**
+   * Owner opt-in to show the thread browser on the worker desktop.
+   *
+   * @generated from field: bool show_window = 4;
+   */
+  showWindow: boolean;
 };
 
 /**
@@ -82,7 +89,7 @@ export type DesktopSessionDefaults = Message<"canopy.worker.v1.DesktopSessionDef
   app: string;
 
   /**
-   * Owner opt-in for headed Agent Desktop MCP in subsequent turns.
+   * Effective grant for the target worker. Ignored in account settings.
    *
    * @generated from field: bool allow_physical_input = 2;
    */
@@ -460,6 +467,20 @@ export type AgentToolInfo = Message<"canopy.worker.v1.AgentToolInfo"> & {
    * @generated from field: canopy.worker.v1.DeviceInventory device_inventory = 12;
    */
   deviceInventory?: DeviceInventory | undefined;
+
+  /**
+   * The selected executable belongs to the worker's private npm prefix.
+   *
+   * @generated from field: bool managed = 13;
+   */
+  managed: boolean;
+
+  /**
+   * Exact version selected by this worker. Empty on older workers.
+   *
+   * @generated from field: string active_version = 14;
+   */
+  activeVersion: string;
 };
 
 /**
@@ -528,6 +549,13 @@ export type InstallAgentTool = Message<"canopy.worker.v1.InstallAgentTool"> & {
    * @generated from field: bool install_runtime = 4;
    */
   installRuntime: boolean;
+
+  /**
+   * Refuse stale updates even when the target now matches the selected version.
+   *
+   * @generated from field: bool upgrade_only = 5;
+   */
+  upgradeOnly: boolean;
 };
 
 /**
@@ -577,7 +605,7 @@ export type RunAgentTool = Message<"canopy.worker.v1.RunAgentTool"> & {
   tool: AgentTool;
 
   /**
-   * open | snapshot | screenshot | click | fill | type | press | close
+   * open | snapshot | screenshot | click | fill | type | press | close | catalog | mcp
    *
    * @generated from field: string operation = 2;
    */
@@ -621,6 +649,21 @@ export type RunAgentTool = Message<"canopy.worker.v1.RunAgentTool"> & {
    * @generated from field: string device_id = 9;
    */
   deviceId: string;
+
+  /**
+   * Filled by the gateway from the owner’s Agent Browser session defaults.
+   *
+   * @generated from field: bool show_browser_window = 10;
+   */
+  showBrowserWindow: boolean;
+
+  /**
+   * Only for a direct, revision-bound Desktop session. The target gateway
+   * supplies the grants. No client or originating worker can set them.
+   *
+   * @generated from field: canopy.worker.v1.RemoteDesktopCall desktop_mcp = 11;
+   */
+  desktopMcp?: RemoteDesktopCall | undefined;
 };
 
 /**
@@ -629,6 +672,45 @@ export type RunAgentTool = Message<"canopy.worker.v1.RunAgentTool"> & {
  */
 export const RunAgentToolSchema: GenMessage<RunAgentTool> = /*@__PURE__*/
   messageDesc(file_canopy_worker_v1_agent_tools, 14);
+
+/**
+ * @generated from message canopy.worker.v1.RemoteDesktopCall
+ */
+export type RemoteDesktopCall = Message<"canopy.worker.v1.RemoteDesktopCall"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string arguments_json = 2;
+   */
+  argumentsJson: string;
+
+  /**
+   * @generated from field: bool allow_physical_input = 3;
+   */
+  allowPhysicalInput: boolean;
+
+  /**
+   * @generated from field: bool allow_locked_use = 4;
+   */
+  allowLockedUse: boolean;
+
+  /**
+   * Binds cached MCP processes and background evidence to this target grant.
+   *
+   * @generated from field: string grant_revision = 5;
+   */
+  grantRevision: string;
+};
+
+/**
+ * Describes the message canopy.worker.v1.RemoteDesktopCall.
+ * Use `create(RemoteDesktopCallSchema)` to create a new message.
+ */
+export const RemoteDesktopCallSchema: GenMessage<RemoteDesktopCall> = /*@__PURE__*/
+  messageDesc(file_canopy_worker_v1_agent_tools, 15);
 
 /**
  * @generated from message canopy.worker.v1.AgentToolOutput
@@ -658,6 +740,13 @@ export type AgentToolOutput = Message<"canopy.worker.v1.AgentToolOutput"> & {
    * @generated from field: bool truncated = 5;
    */
   truncated: boolean;
+
+  /**
+   * Allowlisted guidance only. Never return the raw native error or screen data on failure.
+   *
+   * @generated from field: string desktop_error = 6;
+   */
+  desktopError: string;
 };
 
 /**
@@ -665,7 +754,7 @@ export type AgentToolOutput = Message<"canopy.worker.v1.AgentToolOutput"> & {
  * Use `create(AgentToolOutputSchema)` to create a new message.
  */
 export const AgentToolOutputSchema: GenMessage<AgentToolOutput> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_agent_tools, 15);
+  messageDesc(file_canopy_worker_v1_agent_tools, 16);
 
 /**
  * Ephemeral, frame-acknowledged previews. These messages never enter a journal,
@@ -718,6 +807,13 @@ export type AgentPreviewTarget = Message<"canopy.worker.v1.AgentPreviewTarget"> 
    * @generated from field: string device_lease_id = 9;
    */
   deviceLeaseId: string;
+
+  /**
+   * Browser only. The worker accepts close-tab with this target's id in text.
+   *
+   * @generated from field: bool can_close_tab = 10;
+   */
+  canCloseTab: boolean;
 };
 
 /**
@@ -725,7 +821,7 @@ export type AgentPreviewTarget = Message<"canopy.worker.v1.AgentPreviewTarget"> 
  * Use `create(AgentPreviewTargetSchema)` to create a new message.
  */
 export const AgentPreviewTargetSchema: GenMessage<AgentPreviewTarget> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_agent_tools, 16);
+  messageDesc(file_canopy_worker_v1_agent_tools, 17);
 
 /**
  * @generated from message canopy.worker.v1.StartAgentPreview
@@ -769,6 +865,21 @@ export type StartAgentPreview = Message<"canopy.worker.v1.StartAgentPreview"> & 
    * @generated from field: string device_lease_id = 7;
    */
   deviceLeaseId: string;
+
+  /**
+   * Requires agent_browser_handoff_v3. Never silently downgrade to a shared preview.
+   *
+   * @generated from field: string browser_handoff_id = 8;
+   */
+  browserHandoffId: string;
+
+  /**
+   * Only for an authorized takeover on a worker with agent_browser_masks_v1.
+   * Ephemeral delivery. Never log, journal or forward to the browser or client.
+   *
+   * @generated from field: bytes browser_mask_key = 9;
+   */
+  browserMaskKey: Uint8Array;
 };
 
 /**
@@ -776,7 +887,7 @@ export type StartAgentPreview = Message<"canopy.worker.v1.StartAgentPreview"> & 
  * Use `create(StartAgentPreviewSchema)` to create a new message.
  */
 export const StartAgentPreviewSchema: GenMessage<StartAgentPreview> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_agent_tools, 17);
+  messageDesc(file_canopy_worker_v1_agent_tools, 18);
 
 /**
  * @generated from message canopy.worker.v1.StopAgentPreview
@@ -793,7 +904,7 @@ export type StopAgentPreview = Message<"canopy.worker.v1.StopAgentPreview"> & {
  * Use `create(StopAgentPreviewSchema)` to create a new message.
  */
 export const StopAgentPreviewSchema: GenMessage<StopAgentPreview> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_agent_tools, 18);
+  messageDesc(file_canopy_worker_v1_agent_tools, 19);
 
 /**
  * @generated from message canopy.worker.v1.AgentPreviewAck
@@ -815,7 +926,7 @@ export type AgentPreviewAck = Message<"canopy.worker.v1.AgentPreviewAck"> & {
  * Use `create(AgentPreviewAckSchema)` to create a new message.
  */
 export const AgentPreviewAckSchema: GenMessage<AgentPreviewAck> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_agent_tools, 19);
+  messageDesc(file_canopy_worker_v1_agent_tools, 20);
 
 /**
  * @generated from message canopy.worker.v1.AgentPreviewInput
@@ -823,7 +934,7 @@ export const AgentPreviewAckSchema: GenMessage<AgentPreviewAck> = /*@__PURE__*/
 export type AgentPreviewInput = Message<"canopy.worker.v1.AgentPreviewInput"> & {
   /**
    * pointer-move | pointer-down | pointer-up | wheel | key-down | key-up |
-   * text | navigate | back | forward | reload | home | release | resize | tab
+   * text | navigate | back | forward | reload | home | release | resize | tab | close-tab
    *
    * @generated from field: string kind = 1;
    */
@@ -908,7 +1019,7 @@ export type AgentPreviewInput = Message<"canopy.worker.v1.AgentPreviewInput"> & 
  * Use `create(AgentPreviewInputSchema)` to create a new message.
  */
 export const AgentPreviewInputSchema: GenMessage<AgentPreviewInput> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_agent_tools, 20);
+  messageDesc(file_canopy_worker_v1_agent_tools, 21);
 
 /**
  * One project login value the worker enters for the owner in Browser Preview (project_logins_v1).
@@ -958,7 +1069,7 @@ export type AgentPreviewLogin = Message<"canopy.worker.v1.AgentPreviewLogin"> & 
  * Use `create(AgentPreviewLoginSchema)` to create a new message.
  */
 export const AgentPreviewLoginSchema: GenMessage<AgentPreviewLogin> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_agent_tools, 21);
+  messageDesc(file_canopy_worker_v1_agent_tools, 22);
 
 /**
  * @generated from message canopy.worker.v1.AgentPreviewInputBatch
@@ -980,7 +1091,7 @@ export type AgentPreviewInputBatch = Message<"canopy.worker.v1.AgentPreviewInput
  * Use `create(AgentPreviewInputBatchSchema)` to create a new message.
  */
 export const AgentPreviewInputBatchSchema: GenMessage<AgentPreviewInputBatch> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_agent_tools, 22);
+  messageDesc(file_canopy_worker_v1_agent_tools, 23);
 
 /**
  * @generated from message canopy.worker.v1.AgentPreviewCommand
@@ -1021,7 +1132,7 @@ export type AgentPreviewCommand = Message<"canopy.worker.v1.AgentPreviewCommand"
  * Use `create(AgentPreviewCommandSchema)` to create a new message.
  */
 export const AgentPreviewCommandSchema: GenMessage<AgentPreviewCommand> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_agent_tools, 23);
+  messageDesc(file_canopy_worker_v1_agent_tools, 24);
 
 /**
  * Position of an agent action in the captured Desktop window, in [0, 1]
@@ -1056,7 +1167,7 @@ export type AgentPreviewCursor = Message<"canopy.worker.v1.AgentPreviewCursor"> 
  * Use `create(AgentPreviewCursorSchema)` to create a new message.
  */
 export const AgentPreviewCursorSchema: GenMessage<AgentPreviewCursor> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_agent_tools, 24);
+  messageDesc(file_canopy_worker_v1_agent_tools, 25);
 
 /**
  * @generated from message canopy.worker.v1.AgentPreviewEvent
@@ -1171,6 +1282,20 @@ export type AgentPreviewEvent = Message<"canopy.worker.v1.AgentPreviewEvent"> & 
    * @generated from field: string device_lease_id = 20;
    */
   deviceLeaseId: string;
+
+  /**
+   * Confirmed by the worker after draining agent commands and taking the session lock.
+   *
+   * @generated from field: string browser_handoff_id = 21;
+   */
+  browserHandoffId: string;
+
+  /**
+   * Only for the closed event after an explicit return-browser input.
+   *
+   * @generated from field: bool browser_returned = 22;
+   */
+  browserReturned: boolean;
 };
 
 /**
@@ -1178,7 +1303,7 @@ export type AgentPreviewEvent = Message<"canopy.worker.v1.AgentPreviewEvent"> & 
  * Use `create(AgentPreviewEventSchema)` to create a new message.
  */
 export const AgentPreviewEventSchema: GenMessage<AgentPreviewEvent> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_agent_tools, 25);
+  messageDesc(file_canopy_worker_v1_agent_tools, 26);
 
 /**
  * Local automation binaries installed on, and executed by, the worker.

@@ -8,7 +8,10 @@ import { Markdown } from "../../../ui/markdown";
 import { styles, useColors, useTypography } from "../../../ui/theme";
 import { ItemFrame } from "../ItemFrame";
 import { CodeBlock } from "../CodeBlock";
-import { compactionLabel, prettyJson } from "@canopy/domain/format";
+import { Spinner } from "../../../ui/Badge";
+import { useReducedMotion } from "../../../ui/motion";
+import { useTone } from "../../../ui/tone";
+import { compactionDisplay, prettyJson } from "@canopy/domain/format";
 import { EmptyNote, ErrorText, RowTitle } from "./parts";
 import { TimelineDisclosure } from "../TimelineDisclosure";
 import { useAnchoredToggle } from "../../../ui/feed-anchor";
@@ -61,14 +64,26 @@ export function ImageView({ image, status }: { image: Image; status: ItemStatus 
 }
 
 /** A conversation milestone with a label between two rules. */
-export function TimelineDivider({ label }: { label: string }) {
+export function TimelineDivider({ label, running = false }: { label: string; running?: boolean }) {
   const c = useColors();
+  const sky = useTone("sky").text;
+  const reduced = useReducedMotion();
   const line = <View style={{ flex: 1, minWidth: 8, height: 1, backgroundColor: c.rule }} />;
 
   return (
     <View style={[styles.row, { gap: 12, minHeight: 40 }]}>
       {line}
-      <Text style={[styles.meta, { color: c.muted, flexShrink: 1, textAlign: "center" }]}>{label}</Text>
+      <View style={[styles.row, { gap: 6, flexShrink: 1 }]}>
+        {running && !reduced && <Spinner color={sky} />}
+        <Text
+          accessibilityLiveRegion="polite"
+          textBreakStrategy="balanced"
+          lineBreakStrategyIOS="push-out"
+          style={[styles.meta, { color: running ? sky : c.muted, flexShrink: 1, textAlign: "center" }]}
+        >
+          {label}
+        </Text>
+      </View>
       {line}
     </View>
   );
@@ -89,13 +104,21 @@ export function ModelChangeView({ change }: { change: ModelChange }) {
   );
 }
 
-export function CompactionView({ compaction }: { compaction: ContextCompaction }) {
-  const label = compactionLabel(compaction);
+export function CompactionView({
+  compaction,
+  status,
+  turnEnded,
+}: {
+  compaction: ContextCompaction;
+  status: ItemStatus;
+  turnEnded: boolean;
+}) {
+  const { label, running } = compactionDisplay(compaction, status, turnEnded);
 
   const c = useColors();
   const lazy = useItemContent();
 
-  return compaction.summary ? (
+  return !running && compaction.summary ? (
     <MilestoneDetails
       label={label}
       whenOpen={lazy && <LazyItemContent key={lazy.reference.sha256} {...lazy} auto subject="summary" />}
@@ -103,7 +126,7 @@ export function CompactionView({ compaction }: { compaction: ContextCompaction }
       <Markdown text={compaction.summary} color={c.soft} />
     </MilestoneDetails>
   ) : (
-    <TimelineDivider label={label} />
+    <TimelineDivider label={label} running={running} />
   );
 }
 
@@ -141,7 +164,13 @@ function MilestoneDetails({ label, children, whenOpen }: { label: string; childr
             { backgroundColor: pressed ? c.pressed : c.inset },
           ]}
         >
-          <Text style={[type.small, { color: c.soft, flexShrink: 1 }]}>{label}</Text>
+          <Text
+            textBreakStrategy="balanced"
+            lineBreakStrategyIOS="push-out"
+            style={[type.small, { color: c.soft, flexShrink: 1 }]}
+          >
+            {label}
+          </Text>
           <Chevron open={open} size={14} color={c.muted} />
         </Pressable>
       </Animated.View>

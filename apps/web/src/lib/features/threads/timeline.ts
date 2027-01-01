@@ -1,4 +1,6 @@
+import type { WorkHistoryGaps } from "./work-history.ts";
 import type { ui } from "@canopy/contracts";
+import { matchesSpeech, voiceDelegation } from "@canopy/client-state/voice-transcript";
 import { dayKey } from "@canopy/domain/format";
 import { orderThreadTurns } from "@canopy/domain/history-pages";
 import { isProgressPhase } from "@canopy/domain/work-fold";
@@ -8,6 +10,8 @@ import type { TimelineEntry, TimelineNotice, TurnResult } from "./thread-types.t
 export interface ItemNode {
   readonly entry: TimelineEntry;
   readonly children: readonly ItemNode[];
+  /** A standalone utterance paired with its delegated turn for display only. */
+  readonly voiceTranscript?: boolean;
 }
 
 export type TimelineRow =
@@ -20,6 +24,7 @@ export type TimelineRow =
       readonly key: string;
       readonly turn: ui.Turn;
       readonly newDay: boolean;
+      readonly voiceDelegation: boolean;
       readonly number: number;
     }
   /** The turn's input before the provider echoes it as a user_message item. */
@@ -73,7 +78,56 @@ export function itemPath(entries: readonly TimelineEntry[], entry: TimelineEntry
 const TERMINAL = new Set(["completed", "interrupted", "failed", "cancelled"]);
 export const isTerminal = (status: string) => TERMINAL.has(status);
 
-type Element = { seq: bigint; turnId: string } & ({ node: ItemNode } | { notice: TimelineNotice });
+type Element = { seq: bigint; turnId: string } & ({ node: ItemNode } | { notice: TimelineNotice } | { gap: true });
+
+function gapBoundaries(turns: readonly ui.Turn[], gaps?: WorkHistoryGaps): Element[] {
+  // Open a partial turn where its first item belongs, even before that page arrives.
+  // Without a sequence, place missing headers before the loaded window.
+  const boundaries: Element[] = [];
+
+  if (gaps?.size)
+    for (const turn of turns) {
+      const seq = gaps.get(turn.id);
+
+      if (seq !== undefined) boundaries.push({ turnId: turn.id, seq, gap: true });
+    }
+
+  return boundaries;
+}
+
+/** Codex sends a private request and a separate transcript, in either order. Only the latter is a prompt. */
+function voiceInputs(ordered: Element[], turns: ReadonlyMap<string, ui.Turn>) {
+  const voiceDelegations = new Set<string>();
+  const hidden = new Set<Element>();
+  const started = new Set<string>();
+
+  for (const [index, element] of ordered.entries()) {
+    if (!("node" in element) || !element.turnId) continue;
+    const { turnId, node } = element;
+    const first = !started.has(turnId);
+    started.add(turnId);
+    const request = voiceDelegation(turns.get(turnId), node.entry.item);
+
+    if (!request) continue;
+    voiceDelegations.add(turnId);
+    hidden.add(element);
+
+    // Later requests stay in sequence even when the page containing the initial request is missing.
+    if (!first) continue;
+
+    // Keep the transcript's identity for quotes and navigation. Never turn the request itself into speech.
+    for (const at of [index + 1, index - 1]) {
+      const speech = ordered[at];
+
+      if (!speech || speech.turnId || !("node" in speech) || !matchesSpeech(request, speech.node.entry.item)) continue;
+      const entry = { ...speech.node.entry, turnId };
+      ordered[at] = { ...speech, turnId, node: { ...speech.node, entry, voiceTranscript: true } };
+      break;
+    }
+  }
+
+  return { elements: hidden.size ? ordered.filter((element) => !hidden.has(element)) : ordered, voiceDelegations };
+}
 
 /**
  * Orders work and notices by seq and frames each turn: a start row before its first element (marking a
@@ -92,6 +146,7 @@ export function buildTimeline(
   results: ReadonlyMap<string, TurnResult>,
   nodes?: WeakMap<TimelineEntry, ItemNode>,
   context?: { readonly lastDay: string; readonly withdrawn: readonly number[] },
+  gaps?: WorkHistoryGaps,
 ): TimelineRow[] {
   const byId = new Map(entries.map((e) => [e.id, e]));
   const childrenOf = new Map<string, TimelineEntry[]>();
@@ -122,7 +177,8 @@ export function buildTimeline(
     return next;
   };
 
-  const elements: Element[] = [
+  const ordered: Element[] = [
+    ...gapBoundaries(turns, gaps),
     ...top.map((entry) => ({ seq: entry.firstSeq, turnId: entry.turnId, node: node(entry, new Set()) })),
     ...notices.map((notice) => ({ seq: notice.seq, turnId: notice.turnId, notice })),
   ].sort((a, b) => (a.seq < b.seq ? -1 : a.seq > b.seq ? 1 : 0));
@@ -132,6 +188,7 @@ export function buildTimeline(
   turns = orderThreadTurns(turns.filter((t) => !t.withdrawn));
   const position = new Map(turns.map((turn, index) => [turn.id, index]));
   const turnById = new Map(turns.map((t) => [t.id, t]));
+  const { elements, voiceDelegations } = voiceInputs(ordered, turnById);
   const lastIndex = new Map<string, number>();
   elements.forEach((element, index) => element.turnId && lastIndex.set(element.turnId, index));
 
@@ -171,6 +228,7 @@ export function buildTimeline(
       key: `start:${turn.id}`,
       turn,
       newDay: day !== "" && day !== lastDay,
+      voiceDelegation: voiceDelegations.has(turn.id),
       number: number(turn),
     });
 

@@ -1,3 +1,6 @@
+import { usageContext } from "@canopy/client-state/playful";
+import { PlayfulQuote } from "../playful/PlayfulQuote";
+import { useBriefLine } from "../playful/mode";
 import { Text, View } from "react-native";
 import {
   count,
@@ -48,6 +51,8 @@ function UsageTotals({ totals, view }: { totals: UsageAmounts; view: UsageView }
   const c = useColors();
   const type = useTypography();
 
+  const aside = useBriefLine(usageContext(view, totalTokens(totals)));
+
   const counters = [
     { label: "Input", value: totals.input },
     { label: "Output", value: totals.output },
@@ -62,13 +67,18 @@ function UsageTotals({ totals, view }: { totals: UsageAmounts; view: UsageView }
         <Text accessibilityRole="header" style={[type.body, { fontFamily: font.semibold, color: c.text }]}>
           {view === "cost" ? "Total cost" : "Total tokens"}
         </Text>
-        <AnimatedNumber
-          key={view}
-          value={metricValue(totals, view)}
-          amount={view === "cost" ? totals.effectiveCost : totalTokens(totals)}
-          selectable
-          style={[styles.title, { color: c.text }]}
-        />
+        <View style={[styles.row, { gap: 12 }]}>
+          <View style={{ maxWidth: "100%" }}>
+            <AnimatedNumber
+              key={view}
+              value={metricValue(totals, view)}
+              amount={view === "cost" ? totals.effectiveCost : totalTokens(totals)}
+              selectable
+              style={[styles.title, { color: c.text }]}
+            />
+          </View>
+          {aside ? <PlayfulQuote kind="usage" text={aside} wrap /> : null}
+        </View>
         {view === "cost" &&
           (totals.unknownEffectiveCostReports > 0n ? (
             <AnimatedNumber

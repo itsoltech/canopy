@@ -1,5 +1,18 @@
 # Antigravity CLI przez ACP
 
+Status (2026-12-30, kod źródłowy). [Narzędzia MCP](#sesje-i-narzędzia) pozostają
+widoczne dla modelu po powiadomieniu o zmianie katalogów roboczych. Adapter
+rozpoznaje też wywołania przez `call_mcp_tool`. Dostępność w kanałach zależy od
+[wydania](release.md).
+
+Status (2026-12-24, kod źródłowy). Worker zamyka blok rozumowania także wtedy,
+gdy Antigravity podaje `messageId`. Kolejne fragmenty z tym samym identyfikatorem
+tworzą jeden blok do wywołania narzędzia, zmiany identyfikatora, początku odpowiedzi
+lub przyjęcia dodatkowej wiadomości użytkownika. Zakończone bloki znikają z licznika
+aktywnej pracy jeszcze w trakcie tury. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Po [zmianie worktree lub projektu](worktrees.md#zmiana-worktree-przez-agenta) Antigravity otrzymuje historię wątku z Canopy w nowej sesji ACP w katalogu docelowym. Dostępność zależy od [wydania](release.md).
+
 Aktualizacja (2026-12-07, kod źródłowy). Synchronizacja skilli CLI urządzenia
 rozpoznaje migrację Antigravity CLI 1.5+ do `~/.gemini/config/skills` (zarówno po
 symlinku `~/.gemini/antigravity-cli/skills -> ~/.gemini/config/skills`, jak i po
@@ -79,6 +92,12 @@ na podstawie zapisanego identyfikatora ACP po restarcie lub wyładowaniu procesu
 Odświeżenie konfiguracji narzędzi następuje na granicy tur.
 Potwierdzone trwałe usunięcie wątku obejmuje jego prywatny katalog.
 Worker raportuje zużycie tokenów zwrócone przez CLI.
+
+W zależności od wersji `agy` przekazuje modelowi osobne funkcje MCP albo
+listę nazw według serwera i wspólną funkcję `call_mcp_tool`. W obu przypadkach
+adapter powierza autoryzację mostowi tylko wtedy, gdy wskazany serwer udostępnił
+dane narzędzie w bieżącej sesji. Gateway sprawdza każdą akcję automatyzacji zgodnie
+z [uprawnieniami tury](automation-tools.md#grant-workera-i-uprawnienia-tury).
 
 ## Szacunek kosztu
 

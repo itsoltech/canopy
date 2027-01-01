@@ -2,14 +2,18 @@ import { codexLoginProblem } from "./codex-login-problems.ts";
 
 /** Stable failure classes shared by gateway inference, harnesses and clients. */
 export const FAILURE_CODES = [
+  "policy_rejection",
   "auth_required",
   "cli_missing",
   "model_unavailable",
   "usage_limit",
+  "combined_audio_limit",
+  "worker_update_required",
   "network",
   "stream_cut_off",
   "process_exit",
   "configuration",
+  "vault_session_missing",
   "connection_changed",
   "tool_approval",
   "provider_disabled",
@@ -19,16 +23,34 @@ export const FAILURE_CODES = [
 
 export type FailureCode = (typeof FAILURE_CODES)[number];
 
+// Codex reports badRequest for both aggregate audio limits and unrelated validation errors.
+export function combinedAudioLimit(message: string): boolean {
+  return /^The combined audio input is too large(?:\.| and automatic compaction is disabled\.|$)/i.test(message.trim());
+}
+
 /** Native codes are retained for diagnostics; classification also handles older workers' prose. */
 export function classifyFailure(message: string, code = ""): FailureCode {
   const explicit = FAILURE_CODES.find((value) => value === code);
 
   if (explicit) return explicit;
 
+  if (code === "PROVIDER_SWITCH_UNSUPPORTED") return "worker_update_required";
+
   if (code === "PROVIDER_UNAVAILABLE" && (message === "disabled" || message === "disabled in configuration"))
     return "provider_disabled";
 
+  // Generic invalid prompts, permission errors and HTTP 400/403 alone are not policy decisions.
+  if (
+    /^(?:content_policy_violation|contentPolicyViolation|safety_policy_violation)$/i.test(code) ||
+    /\b(?:content_policy_violation|safety_policy_violation)\b|\b(?:your )?(?:prompt|request) was flagged as potentially violating (?:our|the) usage policy\b/i.test(
+      message,
+    )
+  )
+    return "policy_rejection";
+
   if (codexLoginProblem(message)) return "configuration";
+
+  if (combinedAudioLimit(message)) return "combined_audio_limit";
   const text = `${code.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)} ${message}`;
 
   if (

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { ItemDeltaField, ItemStatus, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { validateThreadBatch } from "@canopy/domain/thread-sync";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -11,7 +10,7 @@ import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 import { eventually, startTestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("large live client thread updates", () => {
+describe("large live client thread updates", () => {
   let gateway: Awaited<ReturnType<typeof startTestGateway>>;
   let store: ComputerStore;
   let network: NetworkAccess;
@@ -44,19 +43,19 @@ describe.skipIf(!dockerAvailable)("large live client thread updates", () => {
     ).thread!.id;
     turn = (
       await eventually(
-        () =>
-          store.query<{ id: string; status: string }>("SELECT id,status FROM turns WHERE thread_id=$1::uuid", [thread]),
+        () => store.query<{ id: string; status: string }>("SELECT id,status FROM turns WHERE thread_id=$1", [thread]),
         (rows) => rows[0]?.status === "running",
       )
     )[0]!.id;
     await store.query(
-      `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-      SELECT $1::uuid,'history-' || n,'agentMessage','completed',
-      jsonb_build_object('itemId','history-' || n,'agentMessage',jsonb_build_object('text',repeat('history ',100))),n,n
-      FROM generate_series(1,1000) n`,
-      [thread],
+      `WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 1000)
+      INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+      SELECT $1,'history-' || n,'agentMessage','completed',
+      json_object('itemId','history-' || n,'agentMessage',json_object('text',$2)),n,n
+      FROM s`,
+      [thread, "history ".repeat(100)],
     );
-    await store.query("UPDATE threads SET last_seq=1000 WHERE id=$1::uuid", [thread]);
+    await store.query("UPDATE threads SET last_seq=1000 WHERE id=$1", [thread]);
     network = new NetworkAccess({ store, host: "127.0.0.1" });
     gateway.core.network = network;
     unmount = mountMobileNetwork(gateway.core, network);
@@ -132,7 +131,7 @@ describe.skipIf(!dockerAvailable)("large live client thread updates", () => {
           () =>
             store.query<{ id: string; turn: string; status: string }>(
               `SELECT t.id,u.id AS turn,u.status FROM threads t JOIN turns u ON u.thread_id=t.id
-              WHERE t.parent_thread_id=$1::uuid ORDER BY t.created_at`,
+              WHERE t.parent_thread_id=$1 ORDER BY t.created_at`,
               [thread],
             ),
           (rows) => rows.length === child + 1 && rows.every((row) => row.status === "running"),
@@ -194,7 +193,7 @@ describe.skipIf(!dockerAvailable)("large live client thread updates", () => {
       await eventually(
         () =>
           store.query<{ count: number }>(
-            "SELECT count(*)::int AS count FROM thread_items WHERE thread_id=$1::uuid AND item_id LIKE 'tool-%'",
+            "SELECT count(*) AS count FROM thread_items WHERE thread_id=$1 AND item_id LIKE 'tool-%'",
             [thread],
           ),
         (rows) => rows[0]?.count === 12,

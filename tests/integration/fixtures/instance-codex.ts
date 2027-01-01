@@ -3,18 +3,18 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { isAgentBusTool, type JsonObject } from "@canopy/domain";
-import { isMemoryTool } from "@canopy/domain/memory-tools";
+import type { JsonObject } from "@canopy/domain";
 import { recordInput, recordProbe, releaseProbe, type InputRecord } from "./instance-probe.ts";
 import { codexBotReply } from "./bot-reply.ts";
 import { botFailure, botTool, codexBotConfig } from "./bot-probe.ts";
 import { decodeJsonObject, jsonObject } from "../../../apps/worker/src/providers/json.ts";
 import { HttpMcp, httpTools } from "./instance-mcp.ts";
-import { Schema } from "effect";
+import { Match, Schema } from "effect";
 import { turnError } from "../../../apps/worker/src/providers/codex/fixtures/provider-errors.ts";
 import { codexLimits, completeLedgerCommand, usageProbe } from "./provider-usage.ts";
 import { instanceCodexGoals } from "./instance-codex-goals.ts";
 import { instanceCodexLogin } from "./instance-codex-login.ts";
+import { instanceCodexVoice, nextVoiceQuestion } from "./instance-codex-voice.ts";
 import { startUpdateBackgroundJobs } from "./instance-codex-update-background.ts";
 
 let usagePercent = 20;
@@ -59,6 +59,7 @@ const ephemeralAuth = process.argv.includes('cli_auth_credentials_store="ephemer
 const botServers = new Map<string, ReturnType<typeof codexBotConfig>>();
 const instructions = new Map<string, string>();
 const catalogs = new Map<string, string[]>();
+
 const workspaces = new Map<string, { cwd: string; server: typeof HttpMcp.Type | undefined }>();
 const interrupted = new Set<string>();
 const send = (message: JsonObject) => process.stdout.write(JSON.stringify(message) + "\n");
@@ -145,6 +146,47 @@ async function turn(
   await releaseProbe(text);
 
   if (interrupted.delete(turnId)) return;
+  const rejectedAudio = join(home, "sessions", `${threadId}.audio-limit`);
+
+  if (text.startsWith("FAIL:audio-limit")) {
+    notify("item/completed", {
+      threadId,
+      turnId,
+      item: {
+        id: `listen-${turnId}`,
+        type: "mcpToolCall",
+        server: "studio",
+        tool: "extract_clip",
+        arguments: { path: "vocals.wav", start: 5, end: 15 },
+        status: "completed",
+        result: {
+          content: [
+            { type: "text", text: "Vocal excerpt" },
+            { type: "audio", mimeType: "audio/wav", data: "UklGRkZJWFQ=" },
+          ],
+        },
+        error: null,
+      },
+    });
+    writeFileSync(rejectedAudio, "");
+  }
+
+  // Resuming this session submits the same rejected tool output, even for text-only inputs.
+  const audioLimit = existsSync(rejectedAudio);
+
+  if (audioLimit || text === "FAIL:bad-request") {
+    const message = audioLimit
+      ? "The combined audio input is too large. Please shorten the recordings or send fewer recordings together."
+      : "This request contains an invalid parameter.";
+
+    notify("turn/completed", {
+      threadId,
+      turn: { id: turnId, status: "failed", items: [], error: { message, codexErrorInfo: "badRequest" } },
+    });
+
+    return;
+  }
+
   const generated = process.env["FIXTURE_GENERATION_RESPONSE"];
 
   if (generated && ephemeral.has(threadId)) {
@@ -279,11 +321,31 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (request.id === undefined) continue;
   const { id, params } = request;
 
+  if (id === "voice-platform-question") {
+    recordInput("codex", [{ type: "platform_reply", text: request.result.contentItems[0].text }]);
+    continue;
+  }
+
+  if (id === "voice-question") {
+    nextVoiceQuestion(send);
+    recordInput("codex", [{ type: "voice_reply", text: JSON.stringify(request.result) }]);
+    continue;
+  }
+
   if (login?.handle(id, request.method, request.result ?? params ?? {})) continue;
 
   if (goals.handle(id, request.method, params)) continue;
 
-  if (request.method === "initialize") send({ id, result: { userAgent: "instance-fixture" } });
+  if (request.method === "initialize") {
+    const version = process.env["PROFILE_PROBE"] === "voice-0.173" ? "0.173.0" : "0.177.4";
+    send({ id, result: { userAgent: `canopy-worker/${version} (Linux)` } });
+  } else if (
+    request.method === "thread/realtime/start" ||
+    request.method === "thread/realtime/stop" ||
+    request.method === "thread/realtime/appendText" ||
+    request.method === "thread/realtime/appendSpeech"
+  )
+    instanceCodexVoice(id, request.method, params, send, notify);
   else if (request.method === "account/read" && quotaFixture)
     send({ id, result: { account: { type: "chatgpt", email: "codex@example.test", planType: "plus" } } });
   else if (request.method === "config/read")
@@ -385,7 +447,26 @@ for await (const line of createInterface({ input: process.stdin })) {
     workspaces.set(session, { cwd: params.cwd, server });
     catalogs.set(session, await httpTools(server));
     recordProbe("codex", request.method, session, params.modelProvider);
-    send({ id, result: { thread: { id: session, path: null } } });
+
+    const type = Match.value(String(params.sandbox)).pipe(
+      Match.when("workspace-write", () => "workspaceWrite"),
+      Match.when("danger-full-access", () => "dangerFullAccess"),
+      Match.orElse(() => "readOnly"),
+    );
+
+    send({
+      id,
+      result: {
+        thread: { id: session, path: null, ephemeral: params.ephemeral },
+        model: params.model,
+        modelProvider: params.modelProvider,
+        approvalPolicy: params.approvalPolicy,
+        sandbox: {
+          type,
+          networkAccess: request.method === "thread/resume" && process.env["PROFILE_PROBE"] === "unexpected-network",
+        },
+      },
+    });
   } else if (request.method === "skills/list" && process.env["PROFILE_PROBE"] === "mention-catalog") {
     const cwd = params.cwds[0];
     recordProbe("codex", "skills/list", cwd);
@@ -413,8 +494,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       !existsSync(join(dirname(process.env["INSTANCE_TRACE"]!), "release-attach"));
 
     const names = catalogs.get(params.threadId) ?? [];
-    // The external connector is missing, but the platform's built-in tools still attach.
-    const attached = attachFailed ? names.filter((name) => isMemoryTool(name) || isAgentBusTool(name)) : names;
+
+    // Omit only the fake connector's tools so the platform catalog stays intact.
+    const attached = attachFailed
+      ? names.filter((name) => !name.endsWith("__read_marker") && !name.endsWith("__write_marker"))
+      : names;
 
     send({
       id,

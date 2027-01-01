@@ -5,6 +5,8 @@
   import Field from "#lib/shared/ui/Field.svelte";
   import Input from "#lib/shared/ui/Input.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
+  import SettingsRow from "#lib/shared/ui/SettingsRow.svelte";
+  import Switch from "#lib/shared/ui/Switch.svelte";
 
   let { value = $bindable() }: { value: BrowserSessionDefaults } = $props();
   let custom = $state(false);
@@ -71,3 +73,12 @@
     >
   </div>
 {/if}
+<SettingsRow
+  title="Show Chrome window"
+  description="On workers with a graphical desktop, Chrome can take focus when a new session starts."
+  flush
+>
+  {#snippet control()}
+    <Switch name="browser-default-show-window" label="Show Chrome window" bind:checked={value.showWindow} />
+  {/snippet}
+</SettingsRow>

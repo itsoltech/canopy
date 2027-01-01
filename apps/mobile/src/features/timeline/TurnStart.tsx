@@ -11,17 +11,16 @@ import { useClock } from "../settings/display";
  * goal and, for turns without an input (provider wake-up, recovery), what started it. The web shows the turn's
  * time on hover; a phone has no hover, so it stays hidden here too.
  */
-export function TurnStart({ turn, newDay }: { turn: ui.Turn; newDay: boolean }) {
+export function TurnStart({ turn, newDay, voice }: { turn: ui.Turn; newDay: boolean; voice: boolean }) {
   const c = useColors();
   const sky = useTone("sky").text;
-  const label = silentTriggerLabel(turn);
+  const label = voice ? undefined : silentTriggerLabel(turn);
   const at = turn.startedAt ?? turn.queuedAt;
 
-  // The web's row is 20 high even when empty (its time waits for hover): turns keep the same distance here.
-  if (!(newDay && at) && !turn.goalId && !label) return <View style={{ height: 20 }} />;
+  if (!(newDay && at) && !turn.goalId && !label) return null;
 
   return (
-    <View style={{ gap: 8, minHeight: 20 }}>
+    <View style={{ gap: 8, minHeight: 20, marginBottom: -8 }}>
       {newDay && at && <TurnDay date={new Date(Number(at.seconds) * 1000)} />}
       {(turn.goalId || label) && (
         <View style={[styles.row, { gap: 12, minHeight: 20 }]}>

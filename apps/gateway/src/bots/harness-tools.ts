@@ -6,7 +6,7 @@ import { BOT_READ_ATTACHMENT_TOOL, type JsonObject } from "@canopy/domain";
 import { canonicalJson } from "../store/instance-config.ts";
 import type { BotRuntimeOptions } from "./runtime.ts";
 import type { BotsRuntime } from "./runtime.ts";
-import { currentBotTools } from "./policy.ts";
+import { turnCatalog } from "./policy.ts";
 import { runToolCall, WAITING } from "./turn-steps.ts";
 import type { BotTurn } from "./types.ts";
 import { botConfiguration } from "./store-views.ts";
@@ -119,7 +119,7 @@ export class HarnessTools {
 
       try {
         const access = await this.run((s) => s.memoryAccess(this.options.userId, turn));
-        const tools = await currentBotTools(this.options, config, turn, access);
+        const { tools } = await turnCatalog(this.options, config, turn, access);
 
         const result = await runToolCall(
           { options: this.options, run: this.run, keepLease: true, ...(expiresAt && { expiresAt }) },
@@ -158,13 +158,19 @@ export class HarnessTools {
         const isError =
           isPlatformError(result) || (!!tool && classifyBotOperation(tool, "completed", result) === "denied");
 
-        if (tool?.source !== "mcp" || !isJson(result)) return reply(JSON.stringify(result ?? null), isError);
+        // Direct automation screenshots use MCP image blocks too. Keep their bytes out of the text transcript.
+        if (
+          !tool ||
+          (tool.source !== "mcp" && !["use_desktop", "use_browser", "use_device"].includes(tool.name)) ||
+          !isJson(result)
+        )
+          return reply(JSON.stringify(result ?? null), isError);
 
         return create(AgentToolResultSchema, {
           callId: call.callId,
           ...connectorResultFields(result),
           isError: isError || failed(result),
-          attachments: slackDownloadAttachments(result, tool.name),
+          attachments: tool.source === "mcp" ? slackDownloadAttachments(result, tool.name) : [],
         });
       } catch {
         this.waiting(turn.id, false);

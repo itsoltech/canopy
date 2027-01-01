@@ -57,4 +57,14 @@ export {
 
 export { PrCheckWatchStore, type PrCheckWatchRow, type WatchProgress } from "./pr-check-watches.ts";
 
+export { ProcessWatchdogStore, type NewProcessWatchdog, type WatchdogTriggerRecord } from "./process-watchdogs.ts";
+
+export {
+  closeProcessWatchdogs,
+  toUiWatchdog,
+  toUiWatchdogNote,
+  type ProcessWatchdogRow,
+  type WatchdogNoteDelivery,
+} from "./process-watchdog-notes.ts";
+
 export { toUiQuote, type StoredQuote } from "./quotes.ts";

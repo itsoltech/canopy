@@ -11,7 +11,7 @@ export function chatSteerTarget(sql: SqlClient.SqlClient, botId: string, { waitF
     JOIN bot_messages m ON m.turn_id = t.id AND m.message_key = 'input' AND m.sender_id = 'user'
     WHERE t.bot_id = ${botId} AND t.status = 'running' AND t.lease_until > ${databaseNow(sql)}
       AND t.conversation_id IS NULL AND t.routine_id IS NULL AND t.handoff_configuration IS NULL
-      AND t.exchange_id IS NULL AND h.outcome IS NULL
+      AND t.exchange_id IS NULL AND h.outcome IS NULL AND t.client_request_id <> 'voice:' || t.id
       AND (${!waitForHandoff} OR NOT EXISTS (
         SELECT 1 FROM bot_turns pending WHERE pending.bot_id = t.bot_id AND pending.handoff_configuration IS NOT NULL
           AND pending.status IN ('queued', 'running', 'waiting')

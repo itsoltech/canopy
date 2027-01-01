@@ -16,7 +16,7 @@
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import InsetList from "#lib/shared/ui/InsetList.svelte";
-  import { formatLocalDateTime } from "#lib/shared/format.ts";
+  import { formatLocalDateTime, isoDateTime } from "#lib/shared/format.ts";
   import { toast } from "#lib/shared/ui/toast.svelte.ts";
   import { decode } from "#lib/shared/wire.ts";
   import { isProviderKey } from "#lib/features/threads/providers.ts";
@@ -113,7 +113,7 @@
 
   // A worker reported a new model list: that worker's full catalog again, not every worker's.
   const listed = $derived(
-    new Map([...catalog.workers.values()].map((c) => [c.workerId, `${c.updatedAt?.seconds ?? 0}`] as const)),
+    new Map([...catalog.workers.values()].map((c) => [c.workerId, isoDateTime(c.updatedAt)] as const)),
   );
 
   let seenListed: ReadonlyMap<string, string> | undefined;

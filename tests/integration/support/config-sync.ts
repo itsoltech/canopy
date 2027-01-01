@@ -84,7 +84,7 @@ export async function configComputer(
       await links.close();
 
       const storage = {
-        pg: gateway.pg,
+        db: gateway.db,
         secretsKey: gateway.secretsKey,
         workerId: gateway.workerId,
         workerCredential: gateway.workerCredential,
@@ -95,7 +95,7 @@ export async function configComputer(
       try {
         gateway = await startTestGateway({ ...options, storage });
       } catch (error) {
-        await storage.pg.stop();
+        await storage.db.stop();
         throw error;
       }
 
@@ -157,7 +157,7 @@ export async function editInstance(
 
 export async function secretsOf(computer: ConfigComputer) {
   return computer.store.query<{ id: string; ciphertext: Uint8Array }>(
-    "SELECT id::text,ciphertext FROM secrets WHERE owner_user_id=$1::uuid",
+    "SELECT id,ciphertext FROM secrets WHERE owner_user_id=$1",
     [computer.gateway.userId],
   );
 }

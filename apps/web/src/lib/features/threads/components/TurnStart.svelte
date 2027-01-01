@@ -17,9 +17,20 @@
    * (turn-reveal); the turn's number is there for screen readers only. `number` counts
    * the shown turns (turns taken out of the queue are not; default: the ordinal).
    */
-  let { turn, newDay, number = turn.ordinal }: { turn: ui.Turn; newDay: boolean; number?: number } = $props();
+  let {
+    turn,
+    newDay,
+    number = turn.ordinal,
+    voiceDelegation,
+  }: {
+    turn: ui.Turn;
+    newDay: boolean;
+    number?: number;
+    voiceDelegation: boolean;
+  } = $props();
+
   const directory = useThreadDirectory();
-  const label = $derived(silentTriggerLabel(turn));
+  const label = $derived(voiceDelegation ? undefined : silentTriggerLabel(turn));
   const at = $derived(turn.startedAt ?? turn.queuedAt);
   const goal = $derived(turn.goalId ? directory.goal(turn.goalId) : undefined);
 
@@ -37,7 +48,7 @@
   <span class="sr-only"
     >Turn {number}{#if at}, {formatDateTime(at)}{/if}</span
   >
-  {#if turn.goalId || label || !ownMessage}
+  {#if turn.goalId || label || (!ownMessage && !voiceDelegation)}
     <div class="flex min-h-7 items-center gap-3 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400">
       {#if turn.goalId}
         <span

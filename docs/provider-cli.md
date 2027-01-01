@@ -1,6 +1,18 @@
 # CLI dostawców: wykrywanie, instalacja i aktualizacja
 
-Stan na 2026-11-29. Agent CLIs obejmuje natywny program Antigravity i obsługiwane instalacje skonfigurowanych agentów ACP. Przy pobieraniu manifestu Antigravity worker może przejść z niedostępnego adresu IPv6 na IPv4 lub odwrotnie. Worker sprawdza wydania i po wybraniu **Update** aktualizuje instalację wskazaną przez właściciela. W web i Electronie pojedyncza aktualizacja ma ikonę pobierania. Podpowiedź wskazuje CLI i komputer. Agent zapisany pod własną nazwą zachowuje ją po aktualizacji. [Profile ACP](configured-acp.md) · [Dystrybucje i instalacja](acp-registry.md)
+Status (2026-12-26, kod źródłowy). Worker rozpoznaje globalne instalacje mise uruchamiane przez skrypt
+kont Omarchy na Linuksie oraz globalne pakiety Bun uruchamiane przez pliki `.exe` na Windows.
+Dostępność w wydaniach zależy od [promocji](release.md).
+
+[Narzędzia automatyzacji](automation-tools.md#aktualizacje-narzędzi)
+zainstalowane przez Canopy korzystają z harmonogramu i ręcznych sprawdzeń Agent CLIs.
+Na workerach, na których są włączone, można je aktualizować pojedynczo lub razem z CLI dostawców.
+
+Podsumowania i liczniki aktualizacji CLI obejmują tylko workery online. Ostatni raport odłączonego workera pozostaje w jego szczegółach.
+
+Canopy rozpoznaje domyślną instalację Codex Standalone na macOS i oba układy plików oficjalnego instalatora na Windows. Po wykryciu nowszej wersji udostępnia **Update**.
+
+Agent CLIs obejmuje natywny program Antigravity i obsługiwane instalacje skonfigurowanych agentów ACP. Przy pobieraniu manifestu Antigravity worker może przejść z niedostępnego adresu IPv6 na IPv4 lub odwrotnie. Worker sprawdza wydania i po wybraniu **Update** aktualizuje instalację wskazaną przez właściciela. W web i Electronie pojedyncza aktualizacja ma ikonę pobierania. Podpowiedź wskazuje CLI i komputer. Agent zapisany pod własną nazwą zachowuje ją po aktualizacji. [Profile ACP](configured-acp.md) · [Dystrybucje i instalacja](acp-registry.md)
 
 Skrót z Providers otwiera Agent CLIs dla wybranego workera albo całego konta.
 Worker aktualizuje globalne instalacje mise i pozwala ponowić aktualizację Groka,
@@ -8,7 +20,6 @@ gdy launcher nadal używa poprzedniej binarki. Na Windows obsługuje skrypty
 w katalogach ze spacjami oraz natywne instalacje Claude Code i Codex Standalone.
 Stan trwającej instalacji pochodzi z bieżącego łącza workera, a powtórzenie akcji
 dla tej samej wersji korzysta z wyniku aktywnej próby.
-Dostępność w nightly, beta i stable wynika z promocji opisanych w [release.md](release.md).
 
 Odczyt statusu konta przez oficjalne CLI, jego ograniczenia oraz zasady
 prywatności opisuje [provider-accounts.md](provider-accounts.md).
@@ -19,6 +30,12 @@ Groka (`grok`) i Antigravity (`agy`) Canopy pokazuje zainstalowaną wersję, spo
 aktualizację. Właściciel może uruchomić instalację lub aktualizację dla jednego
 workera albo wybrać „Update all” dla dostawcy. Instalację i pierwsze logowanie do Antigravity
 opisuje [adapter Antigravity](antigravity-adapter.md).
+
+W popoverze Updates w web i Electronie przy nazwie workera widać jego system operacyjny.
+**View CLIs by worker** otwiera **Settings → Workers → Agent CLIs**. Lista **Agent CLIs by worker**
+pokazuje stan połączenia i system każdego workera. Po wybraniu workera można sprawdzić także
+wersje CLI, które nie wymagają aktualizacji. Raport dotyczy instalacji na wybranym workerze,
+nawet jeśli panel jest otwarty na innym komputerze.
 
 W popoverze Updates w web i Electronie oraz w App updates na telefonie sekcja aktualizacji agentów
 pozwala sprawdzić wydania, uruchomić jedno **Update** lub wybrać **Update all CLIs**.
@@ -142,7 +159,7 @@ CLI (do 8, także zepsute symlinki; bez bitu wykonywania są pomijane) w tej kol
     `/home/linuxbrew/.linuxbrew/bin`, `~/.linuxbrew/bin`.
 
 Windows (`<cli>.exe`, npm-owe `<cli>.cmd` i `<cli>.bat`): `PATH`, `%APPDATA%\npm`, `%VOLTA_HOME%\bin`,
-`%LOCALAPPDATA%\Volta\bin`, `~/scoop/shims`, Bun i `%PNPM_HOME%`. Worker sprawdza
+`%LOCALAPPDATA%\Volta\bin`, `~/scoop/shims`, Bun (`%BUN_INSTALL_BIN%`, `%BUN_INSTALL%\bin`, `~/.bun/bin`) i `%PNPM_HOME%`. Worker sprawdza
 także `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` dla Codexa, `%LOCALAPPDATA%\agy\bin`
 dla Antigravity i `~/.local/bin`.
 Worker przekazuje skrypty `.cmd` i `.bat` do `cmd.exe` bez ponownego cytowania przez Bun.
@@ -174,11 +191,11 @@ kolejności. Sam prefiks nie decyduje: `npm i -g` z node z Homebrew instaluje do
 | Metoda | Rozpoznanie | Aktualizacja |
 |---|---|---|
 | `DOCKER` | worker w kontenerze (`CANOPY_INSTALL_KIND=docker`, `/.dockerenv`, `/run/.containerenv`) | obraz |
-| `MISE` / `ASDF` | `…/mise/installs/<narzędzie>/…`, `…/mise/shims/…`, także `$MISE_DATA_DIR` (narzędzie z `mise which`), `~/.asdf/installs|shims` | przepis mise poniżej / ręcznie `asdf install …` |
+| `MISE` / `ASDF` | `…/mise/installs/<narzędzie>/…`, `…/mise/shims/…`, także `$MISE_DATA_DIR` i skrypt kont Omarchy z potwierdzonym celem mise, `~/.asdf/installs|shims` | przepis mise poniżej / ręcznie `asdf install …` |
 | `HOMEBREW` | `…/Cellar/<formuła>/…`, `…/Caskroom/<cask>/…` | `brew upgrade [--cask] <nazwa>` |
-| `NATIVE` | Claude: `~/.local/share/claude/versions/…` lub `~/.local/bin/claude.exe` na Windows; Codex: domyślny launcher Windows wskazujący wersję w `<CODEX_HOME>/packages/standalone/releases/…` (domyślnie `~/.codex`); Grok: `~/.grok/bin|downloads/…` | własny updater / skrypt |
+| `NATIVE` | Claude: `~/.local/share/claude/versions/…` lub `~/.local/bin/claude.exe` na Windows; Codex: domyślny launcher macOS lub Windows wskazujący wersję w `<CODEX_HOME>/packages/standalone/releases/…` (domyślnie `~/.codex`); Grok: `~/.grok/bin|downloads/…` | własny updater / skrypt |
 | `VOLTA` | link do `volta-shim`, `…/.volta/tools/image/…`, `$VOLTA_HOME/tools/image/…` | `volta install <pakiet>@<w>` |
-| `BUN` | `~/.bun/install/global/…`, `$BUN_INSTALL/install/global/…`, shim z tą ścieżką | `bun add -g <pakiet>@<w>` |
+| `BUN` | `~/.bun/install/global/…`, `$BUN_INSTALL/install/global/…`, shim z tą ścieżką lub launcher Bun z odpowiadającym mu plikiem `.bunx` na Windows | `bun add -g <pakiet>@<w>` |
 | `PNPM` | `…/pnpm/global/…`, `…/.pnpm/…`, shim skryptowy w `$PNPM_HOME` z `global/5/node_modules/<pakiet>` | `pnpm add -g <pakiet>@<w>` |
 | `YARN` | `…/yarn/global/node_modules/…` | ręcznie: `yarn global add <pakiet>@<w>` |
 | `NPM` | `<prefix>/lib/node_modules/<pakiet>/…` (Windows: `<prefix>/node_modules/…`), także pod prefiksem Homebrew, nvm i fnm; prefiks jest zapamiętany | `<prefix>/bin/npm install -g --prefix <prefix> …` |
@@ -187,6 +204,12 @@ kolejności. Sam prefiks nie decyduje: `npm i -g` z node z Homebrew instaluje do
 | `NOT_INSTALLED` | brak działającego pliku | instalacja |
 
 Starszy gateway nie zna `VOLTA`/`PNPM`/`YARN`: pokazuje „Unknown”, a akcję wylicza z `installable` workera.
+
+Na Windows worker sprawdza, czy plik `.exe` w globalnym katalogu poleceń Bun jest launcherem Bun.
+Z sąsiedniego pliku `.bunx` odczytuje ścieżkę programu. Musi ona prowadzić do pliku zadeklarowanego
+w polu `bin` pakietu danego dostawcy w globalnej instalacji. Worker uwzględnia `BUN_INSTALL_BIN`
+i `BUN_INSTALL_GLOBAL_DIR`, przekazuje oba katalogi do `bun add --global` i sprawdza wersję
+przez ten sam launcher. Brak lub niespójność metadanych pozostawia aktualizację użytkownikowi.
 
 Raport idzie po każdym połączeniu, po `ProbeProviders` („Check for updates”), po każdej instalacji
 i zgodnie z efektywnym `WorkerConfig.cli_update_check_minutes` (domyślnie 360; 0 wyłącza timer).
@@ -228,7 +251,7 @@ tablica argv albo oficjalny skrypt instalatora pobrany z jego stałego adresu HT
 
 | Metoda | Claude Code | Codex | Grok |
 |---|---|---|---|
-| `NATIVE` | `claude install <wersja>` (własny updater) | Windows: oficjalny `https://chatgpt.com/codex/install.ps1` z `-Release <wersja>` w trybie nieinteraktywnym | `https://x.ai/cli/install.sh [wersja]` (POSIX) |
+| `NATIVE` | `claude install <wersja>` (własny updater) | macOS: `https://chatgpt.com/codex/install.sh --release <wersja>`, Windows: `https://chatgpt.com/codex/install.ps1` z `-Release <wersja>` w trybie nieinteraktywnym | `https://x.ai/cli/install.sh [wersja]` (POSIX) |
 | `NPM` | `<prefix>/bin/npm install --global --prefix <prefix> @anthropic-ai/claude-code@<w>` | to samo z `@openai/codex` | to samo z `@xai-official/grok` |
 | `BUN` | `<bun> add --global <pakiet>@<w>` (`bun` z PATH, `$BUN_INSTALL/bin`, `~/.bun/bin`) | jw. | jw. |
 | `VOLTA` | `<volta> install <pakiet>@<w>` (`volta` z PATH, `$VOLTA_HOME/bin`, `~/.volta/bin`) | jw. | jw. |
@@ -241,7 +264,16 @@ tablica argv albo oficjalny skrypt instalatora pobrany z jego stałego adresu HT
 | `DOCKER` | brak przycisku: „Managed by the image” | | |
 | `OTHER` | brak przycisku: „Installed outside a known installer … Update it the way you installed it.” | | |
 
-Windows: Canopy Desktop przekazuje systemową zmienną `OS` do workera, a worker do `powershell.exe`.
+Na macOS worker rozpoznaje `~/.local/bin/codex`, gdy prowadzi przez link `current` w katalogu
+`<CODEX_HOME>/packages/standalone` do wydania dla Apple Silicon lub Intela. Bezpośrednie wskazanie
+pliku wydania pomija ten mechanizm. Worker uruchamia oficjalny instalator bez interakcji
+i sprawdza wersję pod tym samym poleceniem. Przy nieudanej aktualizacji przywraca również
+poprzedni cel linku `current`. Instalacje z Homebrew nadal aktualizuje się w Homebrew.
+
+Na Windows domyślny launcher Codex Standalone może prowadzić do `bin/codex.exe` lub bezpośrednio
+do `codex.exe` w katalogu wydania dla Windows x64 lub ARM64. W obu przypadkach worker używa
+instalatora PowerShell. Wybranie pliku z katalogu wydania zamiast launchera pozostawia aktualizacje
+użytkownikowi. Canopy Desktop przekazuje systemową zmienną `OS` do workera, a worker do `powershell.exe`.
 Oficjalny instalator Codex Standalone sam sprawdza, czy zmienna ma wartość `Windows_NT`.
 Claude bez instalacji pokazuje polecenie PowerShell (`irm https://claude.ai/install.ps1 | iex`); skrypty
 bash nie działają. Przepisy macOS i Windows nie były sprawdzone na prawdziwych maszynach.
@@ -260,6 +292,17 @@ Worker może zaktualizować launcher `npm:@xai-official/grok` wykryty automatycz
 przez taki wpis w PATH, jeśli wskazuje też na niego `mise which grok` i mise obsługuje
 `--tool-option`. W tym przypadku skrypt pakietu przełącza współdzieloną binarkę.
 Jawnie wskazana ścieżka przez `installs/` nadal wymaga ręcznej aktualizacji.
+
+Na Linuksie skrypt `~/.local/state/omarchy/agent-accounts/bin/claude` lub `codex` może wywoływać
+`omarchy-agent-account-exec`. Worker zachowuje ten skrypt jako polecenie agenta. Sprawdza treść
+skryptu i pierwszy program z `PATH` po pominięciu katalogów skryptów kont Omarchy.
+Aktualizację umożliwia shim mise lub plik instalacji zgodny z `mise which`. Jeśli po restarcie
+worker odziedziczy w `PATH` starszą wersję, rozpozna ją jako instalację mise i pozostawi
+aktualizację użytkownikowi. Nadal obowiązuje warunek jednej aktywnej wersji globalnej.
+Jeśli w `PATH` jest katalog konkretnej wersji, po aktualizacji
+worker sprawdza nową ścieżkę przez ten sam skrypt i dopiero wtedy podmienia wpis we własnym
+środowisku. Nie zmienia profilu powłoki ani ustawień kont. Po nieudanej weryfikacji przywraca
+poprzedni wybór mise, nawet jeśli skrypt nadal uruchamia poprzednią wersję.
 
 `mise use` instaluje i aktywuje wersję w konfiguracji globalnej, również gdy poprzednia była przypięta.
 Dokładny cel używa `--pin`; cel `latest` pomija tę flagę i respektuje ustawienie pinów mise.

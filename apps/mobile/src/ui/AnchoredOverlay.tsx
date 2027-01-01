@@ -29,6 +29,7 @@ export interface AnchoredContent {
   onClose: () => void | boolean;
   children: ReactNode;
   modal: boolean;
+  hint: { heading: ReactNode; background: ReactNode } | undefined;
   maxHeight: number;
   disclosure: boolean;
   attached: boolean;
@@ -39,6 +40,10 @@ const Portal = createContext<{
   show: (content: AnchoredContent, opening: boolean) => void;
   remove: (id: string) => void;
 } | null>(null);
+
+export function useHasAnchoredHost() {
+  return useContext(Portal) !== null;
+}
 
 /** A portal in the current native window: it never dismisses or replaces the composer's keyboard. */
 export function AnchoredOverlayHost({
@@ -100,6 +105,7 @@ export function AnchoredOverlayHost({
           style={{ flex: 1 }}
           accessibilityElementsHidden={content?.modal}
           importantForAccessibility={content?.modal ? "no-hide-descendants" : "auto"}
+          onTouchStartCapture={content?.hint ? content.onClose : undefined}
         >
           {children}
         </View>
@@ -124,9 +130,11 @@ export function AnchoredOverlay({
   label,
   children,
   anchor,
+  externalAnchor,
   anchorHitSlop,
   anchorMotion,
   modal = true,
+  hint,
   maxHeight = 320,
   disclosure = false,
   attached = false,
@@ -138,10 +146,14 @@ export function AnchoredOverlay({
   label: string;
   children: ReactNode;
   anchor?: ReactNode;
+  /** A picker can live separately from its trigger, without adding a view to the trigger's layout. */
+  externalAnchor?: RefObject<ComponentRef<typeof View> | null>;
   anchorHitSlop?: number;
   /** Optional UI-thread signal when the anchor moves without a local layout event. */
   anchorMotion?: SharedValue<number>;
   modal?: boolean;
+  /** A hint dismisses on outside touches and lets the same touch reach the editor or another control. */
+  hint?: AnchoredContent["hint"];
   maxHeight?: number;
   /** Composer trays reveal their height upward without changing the feed reserve. */
   disclosure?: boolean;
@@ -160,6 +172,8 @@ export function AnchoredOverlay({
   if (!portal) throw new Error("Anchored overlays require a ScreenFrame.");
 
   useLayoutEffect(() => {
+    if (visible && externalAnchor?.current && externalAnchor.current !== ref.current) ref(externalAnchor.current);
+
     if (visible)
       portal.show(
         {
@@ -170,7 +184,8 @@ export function AnchoredOverlay({
           label,
           onClose,
           children,
-          modal,
+          modal: modal && !hint,
+          hint,
           maxHeight,
           disclosure,
           attached,
@@ -185,12 +200,14 @@ export function AnchoredOverlay({
     visible,
     id,
     ref,
+    externalAnchor,
     anchorLayout,
     anchorMotion,
     label,
     onClose,
     children,
     modal,
+    hint,
     maxHeight,
     disclosure,
     attached,
@@ -206,7 +223,7 @@ export function AnchoredOverlay({
   );
 
   useEffect(() => {
-    const restore = wasVisible.current && !visible && modal;
+    const restore = wasVisible.current && !visible && modal && !hint;
     wasVisible.current = visible;
 
     if (!restore || !triggerRef) return;
@@ -223,7 +240,9 @@ export function AnchoredOverlay({
       current = false;
       cancelAnimationFrame(frame);
     };
-  }, [visible, modal, triggerRef]);
+  }, [visible, modal, hint, triggerRef]);
+
+  if (externalAnchor) return null;
 
   return (
     <Animated.View

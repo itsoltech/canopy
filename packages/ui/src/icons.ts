@@ -70,6 +70,11 @@ export const icons = {
     "M14 3v4a1 1 0 0 0 1 1h4",
     "M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M9 9h1m-1 4h6m-6 4h6",
   ],
+  // file-diff
+  "file-diff": [
+    "M14 3v4a1 1 0 0 0 1 1h4",
+    "M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2m-5-11v4m-2-2h4m-4 5h4",
+  ],
   // file-type-pdf
   "file-pdf": [
     "M14 3v4a1 1 0 0 0 1 1h4",
@@ -222,6 +227,8 @@ export const icons = {
   "code-bracket": ["m7 8l-4 4l4 4m10-8l4 4l-4 4M14 4l-4 16"],
   // search
   "magnifying-glass": ["M3 10a7 7 0 1 0 14 0a7 7 0 1 0-14 0m18 11l-6-6"],
+  // flask
+  flask: ["M9 3h6M10 9h4M10 3v6l-4 11a.7 .7 0 0 0 .5 1h11a.7 .7 0 0 0 .5 -1l-4 -11v-6"],
   // bolt
   bolt: ["M13 3v7h6l-8 11v-7H5z"],
   // Griddy Icons: flash-double

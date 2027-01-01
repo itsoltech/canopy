@@ -1,5 +1,7 @@
+import { Predicate } from "effect";
 import { createHash } from "node:crypto";
-import { slackTimestamp, type SlackEvent, type SlackIdentity } from "./slack-events.ts";
+import type { DirectMessageEdit } from "./direct-message-edit.ts";
+import { slackChannelId, slackTimestamp, type SlackEvent, type SlackIdentity } from "./slack-events.ts";
 import { escapeSlackText, formatSlackMessage } from "./slack-format.ts";
 import {
   checkSlackCredentials,
@@ -134,6 +136,47 @@ export class SlackMessenger {
   }
 }
 
+function slackMessageFields(channelId: string, text: string, target: { client_msg_id: string } | { ts: string }) {
+  const literal = escapeSlackText(text);
+
+  if (!literal.trim() || Array.from(literal).length > maxSlackMessageLength)
+    throw new SlackMessengerError("configuration", "message_size_limit");
+  const formatted = formatSlackMessage(text);
+
+  const fields = new URLSearchParams({
+    channel: channelId,
+    text: Array.from(formatted.text).length <= maxSlackMessageLength ? formatted.text : literal,
+    ...target,
+    parse: "none",
+    mrkdwn: "false",
+    link_names: "false",
+    unfurl_links: "false",
+    unfurl_media: "false",
+  });
+
+  // On update, explicitly clear old blocks when the new text has no rich representation.
+  if ("ts" in target || formatted.blocks.length) fields.set("blocks", JSON.stringify(formatted.blocks));
+
+  return fields;
+}
+
+export async function editSlackMessage(
+  credentials: SlackCredentials,
+  { channelId, messageId, text }: DirectMessageEdit,
+  signal: AbortSignal,
+  transport?: SlackTransport,
+) {
+  checkSlackCredentials(credentials);
+
+  if (!slackChannelId.test(channelId) || !slackTimestamp.test(messageId))
+    throw new SlackMessengerError("configuration", "invalid_message_target");
+  const fields = slackMessageFields(channelId, text, { ts: messageId });
+  const result = await slackRequest("chat.update", credentials.botToken, fields, signal, transport);
+
+  if (result.channel !== channelId || result.ts !== messageId)
+    throw new SlackMessengerError("unknown_write", "invalid_edit_response");
+}
+
 /** Posts as the installed Slack app. The caller is responsible for authorization and deduplication. */
 export async function postSlackMessage(
   credentials: SlackCredentials,
@@ -149,30 +192,14 @@ export async function postSlackMessage(
     (message.threadId && !/^\d+\.\d+$/.test(message.threadId))
   )
     throw new SlackMessengerError("configuration", "invalid_message_target");
-  const literal = escapeSlackText(message.text);
-
-  if (!literal.trim() || Array.from(literal).length > maxSlackMessageLength)
-    throw new SlackMessengerError("configuration", "message_size_limit");
-  const formatted = formatSlackMessage(message.text);
-
-  const fields = new URLSearchParams({
-    channel: message.channelId,
-    text: Array.from(formatted.text).length <= maxSlackMessageLength ? formatted.text : literal,
-    client_msg_id: clientMessageId(message.id),
-    parse: "none",
-    mrkdwn: "false",
-    link_names: "false",
-    unfurl_links: "false",
-    unfurl_media: "false",
-  });
-
-  if (formatted.blocks.length) fields.set("blocks", JSON.stringify(formatted.blocks));
+  const fields = slackMessageFields(message.channelId, message.text, { client_msg_id: clientMessageId(message.id) });
 
   if (message.threadId) fields.set("thread_ts", message.threadId);
 
   const result = await slackRequest("chat.postMessage", credentials.botToken, fields, signal, transport);
 
-  if (!result.ts || !result.channel) throw new SlackMessengerError("unknown_write", "invalid_send_response");
+  if (!result.ts || !Predicate.isString(result.channel) || !result.channel)
+    throw new SlackMessengerError("unknown_write", "invalid_send_response");
 
   return { messageId: result.ts, channelId: result.channel };
 }

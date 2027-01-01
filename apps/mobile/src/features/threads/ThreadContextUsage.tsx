@@ -1,7 +1,8 @@
 import { useState, type ComponentProps } from "react";
 import { AnimatedNumber } from "../../ui/AnimatedNumber";
-import { Sheet } from "../../ui/components";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { PickerPopover, usePickerAnchor } from "../../ui/PickerPopover";
+import { Text, useWindowDimensions, View } from "react-native";
+import { Pressable } from "react-native-gesture-handler";
 import Svg, { Circle } from "react-native-svg";
 import type { ContextUsage } from "@canopy/contracts";
 import { useDevicePreferences } from "../settings/device-preferences";
@@ -13,6 +14,7 @@ const circumference = 2 * Math.PI * 7;
 
 /** Reserve the chosen display width while waiting for the provider's first measurement. */
 export function ThreadContextUsage({ usage }: { usage?: ContextUsage }) {
+  const anchor = usePickerAnchor();
   const [open, setOpen] = useState(false);
   const { values } = useDevicePreferences();
   const c = useColors();
@@ -44,6 +46,8 @@ export function ThreadContextUsage({ usage }: { usage?: ContextUsage }) {
   return (
     <>
       <Pressable
+        ref={anchor}
+        accessibilityState={{ expanded: open }}
         accessibilityRole="button"
         accessibilityLabel={`Context use, ${tokens} (${percent}%)`}
         onPress={() => setOpen(true)}
@@ -92,12 +96,18 @@ export function ThreadContextUsage({ usage }: { usage?: ContextUsage }) {
           </View>
         )}
       </Pressable>
-      {open && (
-        <Sheet title={`${percent}% of context used`} visible onClose={() => setOpen(false)}>
+      <PickerPopover
+        anchor={anchor}
+        width={300}
+        title={`${percent}% of context used`}
+        visible={open}
+        onClose={() => setOpen(false)}
+      >
+        <View style={{ gap: 4, padding: 8 }}>
           <Text style={[type.body, { color: c.text }]}>{tokens}</Text>
           <Text style={[type.meta, { color: c.muted }]}>Latest provider report, excluding your draft.</Text>
-        </Sheet>
-      )}
+        </View>
+      </PickerPopover>
     </>
   );
 }

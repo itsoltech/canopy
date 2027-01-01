@@ -47,6 +47,7 @@
             <li>
               <button
                 type="button"
+                data-guide="memory-note"
                 aria-labelledby={titleId}
                 aria-describedby={metadataId}
                 class="settings-row flex w-full min-w-0 items-center gap-2 px-3 py-2 text-start focus-ring hover:bg-zinc-950/5 focus-visible:-outline-offset-2 sm:gap-3 dark:hover:bg-white/5"

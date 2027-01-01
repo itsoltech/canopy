@@ -3,6 +3,7 @@
   import { expandProjectIds } from "@canopy/domain/projects";
   import type { ClassValue } from "svelte/elements";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { botList } from "#lib/features/bots/bot-list.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { isSide } from "@canopy/domain/thread-tree";
   import { expand, reorder, rise, stagger } from "#lib/shared/ui/motion.ts";
@@ -16,7 +17,8 @@
   import SidebarSnoozedThreads from "./SidebarSnoozedThreads.svelte";
   import { requestJson } from "#lib/shared/http.ts";
   import { decode } from "#lib/shared/wire.ts";
-  import { whenIdle } from "#lib/shared/idle.ts";
+  import { whenVisibleIdle } from "#lib/shared/idle.ts";
+  import { useShell } from "./shell.ts";
   import { sidebarEntries } from "@canopy/domain/sidebar-entries";
   import { visibleSidebarEntries } from "@canopy/domain/sidebar-groups";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -24,6 +26,7 @@
   import { sidebarDrag } from "./sidebar-drag.ts";
   import SidebarOrderFeedback from "./SidebarOrderFeedback.svelte";
   import SidebarGroupHeading from "./SidebarGroupHeading.svelte";
+  import SidebarToday from "./SidebarToday.svelte";
   import SidebarThreadDisclosure from "./SidebarThreadDisclosure.svelte";
   import { SidebarSelection, provideSidebarSelection } from "./sidebar-selection.svelte.ts";
 
@@ -40,35 +43,43 @@
   } = $props();
 
   const overview = useOverview();
+  const shell = useShell();
   const settings = useSettings();
-  const all = $derived([...overview.threads.values()]);
   let fetchedCurrent = $state.raw<ui.Thread>();
 
   const current = $derived(
     (currentThreadId ? overview.threads.get(currentThreadId) : undefined) ??
-      (fetchedCurrent?.id === currentThreadId ? fetchedCurrent : undefined),
+      (fetchedCurrent && fetchedCurrent.id === currentThreadId ? overview.liveThread(fetchedCurrent) : undefined),
   );
 
+  // Only a missing row needs its own read. Other overview events replace the Map, but not this ID.
+  const missingId = $derived(currentThreadId && !overview.threads.has(currentThreadId) ? currentThreadId : undefined);
+
   $effect(() => {
-    const id = currentThreadId;
+    const id = missingId;
+
+    if (!id) {
+      fetchedCurrent = undefined;
+
+      return;
+    }
+
     void overview.resyncs;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
 
     // An archived main is intentionally absent from the active overview, including on a direct URL. The copy
     // fetched before stays until this one answers (`current` ignores another thread's): a refetch after a
     // resync would otherwise drop the archived card for a moment and bring it back.
-    if (id)
-      void requestJson("GET", `/api/threads/${encodeURIComponent(id)}`)
-        .then((response) => {
-          if (!cancelled) fetchedCurrent = decode(ui.GetThreadResponseSchema, response).thread;
-        })
-        .catch(() => {
-          if (!cancelled) fetchedCurrent = undefined;
-        });
+    void requestJson("GET", `/api/threads/${encodeURIComponent(id)}`, undefined, undefined, signal)
+      .then((response) => {
+        if (!signal.aborted) fetchedCurrent = decode(ui.GetThreadResponseSchema, response).thread;
+      })
+      .catch(() => {
+        if (!signal.aborted) fetchedCurrent = undefined;
+      });
 
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   });
 
   const selection = new SidebarSelection(
@@ -95,6 +106,7 @@
     ...settings.sidebar,
     projectIds: expandProjectIds(settings.sidebar.projectIds, overview.projectChoices),
     workerIds,
+    includeAutoresearch: devicePreferences.view.includeAutoresearch,
   });
 
   const hasFilters = $derived(settings.sidebar.projectIds.length > 0 || filterSettings.workerIds.length > 0);
@@ -103,7 +115,7 @@
 
   const filtered = $derived(
     sidebarThreads(
-      all,
+      overview.threads,
       filterSettings,
       query,
       (id) => {
@@ -115,19 +127,37 @@
     ),
   );
 
+  // A bulk action must never act on research rows that disappeared when the filter or a pending decision changed.
+  $effect(() => {
+    if (
+      !filterSettings.includeAutoresearch &&
+      selection.size &&
+      selection.threads().some((t) => t.autoresearchRole && !filtered.byId.has(t.id))
+    )
+      selection.clear();
+  });
+
   const workingOpen = $derived(devicePreferences.view.workingThreadsExpanded);
   const workingFirst = $derived(devicePreferences.view.workingSectionPosition === "top");
-  const sectionOrder = $derived(workingFirst ? ["working", "inbox"] : ["inbox", "working"]);
+  const sectionOrder = $derived(workingFirst ? ["working", "inbox", "automatic"] : ["inbox", "working", "automatic"]);
 
-  const grouping = $derived({ groupByWorktree: devicePreferences.view.groupByWorktree });
+  const automaticOpen = $derived(devicePreferences.view.automaticThreadsExpanded);
+  const searching = $derived(Boolean(query.trim()));
+
+  const grouping = $derived({
+    groupByWorktree: devicePreferences.view.groupByWorktree,
+    automaticSection: devicePreferences.view.automaticSection || ("threads" as const),
+    ...(devicePreferences.view.automaticSection && {
+      botNames: new Map(botList.list.map((bot) => [bot.id, bot.configuration?.name ?? ""])),
+    }),
+  });
 
   // Keep the Working rows available for the entire section outro.
   const entries = $derived(sidebarEntries(filtered, settings.sidebar, overview.projectChoices, true, grouping));
   const working = $derived(entries.find((entry) => entry.working));
+  const automatic = $derived(entries.find((entry) => entry.automatic));
 
-  const visible = $derived(
-    visibleSidebarEntries(entries, devicePreferences.view.collapsedSidebarGroups, Boolean(query.trim())),
-  );
+  const visible = $derived(visibleSidebarEntries(entries, devicePreferences.view.collapsedSidebarGroups, searching));
 
   const ordering = provideSidebarOrder(
     new SidebarOrder(
@@ -160,8 +190,10 @@
     return order;
   });
 
-  const inboxLength = $derived(working ? keys.indexOf(working.key) : keys.length);
-  const workingKeys = $derived(keys.slice(inboxLength + 1));
+  const automaticStart = $derived(automatic ? keys.indexOf(automatic.key) : keys.length);
+  const inboxLength = $derived(working ? keys.indexOf(working.key) : automaticStart);
+  const workingKeys = $derived(keys.slice(inboxLength + 1, automaticStart));
+  const automaticKeys = $derived(keys.slice(automaticStart + 1));
 
   // Every event replaces the thread index, so a row reading the whole list would rerun with every event (hundreds of
   // rows). Each row reads only its own slot, written when something the row shows changed.
@@ -185,7 +217,7 @@
   let filled = $state(false);
 
   $effect(() => {
-    if (filled || keys.length === 0) return;
+    if (filled || shell.sidebarHidden || keys.length === 0) return;
 
     if (inboxLength <= limit) {
       filled = true;
@@ -193,7 +225,7 @@
       return;
     }
 
-    return whenIdle(() => (limit += ROWS_PER_IDLE), 500);
+    return whenVisibleIdle(() => (limit += ROWS_PER_IDLE), 500);
   });
 
   const shown = $derived(keys.slice(0, filled ? inboxLength : Math.min(inboxLength, limit)));
@@ -205,7 +237,11 @@
   {#each rowKeys as key, index (key)}
     {@const entry = rows.get(key)}
     <li
-      class={["min-w-0", inbox && entry?.thread && "sidebar-entry"]}
+      class={[
+        "min-w-0",
+        inbox && entry?.thread && "sidebar-entry",
+        !inbox && entry?.depth && "ml-3 border-l border-divider pl-1",
+      ]}
       data-depth={entry?.depth}
       data-thread-id={entry?.thread?.id}
       data-grouped-project={entry?.groupedProject || undefined}
@@ -232,7 +268,7 @@
         {#if entry.open && (sides.active.length || sides.previous.length)}
           <SidebarThreadChildren {sides} title={thread.title} {currentThreadId} class="mt-0.5 mb-1 ml-5" />
         {/if}
-      {:else if entry?.groupKind}<SidebarGroupHeading {entry} searching={Boolean(query.trim())} />
+      {:else if entry?.groupKind}<SidebarGroupHeading {entry} {searching} />
       {:else if entry}<h2
           class="sidebar-row-padding pt-3 pb-1 text-sm font-medium text-zinc-500 sm:text-xs dark:text-zinc-400"
         >
@@ -244,6 +280,7 @@
 
 <div class={["flex min-h-full min-w-0 flex-col", className]}>
   <SidebarOrderFeedback {ordering} />
+  {#if devicePreferences.values.showToday === "on" && !searching}<SidebarToday {currentThreadId} class="pb-1" />{/if}
   {#if filtered.roots.length === 0 && filtered.snoozed.length === 0}
     <div class="sidebar-row-padding grid justify-items-start gap-2 py-2">
       <p class="text-sm/6 text-pretty text-zinc-500 dark:text-zinc-400">
@@ -258,19 +295,31 @@
       {#each sectionOrder as section (section)}
         {#if section === "inbox"}
           {@render renderRows(shown, true)}
-        {:else if working?.heading && (workingFirst || shown.length === inboxLength)}
-          <li class="min-w-0">
-            <SidebarThreadDisclosure
-              working
-              label={working.heading}
-              expanded={workingOpen}
-              ontoggle={() => devicePreferences.setView({ workingThreadsExpanded: !workingOpen })}
-            >
-              <ul role="list" aria-label="Working threads" class="grid min-w-0 grid-cols-1 gap-0.5">
-                {@render renderRows(workingKeys, false)}
-              </ul>
-            </SidebarThreadDisclosure>
-          </li>
+        {:else}
+          {@const isWorking = section === "working"}
+          {@const heading = isWorking ? working?.heading : automatic?.heading}
+          {#if heading && ((isWorking && workingFirst) || shown.length === inboxLength)}
+            <li class="min-w-0">
+              <SidebarThreadDisclosure
+                working={isWorking}
+                label={heading}
+                expanded={isWorking ? workingOpen : automaticOpen}
+                searching={!isWorking && searching}
+                ontoggle={() =>
+                  devicePreferences.setView(
+                    isWorking ? { workingThreadsExpanded: !workingOpen } : { automaticThreadsExpanded: !automaticOpen },
+                  )}
+              >
+                <ul
+                  role="list"
+                  aria-label={isWorking ? "Working threads" : heading}
+                  class="grid min-w-0 grid-cols-1 gap-0.5"
+                >
+                  {@render renderRows(isWorking ? workingKeys : automaticKeys, false)}
+                </ul>
+              </SidebarThreadDisclosure>
+            </li>
+          {/if}
         {/if}
       {/each}
     </ul>
@@ -280,7 +329,7 @@
     sides={filtered.snoozedSides}
     {currentThreadId}
     {openTree}
-    searching={Boolean(query.trim())}
+    {searching}
   />
   <SidebarArchivedThreads {current} {query} {workerIds} class="mt-auto" />
 </div>

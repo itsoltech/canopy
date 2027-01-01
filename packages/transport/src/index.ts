@@ -4,6 +4,8 @@ export { SyncMetrics, syncMetrics, syncCpu, syncCpuMicros } from "./sync-metrics
 
 export { startConnectHttpServer } from "./http-server.ts";
 
+export { configureHttp2Session, GrpcSessionManager, HTTP2_RECEIVE_WINDOW_BYTES } from "./http2.ts";
+
 export { createGrpcClientTransport, type GrpcClientOptions } from "./client.ts";
 
 export { pinnedCertificate } from "./pinned.ts";
@@ -16,7 +18,7 @@ export {
   type TlsMaterial,
 } from "./server.ts";
 
-export { routedPinnedTransport, pinnedOrigins, type PinnedRoutes } from "./routed-pinned.ts";
+export { routedPinnedTransport, pinnedOrigins, observeReads, type PinnedRoutes } from "./routed-pinned.ts";
 
 export { WorkerLinkChannel } from "./worker-link-channel.ts";
 

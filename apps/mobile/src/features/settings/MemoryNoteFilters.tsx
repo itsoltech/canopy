@@ -4,6 +4,7 @@ import type { ui } from "@canopy/contracts";
 import { memoryScopes } from "@canopy/domain/memory-scopes";
 import { Button } from "../../ui/Button";
 import { PickerSheet, SelectField, type PickerOption } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { SearchField } from "../../ui/SearchField";
 import { SettingsGroupHeader } from "./SettingsGroup";
 import type { useMemoryNotes } from "./use-memory-notes";
@@ -82,12 +83,14 @@ function FilterPicker<T extends number | string>({
   onChange: (value: T) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const anchor = usePickerAnchor();
   const current = options.find((item) => item.value === value)?.label ?? `${label} ${String(value).slice(0, 8)}`;
 
   return (
     <>
-      <SelectField hideLabel label={label} value={current} expanded={open} onPress={() => setOpen(true)} />
+      <SelectField ref={anchor} hideLabel label={label} value={current} expanded={open} onPress={() => setOpen(true)} />
       <PickerSheet
+        anchor={anchor}
         title={label}
         value={value}
         visible={open}

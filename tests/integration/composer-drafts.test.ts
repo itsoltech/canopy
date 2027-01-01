@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { clone, create, fromBinary } from "@bufbuild/protobuf";
 import { MentionKind, Provider, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -11,7 +10,7 @@ import { listComposerDrafts, pruneComposerDrafts } from "../../apps/gateway/src/
 import { subscribeDrafts } from "../../apps/gateway/src/drafts/events.ts";
 import { startTestGateway, failure, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("owner composer drafts", () => {
+describe("owner composer drafts", () => {
   let gw: TestGateway;
   let threadId: string;
   let other: string;
@@ -213,16 +212,16 @@ describe.skipIf(!dockerAvailable)("owner composer drafts", () => {
           payload: Uint8Array;
           send_request: Uint8Array;
           send_result: Uint8Array | null;
-        }>`SELECT payload,send_request,send_result FROM composer_drafts WHERE id=${saved.id}::uuid`;
+        }>`SELECT payload,send_request,send_result FROM composer_drafts WHERE id=${saved.id}`;
 
         expect(rows[0]?.payload.length).toBe(0);
         expect(rows[0]?.send_request.length).toBe(32);
         expect(rows[0]?.send_result).toBeNull();
         yield* pruneComposerDrafts(sql, gw.userId);
-        expect(yield* sql`SELECT id FROM composer_drafts WHERE id=${saved.id}::uuid`).toHaveLength(1);
-        yield* sql`UPDATE composer_drafts SET expires_at=now()-interval '1 day' WHERE id=${saved.id}::uuid`;
+        expect(yield* sql`SELECT id FROM composer_drafts WHERE id=${saved.id}`).toHaveLength(1);
+        yield* sql`UPDATE composer_drafts SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 day') WHERE id=${saved.id}`;
         yield* pruneComposerDrafts(sql, gw.userId);
-        expect(yield* sql`SELECT id FROM composer_drafts WHERE id=${saved.id}::uuid`).toHaveLength(0);
+        expect(yield* sql`SELECT id FROM composer_drafts WHERE id=${saved.id}`).toHaveLength(0);
       }),
     );
   });
@@ -340,7 +339,7 @@ describe.skipIf(!dockerAvailable)("owner composer drafts", () => {
           const sql = yield* SqlClient.SqlClient;
           // Simulate process loss between native admission and receipt settlement.
           yield* sql`UPDATE composer_drafts SET sent=false,sending_request_id=${request.clientRequestId},
-          send_active_until=now()+interval '5 minutes' WHERE id=${request.draftId}::uuid`;
+          send_active_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+5 minutes') WHERE id=${request.draftId}`;
         }),
       );
       expect((await gw.api.getComposerDraftDelivery(recovery)).confirmed).toBe(true);
@@ -393,10 +392,9 @@ describe.skipIf(!dockerAvailable)("owner composer drafts", () => {
       await gw.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`CREATE FUNCTION reject_draft_settlement() RETURNS trigger LANGUAGE plpgsql AS $$
-        BEGIN RAISE EXCEPTION 'Synthetic receipt write failure'; END; $$`;
           yield* sql`CREATE TRIGGER reject_draft_settlement BEFORE UPDATE ON composer_drafts
-        FOR EACH ROW WHEN (NEW.sent) EXECUTE FUNCTION reject_draft_settlement()`;
+            FOR EACH ROW WHEN NEW.sent = 1
+            BEGIN SELECT RAISE(ABORT, 'Synthetic receipt write failure'); END`;
         }),
       );
 
@@ -406,8 +404,7 @@ describe.skipIf(!dockerAvailable)("owner composer drafts", () => {
         await gw.runtime.runPromise(
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
-            yield* sql`DROP TRIGGER reject_draft_settlement ON composer_drafts`;
-            yield* sql`DROP FUNCTION reject_draft_settlement()`;
+            yield* sql`DROP TRIGGER IF EXISTS reject_draft_settlement`;
           }),
         );
       }
@@ -417,7 +414,7 @@ describe.skipIf(!dockerAvailable)("owner composer drafts", () => {
           const sql = yield* SqlClient.SqlClient;
 
           const receipts = yield* sql<{ response: Uint8Array }>`SELECT response FROM thread_message_receipts
-        WHERE thread_id=${threadId}::uuid AND client_request_id=${request.clientRequestId}`;
+        WHERE thread_id=${threadId} AND client_request_id=${request.clientRequestId}`;
 
           expect(receipts).toHaveLength(1);
           const result = fromBinary(ui.SendMessageResponseSchema, receipts[0]!.response);
@@ -437,16 +434,16 @@ describe.skipIf(!dockerAvailable)("owner composer drafts", () => {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          const rows = yield* sql<{ sent: boolean; bytes: number }>`SELECT sent,octet_length(payload) AS bytes
-        FROM composer_drafts WHERE id=${saved.id}::uuid`;
+          const rows = yield* sql<{ sent: number; bytes: number }>`SELECT sent,length(payload) AS bytes
+        FROM composer_drafts WHERE id=${saved.id}`;
 
-          expect(rows[0]).toEqual({ sent: true, bytes: 0 });
+          expect(rows[0]).toEqual({ sent: 1, bytes: 0 });
           expect(
-            yield* sql`SELECT id FROM turns WHERE thread_id=${threadId}::uuid
+            yield* sql`SELECT id FROM turns WHERE thread_id=${threadId}
         AND client_request_id=${request.clientRequestId}`,
           ).toHaveLength(kind === "goal" ? 0 : 1);
           expect(
-            yield* sql`SELECT id FROM turn_steers WHERE thread_id=${threadId}::uuid
+            yield* sql`SELECT id FROM turn_steers WHERE thread_id=${threadId}
         AND client_request_id=${request.clientRequestId}`,
           ).toHaveLength(0);
         }),
@@ -553,10 +550,10 @@ describe.skipIf(!dockerAvailable)("owner composer drafts", () => {
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE composer_drafts SET sending_request_id='pending',expires_at=now()-interval '1 day' WHERE id=${saved.id}::uuid`;
+        yield* sql`UPDATE composer_drafts SET sending_request_id='pending',expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 day') WHERE id=${saved.id}`;
         yield* pruneComposerDrafts(sql, gw.userId);
-        expect(yield* sql`SELECT id FROM composer_drafts WHERE id=${saved.id}::uuid`).toHaveLength(1);
-        yield* sql`UPDATE composer_drafts SET expires_at=now()+interval '1 day' WHERE id=${saved.id}::uuid`;
+        expect(yield* sql`SELECT id FROM composer_drafts WHERE id=${saved.id}`).toHaveLength(1);
+        yield* sql`UPDATE composer_drafts SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 day') WHERE id=${saved.id}`;
       }),
     );
     expect((await gw.api.listComposerDrafts({ deviceId: "desktop" })).drafts.some((row) => row.id === saved.id)).toBe(
@@ -565,7 +562,7 @@ describe.skipIf(!dockerAvailable)("owner composer drafts", () => {
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`DELETE FROM composer_drafts WHERE id=${saved.id}::uuid`;
+        yield* sql`DELETE FROM composer_drafts WHERE id=${saved.id}`;
       }),
     );
   });
@@ -606,7 +603,7 @@ describe.skipIf(!dockerAvailable)("owner composer drafts", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* sql`SELECT id FROM turns WHERE thread_id=${first.thread?.id ?? ""}::uuid AND client_request_id=${request.clientRequestId}`;
+        return yield* sql`SELECT id FROM turns WHERE thread_id=${first.thread?.id ?? ""} AND client_request_id=${request.clientRequestId}`;
       }),
     );
 
@@ -730,11 +727,11 @@ describe.skipIf(!dockerAvailable)("owner composer drafts", () => {
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE composer_drafts SET expires_at=now()-interval '1 day' WHERE id=${saved.id}::uuid`;
+        yield* sql`UPDATE composer_drafts SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 day') WHERE id=${saved.id}`;
         yield* pruneComposerDrafts(sql, gw.userId);
-        const refs = yield* sql`SELECT * FROM composer_draft_attachments WHERE draft_id=${saved.id}::uuid`;
+        const refs = yield* sql`SELECT * FROM composer_draft_attachments WHERE draft_id=${saved.id}`;
         expect(refs).toEqual([]);
-        const files = yield* sql`SELECT id FROM attachments WHERE id=${file.id}::uuid`;
+        const files = yield* sql`SELECT id FROM attachments WHERE id=${file.id}`;
         expect(files).toHaveLength(1);
       }),
     );

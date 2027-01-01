@@ -1,3 +1,5 @@
+import { browserReportTurn } from "./browser-report.ts";
+import { vaultSessionTurn } from "./vault-continuation.ts";
 import { isSqlite, jsonObjectFunction, jsonRows, messageRows } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -82,7 +84,7 @@ function historyEntries(sql: SqlClient.SqlClient, turn: HistoryTurn, referencesO
 
   return sql`WITH eligible AS MATERIALIZED (
     SELECT t.id,t.bot_id,${referencesOnly ? sql`` : sql`t.input,`}t.created_at,t.finished_at,t.client_request_id,t.conversation_id,t.slack_context_epoch,
-      ${sharedBotTurn(sql)} AS shared
+      (${sharedBotTurn(sql)} ${isSqlite(sql) ? sql`OR (head.conversation_id IS NULL AND (${vaultSessionTurn(sql)} OR ${browserReportTurn(sql)}))` : sql``}) AS shared
     FROM bot_turns t ${scope} WHERE t.bot_id=${turn.bot_id}
       AND (t.id=${turn.id} OR t.status IN ('completed','interrupted','failed') OR ${Boolean(turn.handoff_configuration)})
   ), messages AS (

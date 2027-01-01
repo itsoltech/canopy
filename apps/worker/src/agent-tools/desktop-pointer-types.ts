@@ -9,14 +9,10 @@ export interface DesktopPointerStyle {
 }
 
 export interface DesktopPointerAction {
-  windowId: string;
-  pid: number;
-  processInstance: string;
   width: number;
   height: number;
   x: number;
   y: number;
-  from?: { x: number; y: number };
   click: boolean;
   style: DesktopPointerStyle;
 }

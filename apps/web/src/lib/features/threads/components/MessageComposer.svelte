@@ -1,6 +1,11 @@
 <script lang="ts">
+  import { playful } from "#lib/features/playful/mode.ts";
+  import { commitCommand } from "@canopy/client-state/playful";
+  import { modelPickerAside, showAside } from "#lib/features/playful/aside.svelte.ts";
   import { clone, create, equals } from "@bufbuild/protobuf";
-  import { ui } from "@canopy/contracts";
+  import { type PermissionMode, ui } from "@canopy/contracts";
+  import { canSendDuringVoice } from "@canopy/client-state/composer-voice";
+  import type { VoiceSession } from "#lib/features/voice/voice-session.svelte.ts";
   import DraftPersistence from "#lib/features/drafts/DraftPersistence.svelte";
   import DraftActions from "#lib/features/drafts/DraftActions.svelte";
   import DraftMoveNotice from "#lib/features/drafts/DraftMoveNotice.svelte";
@@ -13,8 +18,12 @@
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { agentRolesEnabled, hasRoleMentions, ROLE_MENTIONS_OFF } from "#lib/features/agent-roles/enabled.ts";
   import { type ModelOption } from "#lib/features/models/catalog.ts";
-  import { composerModelThread, switchTarget, threadModelChoice } from "#lib/features/models/thread-model-choice.ts";
-  import { type PermissionMode, Provider } from "@canopy/contracts";
+  import {
+    composerModelThread,
+    modelSettings,
+    switchTarget,
+    threadModelChoice,
+  } from "#lib/features/models/thread-model-choice.ts";
   import { profileSteerSupport, supportsThreadSteer } from "@canopy/domain/harnesses";
   import { useModelCatalog, useThreadModels } from "#lib/features/models/model-catalog.svelte.ts";
   import ModelControls from "#lib/features/models/ModelControls.svelte";
@@ -24,7 +33,7 @@
   import { interruptThread, type Delivery } from "../api.ts";
   import { sendComposerMessage } from "../send-composer-message.ts";
   import { confirmComposerSend } from "#lib/features/drafts/pending-message.ts";
-  import { providerLabel, type PermissionModeKey } from "../labels.ts";
+  import { providerLabel, type PermissionDisplayMode } from "../labels.ts";
   import type { QueuedComposerProps } from "../queued-composer-edit.ts";
   import QueuedMessageComposer from "./QueuedMessageComposer.svelte";
   import ComposerBox from "./ComposerBox.svelte";
@@ -65,11 +74,13 @@
    */
   let {
     thread,
+    voice,
     editing,
     onsave,
     oncancel,
     saved = $bindable(),
     permissions,
+    reviewAccess,
     savingPermissions,
     permissionMode,
     permissionDisplayMode,
@@ -91,11 +102,13 @@
     class: className,
   }: QueuedComposerProps & {
     thread: ui.Thread;
+    voice: { button: Snippet<[boolean]>; bar: Snippet; session: VoiceSession | undefined };
     saved: WebComposerDraft;
     permissions: Snippet<[boolean]>;
+    reviewAccess: Snippet<[ModelOption, boolean]>;
     savingPermissions: boolean;
     permissionMode: PermissionMode;
-    permissionDisplayMode: PermissionModeKey;
+    permissionDisplayMode: PermissionDisplayMode;
     worker: ui.Worker | undefined;
     running: boolean;
     recoveryQueued: boolean;
@@ -127,7 +140,6 @@
 
   const selected = $derived(threadModelChoice(forMessage, offer.options, mine, worker, catalogs.of(thread.workerId)));
   const option = $derived(selected.option?.option);
-  const effort = $derived(selected.effort || undefined);
 
   const override = $derived({
     model: option?.model,
@@ -137,24 +149,18 @@
   });
 
   const target = $derived(selected.switching && option ? switchTarget(thread, option) : undefined);
+  const modelPicker = modelPickerAside(() => ({ thread: thread.id, key: option?.key }));
 
   function pickModel(next: ModelOption | undefined) {
     if (!next) return;
-    saved.choices = {
-      ...mine,
-      provider: Provider[next.provider],
-      providerProfileId: next.profileId,
-      model: next.model,
-      effort: selected.effort,
-      serviceTier: selected.serviceTier,
-    };
-  }
 
-  function pickEffort(next: string | undefined) {
-    saved.choices = { ...mine, effort: next ?? "" };
+    modelPicker.select(next.key);
+    saved.choices = { ...mine, ...modelSettings(next, selected) };
   }
 
   let box = $state<ComposerBox>();
+
+  export const focusEnd = () => box?.focus(true);
 
   $effect(() => {
     const pending = contextDraft.pending;
@@ -267,26 +273,27 @@
   const lifetime = $derived({ threadId: scopeId, controller: new AbortController() });
 
   $effect(() =>
-    directory.bindRetryOptions?.((id) => {
-      if (
-        id !== thread.id ||
-        editing ||
-        disabled ||
-        !composerAvailable ||
-        saved.locked ||
-        sending ||
-        selected.unavailable ||
-        sandboxRefusal ||
-        (selected.switching && !target)
-      )
-        return undefined;
+    directory.bindComposerSelection?.({
+      model: (id) =>
+        id === thread.id && option && !selected.unavailable ? modelSettings(option, selected) : undefined,
+      message(id) {
+        if (
+          id !== thread.id ||
+          editing ||
+          disabled ||
+          !composerAvailable ||
+          saved.locked ||
+          sending ||
+          savingPermissions ||
+          savingAdvisor ||
+          selected.unavailable ||
+          sandboxRefusal ||
+          (selected.switching && !target)
+        )
+          return undefined;
 
-      return {
-        model: option?.model ?? "",
-        effort: selected.effort,
-        serviceTier: selected.serviceTier,
-        ...(target && { providerSwitch: target }),
-      };
+        return { override, target };
+      },
     }),
   );
 
@@ -310,6 +317,7 @@
 
   /** What happened to the last message when it did not go the way it was sent (a steer that became a turn). */
   let outcome = $state<string | undefined>(undefined);
+
   const deliveryStatus = $derived(sending && waiting ? `Still waiting for ${homeName}…` : outcome);
 
   // While a turn runs Enter steers, or queues when queueing is on (Settings, the queue panel's menu).
@@ -364,8 +372,9 @@
       return;
     }
 
-    const sentOverride = { ...override };
+    const sentOverride = { ...override, playfulMode: !continuation && playful.enabled };
     const sentTarget = target;
+    const session = voice.session?.state === "idle" ? undefined : voice.session;
     const threadId = thread.id;
     const sentQuotes = trimmed.quotes ?? [];
 
@@ -378,14 +387,7 @@
 
     const sameInput =
       !pending ||
-      equals(
-        ui.SendMessageRequestSchema,
-        pending,
-        create(ui.SendMessageRequestSchema, {
-          ...pending,
-          ...outgoing,
-        }),
-      );
+      equals(ui.SendMessageRequestSchema, pending, create(ui.SendMessageRequestSchema, { ...pending, ...outgoing }));
 
     const sentContent = sameInput ? clone(ui.ComposerDraftContentSchema, composer.content()) : undefined;
     const attempt = new AbortController();
@@ -418,6 +420,8 @@
         );
       }
 
+      if (session && (composer.pending?.target || !canSendDuringVoice(thread, request))) session.close();
+
       const response = await sendComposerMessage(request, composer.pending?.target, signal, () => {
         waiting = true;
       });
@@ -427,6 +431,8 @@
 
       if (signal.aborted || view.controller.signal.aborted) return;
       onsent?.(response);
+
+      if (!response.deliveryNote && commitCommand(request.text)) showAside(threadId, "commit", playful.line("commit"));
 
       if (response.goal) outcome = `Goal set: ${response.goal.objective}`;
 
@@ -553,6 +559,7 @@
       </Alert>{/if}
     <ComposerBox
       bind:this={box}
+      header={voice.bar}
       shell
       {shellUnavailable}
       {compact}
@@ -573,7 +580,9 @@
       {sending}
       {stopping}
       onstop={running ? interrupt : undefined}
-      oncontinue={recoveryQueued || (saved.locked && !sending) ? undefined : () => void send("continue")}
+      oncontinue={thread.policyPausedTurnId || recoveryQueued || (saved.locked && !sending)
+        ? undefined
+        : () => void send("continue")}
       queueNext={running && queueOnly}
       onqueue={running && !queueOnly ? () => void send("queue") : undefined}
       {primary}
@@ -592,6 +601,9 @@
       elementCount={quotes.length}
       quoteKey={thread.id}
       fileThreadId={thread.id}
+      idleSince={panelsLabel || error || recoveryQueued || worker?.memoryPressure
+        ? undefined
+        : playful.idleSince(thread)}
       {ongoal}
     >
       {#snippet drafts()}<DraftActions
@@ -612,13 +624,16 @@
         {#if option || offer.options.length}
           <ModelControls
             adaptive
-            unified
+            unified={settings.tipsEnabled}
             permissions={panelPermissions}
             permissionMode={permissionDisplayMode}
             disabled={disabled || saved.locked}
             options={offer.options}
+            bind:modelOpen={modelPicker.open}
             bind:option={() => option, pickModel}
-            bind:effort={() => effort, pickEffort}
+            bind:effort={
+              () => selected.effort || undefined, (next) => (saved.choices = { ...mine, effort: next ?? "" })
+            }
             bind:serviceTier={
               () => selected.serviceTier, (next) => (saved.choices = { ...mine, serviceTier: next ?? "" })
             }
@@ -635,10 +650,20 @@
         {/if}
       {/snippet}
       {#snippet context()}
+        {#if !selected.switching}{@render voice.button(
+            !composerAvailable || sending || savingPermissions || savingAdvisor || Boolean(sandboxRefusal),
+          )}{/if}
         <ContextIndicator mode={devicePreferences.values.contextDisplay} usage={thread.contextUsage} />
       {/snippet}
       {#snippet meta()}
-        <ComposerContextRow permissionControl={option || offer.options.length ? undefined : fallbackPermissions}>
+        <ComposerContextRow
+          permissionControl={!option && !offer.options.length
+            ? fallbackPermissions
+            : settings.tipsEnabled
+              ? undefined
+              : panelPermissions}
+          reviewControl={option && thread.runtime === "worker" ? review : undefined}
+        >
           {#snippet computerControl()}
             <DraftMoveNotice draft={saved}>
               <!-- Delivery feedback shares the location slot so it never adds a blank row below the composer. -->
@@ -670,6 +695,10 @@
   />
 {/if}
 <AccountConfigNotices section="composer" />
+
+{#snippet review()}
+  {#if option}{@render reviewAccess(option, !queueOnly)}{/if}
+{/snippet}
 
 {#snippet panelPermissions()}
   <fieldset disabled={disabled || sending} class="contents">{@render permissions(true)}</fieldset>

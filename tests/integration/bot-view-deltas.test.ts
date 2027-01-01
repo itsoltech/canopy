@@ -1,16 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { bots, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { applyBotConversation, applyBotExchange } from "@canopy/client-state/bot-snapshot";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bot UI checkpoints on real gateways", () => {
+describe("bot UI checkpoints on real gateways", () => {
   let a: TestGateway;
   let b: TestGateway | undefined;
   let la: LinkedComputers | undefined;
@@ -51,15 +52,26 @@ describe.skipIf(!dockerAvailable)("bot UI checkpoints on real gateways", () => {
       })
     ).bot!.id;
     exchangeId = crypto.randomUUID();
-    await query(
-      `INSERT INTO bot_turns(id,bot_id,client_request_id,input,status,reply_to_bot_id,exchange_id)
-      SELECT gen_random_uuid(),$1::uuid,'delta-'||n,'input','completed',$1::uuid,$2::uuid FROM generate_series(1,1000) n`,
-      [botId, exchangeId],
-    );
-    await query(
-      `INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text,exchange_id)
-      SELECT gen_random_uuid(),bot_id,id,'answer',bot_id::text,'user',repeat('long output ',100),exchange_id FROM bot_turns WHERE bot_id=$1::uuid`,
-      [botId],
+    const longOutput = "long output ".repeat(100);
+    await a.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const turnIds: string[] = [];
+
+            for (let n = 1; n <= 1000; n++) {
+              const turnId = crypto.randomUUID();
+              turnIds.push(turnId);
+              yield* sql`INSERT INTO bot_turns(id,bot_id,client_request_id,input,status,reply_to_bot_id,exchange_id)
+                VALUES(${turnId},${botId},${`delta-${n}`},'input','completed',${botId},${exchangeId})`;
+            }
+
+            for (const turnId of turnIds)
+              yield* sql`INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text,exchange_id)
+                VALUES(${crypto.randomUUID()},${botId},${turnId},'answer',${botId},'user',${longOutput},${exchangeId})`;
+          }),
+        ),
+      ),
     );
   }, 60000);
 
@@ -81,11 +93,11 @@ describe.skipIf(!dockerAvailable)("bot UI checkpoints on real gateways", () => {
     expect(applyBotConversation(state, unchanged)).toEqual(state);
     const edited = state.messages[0]!;
     const removed = state.messages[1]!;
-    await query("UPDATE bot_messages SET text='edited' WHERE id=$1::uuid", [edited.id]);
-    await query("UPDATE bot_turns SET status='failed' WHERE id=(SELECT turn_id FROM bot_messages WHERE id=$1::uuid)", [
+    await query("UPDATE bot_messages SET text='edited' WHERE id=$1", [edited.id]);
+    await query("UPDATE bot_turns SET status='failed' WHERE id=(SELECT turn_id FROM bot_messages WHERE id=$1)", [
       edited.id,
     ]);
-    await query("DELETE FROM bot_messages WHERE id=$1::uuid", [removed.id]);
+    await query("DELETE FROM bot_messages WHERE id=$1", [removed.id]);
 
     const listedBot = async () =>
       (await a.api.listBots({ includeArchived: true })).bots.find((bot) => bot.id === botId);
@@ -123,14 +135,14 @@ describe.skipIf(!dockerAvailable)("bot UI checkpoints on real gateways", () => {
     }
 
     const before = state.cursor;
-    await query("UPDATE bots SET revision=revision+1 WHERE id=$1::uuid", [botId]);
+    await query("UPDATE bots SET revision=revision+1 WHERE id=$1", [botId]);
     await query(
-      "DELETE FROM bot_view_changes WHERE owner_user_id=$1::uuid AND revision=(SELECT max(revision) FROM bot_view_changes WHERE owner_user_id=$1::uuid)",
+      "DELETE FROM bot_view_changes WHERE owner_user_id=$1 AND revision=(SELECT max(revision) FROM bot_view_changes WHERE owner_user_id=$1)",
       [a.userId],
     );
     expect((await open(a, botId, before)).delta).toBe(false);
     state = await open(a);
-    await query("UPDATE bot_view_clock SET epoch=gen_random_uuid() WHERE owner_user_id=$1::uuid", [a.userId]);
+    await query("UPDATE bot_view_clock SET epoch=$2 WHERE owner_user_id=$1", [a.userId, crypto.randomUUID()]);
     expect((await open(a, botId, state.cursor)).delta).toBe(false);
     state = await open(a);
   });
@@ -143,7 +155,7 @@ describe.skipIf(!dockerAvailable)("bot UI checkpoints on real gateways", () => {
     expect(unchanged.controlsUnchanged).toBe(true);
     expect(unchanged.participants).toHaveLength(0);
     expect(applyBotExchange(full, unchanged)).toEqual(full);
-    await query("UPDATE bot_messages SET text='exchange edit' WHERE id=$1::uuid", [first.id]);
+    await query("UPDATE bot_messages SET text='exchange edit' WHERE id=$1", [first.id]);
     const delta = await a.api.readBotExchange({ exchangeId, incremental: true, cursor: full.cursor });
     expect(delta.delta).toBe(true);
     expect(delta.messages).toHaveLength(1);
@@ -151,7 +163,7 @@ describe.skipIf(!dockerAvailable)("bot UI checkpoints on real gateways", () => {
     expect(result.messages.find((m) => m.id === first.id)?.text).toBe("exchange edit");
     expect(result).toEqual(await a.api.readBotExchange({ exchangeId, incremental: true }));
     await query(
-      "UPDATE bots SET configuration=jsonb_set(configuration,'{name}','\"Renamed bot\"'),revision=revision+1 WHERE id=$1::uuid",
+      "UPDATE bots SET configuration=json_set(configuration,'$.name','Renamed bot'),revision=revision+1 WHERE id=$1",
       [botId],
     );
     const renamed = await a.api.readBotExchange({ exchangeId, incremental: true, cursor: delta.cursor });
@@ -170,29 +182,28 @@ describe.skipIf(!dockerAvailable)("bot UI checkpoints on real gateways", () => {
     expect(foreign.delta).toBe(false);
     const unknown = await a.api.readBotExchange({ exchangeId, incremental: true, cursor: "old" });
     expect(unknown.messages).toHaveLength(999);
-    await query(
-      "UPDATE bot_turns SET reply_to_bot_id=NULL WHERE id=(SELECT turn_id FROM bot_messages WHERE id=$1::uuid)",
-      [first.id],
-    );
+    await query("UPDATE bot_turns SET reply_to_bot_id=NULL WHERE id=(SELECT turn_id FROM bot_messages WHERE id=$1)", [
+      first.id,
+    ]);
     const rewritten = await a.api.readBotExchange({ exchangeId, incremental: true, cursor: delta.cursor });
     expect(rewritten.delta).toBe(false);
     expect(rewritten.messages.some((m) => m.id === first.id)).toBe(false);
-    await query(
-      "UPDATE bot_turns SET reply_to_bot_id=$2::uuid WHERE id=(SELECT turn_id FROM bot_messages WHERE id=$1::uuid)",
-      [first.id, botId],
-    );
+    await query("UPDATE bot_turns SET reply_to_bot_id=$2 WHERE id=(SELECT turn_id FROM bot_messages WHERE id=$1)", [
+      first.id,
+      botId,
+    ]);
   });
 
   test("checkpoint survives a gateway restart without replay; moves reset it", async () => {
     state = await open(a);
-    const storage = { pg: a.pg, secretsKey: a.secretsKey, workerId: a.workerId, workerCredential: a.workerCredential };
+    const storage = { db: a.db, secretsKey: a.secretsKey, workerId: a.workerId, workerCredential: a.workerCredential };
     await a.close(true);
     a = await startTestGateway({ role: "desktop", storage });
     const delta = await open(a, botId, state.cursor);
     expect(delta.delta).toBe(true);
     expect(delta.messages).toHaveLength(0);
     expect(applyBotConversation(state, delta)).toEqual(await open(a));
-    await query("UPDATE bots SET move_notes='{}'::jsonb WHERE id=$1::uuid", [botId]);
+    await query("UPDATE bots SET move_notes='{}' WHERE id=$1", [botId]);
     expect((await open(a, botId, delta.cursor)).delta).toBe(false);
     state = await open(a);
   }, 30000);

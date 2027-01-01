@@ -7,7 +7,6 @@ import type { Database, SelectedTable } from "./catalog.ts";
 
 const sqliteCoveredTables = new Set([
   ...coveredTables,
-  ...sqliteImportTables.map((t) => t.name),
   "canopy_database_identity",
   "canopy_postgres_import",
   // Snapshot membership expires with the reset lease. Only completed receipts travel.
@@ -113,9 +112,7 @@ export function sqliteCatalog(sql: Database) {
 
       selected.push({
         ...spec,
-        filter: spec.sqliteFilter ?? spec.filter,
         ...(merge && { merge }),
-        sqlite: true,
         columns: fields.map((c) => c.name),
         types: fields.map((c) => c.type),
         written: fields.filter((c) => !c.hidden).map((c) => c.name),
@@ -137,7 +134,7 @@ export function sqliteCatalog(sql: Database) {
       ),
     );
 
-    if (signature !== "407b95bd7416a0c68740a694b7bf59e70532328f9a076db9a88e806e3ec667e1")
+    if (signature !== "0fefd3d58f57826adb4ee33a31113ac9103edd1229faa6fd55d6013308308fd7")
       return yield* Effect.fail(
         consolidationError("The SQLite consolidation schema has unsupported columns or foreign keys."),
       );

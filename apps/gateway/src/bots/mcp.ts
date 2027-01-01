@@ -4,10 +4,18 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { JsonObject } from "@canopy/domain";
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import type { McpConnection, ToolSpec } from "./types.ts";
 import { httpMcpFailure, McpFailure, networkMcpFailure, protocolMcpFailure, type McpPhase } from "./mcp-errors.ts";
 import { limitMcpResponse, limitMcpResult, mcpResultTooLarge } from "./mcp-result.ts";
+
+export const MAX_REMOTE_MCP_TOOLS = 512;
+export const MAX_REMOTE_MCP_PAGES = 64;
+export const MAX_REMOTE_MCP_CATALOG_BYTES = 4 * 1024 * 1024;
+
+export type McpResponseLimit =
+  | (() => void)
+  | { readonly maxBytes: number; readonly cumulative?: boolean; readonly onLimit: () => void };
 
 /** The SDK has already parsed the wire JSON; this only states it in the gateway's JSON type. */
 const toolSchema = Schema.decodeUnknownSync(Schema.JsonObject);
@@ -19,13 +27,16 @@ export async function withMcp<A>(
   signal: AbortSignal,
   use: (client: Client, classify: (cause: unknown) => McpFailure) => Promise<A>,
   requestPhase: McpPhase = "tools/call",
-  onResponseLimit?: () => void,
+  responseLimit?: McpResponseLimit,
 ): Promise<A> {
   if (!server.enabled) throw new Error("MCP server is disabled");
   const url = new URL(server.url);
   const headers = new Headers(server.headers);
   let phase: McpPhase = "initialize";
   let failure: McpFailure | undefined;
+
+  const responseCounter =
+    responseLimit && !Predicate.isFunction(responseLimit) && responseLimit.cumulative ? { bytes: 0 } : undefined;
 
   const safeFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const target = new URL(input instanceof Request ? input.url : String(input));
@@ -52,7 +63,11 @@ export async function withMcp<A>(
       throw failure;
     }
 
-    return onResponseLimit ? limitMcpResponse(response, onResponseLimit) : response;
+    if (!responseLimit) return response;
+
+    return Predicate.isFunction(responseLimit)
+      ? limitMcpResponse(response, responseLimit)
+      : limitMcpResponse(response, responseLimit.onLimit, responseLimit.maxBytes, responseCounter);
   };
 
   const transport =
@@ -103,30 +118,69 @@ export async function withMcp<A>(
 }
 
 export async function mcpTools(server: McpConnection, signal: AbortSignal): Promise<ToolSpec[]> {
-  return withMcp(server, signal, (client) => listMcpTools(client, server, signal), "tools/list");
+  const catalogLimit = new AbortController();
+  const active = AbortSignal.any([signal, catalogLimit.signal]);
+
+  try {
+    return await withMcp(server, active, (client) => listMcpTools(client, server, active), "tools/list", {
+      maxBytes: MAX_REMOTE_MCP_CATALOG_BYTES,
+      cumulative: true,
+      onLimit: () => catalogLimit.abort(),
+    });
+  } catch (error) {
+    if (catalogLimit.signal.aborted && !signal.aborted)
+      throw new McpFailure(
+        "protocol",
+        error instanceof McpFailure ? error.phase : "tools/list",
+        0,
+        "catalog_too_large",
+      );
+    throw error;
+  }
+}
+
+export function namespacedMcpTool(namespace: string, name: string) {
+  const remote = name.replace(/[^a-zA-Z0-9_]/g, "_");
+
+  const suffix =
+    remote.length > 22 || remote !== name
+      ? `${remote.slice(0, 13)}_${createHash("sha256").update(name).digest("hex").slice(0, 8)}`
+      : remote;
+
+  return `${namespace.slice(0, 39)}__${suffix}`;
 }
 
 export async function listMcpTools(client: Client, server: McpConnection, signal: AbortSignal): Promise<ToolSpec[]> {
   const tools: ToolSpec[] = [];
+  const seenCursors = new Set<string>();
   let cursor: string | undefined;
+  let pages = 0;
+  let catalogBytes = 0;
 
   do {
+    pages += 1;
+
+    if (pages > MAX_REMOTE_MCP_PAGES) throw new McpFailure("protocol", "tools/list", 0, "catalog_too_large");
+
     const page = await client.listTools(cursor ? { cursor } : {}, { signal, timeout: 15_000 });
 
     for (const t of page.tools) {
-      const remote = t.name.replace(/[^a-zA-Z0-9_]/g, "_");
+      if (tools.length >= MAX_REMOTE_MCP_TOOLS) throw new McpFailure("protocol", "tools/list", 0, "catalog_too_large");
+      const description = `${server.name}: ${t.description ?? t.name}`.slice(0, 8000);
+      const parameters = toolSchema(t.inputSchema);
 
-      const suffix =
-        remote.length > 22 || remote !== t.name
-          ? `${remote.slice(0, 13)}_${createHash("sha256").update(t.name).digest("hex").slice(0, 8)}`
-          : remote;
+      catalogBytes +=
+        Buffer.byteLength(t.name) + Buffer.byteLength(description) + Buffer.byteLength(JSON.stringify(parameters));
+
+      if (catalogBytes > MAX_REMOTE_MCP_CATALOG_BYTES)
+        throw new McpFailure("protocol", "tools/list", 0, "catalog_too_large");
 
       tools.push({
         name: server.namespace
-          ? `${server.namespace.slice(0, 39)}__${suffix}`
+          ? namespacedMcpTool(server.namespace, t.name)
           : `mcp_${createHash("sha256").update(`${server.id}/${t.name}`).digest("hex").slice(0, 24)}`,
-        description: `${server.name}: ${t.description ?? t.name}`.slice(0, 8000),
-        parameters: toolSchema(t.inputSchema),
+        description,
+        parameters,
         source: "mcp",
         serverId: server.id,
         serverName: server.name,
@@ -138,7 +192,10 @@ export async function listMcpTools(client: Client, server: McpConnection, signal
 
     cursor = page.nextCursor;
 
-    if (tools.length > 256) throw new Error("MCP tool catalog is too large");
+    if (cursor) {
+      if (seenCursors.has(cursor)) throw new McpFailure("protocol", "tools/list", 0, "invalid_pagination");
+      seenCursors.add(cursor);
+    }
   } while (cursor);
 
   return tools;

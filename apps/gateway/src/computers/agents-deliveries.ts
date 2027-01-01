@@ -1,3 +1,6 @@
+import { SSH_SHELL } from "../store/ssh-permission.ts";
+import { DESKTOP_BACKGROUND_PERMISSION, REMOTE_DESKTOP_PERMISSION } from "../store/desktop-consent.ts";
+import { DESKTOP_ELEVATION_PERMISSION } from "../store/desktop-elevation.ts";
 import { currentRunContext } from "../messengers/run-context-grant.ts";
 import { SqlClient } from "effect/sql";
 import { create } from "@bufbuild/protobuf";
@@ -12,6 +15,7 @@ import type { LinkedAgents } from "./agents.ts";
 import { LINKED_BOT_PERMISSION } from "./capabilities.ts";
 import { localAgentSender } from "./agents-senders.ts";
 import { threadProjectArgs } from "./bot-delivery-origin.ts";
+import { botDesktopOrigin } from "../bots/desktop-origin.ts";
 
 /** A thread ID identifies its conversation. A remote bot can send calls from several channels,
  * so only its original call can receive details. */
@@ -43,6 +47,8 @@ type PendingReport = Reference & {
   status: string;
   completed_at: Date;
   project_id: string | null;
+  desktop_workspace: string | null;
+  worker_id: string | null;
   details: { title: string; error: string | null; text: string | null } | null;
 };
 
@@ -57,6 +63,7 @@ function reportMessage({ status, details, target_kind }: PendingReport): ReturnT
 
 type PendingQuestion = Reference & {
   request_id: string;
+  question_turn_id: string | null;
   request: unknown;
   title: string;
   tool_name: string;
@@ -64,6 +71,14 @@ type PendingQuestion = Reference & {
   created_at: Date;
   project_id: string;
 };
+
+// A later question can use an older parent link. Its producing turn must be checked separately.
+async function callbackOrigin(host: LinkedAgents, ref: Reference, turn: string | null) {
+  if (ref.actor_kind !== "thread") return {};
+  const bot = ref.target_kind === "bot" || !turn || (await host.scope.run(botDesktopOrigin(turn)));
+
+  return { bot_origin: bot };
+}
 
 async function deliverQuestion(host: LinkedAgents, q: PendingQuestion) {
   const computers = host.gateway.computers;
@@ -99,6 +114,7 @@ async function deliverQuestion(host: LinkedAgents, q: PendingQuestion) {
       q.call_id,
       {
         event: q.request_id,
+        ...(await callbackOrigin(host, q, q.question_turn_id)),
         kind: q.kind,
         ...(q.actor_kind === "bot" && (await threadProjectArgs(host, q.peer_node_id, q.project_id))),
         ...(permission && { permission_origin_call_id: q.call_id, title }),
@@ -125,19 +141,19 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
       const questions = await this.query<PendingQuestion>(
         (
           d,
-        ) => `SELECT c.*,i.id AS request_id,i.request,i.tool_name,i.kind,i.created_at,th.project_id,th.title FROM computer_agent_calls c
+        ) => `SELECT c.*,i.id AS request_id,i.turn_id AS question_turn_id,i.request,i.tool_name,i.kind,i.created_at,th.project_id,th.title FROM computer_agent_calls c
         JOIN threads th ON th.id=c.target_id AND th.owner_user_id=c.owner_user_id
         JOIN interaction_requests i ON i.thread_id=c.target_id AND i.status='pending'
         LEFT JOIN turns t ON t.id=i.turn_id AND t.thread_id=th.id
         WHERE c.owner_user_id=$1 AND c.direction='incoming' AND c.target_kind='thread' AND NOT c.detached
         AND (CASE WHEN c.actor_kind='bot' AND i.kind='permission' THEN
-          c.operation IN ('spawn','send') AND c.notify AND c.report_status='pending'
+          i.tool_name NOT IN ($2, $3, $4, $5) AND c.operation IN ('spawn','send') AND c.notify AND c.report_status='pending'
           AND c.target_turn_id=t.id AND t.linked_call_id=c.call_id AND (i.expires_at IS NULL OR i.expires_at>${d.now})
           AND t.trigger='linked_agent' AND t.status IN ('queued','running')
           AND th.archived_at IS NULL AND th.deleted_at IS NULL AND th.moved_to IS NULL AND ${sameThreadConversation}
         ELSE c.parent_link AND i.routed_to='parent' AND (c.actor_kind=c.target_kind OR c.report_status<>'dropped') END)
         AND NOT EXISTS(SELECT 1 FROM computer_agent_events e WHERE e.owner_user_id=c.owner_user_id AND e.peer_node_id=c.peer_node_id AND e.call_id=c.call_id AND e.event_id=i.id)`,
-        [this.owner],
+        [this.owner, DESKTOP_BACKGROUND_PERMISSION, DESKTOP_ELEVATION_PERMISSION, REMOTE_DESKTOP_PERMISSION, SSH_SHELL],
         { json: ["request"], dates: ["created_at"] },
       );
 
@@ -146,7 +162,17 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
       const due = await this.query<PendingReport>(
         (
           d,
-        ) => `SELECT c.*,th.project_id,coalesce(t.status,b.status) AS status,coalesce(t.completed_at,b.finished_at) AS completed_at,
+        ) => `SELECT c.*,th.project_id,th.worker_id,coalesce(t.status,b.status) AS status,coalesce(t.completed_at,b.finished_at) AS completed_at,
+        CASE WHEN c.actor_kind='bot' AND c.operation='spawn' AND c.parent_link AND c.target_steer_id IS NULL
+          AND t.trigger='linked_agent' AND t.linked_call_id=c.call_id AND t.ordinal=1 AND th.memory_audience=''
+          AND CAST(t.input->'desktopTask' AS text)='true'
+          AND th.remote_parent_kind='bot' AND NOT th.remote_parent_detached
+          AND th.remote_parent_ref=CAST(c.actor_id AS text)||'~'||substr(c.peer_node_id,1,16)
+          AND c.result->'desktop'->>'workerId'=CAST(th.worker_id AS text)
+          AND c.result->'desktop'->>'scratchId'=CAST(th.project_id AS text)
+          AND EXISTS (SELECT 1 FROM projects p WHERE p.owner_user_id=c.owner_user_id AND p.id=th.project_id
+            AND p.kind='scratch' AND p.archived_at IS NULL)
+          THEN th.workspace_id END AS desktop_workspace,
         CASE WHEN ${sameBotConversation} OR ${sameThreadConversation} THEN ${d.sqlite ? "json_object" : "jsonb_build_object"}(
           'title',coalesce(th.title,bot.configuration->>'name',''), 'error',t.error,
           'text',CASE WHEN b.id IS NOT NULL THEN
@@ -187,6 +213,7 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
           const sender = r.details
             ? await localAgentSender(this, {
                 id: r.target_id,
+                sourceTurnId: r.target_turn_id,
                 kind: r.target_kind,
                 hops: r.hops,
                 name: r.details.title,
@@ -209,7 +236,14 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
             {
               text: `[canopy] ${r.target_kind} ${qualifyId(r.target_id, this.gateway.computers.hello().nodeId)} on ${this.gateway.computers.hello().name} ended: ${r.status}.\n${message}`,
               event: r.target_turn_id,
+              ...(await callbackOrigin(this, r, r.target_turn_id)),
               ...project,
+              ...(r.details &&
+                r.desktop_workspace && {
+                  desktop_thread: r.target_id,
+                  desktop_workspace: r.desktop_workspace,
+                  desktop_worker: r.worker_id,
+                }),
               title: r.details?.title ?? "",
               status: r.status,
               message,

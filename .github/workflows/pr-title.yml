@@ -5,6 +5,11 @@ on:
     types: [opened, edited, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
+
+env:
+  # Keep in sync with mise.toml.
+  BUN_VERSION: 1.4.5
+
 jobs:
   commitlint:
     runs-on: ubuntu-24.04
@@ -12,14 +17,10 @@ jobs:
     steps:
       # pull_request is read-only and has no secrets, including for forks.
       - uses: actions/checkout@v5
-      - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-      - run: bun install --frozen-lockfile
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
       - name: Validate squash title
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n' "$PR_TITLE" | bunx --no-install commitlint
+        run: printf '%s\n' "$PR_TITLE" | bunx --bun --no-install commitlint

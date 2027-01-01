@@ -81,8 +81,8 @@ export function settingsValues(stored: SettingsJson, self: string, nodes: readon
       "agentToolDefaults.browser.viewportWidth": null,
       "agentToolDefaults.browser.viewportHeight": null,
       "agentToolDefaults.browser.colorScheme": "",
+      "agentToolDefaults.browser.showWindow": false,
       "agentToolDefaults.desktop.app": "",
-      "agentToolDefaults.desktop.allowPhysicalInput": false,
       "agentToolDefaults.device.platform": "",
       "agentToolDefaults.device.allowBoot": null,
       "agentToolDefaults.device.acquireTimeoutSeconds": null,
@@ -104,6 +104,7 @@ export function settingsValues(stored: SettingsJson, self: string, nodes: readon
     Object.assign(result, flatten(json, section));
   }
 
+  delete result["agentToolDefaults.desktop.allowPhysicalInput"];
   const advisorScope = result[ADVISOR_SCOPE];
 
   if (advisorScope != null) result[ADVISOR_SCOPE] = mapAdvisorScope(advisorScope, (id) => qualifyId(id, self));
@@ -124,6 +125,8 @@ export function materializeSettings(stored: SettingsJson, values: SettingsJson, 
   const next = structuredClone(stored);
   const supported = settingsValues({}, self);
   supported["general.confirmDelete"] = null;
+  // No shared leaf until the owner makes a choice, even when this installation starts with tips on.
+  supported["general.tipsAndExamples"] = null;
   supported["cliUpdates.intervalMinutes"] = null;
 
   for (const [field, value] of Object.entries(values)) {

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pressable, Text } from "react-native";
 import type { github } from "@canopy/contracts";
 import { PickerSheet } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { Icon } from "../../ui/Icon";
 import { styles, useColors } from "../../ui/theme";
 
@@ -15,15 +16,17 @@ export function PullRequestPickerAccount({
   onchoose: (accountId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const anchor = usePickerAnchor();
   const c = useColors();
   const current = selection.candidates.find((a) => a.id === selection.accountId);
 
   return (
     <>
       <Pressable
+        ref={anchor}
         accessibilityRole="button"
         accessibilityLabel={`GitHub account: ${current?.login ?? "Choose an account"}`}
-        accessibilityState={{ disabled }}
+        accessibilityState={{ disabled, expanded: open }}
         onPress={() => setOpen(true)}
         disabled={disabled}
         hitSlop={6}
@@ -46,6 +49,7 @@ export function PullRequestPickerAccount({
         <Icon name="chevron-up-down" size={14} />
       </Pressable>
       <PickerSheet
+        anchor={anchor}
         title="Choose an account"
         visible={open}
         onClose={() => setOpen(false)}

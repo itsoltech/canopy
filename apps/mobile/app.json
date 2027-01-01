@@ -23,6 +23,7 @@
     },
     "android": {
       "package": "tech.itsol.canopy_remote",
+      "permissions": ["android.permission.MODIFY_AUDIO_SETTINGS", "android.permission.ACCESS_NETWORK_STATE"],
       "predictiveBackGestureEnabled": true
     },
     "platforms": ["ios", "android"],
@@ -32,8 +33,8 @@
         "expo-camera",
         {
           "cameraPermission": "Allow Canopy to scan a pairing QR code.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false
+          "microphonePermission": "Canopy uses your microphone so you can ask Codex questions and give instructions during live voice conversations.",
+          "recordAudioAndroid": true
         }
       ],
       [
@@ -41,7 +42,7 @@
         {
           "photosPermission": "Allow Canopy to attach photos to your messages.",
           "cameraPermission": "Allow Canopy to scan a pairing QR code and take photos for your messages.",
-          "microphonePermission": false
+          "microphonePermission": "Canopy uses your microphone so you can ask Codex questions and give instructions during live voice conversations."
         }
       ],
       ["expo-secure-store", { "faceIDPermission": false }]

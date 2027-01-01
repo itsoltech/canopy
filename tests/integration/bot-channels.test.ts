@@ -3,13 +3,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { create, toJson } from "@bufbuild/protobuf";
 import { bots, connectors, Provider } from "@canopy/contracts";
-import { dockerAvailable, startPostgres, type TestPostgres } from "@canopy/db/testing";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { exportBot } from "../../apps/gateway/src/computers/move-source.ts";
 import { botRowsJson } from "../../apps/gateway/src/computers/move-payload.ts";
-import { eventually, startTestGateway } from "./support/gateway.ts";
+import { startTestDatabase, startTestGateway, type TestDatabase } from "./support/gateway.ts";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
 import { storeHooksLayer } from "../../apps/gateway/src/store-hooks.ts";
 import { areaTool } from "../../apps/gateway/src/bots/tools/index.ts";
@@ -21,14 +20,14 @@ import { connectorStore, type ConnectorStore } from "../../apps/gateway/src/conn
 import { encryptSecret } from "@canopy/db/secrets";
 import type { AccountLease, MessengerEvent, SaveMessengerRoute } from "../../apps/gateway/src/messengers/types.ts";
 
-function services(db: TestPostgres, key: Buffer) {
+function services(db: TestDatabase, key: Buffer) {
   const stores = Layer.mergeAll(BotStore.layer(key), MessengerStore.layer(key));
 
   return ManagedRuntime.make(stores.pipe(Layer.provide(storeHooksLayer), Layer.provideMerge(db.layer)));
 }
 
-describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
-  let db: TestPostgres;
+describe("durable bot messenger channels", () => {
+  let db: TestDatabase;
   let runtime: ReturnType<typeof services>;
   const key = randomBytes(32);
   const owner = Bun.randomUUIDv7();
@@ -43,11 +42,11 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
   const connectorRun = <A, E>(use: (store: ConnectorStore["Service"]) => Effect.Effect<A, E>) =>
     runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => use(connectorStore(sql, key))));
 
-  const query = <A extends object>(statement: string, values: readonly (string | number)[] = []) =>
+  const query = <A extends object>(statement: string, values: readonly (string | number | Uint8Array)[] = []) =>
     runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe<A>(statement, values)));
 
   beforeAll(async () => {
-    db = await startPostgres({ migrated: true });
+    db = await startTestDatabase();
     runtime = services(db, key);
 
     for (const id of [owner, other])
@@ -77,7 +76,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     );
 
     await query(
-      "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES($1::uuid,$2::uuid,$1::text,$3::jsonb,'codex','native')",
+      "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES($1,$2,$1,$3,'codex','native')",
       [id, owner, JSON.stringify(configuration)],
     );
 
@@ -114,7 +113,10 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
 
     const now = new Date();
     const lease = (await run((s) => s.claimAccount(owner, account.id, "gateway-a", now)))!;
-    await query("UPDATE messenger_accounts SET lease_until=now()+interval '1 day' WHERE id=$1", [account.id]);
+    await query(
+      "UPDATE messenger_accounts SET lease_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 day') WHERE id=$1",
+      [account.id],
+    );
 
     const event = (id: string, text: string, patch: Partial<MessengerEvent> = {}): MessengerEvent => ({
       id,
@@ -166,7 +168,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
       ),
     );
     await query(
-      "INSERT INTO connector_accounts(id,owner_user_id,connector_type,name,namespace,url,transport,auth_kind,status,credentials,slack_team_id) VALUES($1::uuid,$2::uuid,'slack','Slack',$1::text,'https://slack.example.test/mcp','http','oauth','connected',decode($3,'hex'),'TMESSENGER')",
+      "INSERT INTO connector_accounts(id,owner_user_id,connector_type,name,namespace,url,transport,auth_kind,status,credentials,slack_team_id) VALUES($1,$2,'slack','Slack',$1,'https://slack.example.test/mcp','http','oauth','connected',$3,'TMESSENGER')",
       [
         id,
         owner,
@@ -177,7 +179,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
             slackTeamId: "TMESSENGER",
             tokens: { access_token: "fixture", token_type: "bearer" },
           }),
-        ).toString("hex"),
+        ),
       ],
     );
     await query(
@@ -195,7 +197,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     const first = (await botRun((s) => s.claim(owner)))!;
     await botRun((s) => s.finish(first, "completed", "Reply accepted before pause"));
     await f.ingest("buffered", "Second", 5000);
-    await query("INSERT INTO user_settings(user_id,version,settings) VALUES ($1,1,$2::jsonb)", [
+    await query("INSERT INTO user_settings(user_id,version,settings) VALUES ($1,1,$2)", [
       owner,
       JSON.stringify({ modules: { enabled: ["threads"] } }),
     ]);
@@ -232,12 +234,11 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     expect(await run((s) => s.accounts(other))).toEqual([]);
     await expect(run((s) => s.credentials(other, f.account.id))).rejects.toThrow();
 
-    const sealed = await query<{ ciphertext: string }>(
-      "SELECT encode(credentials,'escape') AS ciphertext FROM messenger_accounts WHERE id=$1",
-      [f.account.id],
-    );
+    const sealed = await query<{ credentials: Uint8Array }>("SELECT credentials FROM messenger_accounts WHERE id=$1", [
+      f.account.id,
+    ]);
 
-    expect(sealed[0]?.ciphertext).not.toContain("xoxb-fixture");
+    expect(Buffer.from(sealed[0]!.credentials).toString("latin1")).not.toContain("xoxb-fixture");
     expect(await run((s) => s.claimAccount(owner, f.account.id, "gateway-b", f.now))).toBeUndefined();
     const lease = (await run((s) => s.claimAccount(owner, f.account.id, "gateway-b", f.at(2 * 86_400_000))))!;
     expect(lease.token).not.toBe(f.lease.token);
@@ -290,7 +291,10 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     expect(outgoing.map((reply) => reply.threadId)).toEqual(["1700.000001"]);
     expect(await run((s) => s.outbound(owner, f.lease, f.at(6000)))).toEqual([]);
     expect(listed?.lastUnreadMessage?.text).toBe("PRIVATE ANSWER");
-    const page = (cursor: string, before = 0n) => botRun((s) => s.conversation(owner, f.botId, cursor, 2, before));
+
+    const page = (cursor: string, before = 0n) =>
+      botRun((s) => s.conversation(owner, f.botId, cursor, { pageSize: 2, beforeSeq: before }));
+
     const previous = await page("");
     await run((s) => s.settleOutbound(owner, f.lease, outgoing[0]!.id, { sent: true }, f.at(6000)));
     await runtime.dispose();
@@ -522,8 +526,8 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     await run((s) => s.settleOutbound(owner, f.lease, outgoing.id, { sent: false, refused: true }, f.at(5000)));
     const notes = await f.chatMessages();
     expect(notes).toHaveLength(1);
-    expect(notes[0]!.text).toContain("The reply was not sent");
-    expect(notes[0]!.text).not.toContain("could not be confirmed");
+    expect(notes[0]!.text).toContain("Canopy couldn’t send the reply");
+    expect(notes[0]!.text).not.toContain("couldn’t confirm delivery");
     const audit = await query("SELECT text FROM messenger_outbound WHERE id=$1", [outgoing.id]);
     expect(audit).toEqual([{ text: response }]);
   });
@@ -820,43 +824,25 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
       );
 
       await locked.promise;
-      const label = `messenger-lock-${Bun.randomUUIDv7()}`;
+      let delivered = false;
 
-      const delivering = runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          return yield* sql.withTransaction(
-            Effect.gen(function* () {
-              yield* sql`SELECT set_config('application_name',${label},true)`;
-              yield* sql`SET LOCAL lock_timeout='2s'`;
-
-              if (recovering) yield* MessengerStore.use((store) => store.outbound(owner, lease, f.at(6000)));
-              else
-                yield* MessengerStore.use((store) =>
-                  store.settleOutbound(owner, lease, outgoing.id, { sent: false, uncertain: true }, f.at(6000)),
-                );
-            }),
-          );
-        }),
-      );
+      const delivering = runtime
+        .runPromise(
+          MessengerStore.use((store) =>
+            recovering
+              ? store.outbound(owner, lease, f.at(6000))
+              : store.settleOutbound(owner, lease, outgoing.id, { sent: false, uncertain: true }, f.at(6000)),
+          ),
+        )
+        .finally(() => {
+          delivered = true;
+        });
 
       const completed = Promise.allSettled([editing, delivering]);
 
       try {
-        const waiting = await eventually(
-          async () =>
-            (
-              await query<{ waiting: boolean }>(
-                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock') AS waiting",
-                [label],
-              )
-            )[0]!.waiting,
-          Boolean,
-          1500,
-        );
-
-        expect(waiting).toBe(true);
+        await Bun.sleep(50);
+        expect(delivered).toBe(false);
       } finally {
         release.resolve();
         const outcomes = await completed;
@@ -877,12 +863,12 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
       else await run((s) => s.settleOutbound(owner, lease, outgoing.id, { sent: false, uncertain: true }, f.at(7000)));
       expect(
         (
-          await query<{ count: string }>(
-            "SELECT count(*)::text AS count FROM bot_turns WHERE bot_id=$1 AND client_request_id=$2",
+          await query<{ count: number }>(
+            "SELECT count(*) AS count FROM bot_turns WHERE bot_id=$1 AND client_request_id=$2",
             [f.botId, `messenger-delivery:${outgoing.id}`],
           )
         )[0]!.count,
-      ).toBe("1");
+      ).toBe(1);
       await botRun((s) => s.finish(privateTurn, "completed", "Subscription saved"));
     }
   });

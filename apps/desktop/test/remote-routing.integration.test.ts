@@ -34,12 +34,10 @@ test("a changed BFF address recovers with the paired credential and keeps the wo
   const launch = () =>
     new DesktopRuntime(
       directory,
-      { bun: process.execPath, web, worker, gateway: "unused", postgres: "unused" },
+      { bun: process.execPath, web, worker, gateway: "unused" },
       {
         secretsKey: "fixture",
         serviceToken: "fixture",
-        databasePassword: "fixture",
-        runtimeDatabasePassword: "fixture",
       },
     );
 

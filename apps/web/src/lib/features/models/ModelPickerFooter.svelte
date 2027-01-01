@@ -11,6 +11,7 @@
     hasFavorites,
     hotkey,
     refreshing = false,
+    refreshLabel = "Refresh models",
     onrefresh,
     statusOnly = false,
   }: {
@@ -20,6 +21,7 @@
     hasFavorites: boolean;
     hotkey: string;
     refreshing?: boolean;
+    refreshLabel?: string;
     onrefresh?: (() => void) | undefined;
     statusOnly?: boolean;
   } = $props();
@@ -61,7 +63,7 @@
         <IconButton
           icon="arrow-path"
           size="sm"
-          label={refreshing ? "Refreshing the model list…" : "Refresh the model list"}
+          label={refreshing ? "Refreshing models…" : refreshLabel}
           disabled={refreshing}
           spin={refreshing}
           onclick={onrefresh}

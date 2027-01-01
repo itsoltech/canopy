@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { createClient } from "@connectrpc/connect";
 import { CliInstallMethod, CliToolsReportSchema, Provider, ProviderProfileKind, ui, update } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import {
   REMOTE_APP_UPDATE,
   REMOTE_CLI_UPGRADE_ONLY,
@@ -10,6 +9,7 @@ import {
   CONFIG_SYNC,
   qualifyId,
 } from "@canopy/domain/computers";
+import { parseObject } from "@canopy/domain/json";
 import {
   ACP_THREADS_CAPABILITY,
   ACP_CLI_UPDATES_CAPABILITY,
@@ -244,7 +244,7 @@ async function tickUntil(gateway: TestGateway, predicate: (run: ui.UpdateRun | u
   ).toBe(true);
 }
 
-describe.skipIf(!dockerAvailable)("Update all across linked computers with fake updaters", () => {
+describe("Update all across linked computers with fake updaters", () => {
   test("guarded CLI installs cannot reach an older linked gateway", async () => {
     const a = await gateway();
     const b = await gateway();
@@ -478,12 +478,14 @@ describe.skipIf(!dockerAvailable)("Update all across linked computers with fake 
       },
     ]);
 
-    const audit = await b.core.computers!.store.query<{ details: Record<string, string> }>(
-      "SELECT details FROM audit_log WHERE action='worker.cli.install' AND target_id=$1::uuid",
+    const audit = await b.core.computers!.store.query<{ details: string }>(
+      "SELECT details FROM audit_log WHERE action='worker.cli.install' AND target_id=$1",
       [b.workerId],
     );
 
-    expect(audit.map((e) => e.details)).toMatchObject([{ provider: "acp", agentId: "pi", toolId: id, installId }]);
+    expect(audit.map(({ details }) => parseObject(details))).toMatchObject([
+      { provider: "acp", agentId: "pi", toolId: id, installId },
+    ]);
     expect(JSON.stringify(audit)).not.toContain(path);
     const checks = await b.api.checkCliUpdates({ workerId: b.workerId });
     expect(checks.latest.filter((x) => x.provider === Provider.ACP).map((x) => [x.toolId, x.version])).toEqual([
@@ -604,7 +606,7 @@ describe.skipIf(!dockerAvailable)("Update all across linked computers with fake 
     const app = await fakeApp(a, "own app", []);
     const started = await a.api.manageUpdates({ action: "update_all", confirmRestart: true });
     await tickUntil(a, () => app.requests.length === 1);
-    const storage = { pg: a.pg, secretsKey: a.secretsKey, workerId: a.workerId, workerCredential: a.workerCredential };
+    const storage = { db: a.db, secretsKey: a.secretsKey, workerId: a.workerId, workerCredential: a.workerCredential };
     await app.stop();
     await a.close(true);
     const restarted = await gateway(storage);

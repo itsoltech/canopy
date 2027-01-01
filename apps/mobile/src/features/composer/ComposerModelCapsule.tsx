@@ -1,4 +1,6 @@
-import { Pressable, Text, View } from "react-native";
+import type { PickerAnchor } from "../../ui/PickerPopover";
+import { Text, View } from "react-native";
+import { Pressable } from "react-native-gesture-handler";
 import type { PermissionMode, Provider, SandboxProfileBinding } from "@canopy/contracts";
 import { compactEffortName, compactModelName } from "@canopy/domain/model-name";
 import { Icon } from "../../ui/Icon";
@@ -24,11 +26,13 @@ export interface ComposerModel {
 }
 
 export function ComposerModelCapsule({
+  ref,
   model,
   disabled = false,
   iconOnly = false,
   onPress,
 }: {
+  ref?: PickerAnchor;
   model: ComposerModel;
   disabled?: boolean;
   /** Only the provider mark, for a single-line toolbar that also shows context use. */
@@ -57,6 +61,7 @@ export function ComposerModelCapsule({
   return (
     <Skeleton loading={loading} style={{ maxWidth: "100%", minWidth: 44, flexShrink: 1 }}>
       <Pressable
+        ref={ref}
         accessibilityRole="button"
         accessibilityLabel={[label, ...summary].join(", ")}
         accessibilityState={{ disabled }}
@@ -69,8 +74,8 @@ export function ComposerModelCapsule({
             minHeight: 36,
             width: iconOnly ? 36 : loading ? 128 : undefined,
             justifyContent: iconOnly ? "center" : undefined,
-            paddingHorizontal: iconOnly ? 0 : 8,
-            gap: 5,
+            paddingHorizontal: iconOnly ? 0 : 6,
+            gap: 4,
             borderRadius: 999,
             borderWidth: 1,
             borderColor: c.ring,
@@ -84,12 +89,19 @@ export function ComposerModelCapsule({
           <Icon name="cpu-chip" size={14} color={c.muted} />
         )}
         {!iconOnly && (
-          <Text numberOfLines={1} style={[styles.meta, { fontFamily: font.medium, color: c.text, flexShrink: 1 }]}>
-            {title}
+          <View style={[styles.row, { flexShrink: 1, gap: 4 }]}>
+            <Text numberOfLines={1} style={[styles.meta, { fontFamily: font.medium, color: c.text, flexShrink: 1 }]}>
+              {title}
+            </Text>
             {effort !== undefined && (
-              <Text style={{ color: c.muted }}> {compactEffortName(effortDisplay(effort))}</Text>
+              <Text
+                numberOfLines={1}
+                style={[styles.overlayMeta, { fontFamily: font.medium, color: c.muted, maxWidth: "50%" }]}
+              >
+                {compactEffortName(effortDisplay(effort))}
+              </Text>
             )}
-          </Text>
+          </View>
         )}
         {permission !== undefined && (!iconOnly || sandbox || look.tone) && (
           <View

@@ -51,7 +51,7 @@ async function identity(host: RelocationHost) {
     host,
     (sql) =>
       sql<{ id: string; owner: string; cert: string }>`SELECT node_id AS id, owner_user_id AS owner, certificate AS cert
-      FROM public.computer_identity`,
+      FROM computer_identity`,
   );
 
   if (!row) throw new Error("Fixture gateway did not create its identity");
@@ -104,11 +104,7 @@ async function resumeOn(target: RelocationHost, seed: Seed, pin: Seed["trust"], 
     (text) => text === message,
   );
   await eventually(
-    () =>
-      sqlRun(
-        target,
-        (sql) => sql<{ status: string }>`SELECT status FROM public.turns WHERE id=${result.turn!.id}::uuid`,
-      ),
+    () => sqlRun(target, (sql) => sql<{ status: string }>`SELECT status FROM turns WHERE id=${result.turn!.id}`),
     ([row]) => row?.status === "completed",
   );
   await verifyHistory(target.api, seed.threadId, [seed.originalAnswer, "Echo: " + message]);
@@ -156,18 +152,18 @@ test.skipIf(!relocationAvailable)(
 
       await sqlRun(source, (sql) =>
         Effect.gen(function* () {
-          yield* sql`UPDATE public.threads SET remote_parent_ref=${parentRef},remote_parent_kind='thread'
-          WHERE id=${child.threadId}::uuid`;
-          yield* sql`INSERT INTO public.computer_peers(owner_user_id,node_id,name,certificate,fingerprint)
-          VALUES(${origin.owner}::uuid,${parent.id},'Primary',${parent.cert},${home.trust.fingerprint})`;
-          yield* sql`INSERT INTO public.computer_mirror_state(owner_user_id,origin_node_id)
-          VALUES(${origin.owner}::uuid,${parent.id})`;
-          yield* sql`INSERT INTO public.computer_mirror_threads(owner_user_id,origin_node_id,generation,thread_id,snapshot,thread_metadata)
-          SELECT owner_user_id,origin_node_id,generation,${home.threadId}::uuid,'\\x00'::bytea,'\\x00'::bytea
-            FROM public.computer_mirror_state WHERE origin_node_id=${parent.id}`;
-          yield* sql`INSERT INTO public.secrets(id,owner_user_id,name,ciphertext,key_id,created_by)
-          VALUES(${keyId}::uuid,${origin.owner}::uuid,'join-only-secret',${encryptSecret(sourceKey, fixtureSecret)},
-            ${SECRETS_KEY_ID},${origin.owner}::uuid)`;
+          yield* sql`UPDATE threads SET remote_parent_ref=${parentRef},remote_parent_kind='thread'
+          WHERE id=${child.threadId}`;
+          yield* sql`INSERT INTO computer_peers(owner_user_id,node_id,name,certificate,fingerprint)
+          VALUES(${origin.owner},${parent.id},'Primary',${parent.cert},${home.trust.fingerprint})`;
+          yield* sql`INSERT INTO computer_mirror_state(owner_user_id,origin_node_id)
+          VALUES(${origin.owner},${parent.id})`;
+          yield* sql`INSERT INTO computer_mirror_threads(owner_user_id,origin_node_id,generation,thread_id,snapshot,thread_metadata)
+          SELECT owner_user_id,origin_node_id,generation,${home.threadId},X'00',X'00'
+            FROM computer_mirror_state WHERE origin_node_id=${parent.id}`;
+          yield* sql`INSERT INTO secrets(id,owner_user_id,name,ciphertext,key_id,created_by)
+          VALUES(${keyId},${origin.owner},'join-only-secret',${encryptSecret(sourceKey, fixtureSecret)},
+            ${SECRETS_KEY_ID},${origin.owner})`;
         }),
       );
 
@@ -253,15 +249,15 @@ test.skipIf(!relocationAvailable)(
 
       const restored = await sqlRun(primary, (sql) =>
         Effect.gen(function* () {
-          const threads = yield* sql<{ id: string }>`SELECT id FROM public.threads`;
+          const threads = yield* sql<{ id: string }>`SELECT id FROM threads`;
 
           const schedules = yield* sql<{
             id: string;
-          }>`SELECT id FROM public.schedules WHERE id=${schedule.schedule!.id}::uuid`;
+          }>`SELECT id FROM schedules WHERE id=${schedule.schedule!.id}`;
 
           const [secret] = yield* sql<{
             ciphertext: Uint8Array;
-          }>`SELECT ciphertext FROM public.secrets WHERE id=${keyId}::uuid`;
+          }>`SELECT ciphertext FROM secrets WHERE id=${keyId}`;
 
           return { threads, schedules, secret };
         }),

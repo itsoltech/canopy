@@ -14,7 +14,7 @@ export {
   type PluginSettingValue,
 } from "./settings.ts";
 
-export { MAX_PACKAGE_PIXELS, PLUGIN_AUDIO_MIME, PLUGIN_IMAGE_MIME, verifyPluginAsset } from "./media.ts";
+export { isStaticPng, MAX_PACKAGE_PIXELS, PLUGIN_AUDIO_MIME, PLUGIN_IMAGE_MIME, verifyPluginAsset } from "./media.ts";
 
 export {
   parsePluginRepositoryUrl,

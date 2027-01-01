@@ -1,5 +1,18 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
+Status (2026-12-23, kod źródłowy). Worker [odzyskuje zakończenie tury Codexa](codex-adapter.md) również bez restartu.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Worker Desktopu zachowuje powód `worker_update` przy [instalacji aktualizacji](updates.md#zdalna-aktualizacja-aplikacji-desktopowej). Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-17, kod źródłowy). Gateway [rozlicza przeterminowane polecenia startu](#34-start-po-awarii) po połączeniu workera i odtworzeniu dziennika. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-14, kod źródłowy). [Pule workerów](worker-pools.md) zapisują w SQLite konfiguracje z kreatora, zaszyfrowane poświadczenia infrastruktury i klucze Git projektów, zatwierdzone SHA klonów, przydziały, powiązania rejestracji i okresy rozliczeniowe. Każde uruchomienie próbne ma trwały identyfikator żądania. Zachowaj razem z kopią bazy właściwy klucz instalacji w osobnym, bezpiecznym miejscu. Po restarcie gateway zachowuje identyfikator zasobu. Schemat v27 przechowuje także osobny identyfikator zadania tworzącego [wzorzec Boat](worker-pool-drivers.md#boat), powiązanie z pulą i przydziałem, wersję, identyfikator maszyny oraz potwierdzonej operacji zatrzymania. Gateway sprząta przerwaną instalację przed ponownym użyciem puli. Schemat v26 zapisuje również typ i identyfikator zlecającego, wersję dostępu do puli, gałąź SSH i limit zadania. Zlecenie automatyczne wymaga aktywnego wywołania podczas oczekiwania i przygotowania. Jeżeli do czasu obsługi kolejki wywołanie nie odzyskało uprawnień po restarcie, gateway odmawia startu lub sprząta niedokończony przydział. Gotowe maszyny nadal podlegają zasadom retencji. [Zasady odzyskiwania pracy](worker-pool-recovery.md).
+
+Status (2026-12-12, kod źródłowy). Gateway wiąże przerwania z konkretną aktualizacją workera i po jej powodzeniu może zakolejkować jedną kontynuację wątku użytkownika.
+
+Status gałęzi rozwojowej (2026-12-12). Worker zapisuje przyjęcie polecenia przez Codexa przed powiadomieniem o starcie. Po restarcie workera gateway może też odblokować kolejkę starszego wątku w stanie „Starting”. [Start po awarii](#34-start-po-awarii)
+
 Status (2026-12-06, kod źródłowy). Gdy w buforze workera czeka kilka kolejnych potwierdzeń `EventAck`, worker usuwa potwierdzone zdarzenia w jednej transakcji SQLite. Paczka obejmuje najwyżej 32 potwierdzenia i kończy się przed następną ramką innego rodzaju. Dopiero po zatwierdzeniu transakcji worker zwalnia miejsce w oknie wysyłki.
 
 Status (2026-12-04, kod źródłowy). Dziennik workera zachowuje powód zatrzymania zadań w tle przy aktualizacji i odtwarza ich koniec na łączu nowego procesu.
@@ -87,6 +100,44 @@ dla prywatnego magazynu: wcześniej mógł być źródłem współdzielonym. Zmi
 załączników ani zakończenia grantu; trwały tombstone nadal blokuje wznowienie i fork
 usuniętego wątku.
 
+### Przegląd katalogów scratch
+
+Status (2026-12-20, kod źródłowy). Worker [mierzy rozmiar scratch](diagnostics.md#331-bieżąca-zajętość-plików-canopy).
+Właściciel może sprawdzić pozostałe katalogi lokalnie. Worker nie usuwa ich nawet
+po otrzymaniu grantu dla pierwotnego wątku. Pliki mogą być jedyną kopią pracy.
+[Dostępność w wydaniach](release.md).
+
+Na komputerze workera uruchom `canopy-worker scratch --data-dir <data_dir>`
+z bezwzględną ścieżką katalogu danych. Wersja ze źródeł używa
+`bun apps/worker/src/main.ts scratch --data-dir <data_dir>`. Polecenie nie łączy się
+z gatewayem. Zwraca lokalnie JSON z katalogami w kolejności od największego,
+rozmiarem w bajtach, UUID właściciela i pierwotnego wątku oraz adresem `file:`.
+Obowiązuje limit 100 000 wpisów lub 2 s. Przy `partial` liczby są dolną granicą.
+`skippedProject` oznacza pominięcie katalogu ze znacznikiem `.git`.
+Zachowaj ten wynik na komputerze właściciela.
+
+Pole `originalThread` opisuje UUID z nazwy katalogu według lokalnego journala
+otwartego tylko do odczytu. `open_work` oznacza otwartą turę lub zadanie w tle,
+`purged` zapisany grant po trwałym usunięciu wątku, `recorded` ślad zdarzeń,
+`unknown` brak dopasowania, a `unavailable` brak odczytu. Żaden wynik nie dowodzi,
+że katalog jest wolny. Fork i wątek boczny mogą mieć inny UUID przy tym samym `cwd`.
+
+Przed sprzątaniem porównaj pełną ścieżkę na tym workerze z katalogami wątków,
+również z archiwum i kosza. Jeżeli masz dostęp administracyjny do spójnej kopii
+SQLite gatewaya, sprawdź też dokładne powiązania w tej kopii. Podstaw identyfikatory
+właściciela i workera oraz pełną ścieżkę jako parametry.
+
+```sql
+SELECT id, archived_at, deleted_at
+FROM threads
+WHERE owner_user_id = :owner AND worker_id = :worker AND cwd = :directory;
+```
+
+Brak wyniku w kopii nie wyklucza nowszych zmian, innych ścieżek do tych samych plików
+ani pracy poza Canopy. W razie wątpliwości pozostaw katalog. Po potwierdzeniu,
+że nikt go już nie używa, wykonaj i sprawdź kopię plików. Dopiero wtedy przenieś
+wybrany katalog ręcznie do kosza systemowego.
+
 ## 1. Zasady
 
 1. **Crash-only.** Poprawność nie zależy od graceful shutdown. SIGKILL, OOM albo zanik zasilania nie mogą zgubić stanu, który system już potwierdził. Graceful shutdown tylko skraca przerwę i pozwala uniknąć przerwanych tur.
@@ -108,7 +159,7 @@ usuniętego wątku.
 | Tury w toku na workerze: gdzie harness je zapisuje, ich itemy otwarte i skończone, prośby o przerwanie | SQLite workera (`open_turns`, `turn_harness`, `turn_items`, `turn_interrupts`) | rekoncyliacja z transkryptu harnessu |
 | Przetworzone `command_id` | SQLite workera `processed_commands` (TTL) | deduplikacja |
 | Natywne interakcje (zgody, pytania, formularze) | SQLite gatewaya `interaction_requests` + pamięć procesu workera | utrata łącza nie wygasza; proces dostawcy zginął → `expired` |
-| Zadania w tle i subagenci w toku | itemy w `thread_items`; otwarte zadania w dzienniku workera (`background_tasks`); procesy tylko na workerze | `interrupted`: `worker_shutdown` (łagodne zatrzymanie), `worker_update` (aktualizacja binarki, zdarzenie po powrocie), `worker_lost` (awaria: zamknięte przy następnym starcie), `worker_restart` (restart runtime'u dostawcy); z czasem końca; output zostaje taki, jaki przyszedł deltami; agent dostaje notatkę o każdym końcu ([execution.md](execution.md#8-trwałość)) |
+| Zadania w tle i subagenci w toku | itemy w `thread_items`; otwarte zadania w dzienniku workera (`background_tasks`); procesy tylko na workerze | `interrupted`: `worker_shutdown` (łagodne zatrzymanie), `worker_update` (aktualizacja binarki lub Desktopu, zdarzenie po powrocie), `worker_lost` (awaria: zamknięte przy następnym starcie), `worker_restart` (restart runtime'u dostawcy); z czasem końca; output zostaje taki, jaki przyszedł deltami; agent dostaje notatkę o każdym końcu ([execution.md](execution.md#8-trwałość)) |
 | Cele | SQLite gatewaya `goals` (odbicie celu harnessu: ostatni raport w `native_state`) | gateway nie ustawia celu ponownie; Codex trzyma go w stanie wątku, cel Claude ginie z procesem ([goals.md](goals.md#6-trwałość)) |
 | Konfiguracja workera | SQLite gatewaya `worker_configs` (+ historia); w workerze tylko w pamięci (sekrety) | po starcie `Hello.config_version = 0`, gateway wysyła ją ponownie |
 | Harmonogramy | SQLite gatewaya `schedules`, odpalane przez gateway z dzierżawą | po przestoju jedna tura nadrabiająca albo pominięcie (`missed_policy`) |
@@ -161,8 +212,11 @@ Nowy worker ze starym gatewayem po pierwszym drainie ingestu trwale wstrzymuje
 niepotwierdzone journale, zamiast powtarzać pętlę. Aktualizacja gatewaya wznawia
 je automatycznie. Szczegóły: [protocol.md](protocol.md#dostarczanie-transkryptu-at-least-once--idempotencja).
 
-`started_turns` zapisuje receipt `(thread_id, turn_id)` w tej samej transakcji co
-`turn_started`. Receipt przeżywa koniec tury i ACK transkryptu. Zamyka okno awarii
+Worker zapisuje w `started_turns` potwierdzenie `(thread_id, turn_id)` razem z
+`turn_started`. Dla polecenia Codexa robi to już po udanym `turn/start`, w jednej
+transakcji z `open_turns` i dostępnymi danymi rolloutu w `turn_harness`. Zdarzenie
+startu nadal pochodzi od dostawcy. Potwierdzenie pozostaje po końcu tury i ACK
+transkryptu. Zamyka okno awarii
 przed zapamiętaniem `CommandResult`: ponowione `StartTurn`, także z nowym
 `command_id`, nie uruchamia drugi raz tej samej tury po restarcie workera.
 Tura przerwana restartem nadal podlega rekoncyliacji i polityce sekcji 3.4.
@@ -237,7 +291,7 @@ sequenceDiagram
 
 - `drain_timeout` jest konfigurowalny. Aktualizacja workera domyślnie czeka na brak aktywnych tur („update when idle”) z maksymalnym terminem.
 - Jeśli gateway jest niedostępny w trakcie drain, zdarzenia zostają w dzienniku i zostaną dosłane po starcie. Drain się nie blokuje.
-- Przy aktualizacji binarnego workera stare łącze jest zamykane przed zatrzymaniem
+- Przy aktualizacji binarnego workera lub Desktopu stare łącze jest zamykane przed zatrzymaniem
   zadań w tle. Dziennik zapamiętuje rozpoczęcie zamykania na potrzeby aktualizacji.
   Jeśli proces zginie przed zapisaniem końca któregoś zadania, po restarcie worker
   rozliczy je jako `worker_update`. Gateway przetwarza odtworzone zdarzenia jak
@@ -245,6 +299,25 @@ sequenceDiagram
 - **Zaimplementowane dziś** (bez czekania na tury): `DRAINING`, oznaczenie dziennika `beginShutdown`, następnie zatrzymanie runtime'ów dostawców przy działającym łączu (`WorkerHost.shutdown`). Od oznaczenia dziennika każdy końcowy raport zadania w tle (także wysłany przez harness w trakcie zamykania) jest normalizowany **przed zapisem** do `interrupted`, `worker_shutdown` z czasem końca. Raporty nie mogą wygrać z późniejszym przeglądem otwartych zadań i nadać notatce ogólnego powodu `stopped`. Zdarzenia są wysyłane i potwierdzane (`flush`, do 3 s), dopiero potem łącze się zamyka. Komendy, które przyjdą w tym czasie, zostają bez odpowiedzi (gateway trzyma je w outboxie dla następnego procesu, np. turę notatki o zatrzymanych zadaniach; [execution.md](execution.md#pobudka-agent-dowiaduje-się-o-każdym-końcu-zadania)).
 
 - Po rozpoczęciu zamykania worker nie stosuje nowej konfiguracji, także gdy wykrywanie CLI zaczęło się wcześniej. Spóźniony wynik nie uruchamia ponownie cyklicznych sprawdzeń CLI. Po ponownym połączeniu konfigurację stosuje nowy proces.
+
+#### Wznowienie po aktualizacji workera
+
+Gateway w jednej transakcji SQLite oznacza oczekujące polecenie jako potwierdzone,
+przechodzi rekurencyjnie od aktywnych wątków workera do ich potomków właściciela
+i zapisuje `interruptTurn` z id każdej aktywnej tury w outboksie. Tabela
+`worker_update_interrupts` wiąże je z poleceniem aktualizacji. Ponowienie żądania
+nie zmienia tego zbioru. Przerwanie subagenta nie budzi równocześnie przerwanego
+rodzica dodatkowym powiadomieniem. Zwykłe Stop wycofuje zgodę na kontynuację.
+
+Centrum aktualizacji rozlicza te wpisy również po restarcie gatewaya. Wymaga
+potwierdzenia przerwania, zdarzenia końca tury i udanego powrotu workera
+na wersji docelowej tego samego polecenia. Błąd, zmiana polecenia albo upływ
+35 minut od wysłania przerwania wykluczają wznowienie. Wstawienie tury
+`recovery` z `resume_reason=worker_update` i usunięcie wpisu są atomowe.
+Indeks unikalny chroni przed drugim wznowieniem tej samej tury.
+Tak jak przy OOM, przed dodaniem wiadomości i przy starcie gateway sprawdza sesję
+dostawcy, uprawnienia, cel, nowszą pracę i stan wątku. Agent ma sprawdzić wyniki
+wcześniejszych działań oraz stan subagentów przed kontynuacją zadania.
 
 ### 3.4 Start po awarii
 
@@ -256,6 +329,13 @@ sequenceDiagram
 4. Po potwierdzonym OOM zwykła tura użytkownika pozostaje w historii jako `interrupted`. Jeśli poprzednia sesja dostawcy nadal jest przypisana do wątku, zapisane uprawnienia tury odpowiadają bieżącym uprawnieniom wątku i nie ma nowszej pracy, gateway kolejkuje w tym samym wątku jedną nową turę `recovery`. Zapisuje `resumes_turn_id` i `resume_reason=worker_oom` w transakcji rozliczającej przerwanie. Agent dostaje polecenie sprawdzenia zapisanych wyników przed dalszą pracą. Nowa tura korzysta ze zwykłej kolejki, więc wznowienie działa również przy zamkniętej aplikacji. Ponowna dostawa zdarzenia lub kolejny OOM tej kontynuacji nie tworzą następnej próby. Stop, archiwizacja i wyłączenie modułu mają pierwszeństwo. Polecenia `!`, zlecenia subagentów i tury automatyzacji pozostają przy swoich zasadach rozliczania.
 5. **Gateway** po `Hello` (najpierw odczyt outboxu, potem to): tury `running` wątków tego workera spoza `running_turns` kończą się `interrupted` przez system z powodem `worker restarted` (`ui.Turn.interrupt_source`, `interrupt_reason`). Zaraz potem przychodzi z dziennika wynik rekoncyliacji workera i zastępuje ten tymczasowy koniec prawdziwym (spóźniony `turn_finished`). To łapie także tury, których dziennik nie zna (stary proces bez śledzenia tur, nowy dziennik). Ich oczekujące interakcje wygasają, steery `pending`/`accepted` są `dropped` (pump kolejkuje je z powodem), kolejka wątku rusza. `InterruptTurn` dla tury, której worker nie prowadzi (`TURN_NOT_RUNNING`), kończy ją tak samo.
 6. Wątek Codexa bez żadnej tury nie ma rolloutu, więc nowy proces nie może go wznowić (`thread/resume: no rollout found`): worker zaczyna nowy wątek Codexa z tym samym `thread_id` platformy i zgłasza go w `thread_ready.replaces_provider_thread_id` ([codex-adapter.md](codex-adapter.md#runtime-wątków)).
+
+**Przeterminowany `StartTurn`.** Po `Hello` z pełną listą `running_turns` gateway sprawdza tury `queued`, których polecenie `pending` lub `delivered` wygasło przed rejestracją połączenia. Pomija wątki z aktywną turą. Przed rozliczeniem czeka na zapis zdarzeń do kursora danego wątku z `Hello`. W transakcji sprawdza ponownie epokę, przypisanie workera, polecenie, stan tury i kursor. Wynik z dziennika ma pierwszeństwo.
+
+- Jeśli polecenie jest `pending` z `delivered_epoch = 0` i nie ma śladów wcześniejszego wykonania ani próby dostarczenia, gateway oznacza je jako `expired`. Ta sama tura zachowuje identyfikator, pozycję i załączniki. Zwykła obsługa kolejki ponownie sprawdza warunki startu, w tym limit dostawcy.
+- W pozostałych przypadkach, także przy braku epoki dostarczenia, gateway wymaga pierwszego połączenia nowego procesu (`worker_cold_start_v1`). Jeśli nadal brakuje wyniku, zamyka polecenie i oznacza turę jako przerwaną przez system w jednej transakcji. Zachowuje wiadomość w historii i przechodzi do następnej bez ponawiania poprzedniej. Późny start nie otwiera ponownie zakończonej tury. Późny wynik może zastąpić przerwanie bez zatrzymania nowszej pracy.
+
+**Starszy wątek Codexa w stanie „Starting”.** Po aktualizacji gatewaya i workera pierwsze połączenie nowego procesu workera pozwala rozliczyć także turę `queued`, jeśli gateway zapisał pomyślne potwierdzenie jej `StartTurn` przed tym połączeniem. Worker musi zgłosić `worker_cold_start_v1` i `running_turns`, a tury nie może być na liście aktywnych. Gateway czeka na zapis zaległych zdarzeń wątku do kursora z `Hello`. Jeśli nadal brakuje końca, oznacza tę turę jako przerwaną przez system i sprawdza kolejkę. Zachowuje historię i kolejność wiadomości, bez ponawiania przerwanego polecenia. Nadal obowiązują limity dostawcy. Zwykłe wznowienie łącza i przełączenie profilu nie dają tego potwierdzenia.
 
 ### 3.5 Rekoncyliacja z transkryptu harnessu
 
@@ -318,7 +398,7 @@ i instancji z wątkami. Jawna zmiana katalogu lub wyboru własnego logowania mo�
 inny magazyn; worker nie przenosi automatycznie jego zawartości.
 
 Regresje: `tests/integration/instance-changes.test.ts` używa rzeczywistego gatewaya,
-workera, PostgreSQL i protokołów adapterów z deterministycznymi lokalnymi CLI.
+workera, SQLite i protokołów adapterów z deterministycznymi lokalnymi CLI.
 Sprawdza starą/nową konfigurację, wznowienie, drain tła, liczbę restartów, izolację
 instancji oraz brak sekretów w raportach, audycie i logach.
 
@@ -400,8 +480,8 @@ sequenceDiagram
     G-->>UI: Aktualizacja subskrypcji
 ```
 
-- Każda komenda ma `expires_at` zależne od typu. `InterruptTurn` i `UnloadThread` mają sens krótko. `CreateThread` i `StartTurn` mogą czekać na powrót workera. Przeterminowana komenda kończy się błędem widocznym w UI.
-- Po `Welcome` instancja dosyła wszystkie `pending` i `delivered` bez wyniku. Worker deduplikuje po `command_id` i odsyła zapamiętany wynik.
+- Każda komenda ma `expires_at` zależne od typu. `InterruptTurn` i `UnloadThread` mają sens krótko. `CreateThread` i `StartTurn` mogą czekać na powrót workera. Po upływie terminu gateway stosuje [zasady odzyskiwania startu](#34-start-po-awarii) dla `StartTurn`.
+- Po `Welcome` instancja dosyła komendy `pending` i `delivered`, które nadal można dostarczyć. Worker deduplikuje po `command_id` i odsyła zapamiętany wynik.
 - Przy próbie dostarczenia `StartTurn` i `SteerTurn` gateway sprawdza wątek i profil sandboxa przed aktualizacją komendy. Na SQLite transakcja zapisu wyklucza równoczesną zmianę archiwizacji lub usunięcie wątku podczas tego sprawdzenia.
 - Dostarczanie komend w tle obejmuje także zapis ACK i obsługę wyniku. Zamknięcie runtime'u gatewaya przerywa tę pracę bez nieobsłużonego odrzucenia Promise ani logu błędu przerwania. Jeśli zapis ACK nie został zatwierdzony, komenda pozostaje w outboxie i wraca po reconnect. Błędy bazy lub rozliczenia wyniku są logowane bez treści komendy.
 - **Własność połączenia:** `worker_connections(worker_id, instance_id, epoch)`. Nowe połączenie podbija `epoch`, a gateway zamyka poprzednie łącze. Wynik komendy z nieaktualnego `epoch` jest ignorowany.
@@ -462,6 +542,9 @@ Zdarzenia na żywo (`ThreadUpdate.event`) nie są publikowane ponownie: UI wznaw
 [Test naprawy](../tests/integration/post-ingest-repair.test.ts)
 
 ### 4.3.3 Diagnostyka granic tur
+
+`turn_started` ze stanem `running` opisuje zdarzenie startu. Gateway może później zamknąć turę np. po starcie innej tury dostawcy lub na podstawie `Hello.running_turns` bez osobnego zdarzenia końca od workera.
+`message_decision` z powodem `no_running_turn` oznacza, że w transakcji przyjęcia gateway nie znalazł celu dla steera i zlecił nową turę. Worker osobno sprawdza, czy poprzednia tura zwolniła wątek. Jeśli musi czekać, raz na dostawę zapisuje `turn_waiting_for_previous`. Po opublikowaniu końca poprzedniej tury może wykonać to samo polecenie. Ten mechanizm działa niezależnie od odzyskiwania wygasłych poleceń `StartTurn` po 24 godzinach.
 
 Diagnostyka granic tur: gateway zapisuje pojedyncze linie JSON `message_decision`
 (nowa tura / steer / kolejka i powód), `steer_delivery` (przyjęcie RPC, potwierdzone
@@ -605,9 +688,9 @@ Szczegóły i ograniczenia zawartości plików: [etap 3 połączonych komputeró
 
 ## 6. Baza gatewaya i migracja instalacji
 
-Świeża instalacja tworzy bazę SQLite. Przy aktualizacji z PostgreSQL importer sprawdza historię migracji i odczytuje spójny obraz źródła. Kopiuje dane do pliku roboczego i sprawdza rekordy, liczniki, klucze obce oraz integralność pliku. Po publikacji osobny plik `.authority` wiąże instalację z identyfikatorem bazy. Przy restarcie brak opublikowanego pliku lub podmiana jego tożsamości zatrzymuje start. Kopia źródłowa PostgreSQL i dotychczasowy klucz szyfrowania są potrzebne przy odtwarzaniu stanu sprzed przełączenia. [Bootstrap](../packages/db/src/sqlite-bootstrap/index.ts) · [Testy przerwanego importu](../packages/db/test/sqlite-import-publication.test.ts)
+Świeża instalacja tworzy bazę SQLite. Osobny plik `.authority` wiąże instalację z identyfikatorem bazy. Starszy plik SQLite gateway aktualizuje przy starcie w jednej transakcji. Przy restarcie brak opublikowanego pliku lub podmiana jego tożsamości zatrzymuje start. Gateway odmawia startu także wtedy, gdy znajdzie konfigurację PostgreSQL bez gotowej bazy SQLite albo niedokończony import. [Aktualizacja z PostgreSQL](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql) · [Bootstrap](../packages/db/src/sqlite-bootstrap/index.ts) · [Test zgodności](../packages/db/test/sqlite-legacy-compat.test.ts)
 
-Eksport SQLite używa `VACUUM INTO`, aby uzyskać spójne archiwum. Kopię offline wdrożenia wykonuje się po zatrzymaniu gatewaya, zachowując katalog danych, stan instalacji i klucz szyfrowania. Procedura aktualizacji zależy od sposobu uruchomienia. Starsze manifesty Compose z montowaniem tylko do odczytu wymagają instalatora na hoście. [Archiwum SQLite](../apps/gateway/src/migration/sqlite-archive.ts) · [Wdrożenie i kopie](deploy.md#sqlite-w-compose-i-systemd)
+Eksport SQLite używa `VACUUM INTO`, aby uzyskać spójne archiwum. Kopię offline wdrożenia wykonuje się po zatrzymaniu gatewaya, zachowując katalog danych, stan instalacji i klucz szyfrowania. Procedura aktualizacji zależy od sposobu uruchomienia. [Archiwum SQLite](../apps/gateway/src/migration/sqlite-archive.ts) · [Wdrożenie i kopie](deploy.md#sqlite-w-compose-i-systemd)
 
 ## 7. Kompatybilność wersji
 

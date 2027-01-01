@@ -1,6 +1,32 @@
 import { FileResolution } from "@canopy/contracts";
 
 export const THREAD_FILE_DOWNLOAD_CHUNK_BYTES = 1024 * 1024;
+export const FILE_EDIT_BYTES = 400 * 1024;
+
+export const MODEL_PREVIEW_BYTES = 100 * 1024 * 1024;
+
+/** Only siblings and descendants of an exact workspace model can supply buffers, materials or textures. */
+export function modelResourcePath(base: string, name: string) {
+  if (!validExactThreadFilePath(base) || name.length > 4096 || /%(?:2f|5c)/i.test(name)) return;
+  const relative = decodeURIComponent(name).replace(/^\.\//, "");
+
+  if (!/\.(?:bin|mtl|png|jpe?g|webp|avif|bmp|tga|ktx2|dds)$/i.test(relative)) return;
+  const path = base.slice(0, base.lastIndexOf("/") + 1) + relative;
+
+  return validExactThreadFilePath(path) ? path : undefined;
+}
+
+const modelFormats = ["stl", "obj", "3mf", "glb", "gltf", "fbx"] as const;
+
+export function modelFormat(path: string) {
+  const extension = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase();
+
+  return modelFormats.find((format) => format === extension);
+}
+
+export function streamModel(path: string, size: bigint): boolean {
+  return size > BigInt(FILE_EDIT_BYTES) && Boolean(modelFormat(path));
+}
 
 /** An explicit link to one file under the thread's current working directory. */
 export const isExactThreadFilePath = (path: string): boolean => path.startsWith("./");

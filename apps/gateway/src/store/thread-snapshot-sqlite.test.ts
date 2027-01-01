@@ -8,10 +8,10 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { SqlClient, Statement } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/index.ts";
-import { GatewayStore } from "./store.ts";
+import { GatewayStore, toUiTurn } from "./store.ts";
 import { storeHooksLayer } from "../store-hooks.ts";
 import { snapshotItems } from "./thread-snapshot-items.ts";
-import { providerHistoryContext, readProviderHistory } from "./provider-history.ts";
+import { forkHistoryContext, providerHistoryContext, readProviderHistory } from "./provider-history.ts";
 
 test("SQLite fork snapshots and provider history honor the frozen cutoff, rewind and exact projection bytes", async () => {
   const dir = mkdtempSync(join(tmpdir(), "canopy-fork-history-"));
@@ -121,10 +121,13 @@ test("SQLite fork snapshots and provider history honor the frozen cutoff, rewind
     expect(item?.item?.content.value).not.toEqual(full.items[0]?.item?.content.value);
 
     const saved = db
-      .query<{ data: Uint8Array }, [string]>("SELECT data FROM thread_replication_content WHERE thread_id=?")
+      .query<{ data: Uint8Array; original_bytes: number }, [string]>(
+        "SELECT canopy_unpack(data,original_bytes) AS data,original_bytes FROM thread_replication_content WHERE thread_id=?",
+      )
       .all(fork);
 
     expect(saved).toHaveLength(1);
+    expect(saved[0]?.original_bytes).toBe(bytes.length);
     expect(Buffer.from(saved[0]!.data).equals(bytes)).toBe(true);
 
     const page = await runtime.runPromise(
@@ -171,6 +174,11 @@ test("SQLite fork snapshots and provider history honor the frozen cutoff, rewind
     expect(await runtime.runPromise(SqlClient.SqlClient.use((sql) => providerHistoryContext(sql, fork, 2n)))).toContain(
       "Source reply",
     );
+    const prefix = await runtime.runPromise(forkHistoryContext(fork));
+    expect(prefix).toContain("Source reply");
+    expect(prefix).not.toContain("Excluded reply");
+    expect(prefix).not.toContain(admission);
+    expect(prefix).not.toContain("Private");
     const first = await read(owner);
     expect(first.entries[0]?.text).toBe(text.slice(0, 24));
     const next = await read(owner, first.next_cursor!);
@@ -224,6 +232,7 @@ test("SQLite fork snapshots and provider history honor the frozen cutoff, rewind
     );
 
     expect(empty.items).toEqual([]);
+    expect(empty.turns.map((row) => toUiTurn(row).firstItemSeq)).toEqual([9007199254740993n]);
   } finally {
     await runtime.dispose();
     rmSync(dir, { recursive: true, force: true });

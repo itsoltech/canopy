@@ -27,6 +27,8 @@ export interface IssueFilters {
 export interface ListedIssue extends ProviderIssue {
   canonicalKey: string;
   state: Exclude<IssueState, "all">;
+  priority?: string;
+  created: string;
   updated: string;
   assigneeKey: string;
   assigneeLabel: string;

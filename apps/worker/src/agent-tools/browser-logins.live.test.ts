@@ -75,9 +75,13 @@ function servers(password: string) {
 const signal = () => AbortSignal.timeout(10_000);
 
 async function cliJson(cli: string, session: string, args: string[]) {
-  const process = Bun.spawn([cli, "--session", session, "--headed", "false", "--json", ...args], { stdout: "pipe" });
+  // Observe the existing session without requesting a launch or replacing its virtual display arguments.
+  const child = Bun.spawn([cli, "--session", session, "--json", ...args], {
+    stdout: "pipe",
+    env: { ...process.env, AGENT_BROWSER_ARGS: undefined, AGENT_BROWSER_HEADED: undefined },
+  });
 
-  return JSON.parse(await new Response(process.stdout).text()).data;
+  return JSON.parse(await new Response(child.stdout).text()).data;
 }
 
 async function endpointOf(cli: string, session: string): Promise<string> {

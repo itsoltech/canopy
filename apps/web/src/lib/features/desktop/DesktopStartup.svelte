@@ -4,7 +4,6 @@
   import type { DesktopStatus } from "@canopy/ui/desktop";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
-  import ProgressBar from "#lib/shared/ui/ProgressBar.svelte";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
   import MigrationRecoveryLink from "./migration/MigrationRecoveryLink.svelte";
 
@@ -22,10 +21,9 @@
   const savedGateway = $derived(saved?.mode === "remote" ? saved.gatewayUrl : undefined);
 
   const line = $derived(
-    status?.database?.message ??
-      (status?.mode === "remote" && status.gatewayUrl
-        ? `Connecting to ${new URL(status.gatewayUrl).host}…`
-        : "Starting Canopy…"),
+    status?.mode === "remote" && status.gatewayUrl
+      ? `Connecting to ${new URL(status.gatewayUrl).host}…`
+      : "Starting Canopy…",
   );
 </script>
 
@@ -63,9 +61,6 @@
       <p role="status" class="flex items-center gap-3 text-base/7 text-zinc-500 dark:text-zinc-400">
         <Spinner />{line}
       </p>
-      {#if status?.database?.phase === "downloading"}
-        <ProgressBar label="PostgreSQL download" value={status.database.progress} />
-      {/if}
     {/if}
     <div class="empty:hidden"><MigrationRecoveryLink /></div>
   </div>

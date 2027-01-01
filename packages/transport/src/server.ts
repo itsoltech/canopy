@@ -2,6 +2,7 @@ import * as http2 from "node:http2";
 import type { AddressInfo } from "node:net";
 import type { ConnectRouter, Interceptor } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
+import { configureHttp2Session, HTTP2_RECEIVE_WINDOW_BYTES } from "./http2.ts";
 
 /**
  * Default per-message read limit. Connect reads and buffers a message before any interceptor runs, so the limit
@@ -62,12 +63,15 @@ export async function startGrpcServer(options: GrpcServerOptions): Promise<Runni
     return adapter(request, response);
   };
 
+  const settings = { initialWindowSize: HTTP2_RECEIVE_WINDOW_BYTES };
+
   const server = options.tls
-    ? http2.createSecureServer({ cert: options.tls.cert, key: options.tls.key, allowHTTP1: true }, handler)
-    : http2.createServer(handler);
+    ? http2.createSecureServer({ cert: options.tls.cert, key: options.tls.key, allowHTTP1: true, settings }, handler)
+    : http2.createServer({ settings }, handler);
 
   const sessions = new Set<http2.Http2Session>();
   server.on("session", (session: http2.Http2Session) => {
+    configureHttp2Session(session);
     sessions.add(session);
     session.once("close", () => sessions.delete(session));
   });

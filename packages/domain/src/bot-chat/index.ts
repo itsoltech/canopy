@@ -14,6 +14,8 @@ export * from "./approval-options.ts";
 
 export * from "./notices.ts";
 
+export * from "./routine-request.ts";
+
 export const learnFromConversation = {
   label: "Learn from this conversation",
   prompt:
@@ -21,3 +23,7 @@ export const learnFromConversation = {
 };
 
 export * from "./summary.ts";
+
+export * from "./presentation.ts";
+
+export * from "./attachment-labels.ts";

@@ -3,9 +3,14 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 
-type Response = Pick<ui.AnswerInteractionRequest, "allow" | "allowForSession" | "message" | "answerJson" | "cancelled">;
+type Response = Pick<
+  ui.AnswerInteractionRequest,
+  "allow" | "allowForSession" | "desktopInputScope" | "message" | "answerJson" | "cancelled"
+>;
 
-export function useInteractionAnswer(interaction: ui.Interaction) {
+export type SubmitInteraction = (send: () => Promise<ui.AnswerInteractionResponse>) => Promise<void>;
+
+export function useInteractionAnswer(interaction: ui.Interaction, submit?: SubmitInteraction) {
   const { client, online, expired } = useSession();
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -21,7 +26,10 @@ export function useInteractionAnswer(interaction: ui.Interaction) {
     setError("");
 
     try {
-      await client.api.answerInteraction({ requestId: interaction.requestId, ...response }, { timeoutMs: 20_000 });
+      const send = () =>
+        client.api.answerInteraction({ requestId: interaction.requestId, ...response }, { timeoutMs: 20_000 });
+
+      await (submit ? submit(send) : send());
       setDone(true);
     } catch (failure) {
       const e = ConnectError.from(failure);

@@ -7,9 +7,11 @@ import { safeFailureDetail } from "@canopy/domain/failures";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { GatewayStore } from "./store.ts";
-import { sameSource, switchTarget, type ProviderSwitchIntent } from "./provider-switch-intent.ts";
+import { rejectedAudioSession } from "./provider-switch-admission.ts";
+import { rebindQueuedProvider, sameSource, switchTarget, type ProviderSwitchIntent } from "./provider-switch-intent.ts";
 import type { ThreadRow, TurnRow } from "./rows.ts";
 import { switchNativeGoal, settleFailedGoalSwitch } from "./goal-provider-switch.ts";
+import { changedWorktree } from "./worktree-session.ts";
 import { sourceContextPending } from "./provider-context-delivery.ts";
 
 interface SwitchRow {
@@ -49,6 +51,9 @@ function reusableTarget(sql: SqlClient.SqlClient, threadId: string, intent: Prov
           AND f.state IN ('staged','kept','done')))
       AND NOT EXISTS (SELECT 1 FROM thread_transfers moved WHERE ${family("moved")}
         AND moved.state IN ('committed','done') AND moved.created_at>=s.created_at)
+      AND (${intent.provider !== "grok"} OR NOT EXISTS (SELECT 1 FROM turns moved WHERE moved.thread_id=s.thread_id
+        AND moved.worktree_switch_source_cwd IS NOT NULL AND moved.rewind_id IS NULL
+        AND (moved.first_seq>s.through_seq OR (moved.provider=s.source_provider AND moved.provider_session_id=s.source_session_id))))
       AND NOT EXISTS (SELECT 1 FROM thread_rewinds r WHERE r.thread_id=s.thread_id AND
         (r.completed_seq>s.through_seq OR r.restored_seq>s.through_seq))
       AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id=s.thread_id AND u.rewind_id IS NOT NULL
@@ -90,21 +95,46 @@ export function prepareProviderSwitch(thread: ThreadRow, turn: TurnRow, intent: 
       return { error } as const;
     }
 
-    // Different ACP profiles can run unrelated programs with independent session ID namespaces.
-    const currentSession = intent.provider === thread.provider && intent.provider !== "acp";
+    const refresh = intent.worktreeSwitch ?? intent.audioRecovery;
 
-    const previous =
-      currentSession || intent.provider === "acp" ? undefined : yield* reusableTarget(sql, thread.id, intent);
+    // Different ACP profiles can run unrelated programs with independent session ID namespaces.
+    const fresh =
+      refresh ||
+      intent.provider === "acp" ||
+      intent.provider === "antigravity" ||
+      (intent.provider === "grok" &&
+        isSqlite(sql) &&
+        (yield* changedWorktree(sql, thread.id, thread.provider_binding_id ?? null)).length > 0);
+
+    const currentSession = !fresh && intent.provider === thread.provider;
+
+    const previous = currentSession || fresh ? undefined : yield* reusableTarget(sql, thread.id, intent);
 
     const source = store.threadSpec(thread);
 
     // A same-provider switch prefers the current full session, including work done since the earlier profile was left.
-    const reusable =
+    const candidate =
       previous?.source_session_id ??
       (currentSession && !(yield* sourceContextPending(sql, thread.id)) ? source.providerThreadId : "");
 
+    // An explicit profile change or a return to Codex must not reintroduce the rejected input.
+    const reusable =
+      candidate && intent.provider === "codex" && (yield* rejectedAudioSession(sql, thread.id, candidate))
+        ? ""
+        : candidate;
+
     const target = store.threadSpec(
-      switchTarget(thread, intent, turn.model ?? "", turn.effort ?? "", turn.service_tier ?? ""),
+      refresh
+        ? {
+            ...thread,
+            provider_thread_id: null,
+            settings: {
+              ...thread.settings,
+              model: turn.model || thread.settings.model || "",
+              permissionMode: refresh.permissionMode,
+            },
+          }
+        : switchTarget(thread, intent, turn.model ?? "", turn.effort ?? "", turn.service_tier ?? ""),
     );
 
     target.providerBindingId = turn.id;
@@ -197,11 +227,17 @@ export function completeProviderSwitch(
         through_seq=(SELECT last_seq FROM threads WHERE id=${thread.id}),context_after_seq=CASE WHEN ${ready.resumed} THEN context_after_seq ELSE 0 END,
         context_delivered=${ready.resumed && row.source_provider === row.target_provider} WHERE id=${row.id}`;
 
-      const settings = JSON.stringify({
-        model: turn.model ?? "",
-        effort: turn.effort ?? "",
-        serviceTier: turn.service_tier ?? "",
-      });
+      const refresh = intent?.worktreeSwitch ?? intent?.audioRecovery;
+
+      const settings = JSON.stringify(
+        refresh
+          ? {}
+          : {
+              model: turn.model ?? "",
+              effort: turn.effort ?? "",
+              serviceTier: turn.service_tier ?? "",
+            },
+      );
 
       const update = sql`UPDATE threads SET provider_binding_id=${row.id},provider=${row.target_provider},provider_profile_id=nullif(${row.target_profile_id},'native'),
         provider_thread_id=${ready.providerThreadId},context_usage=NULL,settings=${isSqlite(sql) ? sql`json_patch(settings,${settings})` : sql`settings || ${settings}::jsonb`}
@@ -213,7 +249,9 @@ export function completeProviderSwitch(
         yield* update;
       }
 
-      yield* switchNativeGoal(sql, thread, row, ready.providerThreadId);
+      if (intent && refresh) yield* rebindQueuedProvider(sql, thread, intent, row.id, ready.providerThreadId);
+
+      if (!intent?.worktreeSwitch) yield* switchNativeGoal(sql, thread, row, ready.providerThreadId);
     } else {
       yield* settleFailedGoalSwitch(sql, thread.id);
       yield* store.failTurn(row.id, error, "platform", result.errorCode || "PROVIDER_SWITCH_FAILED");

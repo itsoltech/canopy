@@ -27,7 +27,7 @@ export async function checkLinkedChildQuestion(
     const started = await eventually(
       () =>
         home.core.linkedAgents.query(
-          "SELECT id FROM turns WHERE thread_id=$1::uuid AND id=$2::uuid AND status='running' AND started_at IS NOT NULL",
+          "SELECT id FROM turns WHERE thread_id=$1 AND id=$2 AND status='running' AND started_at IS NOT NULL",
           [child, activeTurn],
         ),
       (rows) => rows.length === 1,
@@ -87,10 +87,10 @@ export async function checkLinkedChildQuestion(
       home.worker.finish(child, activeTurn, "Question answered");
       await eventually(
         () =>
-          home.core.linkedAgents.query(
-            "SELECT id FROM turns WHERE thread_id=$1::uuid AND id=$2::uuid AND status='completed'",
-            [child, activeTurn],
-          ),
+          home.core.linkedAgents.query("SELECT id FROM turns WHERE thread_id=$1 AND id=$2 AND status='completed'", [
+            child,
+            activeTurn,
+          ]),
         (rows) => rows.length === 1,
       );
     }

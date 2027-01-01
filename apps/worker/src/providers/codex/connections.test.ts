@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import {
   AgentToolResultSchema,
+  ForkSpecSchema,
   InteractionResponseSchema,
   PermissionMode,
   Provider,
@@ -15,6 +16,7 @@ import {
 } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { Effect, Layer } from "effect";
+import { bindProjectSecretFilter } from "../../runtime/project-secret-guard.ts";
 import { Journal } from "../../journal/index.ts";
 import { startFakeModel } from "../../import/fixtures/fake-model.ts";
 import { resolveProfiles, type ResolvedProfile } from "../profiles.ts";
@@ -79,6 +81,7 @@ function fixture() {
       journal?: string;
       move?: { cwd: string; text: string };
       browserLoginFollowUp?: string;
+      fork?: ThreadSpec;
     } = {},
   ) => {
     const events: ThreadEvent[] = [];
@@ -131,6 +134,20 @@ function fixture() {
           expect(events.some((event) => event.body.case === "threadReady")).toBe(false);
         }
 
+        if (options.fork) {
+          const providerThreadId = yield* threads.create(
+            current,
+            create(ForkSpecSchema, {
+              sourceThreadId: options.fork.threadId,
+              sourceProviderThreadId: options.fork.providerThreadId,
+              afterProviderTurnRef: "unused-native-point",
+              priorContext: text,
+            }),
+          );
+
+          return { ...current, providerThreadId };
+        }
+
         const providerThreadId =
           prepared?.providerThreadId || current.providerThreadId || (yield* threads.create(current));
 
@@ -178,7 +195,7 @@ function fixture() {
     );
   };
 
-  const markSecret = (sessionId: string) =>
+  const markSecret = (sessionId: string, browserOnly = false) =>
     Effect.runPromise(
       Journal.use((j) =>
         Effect.gen(function* () {
@@ -193,7 +210,7 @@ function fixture() {
             offset: 0,
             providerTurn: "",
           });
-          expect(yield* j.markProjectSecretTurn(alias, turn)).toBe(true);
+          expect(yield* j.markProjectSecretTurn(alias, turn, browserOnly)).toBe(true);
         }),
       ).pipe(Effect.provide(Journal.layer(join(root, "journal.db")))),
     );
@@ -201,23 +218,110 @@ function fixture() {
   return { profile, spec, ask, first, second, device, home, markSecret };
 }
 
+for (const mode of ["native", "proxy"]) {
+  test.skipIf(!codex)(
+    `Codex preserves earlier decisions across two browser logins and restart (${mode})`,
+    async () => {
+      const { profile, spec, ask, first, second, home } = fixture();
+      const connection = mode === "native" ? profile("native") : profile("proxy", first.url);
+
+      try {
+        const before = await ask(connection, spec, "FIXTURE_TRIP_DRAFT");
+
+        const session = await ask(connection, before, "FIXTURE_BROWSER_LOGIN", {
+          browserLoginFollowUp: "FIXTURE_WARM_FOLLOW_UP",
+          unload: true,
+        });
+
+        expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_TRIP_DRAFT");
+        expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_BROWSER_LOGIN");
+
+        const after = await ask(connection, session, "FIXTURE_CANCEL_TRIP");
+        expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_TRIP_DRAFT");
+        expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_BROWSER_LOGIN");
+        expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_WARM_FOLLOW_UP");
+
+        const invoice = await ask(connection, after, "FIXTURE_INVOICE_LOGIN", {
+          browserLoginFollowUp: "FIXTURE_CHECK_INVOICE",
+          unload: true,
+        });
+
+        expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_CANCEL_TRIP");
+
+        await ask(connection, invoice, "FIXTURE_RETURN_TO_TRIP", { unload: true });
+        const history = first.requests.at(-1)!;
+        const draft = history.indexOf("FIXTURE_ANSWER FIXTURE_TRIP_DRAFT");
+        const cancelled = history.indexOf("FIXTURE_ANSWER FIXTURE_CANCEL_TRIP");
+        expect(draft).toBeGreaterThanOrEqual(0);
+        expect(cancelled).toBeGreaterThan(draft);
+        expect(history.indexOf("FIXTURE_ANSWER FIXTURE_INVOICE_LOGIN")).toBeGreaterThan(cancelled);
+        expect(history).toContain("FIXTURE_ANSWER FIXTURE_CHECK_INVOICE");
+
+        // Check the original native session on disk independently of the ID passed to startTurn.
+        const files = new Bun.Glob(`**/rollout-*-${before.providerThreadId}.jsonl`);
+        const paths = Array.from(files.scanSync({ cwd: home, absolute: true }));
+        expect(paths).toHaveLength(1);
+        const transcript = await Bun.file(paths[0]!).text();
+        expect(transcript).toContain("FIXTURE_ANSWER FIXTURE_TRIP_DRAFT");
+        expect(transcript).toContain("FIXTURE_ANSWER FIXTURE_CANCEL_TRIP");
+        expect(transcript).toContain("FIXTURE_ANSWER FIXTURE_CHECK_INVOICE");
+        expect(transcript).toContain("FIXTURE_ANSWER FIXTURE_RETURN_TO_TRIP");
+      } finally {
+        await Promise.all([first.stop(), second.stop()]);
+      }
+    },
+    60_000,
+  );
+}
+
+for (const kind of ["file", "browser"] as const)
+  test.skipIf(!codex)(
+    `Codex forks after a project ${kind} grant and keeps the safe prefix across restart before the first turn`,
+    async () => {
+      const { profile, spec, ask, first, second, markSecret } = fixture();
+      const native = profile("native");
+      const synthetic = crypto.randomUUID();
+
+      const unbind = bindProjectSecretFilter(spec.threadId, {
+        values: () => [synthetic],
+        retains: () => false,
+        fence: () => {},
+      });
+
+      try {
+        const original = await ask(native, spec, "FIXTURE_NATIVE_ONLY");
+        await markSecret(original.providerThreadId, kind === "browser");
+        const prefix = JSON.stringify({ role: "user", text: `FIXTURE_PUBLIC_PREFIX ${synthetic}` });
+        const child = await ask(native, { ...spec, threadId: crypto.randomUUID() }, prefix, { fork: original });
+        expect(child.providerThreadId).not.toBe(original.providerThreadId);
+        expect(first.requests).toHaveLength(1);
+        await ask(native, child, "FIXTURE_CHILD");
+        const request = first.requests.at(-1)!;
+        expect(request).toContain("FIXTURE_PUBLIC_PREFIX [REDACTED]");
+        expect(request.includes(synthetic)).toBe(false);
+        expect(request).not.toContain("FIXTURE_NATIVE_ONLY");
+        expect(request).toContain("FIXTURE_CHILD");
+      } finally {
+        unbind();
+        await Promise.all([first.stop(), second.stop()]);
+      }
+    },
+    60_000,
+  );
+
 test.skipIf(!codex)(
-  "Codex continues a browser login thread with the same native history before and after restart",
+  "Codex continues a file-marked session when native subagents rule out the secret relay",
   async () => {
-    const { profile, spec, ask, first, second } = fixture();
+    const { profile, spec, ask, first, second, markSecret } = fixture();
     const native = profile("native");
 
     try {
-      const session = await ask(native, spec, "FIXTURE_BROWSER_LOGIN", {
-        browserLoginFollowUp: "FIXTURE_WARM_FOLLOW_UP",
-        unload: true,
-      });
-
-      expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_BROWSER_LOGIN");
-
-      await ask(native, session, "FIXTURE_COLD_FOLLOW_UP");
-      expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_BROWSER_LOGIN");
-      expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_WARM_FOLLOW_UP");
+      const original = await ask(native, spec, "FIXTURE_BEFORE_FILE");
+      await markSecret(original.providerThreadId);
+      const resumed = await ask(native, { ...original, nativeSubagents: true }, "FIXTURE_WITHOUT_RELAY");
+      expect(resumed.providerThreadId).toBe(original.providerThreadId);
+      expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_BEFORE_FILE");
+      expect(first.requests.at(-1)).toContain("FIXTURE_WITHOUT_RELAY");
     } finally {
       await Promise.all([first.stop(), second.stop()]);
     }

@@ -1,11 +1,9 @@
-import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { createSqliteSchemaV13, createSqliteSchemaV14 } from "../src/sqlite-schema/index.ts";
 import { upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
+import { openSqliteSchemaSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
 
 test("v13 rooms survive upgrade with checks opt-in and one durable decision per source", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV13(db);
+  using db = openSqliteSchemaSnapshot(13);
 
   const owner = Bun.randomUUIDv7(),
     project = Bun.randomUUIDv7(),
@@ -30,8 +28,7 @@ test("v13 rooms survive upgrade with checks opt-in and one durable decision per 
 });
 
 test("v14 rooms keep their history, membership, effective check policies and charges after project deletion", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV14(db);
+  using db = openSqliteSchemaSnapshot(14);
 
   const owner = Bun.randomUUIDv7(),
     project = Bun.randomUUIDv7(),

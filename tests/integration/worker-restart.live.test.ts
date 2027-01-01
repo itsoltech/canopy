@@ -9,7 +9,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { journalHello, openGatewayLink, resendPending } from "@canopy/worker/gateway-link";
@@ -38,7 +37,7 @@ async function until<A>(
   return value;
 }
 
-describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)("worker restart, end to end (live)", () => {
+describe.skipIf(!LIVE || !proxyUrl || !proxyKey)("worker restart, end to end (live)", () => {
   const dir = tempDir("canopy-live-restart-");
   const repo = tempDir("canopy-live-restart-repo-");
   let gw: TestGateway;

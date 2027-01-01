@@ -11,7 +11,8 @@ import {
 } from "@canopy/domain/skill-artifact";
 import { Schema } from "effect";
 import { sourceInvalid, type parseSourceCommand } from "./source-command.ts";
-import { gitFile, readGitSource, type SourceAccess, type SourceTransport, type GitEntry } from "./source-git.ts";
+import { gitFile, readGitSource, type SourceAccess, type SourceTransport } from "./source-git.ts";
+import { under, type GitEntry, type SourceTree } from "./source-tree.ts";
 import type { WebsiteTransport } from "./source-https.ts";
 import { sourcePreview, visibleSourceSkill } from "./source-preview.ts";
 import { probeWebsite, readWebsiteSource } from "./source-website.ts";
@@ -65,24 +66,33 @@ async function registryLink(command: string, options: SourceOptions): Promise<vo
     sourceInvalid("The catalog does not identify this skill. Paste its repository reference instead.");
 }
 
-const under = (path: string, root: string) => !root || path.startsWith(`${root}/`);
-
 async function discoveryRoots(
-  entries: GitEntry[],
+  tree: SourceTree,
   blob: (entry: GitEntry) => Promise<Uint8Array>,
-  base: string,
+  parsed: ReturnType<typeof parseSourceCommand>,
   fullDepth: boolean,
 ) {
+  const { entries } = tree;
+  const base = parsed.source.path;
   const marker = base ? `${base}/SKILL.md` : "SKILL.md";
+  tree.checkPath(marker);
 
-  if (!fullDepth && entries.some((e) => e.path === marker)) return [base];
+  if (parsed.skillFile || !fullDepth) {
+    if (entries.some((e) => e.path === marker)) return [base];
+
+    if (parsed.skillFile)
+      sourceInvalid("Canopy couldn't find SKILL.md at this location. Check the GitHub link and try again.");
+  }
+
   const containers = ["skills", "skills/.curated", "skills/.experimental", "skills/.system"];
-  const config = entries.find((e) => e.path === (base ? `${base}/skills.sh.json` : "skills.sh.json"));
+  const configPath = base ? `${base}/skills.sh.json` : "skills.sh.json";
+  tree.checkPath(configPath);
+  const config = entries.find((e) => e.path === configPath);
 
   if (config) {
-    const parsed = Schema.decodeUnknownSync(Containers)(JSON.parse(Buffer.from(await blob(config)).toString("utf8")));
+    const manifest = Schema.decodeUnknownSync(Containers)(JSON.parse(Buffer.from(await blob(config)).toString("utf8")));
 
-    for (const path of parsed.paths ?? []) {
+    for (const path of manifest.paths ?? []) {
       if (!path.startsWith("./")) sourceInvalid("skills.sh.json paths must start with ./ and stay in the repository.");
       const relative = path.slice(2).replace(/\/$/, "");
       checkSkillPath(relative);
@@ -136,7 +146,8 @@ export async function discoverSource(
     parsed.source,
     authorization,
     options,
-    async (commit, entries, blobs) => {
+    async (commit, tree, blobs) => {
+      const { entries } = tree;
       const licenseFile = entries.find((e) => /^(LICENSE|LICENCE|COPYING)(\.(txt|md))?$/i.test(e.path));
       const byPath = new Map(entries.map((entry) => [entry.path, entry]));
       const checkedRoots = new Set<string>();
@@ -146,7 +157,7 @@ export async function discoverSource(
       let markerBytes = 0;
 
       const readMarkers = async (fullDepth: boolean, extra: GitEntry[]) => {
-        const roots = await discoveryRoots(entries, blobs.read, parsed.source.path, fullDepth);
+        const roots = await discoveryRoots(tree, blobs.read, parsed, fullDepth);
 
         const markers = roots
           .filter((root) => !checkedRoots.has(root))
@@ -205,7 +216,7 @@ export async function discoverSource(
       let total = 0;
 
       for (const [root, { marker, content }] of selected) {
-        const skillEntries = entries.filter((entry) => under(entry.path, root));
+        const skillEntries = tree.skillEntries(root);
 
         if (skillEntries.length > SKILL_FILE_COUNT)
           sourceInvalid("A selected skill exceeds 1000 files. Select a smaller skill folder.");

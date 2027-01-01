@@ -86,7 +86,11 @@ export function cheerForChange(previous: ExpressionCue, next: ExpressionCue): bo
   return undefined;
 }
 
+export const pointerAttentionMs = 5000;
+
 interface MascotFrameInput {
+  /** Renderers that sleep between idle gestures let breathing settle with the pose. */
+  restBetweenGestures?: boolean | undefined;
   state: MascotState;
   shape: MascotShape;
   /** Appearance previews rock gently while the owner chooses a shape. */
@@ -110,7 +114,7 @@ function gazeTarget(
 ): EyeOffset {
   "worklet";
   const { state, shape, pupils, pointerOffset, waitingOffset, pointerAge = Infinity } = input;
-  const recentPointer = pointerAge < (input.touch ? timings.glance : 5000);
+  const recentPointer = pointerAge < (input.touch ? timings.glance : pointerAttentionMs);
 
   if (
     pointerOffset &&
@@ -136,7 +140,7 @@ function gazeTarget(
       ? eyeOffset(waitingOffset.x, waitingOffset.y, shape, pupils)
       : clampEyes({ x: 0, y: limit.y }, limit);
 
-  if (pointerAge > 5000 && now >= c.glanceAt) {
+  if (pointerAge >= pointerAttentionMs && now >= c.glanceAt) {
     c.glance = clampEyes({ x: (Math.random() - 0.5) * 2 * limit.x, y: (Math.random() - 0.5) * limit.y }, limit);
     c.glanceUntil = now + timings.glance;
     c.glanceAt = now + idleDelay("glance");
@@ -180,7 +184,7 @@ export function advanceMascotMotion(
   c.gaze.y += (target.y - c.gaze.y) * ease;
   blend(c.mix, input.state, c.cheer !== undefined, dt, timings);
 
-  const expression = pose(c.mix, now, c.phase, c.gaze.x / limit.x, c.cheer, timings);
+  const expression = pose(c.mix, now, c.phase, c.gaze.x / limit.x, c.cheer, timings, input.restBetweenGestures);
 
   if (input.playful && input.state === "idle") {
     const cycle = (now / timings.breath) * Math.PI * 2 + c.phase;
@@ -189,6 +193,7 @@ export function advanceMascotMotion(
   }
 
   return {
+    gazeSettled: Math.abs(target.x - c.gaze.x) < 0.001 && Math.abs(target.y - c.gaze.y) < 0.001,
     pose: expression,
     gaze: c.gaze,
     blink: blinkLid(c, now, timings),

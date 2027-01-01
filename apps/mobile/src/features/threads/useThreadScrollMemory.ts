@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { AppState, type FlatListProps } from "react-native";
 import { useFocusEffect } from "expo-router";
 import {
@@ -7,13 +7,11 @@ import {
   type ScrollHandlerProcessed,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import type { ui } from "@canopy/contracts";
 import { restoreThreadAnchor, threadAnchorOffset, type ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
 import { useDevicePreferences } from "../settings/device-preferences";
 import type { useFollowingList } from "../../ui/useFollowingList";
 import type { ScrollItem } from "../../ui/thread-scroll-items";
-
-export const scrollTurnKey = (turn: ui.Turn) => `${turn.fromThreadId}:${turn.id}`;
+import { timelineRowKey, type TimelineRow } from "./timeline-entries";
 
 function useBackgroundCapture(capture: () => void) {
   useEffect(() => {
@@ -56,23 +54,37 @@ function measureVisibleAnchor(
   }
 }
 
+/** Speech may have moved from a standalone cell into a turn since the last visit. */
+function useInitialPosition(id: string, parents: ReadonlyMap<string, string>) {
+  const preferences = useDevicePreferences();
+  const [saved] = useState(() => preferences.readThreadScroll(id));
+  const parent = saved?.mode === "anchor" && saved.parent ? parents.get(saved.parent) : undefined;
+
+  return useMemo(() => {
+    if (!parent || saved?.mode !== "anchor" || !saved.parent) return saved;
+
+    return { ...saved, parent, key: parent + saved.key.slice(saved.parent.length) };
+  }, [saved, parent]);
+}
+
 /** Restore only the already loaded window. Native list measurement retries are bounded, never history reads. */
 export function useThreadScrollMemory(
   id: string,
-  turns: readonly ui.Turn[],
+  rows: readonly TimelineRow[],
+  parents: ReadonlyMap<string, string>,
   loaded: boolean,
-  following: ReturnType<typeof useFollowingList<ui.Turn>>,
+  following: ReturnType<typeof useFollowingList<TimelineRow>>,
   onScroll: ScrollHandlerProcessed,
   readHistory: () => void,
   preparingReader = false,
 ) {
   const preferences = useDevicePreferences();
-  const latest = useRef({ preferences, turns, loaded, following, readHistory, preparingReader });
+  const latest = useRef({ preferences, rows, loaded, following, readHistory, preparingReader });
   useLayoutEffect(() => {
-    latest.current = { preferences, turns, loaded, following, readHistory, preparingReader };
+    latest.current = { preferences, rows, loaded, following, readHistory, preparingReader };
   });
   const [items] = useState(() => new Map<string, ScrollItem>());
-  const [initial] = useState(() => preferences.readThreadScroll(id));
+  const initial = useInitialPosition(id, parents);
   const [positioned, setPositioned] = useState(false);
   const done = useRef(false);
   const retries = useRef(0);
@@ -128,11 +140,11 @@ export function useThreadScrollMemory(
     function restore() {
       if (!active.current || !latest.current.loaded || done.current) return;
 
-      const { following, turns } = latest.current;
+      const { following, rows } = latest.current;
 
       if (initial?.mode !== "anchor") return finish(!latest.current.preparingReader);
 
-      const target = restoreThreadAnchor(initial, turns.map(scrollTurnKey));
+      const target = restoreThreadAnchor(initial, rows.map(timelineRowKey));
 
       if (!target || retries.current++ >= 60) return finish(true);
       const item = items.get(initial.key);
@@ -174,7 +186,7 @@ export function useThreadScrollMemory(
     onMomentumEnd: () => scheduleOnRN(capture),
   });
 
-  const onViewableItemsChanged = useCallback<NonNullable<FlatListProps<ui.Turn>["onViewableItemsChanged"]>>(
+  const onViewableItemsChanged = useCallback<NonNullable<FlatListProps<TimelineRow>["onViewableItemsChanged"]>>(
     (info) => {
       const next = new Set<string>();
 
@@ -186,7 +198,7 @@ export function useThreadScrollMemory(
     [capture],
   );
 
-  const onScrollToIndexFailed: FlatListProps<ui.Turn>["onScrollToIndexFailed"] = (info) => {
+  const onScrollToIndexFailed: FlatListProps<TimelineRow>["onScrollToIndexFailed"] = (info) => {
     if (done.current) return;
     following.list.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
   };

@@ -1,5 +1,7 @@
 # Tailscale
 
+Status (2026-12-14, kod źródłowy). Właściciel może włączyć [automatyczne dołączanie workerów](worker-pools.md#tailscale-dla-pul) we wszystkich środowiskach z kreatora. Jeden klient OAuth obsługuje pule właściciela na danym gatewayu. Połączenia pul nie wymagają Tailscale Serve ani Funnel.
+
 Status: opis zaimplementowanego zachowania (2026-11-27), w tym wykrywania CLI
 poza `PATH` na Windows, wymuszania trybu CLI na macOS i twardego limitu czasu wywołań CLI.
 Dostępność w nightly/beta/stable określają
@@ -15,7 +17,7 @@ Canopy sam wykrywa Tailscale na komputerze gatewaya i korzysta z niego bez dodat
 nazwa MagicDNS staje się pierwszym adresem Network access, jeżeli Tailscale jest dozwolony,
 a opcjonalny przełącznik **HTTPS over
 Tailscale** na gatewayu serwerowym udostępnia web UI pod `https://<nazwa-magicdns>` z ważnym
-certyfikatem. Canopy nigdy nie loguje do Tailscale, nie zmienia ACL, kluczy, exit node ani preferencji
+certyfikatem. Na komputerze gatewaya Canopy nie loguje do Tailscale, nie zmienia ACL, kluczy, exit node ani preferencji
 i **nigdy nie włącza Funnel**.
 
 Powiązane: [network-access.md](network-access.md) (listener, adresy), [linked-computers.md](linked-computers.md)

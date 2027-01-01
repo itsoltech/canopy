@@ -107,7 +107,7 @@ export function checkClaudeSandboxPolicy(settings: Settings, allowedDomains: rea
 }
 
 /** Relative deny rules and hook decisions belong to their original source and cannot be moved to --settings. */
-function checkSkippedClaudeSettings(sources: ResolvedSettings["sources"]): void {
+export function checkSkippedClaudeSettings(sources: ResolvedSettings["sources"]): void {
   for (const { source, settings } of sources) {
     if (source === "managed" || source === "flag") continue;
 

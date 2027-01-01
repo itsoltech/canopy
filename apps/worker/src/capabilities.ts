@@ -8,28 +8,48 @@ import {
   FINISH_CHECK_CAPABILITY,
   AGENT_CONFLICT_SKILL_IMPORT_CAPABILITY,
   AGENT_LOCAL_SKILL_IMPORT_CAPABILITY,
+  AGENT_BROWSER_HANDOFF_CAPABILITY,
+  AGENT_BROWSER_MASKS_CAPABILITY,
+  AGENT_BROWSER_RESET_CAPABILITY,
+  AGENT_BROWSER_RESUME_CAPABILITY,
+  BROWSER_ONLY_CAPABILITY,
   AGENT_PREVIEW_FOLLOW_CAPABILITY,
+  AGENT_PREVIEW_STREAM_CAPABILITY,
   LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
+  DESKTOP_LOCKED_USE_CAPABILITY,
+  BOT_AUTOMATION_CAPABILITY,
+  REMOTE_DESKTOP_CAPABILITY,
+  REMOTE_DESKTOP_MCP_CAPABILITY,
   REMOTE_DEVICE_CAPABILITY,
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
+  QUESTION_ATTACHMENTS_CAPABILITY,
+  AGENT_TOOL_UPDATES_CAPABILITY,
   BOT_CONVERSATION_RECOVERY_CAPABILITY,
   BOT_OPERATION_RECOVERY_CAPABILITY,
   BOT_PROJECT_ROOMS_CAPABILITY,
   BOT_ROOMS_CAPABILITY,
   BOT_ROOM_MEMBERS_CAPABILITY,
   BOT_ROOM_REPLIES_CAPABILITY,
+  BOT_VAULT_RESUME_CAPABILITY,
   ANTIGRAVITY_ACP_CAPABILITY,
   SERVICE_TIERS_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
   CLAUDE_USER_CONFIGURATION_CAPABILITY,
   CODEX_CLI_HOME_CAPABILITY,
+  CODEX_VOICE_CAPABILITY,
+  DISCORD_VOICE_CAPABILITY,
+  DOCKER_POOL_CAPABILITY,
+  DOCKER_POOL_TAILSCALE_CAPABILITY,
   CLI_INSTALL_UPGRADE_ONLY_CAPABILITY,
   PROVIDER_SETTINGS_CAPABILITY,
   STEER_ATTACHMENTS_CAPABILITY,
+  THREAD_REWIND_BEFORE_CAPABILITY,
   THREAD_WORKTREE_SWITCH_CAPABILITY,
   THREAD_VISUALS_CAPABILITY,
   THREAD_HTML_CAPABILITY,
   THREAD_EXACT_FILE_PATH_CAPABILITY,
+  CREATIVE_EDIT_CAPABILITY,
+  THREAD_FILE_EXPORT_CAPABILITY,
   THREAD_FILE_DOWNLOAD_CAPABILITY,
   THREAD_FILE_REVEAL_CAPABILITY,
   WORKSPACE_COPY_CAPABILITY,
@@ -40,6 +60,7 @@ import {
   SKILL_INSTALLER_CAPABILITY,
   PROJECT_AGENT_ROLES_CAPABILITY,
   PROJECT_AGENT_ROLE_DOCUMENTS_CAPABILITY,
+  PROCESS_WATCHDOGS_CAPABILITY,
 } from "@canopy/domain/release/protocol";
 import { PROJECT_SECRET_LEASES } from "@canopy/domain";
 import { PROJECT_LOGINS } from "@canopy/domain/project-logins";
@@ -50,8 +71,44 @@ export const supportsSkillInstaller = (): boolean =>
   (process.platform === "linux" || process.platform === "darwin") &&
   (process.arch === "x64" || process.arch === "arm64");
 
-/** What this worker announces in Hello; the gateway sends a command only to workers that announce it. */
-export function workerCapabilities(options: { localWorker: boolean; fullAccess: boolean }): string[] {
+const automationCapabilities = [
+  // agent_tools_v1: owner-scoped Canopy control of the three local automation binaries.
+  "agent_tools_v1",
+  AGENT_TOOL_UPDATES_CAPABILITY,
+  LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
+  ...(process.platform === "darwin" ? [DESKTOP_LOCKED_USE_CAPABILITY] : []),
+  BOT_AUTOMATION_CAPABILITY,
+  REMOTE_DESKTOP_CAPABILITY,
+  REMOTE_DESKTOP_MCP_CAPABILITY,
+  REMOTE_DEVICE_CAPABILITY,
+];
+
+const previewCapabilities = [
+  "agent_preview_v1",
+  AGENT_BROWSER_HANDOFF_CAPABILITY,
+  AGENT_BROWSER_MASKS_CAPABILITY,
+  AGENT_BROWSER_RESET_CAPABILITY,
+  AGENT_BROWSER_RESUME_CAPABILITY,
+  BROWSER_ONLY_CAPABILITY,
+  AGENT_PREVIEW_FOLLOW_CAPABILITY,
+  AGENT_PREVIEW_STREAM_CAPABILITY,
+];
+
+const diagnosticsCapabilities = [
+  "diagnostics_logs_v1",
+  "diagnostics_trace_v1",
+  "diagnostics_v1",
+  "worker_diagnostics_v1",
+];
+
+interface WorkerCapabilitiesOptions {
+  localWorker: boolean;
+  fixedRoute?: boolean;
+  fullAccess: boolean;
+}
+
+/** What this worker announces in Hello. The gateway sends commands only to workers that announce them. */
+export function workerCapabilities(options: WorkerCapabilitiesOptions): string[] {
   return [
     // running_turns: the list below is complete, the gateway ends its other running turns of this worker.
     // probe_providers, codex_device_login: provider instances are checked again and sign in from the app;
@@ -60,15 +117,15 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     // cli_install: provider CLIs are reported (CliToolsReport) and installed on demand (InstallCli).
     // worktrees: git refs and worktrees of workspaces (docs/worktrees.md), under worktrees_root by default.
     // project_sources: new project directories (git init) and clones (InitRepository, CloneRepository).
-    "diagnostics_logs_v1",
-    "diagnostics_trace_v1",
-    "diagnostics_v1",
-    "worker_diagnostics_v1",
+    ...diagnosticsCapabilities,
     "shell_input_v1",
+    PROCESS_WATCHDOGS_CAPABILITY,
     "memory_habits_v1",
     "provider_account_status",
     CLAUDE_USER_CONFIGURATION_CAPABILITY,
     CODEX_CLI_HOME_CAPABILITY,
+    CODEX_VOICE_CAPABILITY,
+    DISCORD_VOICE_CAPABILITY,
     PROVIDER_SETTINGS_CAPABILITY,
     ANTIGRAVITY_ACP_CAPABILITY,
     ACP_THREADS_CAPABILITY,
@@ -80,18 +137,21 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     "thread_storage_cleanup_v1",
     "thread_resource_cleanup_v1",
     "thread_rewind_v1",
+    THREAD_REWIND_BEFORE_CAPABILITY,
     CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
     "attachments",
     STEER_ATTACHMENTS_CAPABILITY,
     ADVISOR_REVIEW_DELIVERY_CAPABILITY,
     FINISH_CHECK_CAPABILITY,
     AGENT_TOOL_ATTACHMENTS_CAPABILITY,
+    QUESTION_ATTACHMENTS_CAPABILITY,
     BOT_CONVERSATION_RECOVERY_CAPABILITY,
     BOT_OPERATION_RECOVERY_CAPABILITY,
     BOT_PROJECT_ROOMS_CAPABILITY,
     BOT_ROOMS_CAPABILITY,
     BOT_ROOM_MEMBERS_CAPABILITY,
     BOT_ROOM_REPLIES_CAPABILITY,
+    BOT_VAULT_RESUME_CAPABILITY,
     "probe_providers",
     "codex_device_login",
     "codex_device_login_linked",
@@ -113,15 +173,12 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     PROJECT_LOGINS,
     "cli_install",
     CLI_INSTALL_UPGRADE_ONLY_CAPABILITY,
-    // agent_tools_v1: owner-scoped Canopy control of the three local automation binaries.
-    "agent_tools_v1",
-    LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
-    REMOTE_DEVICE_CAPABILITY,
-    // agent_preview_v1: ephemeral, acknowledged preview frames and direct human input.
-    "agent_preview_v1",
-    AGENT_PREVIEW_FOLLOW_CAPABILITY,
+    ...automationCapabilities,
+    ...previewCapabilities,
     // desktop_bundled: the desktop app's own local-mode worker, updated with the app (docs/updates.md).
-    ...(options.localWorker ? ["desktop_bundled"] : ["network_route_migration"]),
+    ...(options.localWorker ? ["desktop_bundled"] : []),
+    // A managed pool relay already restricts this worker to a single pinned TLS route.
+    ...(!options.localWorker && !options.fixedRoute ? ["network_route_migration"] : []),
     "agent_environment_v1",
     "agent_skills_v1",
     AGENT_CONFLICT_SKILL_IMPORT_CAPABILITY,
@@ -153,8 +210,10 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     PROJECT_AGENT_ROLE_DOCUMENTS_CAPABILITY,
     THREAD_FILE_REVEAL_CAPABILITY,
     "thread_image_replies_v1",
+    THREAD_FILE_EXPORT_CAPABILITY,
     "thread_file_preview_v1",
     THREAD_EXACT_FILE_PATH_CAPABILITY,
+    CREATIVE_EDIT_CAPABILITY,
     THREAD_FILE_DOWNLOAD_CAPABILITY,
     "thread_directory_v1",
     "thread_diff_v1",
@@ -173,6 +232,9 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     WORKSPACE_COPY_LEGACY_CAPABILITY,
     // workspace_copy_batch_v3: batched frames side by side, resumable staging (docs/workspace-copy.md).
     WORKSPACE_COPY_CAPABILITY,
+    // The host speaks the pool protocol. Probe checks the engine and local image separately.
+    DOCKER_POOL_CAPABILITY,
+    DOCKER_POOL_TAILSCALE_CAPABILITY,
     // thread_transfer_v1: export a thread's session and working tree changes, or adopt them (docs/thread-transfers.md).
     THREAD_TRANSFER_CAPABILITY,
     // cli_import_v1: Settings → Import reads the device's CLI homes on request (docs/import.md).
@@ -181,6 +243,9 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     "cli_import_library_v1",
     IMPORT_DIRECTORIES_CAPABILITY,
     // full_access: PERMISSION_MODE_FULL_ACCESS runs unsandboxed; not announced when worker.json turns it off.
-    ...(options.fullAccess ? ["full_access"] : []),
+    // Both trusted host evaluators and isolated experiments require owner-enabled full access.
+    ...(options.fullAccess
+      ? ["full_access", "autoresearch_v1", "autoresearch_v2", "autoresearch_files_v1", "autoresearch_cleanup_v1"]
+      : []),
   ];
 }

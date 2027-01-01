@@ -5,9 +5,10 @@
   import type { TimelineRow } from "../timeline.ts";
   import BackgroundNoteRow from "./BackgroundNoteRow.svelte";
   import ChecksNoteRow from "./ChecksNoteRow.svelte";
+  import WatchdogNoteRow from "./WatchdogNoteRow.svelte";
   import ItemNodeView from "./items/ItemNodeView.svelte";
   import UserMessageView from "./items/UserMessageView.svelte";
-  import { STEERED } from "./message-notes.ts";
+  import { deliveredSteerNote } from "@canopy/client-state/steer-note";
   import NoticeRow from "./NoticeRow.svelte";
   import TurnEnd from "./TurnEnd.svelte";
   import TurnInput from "./TurnInput.svelte";
@@ -37,11 +38,12 @@
 </script>
 
 {#if row.kind === "turn-start"}
-  <TurnStart turn={row.turn} newDay={row.newDay} number={row.number} />
+  <TurnStart turn={row.turn} newDay={row.newDay} number={row.number} voiceDelegation={row.voiceDelegation} />
 {:else if row.kind === "input"}
   <TurnInput turn={row.turn} text={row.turn.inputText} />
-{:else if row.kind === "item" && row.inputOf && row.node.entry.item.content.case === "userMessage"}
+{:else if row.kind === "item" && row.inputOf && !row.node.voiceTranscript && row.node.entry.item.content.case === "userMessage"}
   <TurnInput
+    itemId={row.node.entry.id}
     turn={row.inputOf}
     text={row.node.entry.item.content.value.text}
     attachments={row.node.entry.item.content.value.attachments}
@@ -52,14 +54,25 @@
   <BackgroundNoteRow itemIds={steer.backgroundItemIds} />
 {:else if row.kind === "item" && row.steer && steer?.prChecks.length}
   <ChecksNoteRow notes={steer.prChecks} />
+{:else if row.kind === "item" && row.steer && steer?.watchdogs.length}
+  <WatchdogNoteRow notes={steer.watchdogs} />
 {:else if row.kind === "item" && row.steer && row.node.entry.item.content.case === "userMessage"}
   {@const message = row.node.entry.item.content.value}
   <!-- An agent's steer: its own text (the agent got it after a platform note naming the sender) and who sent it. -->
   <UserMessageView
-    message={steer ? { ...message, text: steer.text, mentions: steer.mentions } : message}
+    itemId={row.node.entry.id}
+    shortcuts={steer?.playfulShortcuts}
+    message={steer
+      ? {
+          ...message,
+          text: steer.text,
+          mentions: steer.mentions,
+          authorAgentId: steer.sourceThreadId || message.authorAgentId,
+        }
+      : message}
     files={steer?.attachments ?? []}
     quotes={steer?.quotes ?? []}
-    note={STEERED}
+    note={deliveredSteerNote(steer)}
     sender={steer?.sender}
   />
   {#if steer?.createdAt}

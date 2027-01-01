@@ -1,0 +1,174 @@
+diff --git a/dist/index.js b/dist/index.js
+index 63c6dfbaeb145f4ec332784ce5a80bb534fb8905..e1ddfdf7e1f935bec01ba3da4da4faf23b2648cc 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -218,36 +218,9 @@ var libs = {
+     }
+   }), "@noble/ciphers/chacha.js")
+ };
+-var fallbackError = /* @__PURE__ */ __name(() => {
+-  throw new Error(
+-    `Cannot play audio as no valid encryption package is installed.
+-- Install one of:
+-  - sodium
+-  - libsodium-wrappers
+-  - @stablelib/xchacha20poly1305
+-  - @noble/ciphers.
+-- Use the generateDependencyReport() function for more information.
+-`
+-  );
+-}, "fallbackError");
+-var methods = {
+-  crypto_aead_xchacha20poly1305_ietf_encrypt: fallbackError,
+-  crypto_aead_xchacha20poly1305_ietf_decrypt: fallbackError
+-};
+-var secretboxLoadPromise = new Promise(async (resolve2) => {
+-  for (const libName of Object.keys(libs)) {
+-    try {
+-      const lib = await import(libName);
+-      if (libName === "libsodium-wrappers" && lib.ready) {
+-        await lib.ready;
+-      }
+-      Object.assign(methods, libs[libName](lib));
+-      break;
+-    } catch {
+-    }
+-  }
+-  resolve2();
+-});
++// Canopy bundles a single synchronous implementation, including in the standalone binary.
++var nobleCiphers = require("@noble/ciphers/chacha.js");
++var methods = libs["@noble/ciphers/chacha.js"](nobleCiphers);
+-
++
+ // src/util/constants.ts
+ var RTP_OPUS_PAYLOAD_TYPE = 120;
+@@ -1040,7 +1013,7 @@ var VoiceUDPSocket = class extends import_node_events3.EventEmitter {
+     this.remote = remote;
+     this.keepAliveBuffer = import_node_buffer4.Buffer.alloc(8);
+     this.keepAliveInterval = setInterval(() => this.keepAlive(), KEEP_ALIVE_INTERVAL);
+-    setImmediate(() => this.keepAlive());
++    this.firstKeepAlive = setImmediate(() => this.keepAlive());
+   }
+   /**
+    * Called when a message is received on the UDP socket.
+@@ -1077,6 +1050,7 @@ var VoiceUDPSocket = class extends import_node_events3.EventEmitter {
+       this.socket.close();
+     } catch {
+     }
++    clearImmediate(this.firstKeepAlive);
+     clearInterval(this.keepAliveInterval);
+   }
+   /**
+@@ -1157,7 +1131,14 @@ var VoiceWebSocket = class extends import_node_events4.EventEmitter {
+   constructor(address, debug) {
+     super();
+     this.ws = new import_ws.default(address);
+-    this.ws.onmessage = (err) => this.onMessage(err);
++    this.ws.onmessage = (event) => {
++      try {
++        this.onMessage(event);
++      } catch (error) {
++        // DAVE can reject an invalid handshake synchronously.
++        this.emit("error", error);
++      }
++    };
+     this.ws.onopen = (err) => this.emit("open", err);
+     this.ws.onerror = (err) => this.emit("error", err instanceof Error ? err : err.error);
+     this.ws.onclose = (err) => this.emit("close", err);
+@@ -1311,7 +1292,7 @@ function stringifyState2(state) {
+ }
+ __name(stringifyState2, "stringifyState");
+ function chooseEncryptionMode(options) {
+-  const option = options.find((option2) => SUPPORTED_ENCRYPTION_MODES.includes(option2));
++  const option = SUPPORTED_ENCRYPTION_MODES.find((mode) => options.includes(mode));
+   if (!option) {
+     throw new Error(`No compatible encryption modes. Available include: ${options.join(", ")}`);
+   }
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 4a5678cf6efbd76a00efaa0c1218aa6fb8cccffe..63a0a20f9ea353fc028399f0d4a14303383e60a8 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -158,36 +158,9 @@ var libs = {
+     }
+   }), "@noble/ciphers/chacha.js")
+ };
+-var fallbackError = /* @__PURE__ */ __name(() => {
+-  throw new Error(
+-    `Cannot play audio as no valid encryption package is installed.
+-- Install one of:
+-  - sodium
+-  - libsodium-wrappers
+-  - @stablelib/xchacha20poly1305
+-  - @noble/ciphers.
+-- Use the generateDependencyReport() function for more information.
+-`
+-  );
+-}, "fallbackError");
+-var methods = {
+-  crypto_aead_xchacha20poly1305_ietf_encrypt: fallbackError,
+-  crypto_aead_xchacha20poly1305_ietf_decrypt: fallbackError
+-};
+-var secretboxLoadPromise = new Promise(async (resolve2) => {
+-  for (const libName of Object.keys(libs)) {
+-    try {
+-      const lib = await import(libName);
+-      if (libName === "libsodium-wrappers" && lib.ready) {
+-        await lib.ready;
+-      }
+-      Object.assign(methods, libs[libName](lib));
+-      break;
+-    } catch {
+-    }
+-  }
+-  resolve2();
+-});
++// Canopy bundles a single synchronous implementation, including in the standalone binary.
++import * as nobleCiphers from "@noble/ciphers/chacha.js";
++var methods = libs["@noble/ciphers/chacha.js"](nobleCiphers);
+-
++
+ // src/util/constants.ts
+ var RTP_OPUS_PAYLOAD_TYPE = 120;
+@@ -980,7 +953,7 @@ var VoiceUDPSocket = class extends EventEmitter3 {
+     this.remote = remote;
+     this.keepAliveBuffer = Buffer5.alloc(8);
+     this.keepAliveInterval = setInterval(() => this.keepAlive(), KEEP_ALIVE_INTERVAL);
+-    setImmediate(() => this.keepAlive());
++    this.firstKeepAlive = setImmediate(() => this.keepAlive());
+   }
+   /**
+    * Called when a message is received on the UDP socket.
+@@ -1017,6 +990,7 @@ var VoiceUDPSocket = class extends EventEmitter3 {
+       this.socket.close();
+     } catch {
+     }
++    clearImmediate(this.firstKeepAlive);
+     clearInterval(this.keepAliveInterval);
+   }
+   /**
+@@ -1097,7 +1071,14 @@ var VoiceWebSocket = class extends EventEmitter4 {
+   constructor(address, debug) {
+     super();
+     this.ws = new WebSocket(address);
+-    this.ws.onmessage = (err) => this.onMessage(err);
++    this.ws.onmessage = (event) => {
++      try {
++        this.onMessage(event);
++      } catch (error) {
++        // DAVE can reject an invalid handshake synchronously.
++        this.emit("error", error);
++      }
++    };
+     this.ws.onopen = (err) => this.emit("open", err);
+     this.ws.onerror = (err) => this.emit("error", err instanceof Error ? err : err.error);
+     this.ws.onclose = (err) => this.emit("close", err);
+@@ -1251,7 +1232,7 @@ function stringifyState2(state) {
+ }
+ __name(stringifyState2, "stringifyState");
+ function chooseEncryptionMode(options) {
+-  const option = options.find((option2) => SUPPORTED_ENCRYPTION_MODES.includes(option2));
++  const option = SUPPORTED_ENCRYPTION_MODES.find((mode) => options.includes(mode));
+   if (!option) {
+     throw new Error(`No compatible encryption modes. Available include: ${options.join(", ")}`);
+   }

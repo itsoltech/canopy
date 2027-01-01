@@ -190,10 +190,7 @@ export abstract class AcpThreads<Options extends AcpThreadOptions = AcpThreadOpt
         message: `${this.provider.name} accepts new input on the next turn`,
       });
 
-    const prompt = await acpSteerPrompt(
-      input,
-      entry.client.capabilities?.agentCapabilities?.promptCapabilities?.image === true,
-    );
+    const prompt = await acpSteerPrompt(input, entry.client.capabilities?.agentCapabilities?.promptCapabilities);
 
     if (entry.turnId !== turnId || entry.turn.signal.aborted)
       throw new SteerError({ code: "STEER_NOT_RUNNING", message: "the turn ended before the message could join it" });

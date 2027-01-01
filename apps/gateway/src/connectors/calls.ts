@@ -19,7 +19,7 @@ import { ConnectorFailure, type ConnectorStore, type ExecutionSource } from "./s
 import { redactConnector } from "./oauth.ts";
 import { allowThreadConnector } from "../bots/thread-connector-rules.ts";
 import { checkConnectorTurn, connectorTurn } from "./turn-permissions.ts";
-import { SLACK_POST_ACTION } from "./slack-post-tool.ts";
+import { SLACK_POST_ACTION, SLACK_EDIT_ACTION, slackWrite } from "./slack-post-action.ts";
 import { slackDownloadAttachments } from "./slack-download-tool.ts";
 import { digest } from "./records.ts";
 import { canonicalJson } from "../store/instance-config.ts";
@@ -47,6 +47,7 @@ export async function connectorPermission(
   args: JsonObject,
   signal: AbortSignal,
   repositoryFingerprint?: string,
+  updatedMessage?: string,
 ): Promise<string | undefined> {
   const { host } = context;
   const facts = await connectorTurn(host, source);
@@ -73,17 +74,23 @@ export async function connectorPermission(
       tool.name,
       tool.remoteName,
       args,
+      ...(updatedMessage ? [updatedMessage] : []),
       ...(repositoryFingerprint ? [repositoryFingerprint] : []),
     ]),
   );
 
   const post = tool.remoteName === SLACK_POST_ACTION;
+  const edit = tool.remoteName === SLACK_EDIT_ACTION;
 
   const request = JSON.stringify({
-    tool_name: `${connectorLabel(tool.connectorType)} · ${tool.accountName} · ${post ? "Post as Canopy" : tool.remoteName}`,
-    description: post ? "Post this message in Slack?" : "Allow this connector action?",
+    tool_name: `${connectorLabel(tool.connectorType)} · ${tool.accountName} · ${post ? "Post as Canopy" : edit ? "Edit as Canopy" : tool.remoteName}`,
+    description: edit
+      ? "Edit this message in Slack?"
+      : post
+        ? "Post this message in Slack?"
+        : "Allow this connector action?",
     connector_account_id: tool.accountId,
-    input: args,
+    input: updatedMessage ? { ...args, updated_message: updatedMessage } : args,
   });
 
   const requestJson = redactConnector(request, credentials);
@@ -106,7 +113,7 @@ export async function connectorPermission(
     ),
   );
 
-  if (tool.remoteName !== SLACK_POST_ACTION)
+  if (!slackWrite(tool.remoteName))
     interaction = await allowThreadConnector(host.runtime, source.userId, interaction, tool);
   await host.interaction(interaction);
 

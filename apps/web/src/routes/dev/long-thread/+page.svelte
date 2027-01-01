@@ -48,6 +48,7 @@
       turns: view.ownTurns,
       notices: view.notices,
       results: view.turnResults,
+      steers: view.steers,
       steering: view.steering,
       working,
       forkSourceId: view.thread?.forkSourceThreadId,

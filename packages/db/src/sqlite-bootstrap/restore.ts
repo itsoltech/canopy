@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { constants, copyFileSync, linkSync, rmSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { SQLITE_SCHEMA_VERSION } from "../sqlite-schema/index.ts";
-import { sqliteArchiveVersion, upgradeSqliteSchema } from "../sqlite-schema/upgrade.ts";
+import { sqliteArchiveVersion, upgradeSqliteFile } from "../sqlite-schema/upgrade.ts";
 import { locked, openAuthority, readAuthority, recordIntent } from "./authority.ts";
 
 import { assertNoOrphanSidecars, inspectDatabase, prepareDirectory, regularFile, syncDirectory } from "./files.ts";
@@ -75,7 +75,7 @@ export async function publishSqliteRestore(path: string, image: string, operatio
     );
     authority.query("INSERT INTO restore VALUES(1,?,?)").run(operation.archiveSha256, operation.runId ?? null);
   });
-  await locked(authority, () => {
+  await locked(authority, async () => {
     const record = compatibleIntent(authority, operation);
     const stage = path + "." + record.id + ".restoring";
 
@@ -87,7 +87,7 @@ export async function publishSqliteRestore(path: string, image: string, operatio
       if (version !== SQLITE_SCHEMA_VERSION) {
         // The signed image was already linked by the previous release, before its authority commit.
         using db = new Database(path, { readwrite: true });
-        upgradeSqliteSchema(db);
+        await upgradeSqliteFile(db);
       }
     } else {
       if (record.ready) throw new Error("The authoritative SQLite database is missing.");
@@ -99,7 +99,7 @@ export async function publishSqliteRestore(path: string, image: string, operatio
       try {
         using db = new Database(stage, { readwrite: true });
         db.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL");
-        upgradeSqliteSchema(db);
+        await upgradeSqliteFile(db);
 
         if (db.query("UPDATE canopy_database_identity SET id=? WHERE singleton=1").run(record.id).changes !== 1)
           throw new Error("The restored SQLite database is missing its identity.");

@@ -1,8 +1,11 @@
+import { subscriptionEditTools } from "../messengers/provider.ts";
+import { desktopError } from "@canopy/domain/remote-desktop-errors";
+import { remoteDesktopNames } from "@canopy/domain/remote-desktop-tools";
 import { Predicate, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { mcpResultTooLarge } from "./mcp-result.ts";
 import { isSqlite, jsonObjectFunction } from "./storage.ts";
-import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
+import { SLACK_POST_ACTION, SLACK_EDIT_ACTION } from "../connectors/slack-post-action.ts";
 import type { ToolResult, ToolSpec } from "./types.ts";
 
 type OperationTool = Pick<ToolSpec, "name" | "source" | "readOnly" | "remoteName">;
@@ -22,12 +25,66 @@ function receipt(names: readonly string[], outcome: BotOperationOutcome, fields:
 
 const id = Schema.NonEmptyString;
 const yes = Schema.Literal(true);
+const desktopMcp = { desktop: yes, operation: Schema.Literal("mcp") };
+
+const desktopReads = new Set([
+  "desktop_list_apps",
+  "desktop_list_windows",
+  "desktop_list_displays",
+  "desktop_list_surfaces",
+  "desktop_snapshot",
+  "desktop_screenshot",
+  "desktop_find",
+  "desktop_get",
+  "desktop_is",
+  "desktop_list_notifications",
+  "desktop_clipboard_get",
+  "desktop_wait",
+  "desktop_permissions",
+  "desktop_status",
+  "desktop_version",
+  "desktop_session_state",
+]);
 
 const platformReceipts = [
+  ...["browser", "device"].flatMap((kind) => [
+    receipt(["use_" + kind], "read", {
+      automation: Schema.Literal(kind),
+      operation: Schema.Literals(["snapshot", "screenshot"]),
+    }),
+    receipt(["use_" + kind], "performed", {
+      automation: Schema.Literal(kind),
+      operation: Schema.Literals(["open", "close", "press", "click", "type", "fill"]),
+    }),
+  ]),
+  receipt(["use_desktop"], "read", { desktop: yes, operation: Schema.Literals(["snapshot", "screenshot", "catalog"]) }),
+  receipt(["use_desktop"], "read", { ...desktopMcp, name: Schema.Literals([...desktopReads]) }),
+  receipt(["use_desktop"], "performed", {
+    ...desktopMcp,
+    name: Schema.Literals(
+      [...remoteDesktopNames].filter((name) => name !== "desktop_background" && !desktopReads.has(name)),
+    ),
+  }),
+  receipt(["use_desktop"], "read", {
+    ...desktopMcp,
+    name: Schema.Literal("desktop_background"),
+    action: Schema.Literals(["windows", "snapshot"]),
+  }),
+  receipt(["use_desktop"], "performed", {
+    ...desktopMcp,
+    name: Schema.Literal("desktop_background"),
+    action: Schema.Literals(["click", "set_value"]),
+  }),
+  receipt(["use_desktop"], "performed", {
+    desktop: yes,
+    operation: Schema.Literals(["open", "close", "press", "click", "type", "fill"]),
+  }),
   receipt(["schedule_wakeup"], "performed", { schedule_id: id }),
   receipt(["send_message", "start_thread", "fork_thread"], "accepted", { thread_id: id, turn_id: id }),
   receipt(["send_bot_message"], "accepted", { status: Schema.Literal("queued"), bot_id: id, exchange_id: id }),
   receipt(["regenerate_title"], "accepted", { requested: yes }),
+  receipt(["cancel_delegation"], "accepted", { status: Schema.Literal("interrupt_requested") }),
+  receipt(["cancel_delegation"], "performed", { status: Schema.Literal("cancelled") }),
   receipt(["stop_background_task"], "accepted", { stopping: yes }),
   receipt(["message_user"], "performed", { delivered: yes }),
   receipt(["send_attachment"], "performed", { attachment_id: id, delivered: yes }),
@@ -39,8 +96,16 @@ const platformReceipts = [
   receipt(["post_slack_message"], "performed", {
     confirmation: Schema.String.check(Schema.isPattern(slackConfirmation)),
   }),
+  receipt(subscriptionEditTools, "performed", { channel_id: id, message_id: id, version: Schema.Int }),
   receipt(["post_telegram_message", "post_discord_message"], "performed", { channel_id: id, message_id: id }),
-  receipt(["create_bot", "create_project", "rename_project"], "performed", { id, name: Schema.NonEmptyString }),
+  receipt(
+    ["add_connector", "request_connector_sign_in", "create_bot", "create_project", "rename_project"],
+    "performed",
+    {
+      id,
+      name: Schema.NonEmptyString,
+    },
+  ),
   receipt(["create_bot_group"], "performed", { group_id: id, name: Schema.NonEmptyString }),
   receipt(["create_routine", "update_routine"], "performed", { id, cron: Schema.NonEmptyString }),
   receipt(["rename_thread"], "performed", { thread_id: id, title: Schema.NonEmptyString }),
@@ -107,6 +172,13 @@ export function classifyBotOperation(tool: OperationTool, status: string, result
   if (error != null || (tool.source === "mcp" && r["isError"] === true)) {
     const message = error ?? text;
 
+    if (
+      tool.source === "platform" &&
+      tool.name === "use_desktop" &&
+      (message === desktopError.uncertain || message === desktopError.timeout)
+    )
+      return "unknown";
+
     const unconfirmed =
       Predicate.isString(message) && (uncertainWrite.test(message) || message === mcpResultTooLarge.content[0]!.text);
 
@@ -126,6 +198,8 @@ export function classifyBotOperation(tool: OperationTool, status: string, result
     return platformReceipts.find((rule) => rule.names.includes(tool.name) && rule.matches(r))?.outcome ?? "unknown";
 
   if (tool.source === "mcp" && Array.isArray(blocks)) {
+    if (tool.remoteName === SLACK_EDIT_ACTION && text === "Edited the Slack message.") return "performed";
+
     if (tool.remoteName === SLACK_POST_ACTION && Predicate.isString(text) && slackConfirmation.test(text))
       return "performed";
     const receipt = r["structuredContent"];

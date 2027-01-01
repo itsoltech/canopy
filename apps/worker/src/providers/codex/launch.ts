@@ -89,7 +89,18 @@ export function codexAppServerLaunch(
   if (instance && others.length === 0) {
     command.push("-c", `model_provider=${tomlValue(codexThreadProvider(instance).modelProvider)}`);
 
-    if (instance.kind === "cliproxyapi") command.push("-c", "features.unbounded_connection_retries=false");
+    if (instance.kind === "cliproxyapi") {
+      // WebRTC has a second, independent websocket route. Keep both on this instance.
+      const endpoint = tomlValue(new URL("v1", withTrailingSlash(instance.baseUrl)).href);
+      command.push(
+        "-c",
+        "features.unbounded_connection_retries=false",
+        "-c",
+        `experimental_realtime_webrtc_call_base_url=${endpoint}`,
+        "-c",
+        `experimental_realtime_ws_base_url=${endpoint}`,
+      );
+    }
   }
 
   for (const profile of profiles) {

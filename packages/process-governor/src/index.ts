@@ -97,7 +97,7 @@ export async function killProcessTree(pid: number): Promise<void> {
   await terminateProcessTree(pid);
 }
 
-async function terminateProcessTree(pid: number): Promise<boolean> {
+export async function terminateProcessTree(pid: number): Promise<boolean> {
   if (process.platform === "win32") {
     return new Promise<boolean>((resolve) => {
       const killer = spawn("taskkill.exe", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });

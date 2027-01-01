@@ -10,6 +10,7 @@
   import { openingAgentMessage, turnOrigin } from "@canopy/domain/turn-origin";
   import BackgroundNoteRow from "./BackgroundNoteRow.svelte";
   import ChecksNoteRow from "./ChecksNoteRow.svelte";
+  import WatchdogNoteRow from "./WatchdogNoteRow.svelte";
   import ThreadLink from "./items/ThreadLink.svelte";
   import UserMessageView from "./items/UserMessageView.svelte";
   import ReceivedAgentMessage from "./items/ReceivedAgentMessage.svelte";
@@ -25,7 +26,12 @@
    * schedule (yours or one an agent set). `hops` (agent-to-agent steps since a person wrote) shows when
    * an agent chain started the turn. Queued turns are not shown here: the queue panel has them.
    */
-  let { turn, text, attachments = [] }: { turn: ui.Turn; text: string; attachments?: readonly BlobRef[] } = $props();
+  let {
+    turn,
+    text,
+    itemId,
+    attachments = [],
+  }: { turn: ui.Turn; text: string; itemId?: string; attachments?: readonly BlobRef[] } = $props();
 
   const directory = useThreadDirectory();
   const origin = $derived(turnOrigin(turn));
@@ -75,6 +81,9 @@
 {:else if origin.kind === "pr_checks"}
   <!-- The platform's note about a linked pull request's CI checks: a system line, not a message. -->
   <ChecksNoteRow notes={origin.notes} />
+{:else if origin.kind === "watchdog"}
+  <!-- The platform's note about a triggered or ended process watchdog: a system line, not a message. -->
+  <WatchdogNoteRow notes={origin.notes} />
 {:else if opener}
   <CompactAgentMessage
     sender={turn.sender}
@@ -91,8 +100,14 @@
 {:else if origin.kind === "user"}
   <!-- With attachments, mentions or quotes the agent got a platform note (file paths, threads, the quoted passages) or a
        reordered command: the message shows as written, with its files, chips and quotes, and the full text folds. -->
-  {@const rich = turn.attachments.length > 0 || turn.mentions.length > 0 || turn.quotes.length > 0}
+  {@const rich =
+    turn.attachments.length > 0 ||
+    turn.mentions.length > 0 ||
+    turn.quotes.length > 0 ||
+    turn.playfulShortcuts.length > 0}
   <UserMessageView
+    {itemId}
+    shortcuts={turn.playfulShortcuts}
     message={{
       text: rich ? parts.message : text,
       authorAgentId: "",

@@ -1,5 +1,7 @@
 import { AgentTool, type RunAgentTool } from "@canopy/contracts";
+import type { BrowserLaunch } from "./browser-launch.ts";
 import { operationNames, safeArgument } from "./specs.ts";
+import { botDeviceKey, botSession } from "./bot-scope.ts";
 import { agentToolScopeArgs } from "./scope.ts";
 
 const DEVICE_PLATFORMS = new Set(["ios", "android", "harmonyos", "vega", "macos", "linux", "web", "apple"]);
@@ -51,13 +53,14 @@ export function validateAgentToolCommand(command: RunAgentTool): void {
     throw new Error("Device operations do not accept a window ID");
 }
 
-function browserArgs(command: RunAgentTool, screenshotPath: string): string[] {
+function browserArgs(command: RunAgentTool, screenshotPath: string, mode?: BrowserLaunch["mode"]): string[] {
   const { operation, target, value } = command;
 
   const prefix = [
     "--json",
     ...agentToolScopeArgs(command.tool, command),
-    ...(operation === "open" ? ["--headed", "false"] : []),
+    "--headed",
+    String(mode === "virtual" || mode === "window"),
     operation,
   ];
 
@@ -131,9 +134,15 @@ function deviceArgs(command: RunAgentTool, screenshotPath: string): string[] {
   if (app && operation !== "open" && operation !== "close")
     throw new Error("Device app is supported only for open and close");
 
+  if (operation === "press" && botSession(command.session)) return [...options, ...botDeviceKey(target)];
+
   if (operation === "screenshot") return [...options, "screenshot", "--", screenshotPath];
 
   if (operation === "snapshot") return [...options, "snapshot", "-i"];
+
+  // An internal bot read can bind a named session to its reserved device without launching an app.
+  if (operation === "open" && !app && !target && botSession(command.session))
+    return [...options, "open", ...(command.platform === "android" ? ["--no-test-ime"] : [])];
 
   if (operation === "open") return [...options, "open", "--", appOperand(app, target)];
 
@@ -151,10 +160,14 @@ function deviceArgs(command: RunAgentTool, screenshotPath: string): string[] {
 }
 
 /** Each adapter owns its fixed CLI grammar. User values never become flags or command names. */
-export function agentToolOperationArgs(command: RunAgentTool, screenshotPath: string): string[] {
+export function agentToolOperationArgs(
+  command: RunAgentTool,
+  screenshotPath: string,
+  mode?: BrowserLaunch["mode"],
+): string[] {
   validateAgentToolCommand(command);
 
-  if (command.tool === AgentTool.BROWSER) return browserArgs(command, screenshotPath);
+  if (command.tool === AgentTool.BROWSER) return browserArgs(command, screenshotPath, mode);
 
   if (command.tool === AgentTool.DESKTOP) return desktopArgs(command, screenshotPath);
 

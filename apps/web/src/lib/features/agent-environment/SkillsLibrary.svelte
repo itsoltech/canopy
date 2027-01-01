@@ -2,8 +2,10 @@
   import { untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import { useSettingsRoute } from "#lib/features/settings/settings-route.ts";
+  import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
+  import TextLink from "#lib/shared/ui/TextLink.svelte";
   import LibraryRow from "./LibraryRow.svelte";
   import LibraryTargets from "./LibraryTargets.svelte";
   import { librarySource } from "./library-meta.ts";
@@ -40,6 +42,7 @@
 
   const controller = new SkillsState(untrack(() => environment));
   const route = useSettingsRoute();
+  const settings = useSettings();
   let updateDialog: ReturnType<typeof SkillSourceUpdate>;
   let syncDialog: ReturnType<typeof SkillSyncDialog> | undefined;
   let choose = $state(false);
@@ -103,7 +106,9 @@
           onclick={() => (installing = notInstalled.map((s) => s.id))}>Install unassigned skills…</Button
         >
       {/if}
-      <Button id="environment-add-skill" size="sm" onclick={() => (choose = true)}>Add skill</Button>
+      <Button data-guide="skill-add" id="environment-add-skill" size="sm" onclick={() => (choose = true)}
+        >Add skill</Button
+      >
     </div>
   </div>
   {#if environment.snapshot.skills.length}
@@ -120,6 +125,7 @@
       <p class="min-w-16 text-sm tabular-nums" role="status">{chosen.length} selected</p>
       <Button
         size="sm"
+        data-guide="skill-chosen"
         disabled={!chosen.length || environment.busy || deleting}
         onclick={() => (installing = chosen.map((s) => s.id))}>Install on…</Button
       >
@@ -170,6 +176,7 @@
   >
     {#snippet children()}<Field label="Skill source"
         ><Select
+          data-guide="skill-method"
           name="skill-add-method"
           bind:value={method}
           options={[
@@ -265,6 +272,7 @@
         {#snippet actions()}{#if !matching.length}<Button
               size="sm"
               disabled={environment.busy || deleting}
+              data-guide="skill-install"
               onclick={() => (installing = [skill.id])}>Install…</Button
             >{/if}{#if skill.source}<IconButton
               icon={skill.source.availableCommit ? "eye" : "arrow-path"}
@@ -277,9 +285,12 @@
     {:else}
       <div class="grid gap-2 rounded-xl bg-zinc-950/3 p-5 dark:bg-white/4">
         <h3 class="text-base font-medium text-balance">No skills yet</h3>
-        <p class="text-base text-pretty text-zinc-500 sm:text-sm dark:text-zinc-400">
-          Add skills from a website, a Git repository, a folder or a ZIP file.
-        </p>
+        {#if settings.tipsEnabled}
+          <p class="text-base text-pretty text-zinc-500 sm:text-sm dark:text-zinc-400">
+            Save a report format as a skill to reuse it in future threads.
+            <TextLink href="/explore?task=skill">View example</TextLink>
+          </p>
+        {/if}
       </div>
     {/each}
   </div>

@@ -1,5 +1,5 @@
 import { type ComponentRef, type ReactNode, type RefObject } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, type ViewStyle } from "react-native";
 import Animated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { Skeleton } from "../../ui/Skeleton";
 import { styles, useColors } from "../../ui/theme";
@@ -7,10 +7,13 @@ import { Icon } from "../../ui/Icon";
 import type { Mention, ui } from "@canopy/contracts";
 import type { BadgeTone } from "../composer/MessageText";
 import { ComposerFold, useComposerMotion } from "../composer/ComposerFold";
+import { CitationPreviews } from "../composer/CitationPreviews";
+import { useCitationInput } from "../composer/useCitationInput";
 import { ComposerInput } from "../composer/ComposerInput";
+import type { PlayfulPrompt } from "../playful/PromptDecoration";
 import type { ComposerPendingItem } from "@canopy/client-state/composer-pending";
 import { composerGeometry } from "../composer/geometry";
-import { QUEUE_SEND_WIDTH, SEND_BUTTON_WIDTH, SendButtons, SPLIT_SEND_WIDTH } from "./SendButtons";
+import { QUEUE_SEND_WIDTH, SEND_BUTTON_WIDTH, SendButtons, sendPadding, SPLIT_SEND_WIDTH } from "./SendButtons";
 import { startsWithShellCommand } from "./sandbox";
 
 export interface ComposerBadges {
@@ -26,8 +29,13 @@ export interface ComposerBadges {
 
 export interface ComposerBoxProps {
   text: string;
-  onChange: (text: string) => void;
+  /** Draft editors return the caret they already computed for a single character insertion. */
+  onChange: (text: string) => void | number;
+  prompt?: PlayfulPrompt;
   onSend: () => void;
+  /** A question accepts a selected option even when its free-text editor is empty. */
+  answerAction?: "continue" | "submit";
+  maxInputHeight?: number;
   onAlternate?: () => void;
   primary?: "steer" | "queue";
   onStop?: () => void;
@@ -48,13 +56,12 @@ export interface ComposerBoxProps {
   pending?: readonly ComposerPendingItem[];
   /** Bot chats keep their one-row pill when expanded; long drafts still grow. */
   inline?: boolean;
-  /** An action alongside Send while the bot is answering. */
+  /** Replace the disabled Send action while the draft is empty. */
+  emptyAction?: ReactNode;
   beforeSend?: ReactNode;
   onExpand?: () => void;
-  /** Keep the toolbar on one non-wrapping row when secondary options live in a sheet. */
-  singleLine?: boolean;
-  /** Keep a split-send slot across all delivery states. */
-  stableSend?: boolean;
+  /** One line of text to start, with a non-wrapping toolbar above the environment row. */
+  threadDock?: "new" | "existing";
   placeholder?: string;
   /** Above the text (attachment chips). */
   top?: ReactNode;
@@ -68,10 +75,23 @@ export interface ComposerBoxProps {
   canSend?: boolean;
 }
 
+// Native gesture handlers need the whole touch area inside the parent bounds.
+const toolbarSend = {
+  position: "absolute",
+  ...sendPadding,
+  end: 10 - sendPadding.paddingEnd,
+  gap: 12,
+} satisfies ViewStyle;
+
+const splitSend = { width: SPLIT_SEND_WIDTH + sendPadding.paddingStart + sendPadding.paddingEnd, gap: 0 };
+
 export function ComposerBox({
   text,
   onChange,
+  prompt,
   onSend,
+  answerAction,
+  maxInputHeight,
   onAlternate,
   primary = "steer",
   onStop,
@@ -88,9 +108,9 @@ export function ComposerBox({
   pending,
   inline = false,
   beforeSend,
+  emptyAction,
   onExpand,
-  singleLine = false,
-  stableSend = false,
+  threadDock,
   placeholder,
   top,
   files = 0,
@@ -100,7 +120,7 @@ export function ComposerBox({
   shellUnavailable,
   canSend = true,
 }: ComposerBoxProps) {
-  const c = useColors();
+  const citations = useCitationInput(text, badges);
   const empty = !text.trim() && files === 0;
   // A leading "!" runs the text as a shell command on the worker when it is delivered (docs/ui-api.md).
   const shell = shellCommands && startsWithShellCommand(text);
@@ -110,47 +130,44 @@ export function ComposerBox({
   const alternate = running && !empty ? onAlternate : undefined;
 
   const queue = running && !stop && primary === "queue";
-  const sendWidth = stableSend || alternate ? SPLIT_SEND_WIDTH : queue ? QUEUE_SEND_WIDTH : SEND_BUTTON_WIDTH;
+  const sendToAgent = threadDock === "new" && !running && !shell && !answerAction;
+
+  // Keep room for the split button across every delivery state in a thread.
+  const sendWidth =
+    threadDock === "existing" || alternate ? SPLIT_SEND_WIDTH : queue ? QUEUE_SEND_WIDTH : SEND_BUTTON_WIDTH;
 
   const unavailable = stop
     ? (stopDisabled ?? (disabled || busy || false))
-    : Boolean(disabled || busy || empty || !canSend || shellIssue);
+    : Boolean(disabled || busy || (empty && !answerAction) || !canSend || shellIssue);
 
-  const composerMotion = useComposerMotion();
-  const { progress } = composerMotion;
+  const { progress } = useComposerMotion();
+  const toolbarHeight = threadDock ? composerGeometry.threadToolbar : composerGeometry.toolbar;
+  const toolbarInset = (toolbarHeight - SEND_BUTTON_WIDTH) / 2;
 
   // The send buttons follow the toolbar's fold; writing keeps both in place (UI thread).
   const sendPosition = useAnimatedStyle(() => ({
-    bottom: interpolate(progress.get(), [0, 1], [4, 10]),
+    bottom: interpolate(progress.get(), [0, 1], [4, toolbarInset]) - sendPadding.paddingVertical,
   }));
 
   return (
     <View>
       {drafts}
-      <View
-        onTouchStart={onExpand}
-        style={{
-          backgroundColor: c.surface,
-          borderRadius: inline ? 24 : 16,
-          flexDirection: inline ? "row" : "column",
-          alignItems: inline ? "flex-end" : undefined,
-          borderWidth: 1,
-          borderColor: shell ? c.danger : c.line,
-          boxShadow: c.dark ? undefined : "0px 1px 3px #0000001a",
-        }}
+      <ComposerSurface
+        {...{ inline, compact, top, shell, onExpand, citations }}
+        locked={Boolean(busy || readonly)}
+        short={maxInputHeight !== undefined && maxInputHeight < 120}
       >
-        {top ? (
-          <ComposerFold open={!compact} expandedHeight={0} hideWhileWriting={false}>
-            {top}
-          </ComposerFold>
-        ) : null}
         {inline && attachment ? <View style={{ padding: 6, flexShrink: 0 }}>{attachment}</View> : null}
 
         <ComposerInput
+          citations={citations}
           text={text}
           onChange={onChange}
+          prompt={!disabled && !busy && !readonly && canSend && !shellIssue ? prompt : undefined}
+          maxInputHeight={maxInputHeight}
           busy={busy || readonly}
           inline={inline}
+          threadDock={threadDock}
           compact={compact}
           pending={pending}
           onExpand={onExpand}
@@ -160,9 +177,9 @@ export function ComposerBox({
           sendInset={Math.max(60, sendWidth + 14)}
         />
         {!inline && (
-          <ComposerFold open={!compact} expandedHeight={composerGeometry.toolbar} hideWhileWriting={false}>
+          <ComposerFold open={!compact} expandedHeight={toolbarHeight}>
             <ComposerControls
-              {...{ shell, shellUnavailable, files, attachment, contextUsage, singleLine, stableSend }}
+              {...{ shell, shellUnavailable, files, attachment, contextUsage, threadDock, toolbarInset }}
               sendWidth={sendWidth}
             >
               {controls}
@@ -172,25 +189,73 @@ export function ComposerBox({
         <Animated.View
           style={[
             styles.row,
-            inline
-              ? { padding: 6, gap: 12, flexShrink: 0 }
-              : [{ position: "absolute", right: 10, gap: 4 }, sendPosition],
+            inline ? { padding: 6, gap: 12, flexShrink: 0 } : [toolbarSend, alternate && splitSend, sendPosition],
           ]}
         >
           {beforeSend}
-          <SendButtons
-            hitSlop={inline ? 6 : undefined}
-            alternate={alternate}
-            primary={primary}
-            onSend={stop ? onStop : onSend}
-            stop={stop}
-            running={running}
-            disabled={stop ? unavailable : disabled}
-            busy={busy}
-            unavailable={unavailable}
-          />
+          {empty && !stop && emptyAction ? (
+            emptyAction
+          ) : (
+            <SendButtons
+              hitSlop={inline ? 6 : undefined}
+              {...{ sendToAgent, alternate, primary, answerAction, stop, running, busy, unavailable }}
+              onSend={stop ? onStop : onSend}
+              disabled={stop ? unavailable : disabled}
+            />
+          )}
         </Animated.View>
-      </View>
+      </ComposerSurface>
+    </View>
+  );
+}
+
+function ComposerSurface({
+  inline,
+  compact,
+  top,
+  shell,
+  onExpand,
+  citations,
+  locked,
+  short,
+  children,
+}: Pick<ComposerBoxProps, "inline" | "compact" | "top" | "onExpand"> & {
+  shell: boolean;
+  citations: ReturnType<typeof useCitationInput>;
+  locked: boolean;
+  short: boolean;
+  children: ReactNode;
+}) {
+  const c = useColors();
+
+  return (
+    <View
+      onTouchStart={onExpand}
+      style={{
+        backgroundColor: c.surface,
+        borderRadius: inline ? 24 : 16,
+        borderWidth: 1,
+        borderColor: shell ? c.danger : c.line,
+        boxShadow: c.dark ? undefined : "0px 1px 3px #0000001a",
+      }}
+    >
+      {top ? (
+        <ComposerFold open={!compact} expandedHeight={0}>
+          {top}
+        </ComposerFold>
+      ) : null}
+      {citations.previews.length > 0 && (
+        <CitationPreviews
+          quotes={citations.previews}
+          compact={Boolean(compact)}
+          short={short}
+          disabled={locked}
+          edit={citations.edit}
+          remove={citations.remove}
+        />
+      )}
+      <View style={inline ? { flexDirection: "row", alignItems: "flex-end" } : undefined}>{children}</View>
+      {citations.editor}
     </View>
   );
 }
@@ -201,8 +266,8 @@ function ComposerControls({
   files,
   attachment,
   contextUsage,
-  singleLine,
-  stableSend,
+  threadDock,
+  toolbarInset,
   sendWidth,
   children,
 }: {
@@ -211,8 +276,8 @@ function ComposerControls({
   files: number;
   attachment: ReactNode;
   contextUsage: ReactNode;
-  singleLine: boolean;
-  stableSend: boolean;
+  threadDock: ComposerBoxProps["threadDock"];
+  toolbarInset: number;
   sendWidth: number;
   children: ReactNode;
 }) {
@@ -238,15 +303,16 @@ function ComposerControls({
       style={[
         styles.row,
         {
-          minHeight: composerGeometry.toolbar,
-          padding: 10,
+          paddingStart: toolbarInset,
+          paddingEnd: 10,
+          paddingVertical: toolbarInset,
           gap: 4,
           rowGap: 0,
-          flexWrap: singleLine || stableSend ? "nowrap" : "wrap",
+          flexWrap: threadDock ? "nowrap" : "wrap",
         },
       ]}
     >
-      {stableSend ? (
+      {threadDock === "existing" ? (
         <View
           style={[
             styles.row,
@@ -254,7 +320,6 @@ function ComposerControls({
               flex: 1,
               minWidth: 0,
               minHeight: SEND_BUTTON_WIDTH,
-              flexWrap: singleLine ? "nowrap" : "wrap",
               gap: 4,
               rowGap: 0,
             },

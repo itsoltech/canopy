@@ -1,4 +1,5 @@
 import { matchesSettingsSection, settingsGroups } from "@canopy/ui/settings";
+import { hasCliUpdates } from "@canopy/domain/release/cli-updates";
 import { Pressable, Text, View } from "react-native";
 import { useOverview } from "../../state/overview";
 import { Badge, StatusDot } from "../../ui/Badge";
@@ -12,7 +13,7 @@ import { SettingsScroll } from "./SettingsScroll";
 import { habitSuggestionLabel } from "./memory-habits";
 
 export function useCliUpdateHint() {
-  return useOverview().workers.some((worker) => worker.cliTools.some((tool) => tool.action === "update"));
+  return hasCliUpdates(useOverview().workers);
 }
 
 export function SettingsNavigation({

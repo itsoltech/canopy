@@ -2,7 +2,6 @@ import { beforeAll, afterAll, describe, test, expect } from "bun:test";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { ui, type github } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { mutationRequest, sendMutation } from "@canopy/domain/github-mutations";
@@ -17,7 +16,7 @@ const code = (p: Promise<object>) =>
     (e) => ConnectError.from(e).code,
   );
 
-describe.skipIf(!dockerAvailable)("GitHub lifecycle preflight and durable effects", () => {
+describe("GitHub lifecycle preflight and durable effects", () => {
   const fixture = lifecycleFixture(),
     browser = githubBrowser(),
     state = fixture.state;
@@ -119,9 +118,10 @@ describe.skipIf(!dockerAvailable)("GitHub lifecycle preflight and durable effect
     state.base = "e".repeat(40);
     expect(await code(gw.api.mergePullRequest(r, browser))).toBe(Code.FailedPrecondition);
     state.base = snapshot.baseSha;
-    await sql("UPDATE github_mutation_receipts SET expires_at=now()-interval '1 second' WHERE request_id=$1::uuid", [
-      r.clientRequestId,
-    ]);
+    await sql(
+      "UPDATE github_mutation_receipts SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE request_id=$1",
+      [r.clientRequestId],
+    );
     expect(await code(gw.api.mergePullRequest(r, browser))).toBe(Code.FailedPrecondition);
     expect(state.writes).toBe(before);
   }, 30_000);
@@ -286,14 +286,14 @@ describe.skipIf(!dockerAvailable)("GitHub lifecycle preflight and durable effect
     await refresh();
     await gw.api.preparePullRequestMutation(abandoned, browser);
     await sql(
-      "UPDATE github_mutation_receipts SET state='in_flight',lease_until=now()-interval '1 second' WHERE request_id=$1::uuid",
+      "UPDATE github_mutation_receipts SET state='in_flight',lease_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE request_id=$1",
       [abandoned.clientRequestId],
     );
     expect((await gw.api.setPullRequestOpen(abandoned, browser)).state).toBe("uncertain");
     expect(state.writes - before).toBe(1);
 
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,

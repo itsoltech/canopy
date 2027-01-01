@@ -85,6 +85,14 @@ else if (argv.includes("capabilities")) {
     text: argv.at(-1),
   };
 
+  // Typing changes the display. An unchanged screenshot does not produce a new preview frame.
+  writeFileSync(
+    join(dir, "frame.png"),
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4z8AAAAMBAQCc479ZAAAAAElFTkSuQmCC",
+      "base64",
+    ),
+  );
   appendFileSync(join(dir, "calls.jsonl"), `${JSON.stringify({ name: "type", args })}\n`);
   write({ success: true, data: {} });
 } else if (argv.at(-2) === "session" && argv.at(-1) === "list") write({ success: true, data: { sessions: [] } });

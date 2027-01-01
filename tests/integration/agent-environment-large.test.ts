@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { AgentEnvironmentReportSchema, SkillFileSchema } from "@canopy/contracts";
-import { eventually, startTestGateway } from "./support/gateway.ts";
+import { eventually } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { librarySkill, skillFiles } from "./support/agent-skills.ts";
 
 for (const diagnostics of [false, true]) {
   test(`large skill artifacts and worker reports remain readable (database diagnostics: ${diagnostics})`, async () => {
-    const gateway = await startTestGateway({
+    const gateway = await startScriptedSqliteTestGateway({
       diagnostics,
       worker: { hello: { capabilities: ["agent_environment_v1", "agent_skills_v1"] } },
     });

@@ -3,35 +3,40 @@ import { View } from "react-native";
 import { useLayout } from "../../state/layout";
 import { Button } from "../../ui/components";
 import { PickerSheet } from "../../ui/Picker";
-import { CreateBot } from "../bots/CreateBot";
+import { usePickerAnchor } from "../../ui/PickerPopover";
+import { useDiscovery } from "../explore/actions";
 import { RoomEditor } from "./RoomEditor";
 import { useRoomCapabilities } from "./room-lists";
 
 export function NewChat({ landing = false }: { landing?: boolean }) {
   const { create } = useRoomCapabilities();
   const layout = useLayout();
-  const [dialog, setDialog] = useState<"menu" | "bot" | "room">();
+  const discovery = useDiscovery();
+  const anchor = usePickerAnchor();
+  const [dialog, setDialog] = useState<"menu" | "room">();
   const close = () => setDialog(undefined);
 
   return (
     <>
       {landing ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 }}>
-          <Button title="Create bot" variant="primary" onPress={() => setDialog("bot")} />
+          <Button title="Create bot" variant="primary" onPress={() => discovery.bot()} />
           {create && <Button title="Create group" icon="user-group" onPress={() => setDialog("room")} />}
         </View>
       ) : (
         <Button
+          ref={anchor}
           title={create ? "New chat" : "Create bot"}
           variant="ghost"
           icon="plus"
           size={layout.wide ? "sm" : "md"}
           multiline
           style={{ paddingVertical: 4 }}
-          onPress={() => setDialog(create ? "menu" : "bot")}
+          onPress={() => (create ? setDialog("menu") : discovery.bot())}
         />
       )}
       <PickerSheet
+        anchor={anchor}
         title="New chat"
         visible={dialog === "menu" && create}
         onClose={close}
@@ -43,9 +48,8 @@ export function NewChat({ landing = false }: { landing?: boolean }) {
             ],
           },
         ]}
-        onSelect={(value: "bot" | "room") => setDialog(value)}
+        onSelect={(value: "bot" | "room") => (value === "bot" ? discovery.bot() : setDialog(value))}
       />
-      {dialog === "bot" && <CreateBot onClose={close} />}
       {create && dialog === "room" && (
         <RoomEditor
           onClose={close}

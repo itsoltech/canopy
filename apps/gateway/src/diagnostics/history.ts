@@ -94,7 +94,7 @@ export class DiagnosticsHistory {
           let value = slot.series.get(series.methodId);
 
           if (!value) {
-            if (!budget.reserve(1600)) continue;
+            if (!budget.reserve(Aggregate.baseBytes)) continue;
             value = new Aggregate(true, (bytes) => budget.reserve(bytes));
             slot.series.set(series.methodId, value);
           }

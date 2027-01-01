@@ -1,10 +1,22 @@
 import type { ModuleId } from "@canopy/domain";
 import type { IconName } from "#lib/shared/ui/icons.ts";
 
-/** The seven places of the navigation rail, in their fixed order. */
-export const viewIds = ["threads", "bots", "connectors", "issues", "pull-requests", "projects", "skills"] as const;
+/** Numbered views in shortcut order. */
+export const viewIds = [
+  "threads",
+  "bots",
+  "connectors",
+  "issues",
+  "pull-requests",
+  "projects",
+  "skills",
+  "automations",
+  "autoresearch",
+] as const;
 
-export type ViewId = (typeof viewIds)[number];
+export const railViewIds = ["today", ...viewIds, "explore"] as const;
+
+export type ViewId = (typeof railViewIds)[number];
 
 export interface ViewDefinition {
   readonly id: ViewId;
@@ -14,7 +26,7 @@ export interface ViewDefinition {
   readonly home: string;
   /** The account module that turns this view on and off; views without one are always on. */
   readonly module?: ModuleId;
-  /** Keybinding id of its `Mod+N` shortcut. */
+  /** Command id for the view's keyboard shortcut, if assigned. */
   readonly binding: string;
 }
 
@@ -35,7 +47,22 @@ export const views: Readonly<Record<ViewId, ViewDefinition>> = {
   "pull-requests": define("pull-requests", "Pull requests", "git-pull-request", "/pull-requests"),
   projects: define("projects", "Projects", "folder", "/projects"),
   skills: define("skills", "Skills", "sparkles", "/skills"),
+  automations: define("automations", "Automations", "bolt", "/automations", "threads"),
+  autoresearch: define("autoresearch", "Autoresearch", "flask", "/autoresearch", "threads"),
+  today: define("today", "Today", "calendar-days", "/today", "threads"),
+  explore: define("explore", "Explore Canopy", "light-bulb", "/explore"),
 };
+
+/** Hiding a link leaves the view reachable from commands, shortcuts and direct links. */
+export const optionalRailViews = [
+  { view: views.connectors, preference: "showConnectors" },
+  { view: views.issues, preference: "showIssues" },
+  { view: views["pull-requests"], preference: "showPullRequests" },
+  { view: views.projects, preference: "showProjects" },
+  { view: views.skills, preference: "showSkills" },
+  { view: views.automations, preference: "showAutomations" },
+  { view: views.autoresearch, preference: "showAutoresearch" },
+] as const;
 
 /** Development pages that preview a view's content. */
 const devPages = new Map<string, ViewId>([
@@ -44,7 +71,7 @@ const devPages = new Map<string, ViewId>([
   ["/dev/bots", "bots"],
 ]);
 
-const isViewId = (value: string): value is ViewId => viewIds.some((id) => id === value);
+const isViewId = (value: string): value is ViewId => railViewIds.some((id) => id === value);
 
 /** The view a route belongs to, matched on whole path segments; Settings, plugins and setup have none. */
 export function viewOf(pathname: string): ViewId | undefined {

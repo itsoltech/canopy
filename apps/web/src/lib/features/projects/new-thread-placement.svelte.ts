@@ -6,6 +6,7 @@ import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabiliti
 import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
 import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
 import { effectiveDefaults } from "#lib/features/settings/thread-defaults.ts";
+import { draftPlacement } from "./draft-placement.svelte.ts";
 import { defaultProject, defaultWorkspace, projectForWorkspace } from "./placement.ts";
 import { recentThreadProject, rememberThreadProject } from "./recent-thread-project.ts";
 
@@ -73,6 +74,26 @@ function gatewayScope() {
   };
 }
 
+function requestedTarget(scope: string, manual: boolean | undefined, form: URLSearchParams | undefined) {
+  const params = page.url.searchParams;
+
+  if (form || manual)
+    return { resuming: false, project: null, workspace: null, worktree: form?.get("worktreeId") || null };
+
+  if (params.get("resume") === "1" && !params.has("project") && !params.has("workspace")) {
+    const saved = draftPlacement(scope);
+
+    return { resuming: true, project: saved?.project, workspace: saved?.workspace, worktree: saved?.worktree ?? null };
+  }
+
+  return {
+    resuming: false,
+    project: params.get("project"),
+    workspace: params.get("workspace"),
+    worktree: params.get("worktree"),
+  };
+}
+
 export function useNewThreadPlacement(pending: () => URLSearchParams, interacted: () => boolean) {
   const overview = useOverview();
   const settings = useSettings();
@@ -86,19 +107,12 @@ export function useNewThreadPlacement(pending: () => URLSearchParams, interacted
     placement?.search === page.url.search && gateway.matches(placement.scope) ? placement : undefined,
   );
 
-  const requested = $derived(pinned?.manual ? null : page.url.searchParams.get("project"));
-  const requestedWorkspace = $derived(pinned?.manual ? null : page.url.searchParams.get("workspace"));
-
-  const linkedWorktree = $derived(
-    pendingRequestId
-      ? pending().get("worktreeId") || null
-      : pinned?.manual
-        ? null
-        : page.url.searchParams.get("worktree"),
-  );
+  const target = $derived(requestedTarget(gateway.scope, pinned?.manual, pendingRequestId ? pending() : undefined));
+  const linkedWorktree = $derived(target.worktree);
 
   const first = $derived.by(() => {
-    if (pinned || gateway.waiting || requested || requestedWorkspace || pendingRequestId) return undefined;
+    if (pinned || target.resuming || gateway.waiting || target.project || target.workspace || pendingRequestId)
+      return undefined;
 
     return preferredProject(overview.projectChoices, {
       defaultWorkspaceId: settings.threadDefaults.workspaceId,
@@ -121,9 +135,11 @@ export function useNewThreadPlacement(pending: () => URLSearchParams, interacted
 
     if (pinned) return late?.project ?? pinnedProject;
 
-    if (requested) return overview.projectChoice(requested);
+    if (target.project) return overview.projectChoice(target.project);
 
-    if (requestedWorkspace) return projectForWorkspace(overview.projectChoices, requestedWorkspace);
+    if (target.workspace) return projectForWorkspace(overview.projectChoices, target.workspace);
+
+    if (target.resuming) return undefined;
 
     return first?.project ?? defaultProject({ projects: overview.projectChoices, threads: overview.threads.values() });
   });
@@ -136,7 +152,7 @@ export function useNewThreadPlacement(pending: () => URLSearchParams, interacted
     if (!project) return undefined;
 
     const targetWorkspace =
-      pending().get("workspaceId") ?? (!late?.project ? pinned?.workspaceId : undefined) ?? requestedWorkspace;
+      pending().get("workspaceId") ?? (!late?.project ? pinned?.workspaceId : undefined) ?? target.workspace;
 
     if (targetWorkspace || pendingRequestId || linkedWorktree !== null)
       return project.workspaces.find((item) => item.id === targetWorkspace);
@@ -161,12 +177,13 @@ export function useNewThreadPlacement(pending: () => URLSearchParams, interacted
       return;
     }
 
-    if ((scope && (webDrafts.scope !== scope || !webDrafts.ready)) || pendingRequestId || !project) return;
+    if ((scope && (webDrafts.scope !== scope || !webDrafts.ready)) || pendingRequestId || target.resuming || !project)
+      return;
 
     if (current && !late?.project && (current.workspaceId || !workspace)) return;
 
     placement = {
-      ...pinTo(scope, late?.project?.id ?? current?.projectId ?? requested ?? project.id, workspace?.id),
+      ...pinTo(scope, late?.project?.id ?? current?.projectId ?? target.project ?? project.id, workspace?.id),
       ...(current?.manual && { manual: true }),
       awaiting: interacted() ? undefined : (late?.project ? late : (first ?? current))?.awaiting,
     };
@@ -196,10 +213,16 @@ export function useNewThreadPlacement(pending: () => URLSearchParams, interacted
       return linkedWorktree;
     },
     get hasTarget() {
-      return Boolean(pinned || requested || requestedWorkspace);
+      return Boolean(target.resuming || pinned || target.project || target.workspace);
+    },
+    get resuming() {
+      return target.resuming;
+    },
+    get picked() {
+      return Boolean(pinned?.manual);
     },
     get missingWorkspace() {
-      return Boolean(project && !workspace && (requestedWorkspace || pinned?.workspaceId || linkedWorktree !== null));
+      return Boolean(project && !workspace && (target.workspace || pinned?.workspaceId || linkedWorktree !== null));
     },
     pickProject(next: ProjectChoice) {
       rememberThreadProject(gateway.scope, next.id);

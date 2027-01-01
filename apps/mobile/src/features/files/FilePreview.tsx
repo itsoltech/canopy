@@ -3,6 +3,8 @@ import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { Button } from "../../ui/Button";
 import { TextInput } from "../../ui/TextInput";
 import { styles, useColors, useTypography } from "../../ui/theme";
+import { FileDownload, TransferStatus } from "./FileDownload";
+import type { FileTransfer } from "./useFileTransfer";
 import { FileLookup } from "./FileLookup";
 import { ThreadFileImage } from "./ThreadFileImage";
 import type { ThreadFileState } from "./file-state";
@@ -10,17 +12,15 @@ import type { ThreadFileState } from "./file-state";
 export function FilePreview({
   viewer,
   name,
-  detail,
   actions,
   preview,
-  onDiscard,
+  transfer,
 }: {
   viewer: ThreadFileState;
   name: string;
-  detail: string;
   actions: ReactNode;
   preview?: ReactNode;
-  onDiscard: () => void;
+  transfer: FileTransfer;
 }) {
   const c = useColors();
   const type = useTypography();
@@ -28,36 +28,17 @@ export function FilePreview({
 
   return (
     <>
-      <View style={{ paddingHorizontal: 12, paddingTop: 12, paddingBottom: 8, gap: 8 }}>
-        {detail || viewer.editable ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Text
-              selectable
-              numberOfLines={1}
-              ellipsizeMode="middle"
-              style={[styles.caption, { color: c.muted, flex: 1 }]}
-            >
-              {detail}
-            </Text>
-            {viewer.editable && (
-              <Text
-                accessibilityElementsHidden={!viewer.dirty}
-                importantForAccessibility={viewer.dirty ? "yes" : "no"}
-                accessibilityLiveRegion="polite"
-                style={[styles.caption, { color: c.muted, opacity: viewer.dirty ? 1 : 0, maxWidth: "50%" }]}
-              >
-                Unsaved changes
-              </Text>
-            )}
-          </View>
-        ) : null}
+      <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 8 }}>
         {actions}
+        {(preview || viewer.editable) && <TransferStatus transfer={transfer} />}
         {viewer.error ? (
           <Text accessibilityRole="alert" style={[styles.body, { color: c.danger }]}>
             {viewer.error}
           </Text>
         ) : null}
-        {viewer.editable && viewer.error && <Button title="Discard and reload" onPress={onDiscard} />}
+        {viewer.error && !viewer.dirty && (
+          <Button title="Reload" size="sm" disabled={viewer.busy || viewer.loading} onPress={() => viewer.reload()} />
+        )}
       </View>
       {viewer.loading ? (
         <ActivityIndicator accessibilityLabel="Opening the file" color={c.muted} />
@@ -77,20 +58,15 @@ export function FilePreview({
       ) : (
         <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
           {file ? (
-            file.truncated ? (
-              <Text style={[styles.body, { color: c.muted }]}>
-                This file exceeds the 2 MB preview limit. Open a smaller file to preview it.
-              </Text>
-            ) : /^image\/(png|jpeg|gif|webp|avif)$/.test(file.mimeType) ? (
-              <ThreadFileImage key={file.sha256} file={file} name={name} />
+            !file.truncated && /^image\/(png|jpeg|gif|webp|avif)$/.test(file.mimeType) ? (
+              <ThreadFileImage key={file.sha256} file={file} name={name} transfer={transfer} />
             ) : (
-              <Text style={[styles.body, { color: c.muted }]}>
-                Canopy cannot show this file. Open it on the thread’s computer.
-              </Text>
+              <FileDownload name={name} mime={file.mimeType} size={file.size} transfer={transfer} />
             )
           ) : !viewer.error && viewer.lookup ? (
             <FileLookup file={viewer.lookup} name={name} onSelect={viewer.reload} />
           ) : null}
+          <TransferStatus transfer={transfer} />
         </ScrollView>
       )}
     </>

@@ -2,6 +2,10 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
   basicAuthRequest,
+  browserOnlyCatalog,
+  vaultRequest,
+  browserVaultFill,
+  browserVaultRestore,
   browserBasicAuth,
   browserFillLogin,
   browserFillOneTimeCode,
@@ -9,8 +13,22 @@ import {
 import { abortable } from "../agent-tools-mcp/protocol.ts";
 import type { AutomationCall, AutomationContext } from "../agent-tools-mcp/session-policy.ts";
 import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";
+import { BROWSER_PAUSED, type BrowserHandoffs } from "./browser-handoff.ts";
+import { browserBlocked, browserDispatch, projectLoginNavigation } from "./browser-dispatch.ts";
+import { resumeBrowser } from "./browser-resume.ts";
+import { privateBrowserCall } from "./browser-private-view.ts";
 import { BrowserAuth } from "./browser-auth.ts";
-import { basicAuthTool, fillLoginTool, fillOneTimeCodeTool } from "./browser-login-tools.ts";
+import { pristineBrowser, noteFreshPage, vaultSignIn } from "./browser-vault.ts";
+import { vaultRestore } from "./browser-vault-recovery.ts";
+import { vaultFill } from "./browser-vault-profile.ts";
+import {
+  vaultFillTool,
+  vaultRestoreTool,
+  vaultSignInTool,
+  basicAuthTool,
+  fillLoginTool,
+  fillOneTimeCodeTool,
+} from "./browser-login-tools.ts";
 import {
   forgetSessionLogins,
   retireOrphanedSession,
@@ -41,25 +59,19 @@ type CallNext = Parameters<Managed["call"]>[2];
 
 type Result = CallToolResult | undefined;
 
-// The project login action reports navigation status. Page content comes from separate browser tools.
-function projectLoginNavigation(next: CallNext): CallNext {
-  return async (call, signal) => {
-    const result = await next(call, signal).catch(() => undefined);
-
-    signal.throwIfAborted();
-
-    return result && !result.isError
-      ? browserText("Opened the page.")
-      : browserText("Couldn’t open the page. Check the URL and try again.", true);
-  };
-}
-
 const openTool = "agent_browser_open";
 const closeTool = "agent_browser_close";
 const captureTools = new Set(["agent_browser_screenshot", "agent_browser_pdf"]);
 
 // Collecting field contents for a capture can return a long text field.
 const CAPTURE_MESSAGE_BYTES = 64 * 1024 * 1024;
+
+const reads = new Set([
+  "agent_browser_snapshot",
+  "agent_browser_get_title",
+  "agent_browser_get_url",
+  "agent_browser_get_text",
+]);
 
 const watched = new Set([
   openTool,
@@ -80,36 +92,123 @@ interface Watch {
 
 export class BrowserMcp implements Managed {
   readonly tools;
+  readonly catalog?: NonNullable<Managed["catalog"]>;
   #active: Watch | undefined;
   readonly #access: BrowserLoginAccess | undefined;
   readonly #command: BrowserCommand;
+  readonly #vault: ToolEnv | undefined;
 
   constructor(
     cli: string,
-    env: ToolEnv,
+    private readonly env: ToolEnv,
     private readonly session: string,
+    private readonly handoffs: BrowserHandoffs,
     private readonly readSecret?: (requestId: string) => string | undefined,
     logins?: BrowserLoginAccess,
     private readonly allowSecrets = true,
+    browserOnly = false,
+    private readonly settleLaunch?: (tool: string, signal: AbortSignal) => Promise<Result>,
   ) {
     this.#access = logins;
     this.#command = browserCommand(cli, env, session);
+
+    if (browserOnly) this.catalog = browserOnlyCatalog;
+
+    if (browserOnly && !allowSecrets && logins) this.#vault = env;
     this.tools = [
+      ...(this.#vault ? [vaultSignInTool, vaultFillTool, vaultRestoreTool] : []),
       ...(allowSecrets && (readSecret || logins) ? [basicAuthTool] : []),
       ...(allowSecrets && logins ? [fillLoginTool, fillOneTimeCodeTool] : []),
     ];
   }
 
   call(call: AutomationCall, signal: AbortSignal, next: CallNext, context?: AutomationContext): Promise<Result> {
+    if (this.handoffs.paused(this.session)) return Promise.resolve(browserText(BROWSER_PAUSED, true));
+
+    const blocked = () => browserBlocked(this.handoffs, this.session, call.name, context?.browserLive);
+    const request = vaultRequest(call);
+
+    if (request) {
+      const refusal = blocked();
+
+      if (refusal) return Promise.resolve(refusal);
+
+      if (!this.#vault || !this.#access || !request.success || request.data.arguments.session !== this.session)
+        return Promise.resolve(browserText("That browser grant is unavailable.", true));
+      const { data } = request;
+      const logins = () => this.#logins();
+
+      if (data.name === browserVaultFill)
+        return vaultFill(
+          this.handoffs,
+          this.session,
+          this.#command,
+          data.arguments.profile,
+          logins,
+          this.#access,
+          context,
+          signal,
+        );
+
+      if (data.name === browserVaultRestore)
+        return vaultRestore(
+          this.handoffs,
+          this.session,
+          this.#command,
+          data.arguments.login,
+          data.arguments.url,
+          this.#vault,
+          logins,
+          context,
+          signal,
+          next,
+        );
+
+      return vaultSignIn(this.handoffs, this.session, this.#command, data.arguments.login, logins, context, signal);
+    }
+
     return serializeAgentTool(browserSessionQueue(this.session), async () => {
+      if (this.handoffs.paused(this.session)) return browserText(BROWSER_PAUSED, true);
+      const denied = blocked();
+
+      if (denied) return denied;
+      signal.throwIfAborted();
+      const unsettled = await this.settleLaunch?.(call.name, signal);
+
+      if (unsettled) return unsettled;
       // A browser that outlived a worker restart may hold values nothing masks any more.
       await retireOrphanedSession(this.session, this.#command, signal);
+      const protection = this.handoffs.privateInput(this.session);
+
+      if (protection === null) {
+        const response = await resumeBrowser(
+          this.handoffs,
+          this.session,
+          this.#command,
+          this.env,
+          !!this.#vault,
+          call,
+          signal,
+          context,
+        );
+
+        if (response) return response;
+      } else if (protection) {
+        const logins = sessionLogins(this.session, (s) => browserEndpoint(this.#command, s));
+        const view = await privateBrowserCall(this.#command, protection, call, signal, context?.browserLive);
+
+        return maskBrowserResult(view, logins.entered, []);
+      }
+
+      if (!reads.has(call.name)) this.handoffs.freshPage(this.session);
       const values = this.#logins()?.entered ?? [];
+
+      const dispatch = browserDispatch(this.handoffs, this.session, next, context?.browserLive);
 
       const result =
         captureTools.has(call.name) && values.length
-          ? await this.#capture(call, values, signal, next, context)
-          : await this.#call(call, signal, next, context);
+          ? await this.#capture(call, values, signal, dispatch, context)
+          : await this.#call(call, signal, dispatch, context);
 
       if (call.name === closeTool && result && !result.isError) forgetSessionLogins(this.session);
       // Close and reopen start a new session state: always mask with the current one.
@@ -207,10 +306,22 @@ export class BrowserMcp implements Managed {
     if (!watched.has(call.name) || (call.name === openTool && !call.arguments["url"]))
       return this.#explainAuthFailure(await next(call, signal));
 
-    const cdp = await this.#attach(call, signal, next).catch(() => undefined);
+    let fresh = false;
+
+    const cdp = await this.#attach(call, signal, next, () => {
+      fresh = true;
+    }).catch(() => undefined);
+
+    if (signal.aborted) cdp?.close();
     signal.throwIfAborted();
 
-    return cdp ? this.#watch(cdp, call, signal, next) : this.#explainAuthFailure(await next(call, signal));
+    if (!cdp) return this.#explainAuthFailure(await next(call, signal));
+    const result = await this.#watch(cdp, call, signal, next);
+
+    if (fresh && cdp.targetId && !this.#active && result && !result.isError && !logins?.entered.length)
+      await noteFreshPage(this.handoffs, this.session, this.#command, call, cdp.targetId, signal);
+
+    return result;
   }
 
   async #basicAuthSecret(
@@ -268,7 +379,7 @@ export class BrowserMcp implements Managed {
 
     const navigation = {
       name: openTool,
-      arguments: { session: this.session, headed: false, url: request.url.href },
+      arguments: { session: this.session, url: request.url.href },
     };
 
     // Launch Chrome first, so a login is protected in the browser that receives it.
@@ -358,17 +469,31 @@ export class BrowserMcp implements Managed {
         close();
       });
 
+    this.handoffs.track(this.session, finished);
     this.#active = { dialogs, finished };
 
     return Promise.race([finished, dialogs.whenBlocked().then((dialog) => dialogBlocked(dialog, true))]);
   }
 
-  async #attach(call: AutomationCall, signal: AbortSignal, next: CallNext): Promise<BrowserCdp | undefined> {
+  async #attach(
+    call: AutomationCall,
+    signal: AbortSignal,
+    next: CallNext,
+    fresh?: () => void,
+  ): Promise<BrowserCdp | undefined> {
     if (call.name === openTool && (await browserEndpoint(this.#command, signal)) === undefined) {
       const { url: _url, ...args } = call.arguments;
       const blank = await next({ name: openTool, arguments: args }, signal);
 
       if (!blank || blank.isError) return;
+
+      if (this.#vault && fresh) {
+        const cdp = await attachActiveTab(this.#command, signal);
+
+        if (cdp && (await pristineBrowser(cdp, this.#vault, signal))) fresh();
+
+        return cdp;
+      }
     }
 
     return attachActiveTab(this.#command, signal);

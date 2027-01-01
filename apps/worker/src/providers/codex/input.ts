@@ -1,9 +1,17 @@
-import { MentionKind, type UserInput } from "@canopy/contracts";
+import { MentionKind, type InputAttachment, type UserInput } from "@canopy/contracts";
 import type { v2 } from "@canopy/codex-protocol";
-import { interleave } from "../../attachments/inline.ts";
+import { inlineAudioMime, interleaveMedia, isInlineImage, placedIds } from "../../attachments/inline.ts";
 
 /** Image files a model can look at when mentioned (Codex localImage). */
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
+
+// Codex derives localAudio's MIME from the path and drops unsupported extensions.
+const AUDIO_FILE = /\.(wav|mp3|m4a|ogg|webm)$/i;
+
+interface InputCapabilities {
+  readonly audioInput?: boolean;
+  readonly originalImage?: boolean;
+}
 
 /**
  * Codex turn input from the platform's (docs/codex-adapter.md, "Wzmianki"): the text with a text_element per mention
@@ -14,14 +22,32 @@ const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
  *   relative to the thread's folder, like the Codex composer inserts them.
  * Commands and threads have no Codex item (the gateway already added the thread note to the text).
  * Files the user placed in the text (docs/protocol.md, "Załączniki w tekście"): the text splits after each placed
- * image's marker and a localImage goes there, so Codex reads text and images in the user's order.
+ * media marker. Short audio without a marker follows the text.
  */
-export function codexUserInput(input: Pick<UserInput, "text" | "mentions" | "attachments">): v2.UserInput[] {
+export function codexUserInput(
+  input: Pick<UserInput, "text" | "mentions" | "attachments">,
+  capabilities: InputCapabilities = {},
+): v2.UserInput[] {
   const { text, mentions } = input;
   const encoder = new TextEncoder();
 
-  const items: v2.UserInput[] = interleave(input).map((part) => {
-    if (part.type === "image") return { type: "localImage", path: part.attachment.path };
+  const image = (path: string): v2.UserInput => ({
+    type: "localImage",
+    path,
+    ...(capabilities.originalImage && { detail: "original" }),
+  });
+
+  const audio = (a: InputAttachment) => capabilities.audioInput && AUDIO_FILE.test(a.path) && inlineAudioMime(a);
+
+  const parts = interleaveMedia(input, (a) => {
+    if (isInlineImage(a)) return "image";
+
+    return audio(a) ? "audio" : undefined;
+  });
+
+  const items: v2.UserInput[] = parts.map((part) => {
+    if (part.type !== "text")
+      return part.type === "image" ? image(part.attachment.path) : { type: "localAudio", path: part.attachment.path };
     const end = part.offset + part.text.length;
     const bytes = (at: number) => encoder.encode(text.slice(part.offset, at)).length;
 
@@ -47,8 +73,16 @@ export function codexUserInput(input: Pick<UserInput, "text" | "mentions" | "att
 
     if (m.kind === MentionKind.SKILL && m.path) items.push({ type: "skill", name: m.name, path: m.path });
     else if (m.kind === MentionKind.PLUGIN && m.path) items.push({ type: "mention", name: m.name, path: m.path });
-    else if (m.kind === MentionKind.FILE && !m.isDir && m.path && IMAGE_FILE.test(m.path))
-      items.push({ type: "localImage", path: m.path });
+    else if (m.kind === MentionKind.FILE && !m.isDir && m.path && IMAGE_FILE.test(m.path)) items.push(image(m.path));
+  }
+
+  if (capabilities.audioInput) {
+    const placed = placedIds(mentions, text.length);
+
+    for (const attachment of input.attachments) {
+      if (!placed.has(attachment.attachmentId) && audio(attachment))
+        items.push({ type: "localAudio", path: attachment.path });
+    }
   }
 
   return items;

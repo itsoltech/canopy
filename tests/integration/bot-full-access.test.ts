@@ -227,6 +227,58 @@ describe("bot full access approval policy through gateway", () => {
     expect(answerResult).toContain("The owner answered: Stable");
   }, 15_000);
 
+  test("the owner can review every pending bot card and concurrent answers resume a parked question once", async () => {
+    const { api, runtime } = suite.gw;
+    const { id: botId } = await add("Pending questions", { approvalPolicy: "full_access" });
+    const requests = async () => (await api.getBot({ botId, includePendingApprovals: true })).pendingApprovals;
+    suite.model = async (input) => {
+      if (input.turn?.input.startsWith("Continuation of a parked question")) return reply("Resumed");
+
+      return input.messages.at(-1)?.role === "tool"
+        ? reply("Waiting")
+        : tool("ask_user", { question: lastInput(input), options: ["Yes", "No"] });
+    };
+
+    await send(botId, "Publish today?");
+    const first = await pending(botId);
+    await settled(botId);
+    await send(botId, "Include the appendix?");
+    const cards = (await settled(botId)).approvals;
+    expect(cards).toHaveLength(2);
+    expect((await api.getBot({ botId })).pendingApprovals).toBeUndefined();
+    await expect(
+      runtime.runPromise(BotStore.use((store) => store.botWithPendingApprovals(Bun.randomUUIDv7(), botId))),
+    ).rejects.toThrow("bot not found");
+    expect((await requests())?.approvals).toMatchObject([
+      { id: first.id, prompt: "Publish today?", options: ["Yes", "No"], parked: true },
+      { prompt: "Include the appendix?", status: "pending" },
+    ]);
+
+    const answer = (value: string) =>
+      api.answerBotApproval({
+        approvalId: first.id,
+        botApprovalsOnly: true,
+        approve: true,
+        answer: value,
+      });
+
+    const [a, b] = await Promise.all([answer("Yes"), answer("No")]);
+
+    if (!a.approval || !b.approval) throw new Error("Both clients must receive the saved decision");
+    expect(a.approval.status).toBe("approved");
+    expect(["Yes", "No"]).toContain(a.approval.answer);
+    expect(b.approval).toMatchObject({ id: first.id, status: "approved", answer: a.approval.answer });
+    expect((await settled(botId)).messages.filter((message) => message.text === "Resumed")).toHaveLength(1);
+    expect((await requests())?.approvals.map((card) => card.id)).toEqual([cards[1]!.id]);
+    await api.answerBotApproval({ approvalId: cards[1]!.id, botApprovalsOnly: true, approve: false });
+    const chat = await settled(botId);
+    expect(chat.messages.filter((m) => m.senderId === "system").map((m) => m.answeredQuestionId)).toEqual([
+      first.id,
+      "",
+    ]);
+    expect((await requests())?.approvals).toEqual([]);
+  }, 15_000);
+
   test("bots cannot set approval_policy to full_access through update_self or create_bot", async () => {
     const bot = await add("Escalation test", { approvalPolicy: "full_access" });
 
@@ -445,7 +497,15 @@ describe("bot full access approval policy through gateway", () => {
     await settled(bot.id);
     await settled(caller.id);
 
-    for (const forbidden of ["delete_thread", "update_self", "create_bot", "set_canopy_preference"])
+    for (const forbidden of [
+      "delete_thread",
+      "update_self",
+      "create_bot",
+      "set_canopy_preference",
+      "list_connectors",
+      "request_connector_sign_in",
+      "add_connector",
+    ])
       expect(seenTools).not.toContain(forbidden);
 
     // 2. Downgrading back to safe restores approval cards on the next call.

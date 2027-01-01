@@ -1,6 +1,7 @@
 import { ItemStatus } from "@canopy/contracts";
 import { dayKey } from "@canopy/domain/format";
 import type { FeedInput, FeedRow } from "./feed.ts";
+import type { WorkHistoryGaps } from "./work-history.ts";
 import { isTerminal } from "./timeline.ts";
 
 type Context = { readonly lastDay: string; readonly withdrawn: readonly number[] };
@@ -24,10 +25,10 @@ const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
 export class FeedPrefix {
   #prefix: Prefix | undefined;
 
-  build(input: FeedInput, build: Build): FeedRow[] {
+  build(input: FeedInput, build: Build, gaps?: WorkHistoryGaps): FeedRow[] {
     let prefix = this.#prefix;
 
-    if (!prefix || !this.matches(prefix, input)) prefix = this.#prefix = this.capture(input, build);
+    if (!prefix || !this.matches(prefix, input, gaps)) prefix = this.#prefix = this.capture(input, build, gaps);
 
     if (!prefix) return build(input);
 
@@ -43,7 +44,7 @@ export class FeedPrefix {
     };
   }
 
-  private matches(prefix: Prefix, input: FeedInput): boolean {
+  private matches(prefix: Prefix, input: FeedInput, gaps?: WorkHistoryGaps): boolean {
     const before = prefix.input;
 
     if (
@@ -61,7 +62,10 @@ export class FeedPrefix {
     const tail = this.tail(prefix, input);
 
     return (
-      tail.turns.every((turn) => !prefix.ids.has(turn.id) && turn.ordinal > before.turns.at(-1)!.ordinal) &&
+      // A missing turn in the tail may precede the loaded prefix in execution order.
+      tail.turns.every(
+        (turn) => !gaps?.has(turn.id) && !prefix.ids.has(turn.id) && turn.ordinal > before.turns.at(-1)!.ordinal,
+      ) &&
       tail.entries.every((entry) => {
         const content = entry.item.content;
 
@@ -76,7 +80,7 @@ export class FeedPrefix {
     );
   }
 
-  private capture(input: FeedInput, build: Build): Prefix | undefined {
+  private capture(input: FeedInput, build: Build, gaps?: WorkHistoryGaps): Prefix | undefined {
     // Keep the last turn in the live tail even when the snapshot contains only completed turns.
     const firstLive = input.turns.findIndex((turn) => !turn.withdrawn && !isTerminal(turn.status));
     const count = firstLive < 0 ? input.turns.length - 1 : firstLive;
@@ -129,7 +133,7 @@ export class FeedPrefix {
       ),
     };
 
-    if (!this.matches(prefix, input)) return;
+    if (!this.matches(prefix, input, gaps)) return;
 
     const rows = build(before);
 

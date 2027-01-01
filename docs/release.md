@@ -1,5 +1,56 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-31, kod źródłowy). Testy integracyjne używają SQLite
+(`startScriptedSqliteTestGateway` / `startSqliteInstanceFixture`), a CI nie pobiera
+i nie uruchamia serwera bazy. W `release.yml` job `images-build`
+pakuje gotowe linuksowe binaria z `binaries` przez cele `gateway-prebuilt` i `worker-prebuilt`
+(z automatycznym fallbackiem dla starszych rewizji), `plan` skraca puste godzinowe przebiegi
+`schedule` przed instalacją Bun/Node, gdy commit ma już opublikowane nightly w aktywnej serii,
+retencja `nightly-hygiene.yml` działa wyłącznie w codziennym harmonogramie 04:30 UTC i przez
+`workflow_dispatch` (bez wywołania po każdym nightly), a `nightly-recovery.yml` ponawia po
+błędach infrastruktury GitHub zarówno `schedule`, jak i `workflow_dispatch` na `dev`.
+Shardy `scripts/test-shards.ts` pomijają testy `*.live.test.*`
+oraz `scripts/bench/**`, a wagi w `scripts/test-timings.json` zostały odświeżone z pełnych
+przebiegów Push CI. W PR-ach `select-checks.ts` bramkuje natywne joby (`native`) i pełną
+macierz pięciu wersji Windows Codex CLI (`codex_matrix`), `static` pomija ciężkie kontrole
+przy zakresie `docs` i zrównolegla kontrole read-only po pojedynczym `svelte-kit sync`,
+`clients` zachowuje bezpieczne usunięcia plików klienckich w zakresie `clients`, shardy `tests`
+cache’ują rozszerzenie `prepare-sqlite-reads.ts`, `native-checks.yml` cache’uje archiwa
+Windows Codex z weryfikacją SHA-512 i grupuje niezależne testy per OS, `PR title` korzysta
+z `.github/actions/setup-bun` i `commitlint` pod Bun, a `Push CI` anuluje starsze przebiegi
+w toku na `dev` (zachowując niezależność `next` i `main`).
+
+Status (2026-12-17, kod źródłowy). Natywny test odmowy uruchomienia niepodpisanego
+pomocnika Windows kompiluje go tym samym poleceniem co Release.
+
+Status (2026-12-17, kod źródłowy). Pełne CI na Windows x64 sprawdza
+[rozmiar gatewaya Desktopu](desktop.md#limity-rozmiaru-pakietu) przed wydaniem.
+
+Status (2026-12-14, kod źródłowy). [Notatki wydań](#limit-notatek-i-odzyskiwanie-po-awarii-draftu)
+obejmują też zmiany z pominiętych rezerwacji i nieopublikowanych draftów.
+
+Status (2026-12-14, kod źródłowy). Pełne CI na Windows sprawdza, czy PowerShell instalatora
+Codex dziedziczy zmienną `OS` z Desktopu. Release powtarza tę kontrolę w zainstalowanym pakiecie,
+gdy rewizje kodu i pakietu są zgodne.
+
+Status (2026-12-14, kod źródłowy). [Binaria gatewaya](#binaria-gateway-i-worker) zawierają moduł DAVE dla głosu na Discordzie.
+
+Status (2026-12-12, kod źródłowy). Gdy bot uruchamia Release przez `workflow_dispatch`,
+ostatni job przekazuje numer przebiegu do [Mobile release](#wydania-aplikacji-mobilnej).
+Po pełnym nightly lub becie zleca też Release fallback sprawdzenie promocji po okresie obserwacji.
+
+Status (2026-12-12, kod źródłowy). CI dobiera testy także dla modułów TypeScript
+interfejsu web i testów web. Lokalnie tę samą listę pokazuje [`test:affected`](contributing.md#lokalna-kontrola).
+Push CI wyznacza zakres od ostatniego udanego przebiegu na tej samej gałęzi.
+
+Status (2026-12-12, kod źródłowy). Release ogranicza liczbę wywołań `codesign` przy
+[pakowaniu macOS](desktop.md#podpisywanie-macos-i-gatekeeper) i pomija ponowną kompresję
+archiwów Desktop w Actions. [Pomiar czasu wydania](#oczekiwane-czasy)
+
+Status (2026-12-12, kod źródłowy). Gdy GitHub pomija godzinowe harmonogramy,
+**Release fallback** uruchamia nightly po udanym Push CI i ponawia ocenę promocji
+po pełnej publikacji nightly lub bety. [Konfiguracja opóźnień](#opóźnienia-w-release-fallback)
+
 Status (2026-12-10, kod źródłowy). Ręczne Promote obsługuje jednorazową promocję
 `v0.13.0-nightly.96` do stable `v0.13.0`. Publiczne wydanie serii `0.14.x`
 otwiera kolejne nightly od `0.16.0-nightly.1`. [Ręczna promocja](#promocja-i-okres-stabilizacji-burn-in)
@@ -69,7 +120,7 @@ CI dla PR-ów dobiera testy mobile, interfejsu web i powłoki Electron według z
 Release ponawia pakowanie macOS i Windows po błędzie. Beta publikuje zgodne OTA
 i pomija build oraz wysyłkę iOS do TestFlight. Kod sprawdza rewizję
 Release przed checkoutem źródeł, a podpisywanie i publikacja działają na artefaktach
-w środowiskach chronionych. Push CI wykonuje smoke binariów i obrazów bez sekretów podpisu.
+w środowiskach chronionych. Pełne Push CI wykonuje smoke binariów i obrazów bez sekretów podpisu.
 Konfigurację środowisk utrzymuje maintainer.
 
 Jedna wersja dla wszystkich aplikacji (gateway, worker, web, desktop, mobile, relay push). Wersję wyznacza
@@ -187,6 +238,9 @@ bez kompresji. Zawartość:
 
 - cały JavaScript zbundlowany; migracje SQL to importy tekstowe (`packages/db`), kontrakty proto
   to wygenerowany TS — nic nie jest czytane z dysku w runtime,
+- gateway osadza moduł natywny `@snazzah/davey` dla systemu i architektury celu.
+  Skrypt sprawdza integralność pobieranych pakietów npm i dołącza informacje o licencjach.
+  [Desktop](desktop.md#limity-rozmiaru-pakietu) umieszcza moduł obok skryptu gatewaya,
 - **sharp** osadzony razem z libvips dla danego celu. Przy starcie pliki
   trafiają do `CANOPY_NATIVE_DIR`, domyślnie `~/.cache/canopy/native/<hash>` (macOS
   `~/Library/Caches/…`, Windows `%LOCALAPPDATA%\canopy\native`), z układem katalogów
@@ -215,7 +269,10 @@ Wbudowany web dodaje do gatewaya ok. 13 MiB (linux-x64 0.3.0-dev: 131,0 → 144,
 ### Obrazy Docker
 
 Jeden `Dockerfile` z kontekstem w katalogu głównym repozytorium definiuje cele
-`gateway` (z wbudowanym web), `worker` i `push-relay`.
+`gateway` (z wbudowanym web), `worker` i `push-relay`, a także warianty
+`gateway-prebuilt` oraz `worker-prebuilt` współdzielące `gateway-base`/`worker-base`
+i przyjmujące gotowe binaria Linux (`x64`/`arm64`) z osobnego kontekstu `--build-context prebuilt=...`
+(używane przez `release.yml`, aby nie kompilować binariów drugi raz).
 
 ```sh
 V=$(bun scripts/version.ts --field version)
@@ -389,20 +446,28 @@ nadrzędnej nawet wtedy, gdy reguła rozwiązywania zależności zmieni wersję
 w lockfile. `release.config.mjs` publikuje artefakty przez plugin GitHuba.
 
 Workflow **Push CI** (`.github/workflows/push-ci.yml`) działa po pushu na chronioną
-gałąź wydania. Każdy push do `dev`, także po squash merge, uruchamia pełne CI dla
-końcowego SHA. Na `next` workflow szuka przebiegu dla tego samego SHA na `dev`.
-Na `main` sprawdza najpierw `dev`, potem `next`. Jeśli znajdzie wcześniejszy
-przebieg, pomija ponowne testowanie. SHA bez wcześniejszego przebiegu, np. po
-scaleniu hotfixa, przechodzi pełne CI na gałęzi, na którą trafił.
+gałąź wydania. Przy promocji tego samego SHA na `next` korzysta z jego przebiegu na
+`dev`, a na `main` szuka go najpierw na `dev`, potem na `next`. Release nadal wymaga
+udanego wyniku dla dokładnego SHA. Promocja z pominiętymi jobami nie stanowi
+samodzielnej podstawy do zawężenia testów kolejnego pushu.
 
-Push CI korzysta z `.github/workflows/ci.yml`. Ten sam workflow obsługuje PR-y
-z zakresem wybranym według zmienionych plików. W pełnym przebiegu działają następujące joby.
+Gdy push wymaga własnego CI, [`verify-push-ci.sh --find-base`](../.github/scripts/verify-push-ci.sh)
+szuka najnowszego wcześniejszego Push CI na **tej samej gałęzi** w tym repozytorium.
+Wymaga sukcesu workflow i joba `checks / Typecheck, tests, builds` oraz sprawdza
+w Git, czy bieżący commit zawiera wskazaną rewizję w swojej historii.
+Wybrany SHA trafia do selektora i do joba testów. Porównanie drzew obejmuje
+także zmiany z pushów, które jeszcze trwają, nie przeszły lub zostały anulowane.
+Gdy drzewa są identyczne, wystarczą kontrole statyczne, w tym tytuł commita.
+Brak potwierdzonej bazy, błąd API lub przekroczenie czasu wyszukiwania oznacza pełne CI.
 
-- `static` sprawdza `gen:check`, typy, lint, format i podział plików testowych. Przy pushu sprawdza też tytuł scalonego commita przez commitlint.
-- Osiem jobów `tests` uruchamia własne `check:tmp`, generuje raporty JUnit i mierzy czas poszczególnych plików.
-- `builds` kompiluje web i binaria. W Push CI `push-native` uruchamia testy źródłowe na macOS i Windows równolegle z kompilacją.
+Push CI i PR-y korzystają z tych samych reguł wyboru w `.github/workflows/ci.yml`.
+W pełnym przebiegu działają następujące joby.
 
-Push CI uruchamia smoke artefaktów dla tego samego SHA.
+- `static` zależy od `changes`. Zawsze uruchamia `test-shards.ts --check` i `format:check` (a przy pushu także `commitlint` pod Bun). Dla zmian kodu wykonuje `gen:check`, raz `svelte-kit sync`, a następnie równolegle kontrole read-only (`typecheck`, `svelte-check`, `lint`, `oxlint --type-aware`, `format:check`). Dla samego zakresu `docs` pomija ciężkie kontrole kodu.
+- Dwanaście jobów `tests` cache’uje skompilowane rozszerzenie SQLite (`prepare-sqlite-reads.ts`), uruchamia własne `check:tmp`, generuje raporty JUnit i mierzy czas poszczególnych plików.
+- `builds` kompiluje web i binaria. W PR-ach z `scope=full` buduje i wysyła binaria macOS/Windows tylko przy `native=true` (web i binaria Linux x64 buduje zawsze). W Push CI buduje wszystkie cele, a `push-native` zawsze uruchamia pełne testy źródłowe na macOS i Windows (w tym wszystkie pięć wersji Windows Codex CLI) równolegle z kompilacją.
+
+Pełne Push CI uruchamia smoke artefaktów dla tego samego SHA.
 
 - **Binaria.** `binary-smoke.yml` pobiera artefakt z `builds`. Na linux-x64, linux-arm64, darwin-arm64,
   darwin-x64 i windows-x64 smoke sprawdza `--version` gatewaya i workera, eksport obrazu
@@ -418,7 +483,8 @@ Końcowy job **Typecheck, tests, builds** wymaga powodzenia wszystkich wybranych
 W pełnym przebiegu pobiera też raporty shardów i sprawdza, czy każdy plik testowy wystąpił dokładnie raz.
 Workflow **Push CI recovery** (`.github/workflows/push-ci-recovery.yml`) raz ponawia nieudane
 joby pierwszej próby Push CI na `dev`, `next` lub `main`, jeśli wszystkie należą do testów:
-shardy `Tests`, `push-native`, `binary-smoke` albo `artifact-smoke`. Błąd statycznych checków,
+shardy `Tests`, krok `Run affected tests` w `Affected client checks`, `push-native`,
+`binary-smoke` albo `artifact-smoke`. Błąd statycznych checków,
 buildów, anulowany job albo druga nieudana próba zostają czerwone do decyzji maintainera.
 Gdy ponowienie przejdzie, workflow dopisuje komentarz do otwartego issue **Flaky tests in Push CI**
 (albo zakłada nowe). Komentarz podaje SHA, link do pierwszej próby, nieudane joby i ich pierwsze nieudane kroki.
@@ -426,26 +492,37 @@ Z pobranego logu odczytuje unikalne nazwy testów z linii `(fail)` Buna.
 Jeśli pobranie logu się nie uda, komentarz podaje ten stan osobno.
 Po naprawieniu zgłoszonych przyczyn zamknij issue. Następny udany retry otworzy nowe.
 
-PR zmieniający wyłącznie Markdown lub obrazy dokumentacji w `docs/` (PNG/JPEG/WebP/GIF/SVG)
-pomija testy i buildy; statyczne checki nadal działają.
+PR lub push zmieniający wyłącznie Markdown lub obrazy dokumentacji w `docs/` (PNG/JPEG/WebP/GIF/SVG)
+pomija testy, buildy oraz ciężkie kontrole kodu w `static` (nadal działają `test-shards.ts --check`,
+`format:check`, a przy pushu również `commitlint`).
 
 Dla zmian w poniższych obszarach CI uruchamia `static` i jeden job `Affected client checks`.
-Zakresy można łączyć w jednym PR i dołączać do nich dokumentację.
+Zakresy można łączyć i dołączać do nich dokumentację.
 
 | Zmienione pliki | Sprawdzenia klienta |
 | --- | --- |
-| Komponenty Svelte i CSS w `apps/web/src/` oraz TypeScript w `apps/web/src/lib/shared/ui/` | Build interfejsu wspólnego dla przeglądarki i Electronu. |
+| Komponenty Svelte i CSS w `apps/web/src/` oraz TypeScript w `apps/web/src/lib/features/` i `apps/web/src/lib/shared/` poza katalogami `server/` i plikami `*.server.ts`, `*.worker.ts`, `*.d.ts` | Build interfejsu wspólnego dla przeglądarki i Electronu. |
+| `apps/web/test/**/*.test.ts` | Zmienione testy i testy zależne. Sam test web nie wymaga buildu. |
 | TypeScript powłoki w `apps/desktop/src/`, testy `apps/desktop/test/*.test.ts` i `tests/integration/desktop-*.test.ts` | Build powłoki Electron. Zmiana `desktop-main.ts` uruchamia też test tożsamości kanału, który czyta ten plik z dysku. |
 | `apps/mobile/`, testy integracyjne `mobile-*.test.ts` i `*-mobile.test.ts`, skrypty wersjonowania i publikacji mobile oraz ich testy i fixture EAS | Zestaw mobilny i test tożsamości kanału sprawdzający m.in. konfigurację Expo. |
 
-W każdym z tych zakresów `bun test --changed` przez `check:tmp` dobiera testy po
-importach ze wszystkich workspace’ów względem bazy PR-a. Jawnie uruchomione testy
-są wyłączone z tego przebiegu. Dla zmian źródeł TS/Svelte CI dołącza testy, które
-czytają pliki aplikacji z dysku i sprawdzają reguły dostępu do modeli oraz do sekretów BFF.
-Przykładowo zmiana koloru w `shared/ui/button.ts` uruchamia build web. CI pomija wtedy
-shardy platformy, kompilację gatewaya i workera oraz natywne smoke.
+[`select-checks.ts`](../scripts/select-checks.ts) ustala zakres PR-a lub pushu.
+[`test-affected.ts`](../scripts/test-affected.ts) zaczyna od tej samej listy plików
+testowych co pełne CI. Odczytuje importy przez `Bun.Transpiler`, a ścieżki względne,
+aliasy takie jak `#lib` i eksporty pakietów `@canopy/*` rozwiązuje przez `Bun.resolveSync`.
+Od zmienionych plików przechodzi wstecz do wszystkich testów zależnych bezpośrednio
+lub pośrednio. Dolicza wejścia procesów pomocniczych BFF i synchronizacji oraz testy
+czytające pliki z dysku, m.in. kontrolę dostępu do modeli i sekretów BFF.
+Cała lista bez duplikatów trafia do jednego `check:tmp`. Błąd odczytu grafu blokuje job.
+
+Przykładowo poprawka samego limitu w `apps/web/src/lib/shared/model-preview.ts`
+uruchamia testy zasobów modelu i strumieniowania pliku, obie kontrole źródeł oraz build web.
+CI pomija wtedy shardy platformy, kompilację gatewaya i workera oraz natywne smoke.
 Kontroler desktopu, katalog `runtime/` i punkty wejścia procesów gatewaya i workera, pakowanie, kod natywny, wspólne
-pakiety, kontrakty, lockfile oraz usunięcia i przeniesienia kodu wybierają pełne CI.
+pakiety, kontrakty, lockfile oraz usunięcia i przeniesienia spoza bezpiecznych ścieżek klienckich wybierają pełne CI.
+Usunięcia wyłącznie wewnątrz ścieżek klienckich (komponenty/źródła web, `apps/web/test/*.test.ts`, `apps/mobile/**`,
+`apps/desktop/test/*.test.ts` poza `packaging.test.ts`) pozostają w zakresie `clients`, bez zgłaszania błędu
+brakującego pliku dla usuniętego testu.
 Kontroler uruchamia osobne procesy i ładuje gotowy BFF. Te zależności wykraczają poza graf importów.
 
 `.github/workflows/pages.yml` uruchamia się po zmianach źródeł strony, skryptów budowania,
@@ -461,13 +538,27 @@ więc oba filmy korzystają na stronie z tych samych napisów WebVTT. Kadry star
 `canopy-demo-poster.webp` i `canopy-demo-mobile-poster.webp` są dostępne pod tą samą ścieżką co filmy.
 Zmiany `.github/**` zawsze wymagają całości, również przy rozszerzeniu `.md`.
 Zakres PR-a liczymy od wspólnego przodka z gałęzią bazową. Porównanie obejmuje oba końce rename.
-Błąd odczytu zmian blokuje PR.
+Błąd odczytu zmian w Git blokuje CI.
 Testy live są opt-in (`CANOPY_LIVE`, prywatne klucze) i nie mają sekretów w CI.
-Nowy push do PR anuluje jego poprzedni przebieg, łącznie z shardami. Przebiegi CI
-po pushu na chronioną gałąź są niezależne. Bun, cache pakietów i zamrożoną instalację
-zapewnia wspólna akcja `.github/actions/setup-bun`.
+Nowy push do PR anuluje jego poprzedni przebieg, łącznie z shardami. W `Push CI`
+nowy push na `dev` anuluje wcześniejszy przebieg `dev` w toku (kolejny przebieg porównuje
+drzewo od ostatniego zielonego Push CI na `dev`, a anulowany przebieg nie wyzwala recovery).
+Przebiegi `Push CI` na `next` i `main` pozostają niezależne. Bun, cache pakietów i zamrożoną
+instalację zapewnia wspólna akcja `.github/actions/setup-bun` (w tym w `PR title`).
 
-W pełnym CI PR-a `builds` kompiluje też workera na darwin-arm64, darwin-x64 i windows-x64.
+W pełnym CI PR-a `select-checks.ts` wyznacza flagi `native` i `codex_matrix`. Gdy PR
+dotyka ścieżek natywnych/platformowych (`apps/desktop/`, `apps/worker/`, `packages/process-governor/`,
+SQLite w `packages/db/` i `apps/gateway/src/sqlite-*`, skryptów binarek/wersji, `.github/`,
+lockfile/manifestu, ikony Dev lub testów wywoływanych w `native-checks.yml`, a także w trybie
+fallback bez bazy), `builds` kompiluje też workera na darwin-arm64, darwin-x64 i windows-x64
+oraz gatewaya z wbudowanym webem na windows-x64, a job `native` uruchamia kontrole na macOS
+i Windows. Pozostałe pełne PR-y (np. zmiany czysto serwerowe w `apps/gateway/` czy `packages/domain/`)
+pomijają ten koszt w PR; po scaleniu Push CI zawsze uruchamia `push-native`.
+W `native-checks.yml` niezależne testy źródłowe są pogrupowane per OS, a na Windows archiwa
+`@openai/codex` trafiają do cache Actions z weryfikacją sumy SHA-512 także przy trafieniu cache.
+Gdy `codex_matrix=false` w PR, krok Windows CLI testuje przypiętą najnowszą wersję (`0.178.0`);
+dla zmian Codex/sekretów/workflow (`codex_matrix=true`) oraz w każdym pełnym Push CI testuje
+wszystkie pięć przypiętych wersji.
 Natywne joby od razu wykonują testy źródłowe. Przed smoke sprawdzają zakończenie
 buildu w tym samym przebiegu, pobierają artefakt `native-binaries-<cel>` i porównują
 wersję zapisaną w buildzie z wersją binarki. `canopy-worker self-check` uruchamia na
@@ -478,6 +569,14 @@ Na Windows instalacja pod testy źródłowe pomija skrypty pakietów. Test powł
 pobiera binarkę dla wersji Electron zapisanej w lockfile, a smoke dostaje skompilowane
 binaria z joba `builds`. Eliminuje to kompilację opcjonalnych modułów SSH na
 runnerze testowym.
+
+Na Windows test niepodpisanego pomocnika korzysta z `build.ts --build-windows-input`,
+żeby sprawdzić także uruchomienie skryptu kompilacji po załadowaniu SDK.
+W pełnym CI PR-a i Push CI krok `Check the Windows desktop gateway size` uruchamia
+`apps/desktop/scripts/build.ts --check-gateway`. Buduje tylko skrypt gatewaya w katalogu
+tymczasowym, bez pakowania aplikacji. Wypisuje rozmiar i zapas w bajtach. Release
+używa tej samej kontroli przy budowie na każdej platformie z docelową wersją wydania
+oraz sprawdza pliki gotowej aplikacji przed podpisaniem.
 
 `scripts/test-shards.ts` przypisuje najdłuższe pliki do najmniej obciążonego sharda,
 z deterministycznym rozstrzyganiem remisów i jawną listą ścieżek dla Bun.
@@ -508,23 +607,26 @@ Większa liczba shardów skraca testy na ścieżce krytycznej i zwiększa liczb�
 instalacji i osobnych baz. Pomiary po zmianie obejmują czas kolejki i najdłuższy job,
 w tym równoległe kontrole natywne.
 
-`check:tmp` zarządza jednym PostgreSQL 17 na przebieg/shard i usuwa kontener po zakończeniu
-procesu testowego. Każdy fixture dostaje osobną bazę. Gatewaye klonują niemodyfikowalny,
-zmigrowany szablon; testy migracji nadal zaczynają od pustej bazy i wykonują prawdziwe migracje.
-Bezpośrednie `bun test <plik>` nadal działa z własnym kontenerem fixture'a.
+`check:tmp` tworzy prywatny katalog tymczasowy na przebieg i usuwa go po zakończeniu.
+Każdy testowy gateway dostaje w nim osobny plik SQLite. Bezpośrednie `bun test <plik>`
+również nie wymaga serwera bazy.
 
-`.github/workflows/release.yml` uruchamia nightly z `dev` **co godzinę, całą dobę**, o :40 każdej godziny UTC
+`.github/workflows/release.yml` ma harmonogram nightly z `dev` na minutę 40 każdej godziny UTC
 (`40 * * * *`). Większość zmian trafia na telefony jako aktualizacja OTA, więc wychodzą wkrótce po scaleniu.
-Nietypowa minuta :40 omija zatłoczone pełne godziny i połówki na GitHubie. Najpierw `plan` wykonuje dry run semantic-release: brak nowych commitów lub
+Nietypowa minuta :40 omija zatłoczone pełne godziny i połówki na GitHubie. Dla zdarzenia `schedule`
+`plan` najpierw sprawdza po samym checkoutcie (przed instalacją Bun i Node), czy `EXPECTED_SHA` ma
+już pojedynczy tag `v*-nightly.*` powyżej bieżącej granicy serii z opublikowanym GitHub Release —
+wtedy od razu zwraca `published=false` bez uruchamiania `semantic-release`. W pozostałych przypadkach
+`plan` wykonuje dry run semantic-release: brak nowych commitów lub
 wyłącznie commity bez wpływu na wersję (`docs`, `ci`, `chore`, `test`, `refactor`, `style`, `build`
 bez `BREAKING CHANGE`) daje `published=false`. W każdym kanale Release pomija wtedy odczyt
-wyniku CI, buildy i publikację. Pozostaje koszt checkoutu,
-instalacji zależności i dry runu. To ten sam analyzer i historia kanałów co przy publikacji,
+wyniku CI, buildy i publikację. To ten sam analyzer i historia kanałów co przy publikacji,
 bez osobnego przybliżania reguł commitów lub porównywania wyłącznie plików.
 
 | Zdarzenie / ref | Zachowanie |
 | --- | --- |
-| push do `dev` | pełne CI dla SHA pushu |
+| push do `dev` | CI dla SHA pushu ze sprawdzeniami dobranymi od ostatniego udanego Push CI na `dev` |
+| udany Push CI po pushu do `dev` | Release fallback po 30 minutach sprawdza, czy harmonogram objął najnowszy SHA z udanym Push CI |
 | schedule na domyślnej gałęzi `dev` | plan, a dla nowego nightly weryfikacja wyniku CI i budowa wydania |
 | dispatch na `dev` | wydanie od razu, przez tę samą bramkę; wymagany `expected_sha` z historii gałęzi |
 | push na `next` lub `main` | beta / stable dla SHA zdarzenia push, także po promocji i hotfix PR |
@@ -585,8 +687,10 @@ wyłącznie tag wydania i notes, bez force i bez pushu gałęzi. Dla pełnego wy
 ukryty draft z tym samym tytułem, notatkami i flagą prerelease, wskazujący przypięty SHA.
 Artefakt Actions `release-revision` przekazuje ten SHA, gałąź kanału i zakres wydania do osobnego workflow Mobile release.
 Promocja korzysta z SHA i gałęzi kanału.
-`workflow_run.head_sha` może być inne przy dispatchu starszego commita. Mobile pobiera artefakt
-wyłącznie z zakończonego przebiegu z zielonym jobem `release`, przed swoim checkoutem.
+`workflow_run.head_sha` może być inne przy dispatchu starszego commita. Przed checkoutem Mobile
+i przed ustawieniem opóźnienia promocji wspólny workflow `release-revision.yml` sprawdza
+repozytorium, ścieżkę workflow, zdarzenie i gałąź źródłowego Release. Czeka na sukces całego
+przebiegu i pobiera artefakt tylko po udanym jobie `release`.
 Promocja rozpoznaje również recovery dispatch uruchomiony z nowszym toolingiem na `dev`
 dla starszego SHA na `next`: czyta `release-sha` i `release-branch` z artefaktu tego konkretnego
 przebiegu, zamiast przypisywać mu `head_sha`/`head_branch` refa dispatchu. Nie wymaga odczytu inputs API.
@@ -605,6 +709,15 @@ tę rezerwację według procedury poniżej.
 
 ### Limit notatek i odzyskiwanie po awarii draftu
 
+Tag rezerwuje numer wersji nawet wtedy, gdy publikacja się nie uda. Dlatego wrapper
+osobno wybiera początek zakresu notatek i linku porównania. Bierze pod uwagę publiczne
+wydania z historii `EXPECTED_SHA`. Dla nightly stosuje tę samą granicę co przy promocji
+(`nightlyBaseTag`), dla bety wybiera najwyższą opublikowaną betę lub stable, a dla stable
+tylko poprzednie publiczne stable. Jeśli po publicznym nightly.28 zarezerwowano numery
+29–31 bez publikacji, notatki nightly.32 obejmują cały zakres od nightly.28.
+Dotyczy to także rezerwacji wyłącznie dla Mobile. Jeśli w historii nie ma jeszcze
+publicznego wydania, pozostaje dotychczasowy zakres semantic-release.
+
 Notatki zawierają wyłącznie nagłówki commitów, bez opisów PR i treści `BREAKING CHANGE`.
 Sekcje pozostają zgodne z parserem What's new: Features, Bug Fixes i Performance Improvements,
 w tej kolejności. Wersję nadal wyznacza analyzer na pełnych commitach, łącznie z breaking changes.
@@ -617,7 +730,9 @@ z odpowiedzi JSON; nie wypisuje żądania, środowiska procesu ani wartości cre
 
 Przed semantic-release wrapper szuka tagu bieżącego kanału **dokładnie na `EXPECTED_SHA`**.
 Jeśli GitHub Release nie istnieje, wymaga zgodnych notes `semantic-release-<tag>` i odtwarza
-notatki od poprzedniego tagu stable lub tego samego kanału. Dry run zwraca tę samą wersję,
+notatki według tych samych zasad co przy tworzeniu draftu. Zapisany `lastReleaseTag`
+może wskazywać nieopublikowaną rezerwację. Wrapper sprawdza jego obecność w historii,
+ale do notatek używa publicznego wydania, jeśli jest dostępne. Dry run zwraca tę samą wersję,
 tag i kanał z `published=true`, bez zapisów; właściwy job tworzy brakujący draft.
 Nie wywołuje wtedy semantic-release, nie tworzy kolejnego numeru, nie przesuwa tagu ani notes.
 Istniejący draft wznawia publikację bez ponownego POST; wydanie publiczne kończy plan bez
@@ -665,7 +780,17 @@ Joby ustalające wersję mają blokady per gałąź. Wspólna kolejka `release-b
 serializuje zapis na drafcie, końcową publikację i przesunięcia gałęzi przez promocję.
 GitHub uruchamia schedule wyłącznie z domyślnej gałęzi; musi nią pozostać `dev`.
 Guard nie pozwala schedule wydać beta/stable po zmianie gałęzi domyślnej.
-Cron może się opóźnić lub zostać pominięty; następny cykl zbiera wszystkie niewydane zmiany.
+Cron może się opóźnić lub zostać pominięty. Dlatego pierwszy udany Push CI na `dev`
+uruchamia w `release-fallback.yml` odliczanie 30 minut. Kolejne sukcesy nie przesuwają
+terminu. W kolejce zostaje najwyżej jeden przebieg, który po zakończeniu bieżącego
+rozpocznie kolejne 30 minut. Timery promocji działają niezależnie.
+Po odliczeniu workflow wybiera najnowszy push na `dev` z udanym Push CI, nawet gdy
+testy kolejnego commita jeszcze trwają. Sprawdza ostatni zaplanowany Release dla
+wybranego SHA. Jeśli ten przebieg trwa
+lub się powiódł, kończy pracę. W przeciwnym razie wysyła dispatch Release na `dev`
+z tym SHA jako `expected_sha`. Dispatch może dotyczyć innej rewizji lub kanału, więc
+nie zastępuje harmonogramu w tym sprawdzeniu. W razie zbiegu zdarzeń blokada gałęzi
+i ponowne planowanie chronią przed podwójną publikacją.
 Godzina nie jest gwarancją czasu dostępności aktualizacji. Pilne wydanie uruchamia maintainer
 przez dispatch na `dev` z aktualnym SHA (również czeka na aktywny nightly).
 Desktop przywraca cache Electron/electron-builder przed instalacją zależności;
@@ -694,8 +819,7 @@ zachowują pojedynczą próbę.
 flowchart LR
     verify --> plan --> ci["Verified CI"]
     ci --> release --> images
-    ci --> images-build --> images
-    ci --> binaries
+    ci --> binaries --> images-build --> images
     ci --> macBuild["Build macOS"] --> macPackage["Package macOS"]
     ci --> linuxBuild["Build Linux"] --> linuxPackage["Package Linux"]
     ci --> windowsBuild["Build Windows"] --> windowsPackage["Package Windows"]
@@ -710,17 +834,17 @@ flowchart LR
 | Job Release | Wynik |
 | --- | --- |
 | `verify` | Sprawdza chroniony ref, pełne SHA i przynależność do historii gałęzi wydania. |
-| `plan` | Wykonuje dry run semantic-release na przypiętym lustrze, określa zakres Nightly i wybiera cele desktopu i obrazów. Dla nowego stable sprawdza SHA względem publicznej bety tej serii. |
+| `plan` | Skraca puste przebiegi `schedule` dla już wydanego SHA, a inaczej wykonuje dry run semantic-release na przypiętym lustrze, określa zakres Nightly i wybiera cele desktopu oraz obrazów (w tym `prebuilt_images`). Dla nowego stable sprawdza SHA względem publicznej bety tej serii. |
 | `checks` (Verified CI) | Dla zaplanowanego wydania sprawdza wcześniejszy wynik CI po pushu na chronioną gałąź. |
 | `binaries` | Buduje web i osadza go w binariach gatewaya. Kompiluje binaria gatewaya i workera dla wszystkich celów. |
-| `images-build` | Buduje archiwa OCI dla amd64 i arm64 z SBOM i proweniencją. |
+| `images-build` | Buduje archiwa OCI dla amd64 i arm64 z SBOM i proweniencją; dla `gateway` i `worker` pakuje gotowe binaria Linux z `binaries` (z fallbackiem dla starszych rewizji). |
 | `desktop` | Dla każdego celu buduje runtime i pakuje go w dwóch jobach. Podpisy i notaryzacja wymagają udanej bramki CI. Windows sprawdza instalator przed wysłaniem artefaktu. |
 | `release` | Po sukcesie Verified CI rezerwuje wersję, wysyła tag oraz notes i tworzy ukryty draft dla pełnego wydania. |
 | `images` | Kopiuje archiwa OCI do GHCR pod niezmiennym tagiem wydania. |
 | `publish-server` | Wgrywa binaria, `checksums.txt` i `manifest.json` na draft. |
 | `publish-desktop` | Dodaje instalatory, scala feedy, aktualizuje manifest i weryfikuje assety. Publikuje kompletny release i przesuwa aliasy obrazów. |
 | `stop-builds` | Zatrzymuje pozostałe buildy, gdy rezerwacja wersji zawiedzie albo nie dojdzie do wydania. |
-| `release-index`, `nightly-hygiene`, `backmerge` | Po publikacji aktualizują indeks Pages oraz wykonują retencję nightly albo back-merge bety/stable. |
+| `release-index`, `backmerge` | Po publikacji aktualizują indeks Pages oraz wykonują back-merge bety/stable. Retencja nightly działa niezależnie w codziennym `nightly-hygiene.yml`. |
 
 **Wersja z planu.** Buildy dostają wersję z `plan`. `release` uruchamia semantic-release
 z `EXPECTED_VERSION`; plugin `scripts/release-expected-version.mjs` (krok `verifyRelease`, przed
@@ -748,7 +872,7 @@ zobaczy istniejące `v0.2.0-nightly.147` i dla kolejnych releasowalnych commitó
 wydania. Tag nadal wskazuje SHA startowe. Jeśli rezerwacja wersji zawiedzie,
 np. z powodu przepisanej historii, `stop-builds` zatrzymuje rozpoczęte buildy i notaryzację. GitHub nadal
 zastępuje starszy oczekujący przebieg nowszym; aktywnego nie anuluje. Na `dev` późniejsze
-commity zbiera następny cykl godzinowy lub dispatch, nie sam push.
+commity zbiera następny cykl godzinowy lub dispatch, także z Release fallback.
 
 **Atomowa publikacja dla updaterów** (`scripts/release-upload.ts`, oba etapy można powtarzać):
 
@@ -846,24 +970,28 @@ pobrania Electron/electron-builder w jobach desktop; warstwy obrazów w cache GH
 Bundla web nie współdzielimy między jobami desktop: osobny job buildu opóźniłby start macOS
 (ścieżka krytyczna desktopu) bardziej, niż oszczędza (~1 min na runner).
 
+Akcja `upload-artifact` używa `compression-level: 0` dla archiwów `runtime-*` i `desktop-*`.
+Runtime jest już w `tar.gz`, a instalatory i archiwa aktualizacji mają własną kompresję.
+Format plików w wydaniu pozostaje bez zmian.
+
 ### Oczekiwane czasy
 
-W [nightly z 26 listopada 2026](https://github.com/itsoltech/canopy/actions/runs/45785393747)
-przygotowanie draftu z artefaktami serwera zajęło 8 min 44 s od startu, a cały workflow
-39 min 8 s. Pakowanie dla Intela czekało 2 min 25 s na runtime Windows. Od podpisywania
-aplikacji dla Intela do końca notaryzacji minęło 17 min 51 s.
-Na podstawie czasów z [wcześniejszego](https://github.com/itsoltech/canopy/actions/runs/45777282242)
-i [późniejszego](https://github.com/itsoltech/canopy/actions/runs/45794390282) nightly, start pakowania
-każdego celu po jego własnym buildzie skróciłby ścieżkę do publikacji w tych trzech przebiegach
-o około 2,5–4 minuty przy tych samych czasach pakowania. Wpływ osobnego cache i rzeczywisty
-czas publikacji po zmianie wymagają pomiaru kolejnego przebiegu na GitHubie.
-Merge do `dev` czeka na najbliższy cykl godzinowy, a nowy przebieg dodatkowo na zakończenie
+Mediana czasu siedmiu pełnych wydań z 10–12 grudnia 2026 przed optymalizacją podpisywania
+wyniosła 38 minut. W każdym z nich publikacja czekała najdłużej na pakiet macOS x64.
+W wydaniach [0.16.0-nightly.1](https://github.com/itsoltech/canopy/actions/runs/48953041455) i
+[0.16.0-nightly.2](https://github.com/itsoltech/canopy/actions/runs/48966641896) od początku podpisywania
+do znacznika czasu podpisu głównej aplikacji Intel minęło odpowiednio około 14 i 8 minut.
+Po podpisaniu do komunikatu o powodzeniu notaryzacji upłynęło jeszcze około 9 i 5 minut.
+Aby ocenić efekt zmiany, porównuj krok `Package` na obu architekturach i czas do
+`publish-desktop`. Czas oczekiwania na Apple i dostępność runnerów są zmienne.
+
+Merge do `dev` czeka na cykl godzinowy lub dispatch, a nowy przebieg dodatkowo na zakończenie
 całego aktywnego nightly. Ręczny dispatch omija oczekiwanie na cron, ale nie blokadę przebiegów.
 
 ### Ponowienia i błąd notaryzacji
 
-- **Nightly release recovery** ponawia nieudane zadania pierwszej próby zaplanowanego
-  Release na `dev`, gdy na każdym nieudanym zadaniu GitHub zgłosił utratę łączności
+- **Nightly release recovery** ponawia nieudane zadania pierwszej próby Release na `dev`
+  zarówno dla `schedule`, jak i `workflow_dispatch`, gdy na każdym nieudanym zadaniu GitHub zgłosił utratę łączności
   hostowanego runnera albo wyczerpanie prób `CreateArtifact` wskutek timeoutu.
   Ponowienie zachowuje SHA, wyniki ukończonych zadań i rezerwację wersji.
   Kolejną awarię i błędy z inną przyczyną obsługuje maintainer.
@@ -1012,7 +1140,7 @@ dialogu na każdej wersji macOS. Szczegółowa tabela i lokalne obejście:
 2. Pobierz dmg i zip z GitHuba na czystego Maca z quarantine. Uruchom app bez `xattr`,
    sprawdź utworzenie lokalnej bazy SQLite, start gatewaya, workera i web oraz zamknięcie procesów.
    Sprawdź `codesign -d --entitlements :-` dla app, helpera i jednego `runtime/bun`.
-   Usługi są plikami JS; w app nie może być PostgreSQL ani CLI agentów.
+   Usługi są plikami JS; w app nie może być serwera bazy ani CLI agentów.
 3. Potwierdź jedną `Canopy.app`, `app.canopy.desktop`, wspólne userData i `canopy://`.
    Przełącz stable → beta → nightly i sprawdź wersję/kanał buildu po restarcie.
    Stare Canopy Beta/Nightly, w tym 0.2.0-nightly.2, zastąp ręcznie; zachowaj ich dane.
@@ -1028,30 +1156,26 @@ dialogu na każdej wersji macOS. Szczegółowa tabela i lokalne obejście:
 Podpisywania, polityki Gatekeepera, ticketów Apple i rzeczywistej instalacji aktualizacji
 nie da się potwierdzić na Linuxie; walidacja konfiguracji buildera tego nie zastępuje.
 
-Po zmianie układu runtime i pobieraniu PostgreSQL sprawdź dodatkowo:
+Po zmianie układu runtime sprawdź dodatkowo:
 
 1. Sprawdź raport `package-sizes-darwin-<arch>.json` obu paczek, brak `app.asar.unpacked` i node_modules w asar,
-   jeden Bun, brak PG/CLI w app i zgodność architektury Mach-O z paczką. Framework Electron zostaje.
+   jeden Bun, brak CLI w app i zgodność architektury Mach-O z paczką. Framework Electron zostaje.
    Test integracyjny spakowanego runtime można uruchomić, wskazując katalog
    `Contents/Resources/runtime` przez `CANOPY_DESKTOP_RUNTIME` i wykonując
    `bun run check:tmp ./apps/desktop/test/runtime.integration.test.ts` z katalogu repozytorium.
    Test sprawdza rejestrację workera, start, zatrzymanie i ponowne otwarcie bazy.
 2. Na czystych Macach Intel i Apple Silicon **bez Xcode/CLT** pobierz notarized dmg/zip w przeglądarce
    z quarantine i uruchom normalnie z Findera. Nowy profil Local ma uruchomić usługi z SQLite.
-   Na osobnej kopii profilu PostgreSQL sprawdź automatyczny import, również gdy trzeba pobrać przypięty pakiet PG. Nie używaj
+   Po starcie wyłącz sieć i sprawdź ponowne otwarcie profilu. Nie używaj
    `xattr -d`, wyłączania zabezpieczeń ani ręcznych podpisów. Zapisz ewentualny błąd
    polityki; test pod Bun w terminalu CI nie rozstrzyga śledzenia pochodzenia plików.
-3. W cache PG użytym przy imporcie potwierdź względne symlinki ICU zamiast trzech kopii, jeden slice zgodny z CPU,
-   `codesign --verify --strict` wszystkich Mach-O oraz `postgres --version`.
-   Zmierz osobno rozmiar app, instalatora i cache PG; oszacowania z Linuxa nie są
-   pomiarem macOS. Po imporcie wyłącz sieć i sprawdź ponowny start z SQLite.
-4. Na świeżym katalogu danych remote nie może utworzyć cache ani pobierać PG.
+3. Sprawdź start na profilu przeniesionym z PostgreSQL przez wydanie 0.14.0: dane pozostają, a katalog
+   `postgres` nie jest zmieniany. Na kopii nieprzeniesionego profilu aplikacja ma odmówić startu
+   i niczego nie usunąć. [Aktualizacja z PostgreSQL](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql)
+4. Remote nie może utworzyć lokalnej bazy na świeżym katalogu danych.
    Brak zainstalowanego `claude` ma pokazać jasny status; własna ścieżka/PATH i login
    mają działać bez pobierania CLI. Osobno sprawdź Codex i Grok oraz zwykłe tury.
-5. Podczas aktualizacji starszego profilu przerwij pobieranie pakietu PG i zamknij app. Ponowienie ma wznowić instalację, bez użycia
-   częściowych plików i bez procesów sierot. Na kopii danych testuj major mismatch:
-   odmowa startu, brak pobrania/usuwania danych i starych binariów. Po aktualizacji
-   tej samej głównej wersji stare cache mają zniknąć dopiero po poprawnym starcie.
+5. Zamknij app podczas startu usług. Ponowne uruchomienie ma otworzyć ten sam profil bez procesów sierot.
 
 ## Promocja i okres stabilizacji („burn-in”)
 
@@ -1066,10 +1190,14 @@ Godzinowe grupowanie oznacza mniej commitów z własnym zielonym Release; promoc
 starszy ukończony nightly lub poczekać, aż cały nowszy prefiks dojrzeje i przejdzie Release.
 Wynik samego CI gałęzi nie potwierdza publikacji wydania.
 
-**Automatic promotion** (`promotion-review.yml`) działa **co godzinę**, o :17 UTC (`17 * * * *`).
+**Automatic promotion** (`promotion-review.yml`) ma harmonogram na minutę 17 każdej godziny UTC (`17 * * * *`).
 Najpierw wykonuje **next → main**, potem **dev → next**, w jednej grupie
 `release-branch-mutations`, wspólnej z ręcznym Promote, Back-merge i publikacją. Nie wymaga decyzji
-maintainera w zwykłym cyklu. Opóźnienia harmonogramu GitHub mogą wydłużyć oczekiwanie.
+maintainera w zwykłym cyklu. Po udanym Release z udanym jobem `publish-desktop`
+Release fallback odczytuje gałąź z artefaktu `release-revision`. Dla nightly po 6 h,
+a dla bety po 24 h od zakończenia przebiegu wywołuje Automatic promotion z `dry_run=false`.
+Takie sprawdzenie działa też bez kolejnego pushu. Nie zmienia początku ani wymaganej
+długości obserwacji. Automat ponownie ocenia oba kanały, ich blokady i aktualne SHA.
 Oba workflowy instalują zamrożone zależności, aby prognoza używała tego samego analyzera
 Angular co Release; nie uruchamiają `semantic-release --dry-run`, który sprawdzałby prawo pushu.
 
@@ -1225,12 +1353,12 @@ checków, maintainer zamyka i ponownie otwiera PR, aby uruchomić CI oraz commit
 
 ## Retencja nightly
 
-**Nightly hygiene** (`scripts/prune-nightly.ts`, workflow `nightly-hygiene.yml`) działa po publikacji
-nightly i codziennie o 04:30 UTC; grupa `nightly-hygiene` nie dopuszcza dwóch przebiegów naraz. Nic, co
+**Nightly hygiene** (`scripts/prune-nightly.ts`, workflow `nightly-hygiene.yml`) działa codziennie
+o 04:30 UTC oraz na żądanie (`workflow_dispatch`); grupa `nightly-hygiene` nie dopuszcza dwóch
+przebiegów naraz. Nie jest już wywoływany po każdym wydaniu w `release.yml`. Nic, co
 powstało lub zmieniło się w ciągu ostatnich **6 h**, nie jest usuwane (publikacja w toku albo do
 „Re-run failed jobs”).
-Harmonogram publikacji nie zmienia tej polityki: przebieg bez wydania pomija wywołanie retencji,
-a codzienny cron sprząta także wtedy, gdy nie powstają nowe nightly. Limit 10 ukończonych wydań
+Codzienny cron sprząta niezależnie od liczby wydań w ciągu doby. Limit 10 ukończonych wydań
 oznacza liczbę wersji, nie gwarantowane 10 godzin historii.
 
 1. **GitHub Releases.** Zachowuje 10 najnowszych ukończonych (z `manifest.json`) prereleases nightly
@@ -1261,11 +1389,10 @@ oznacza liczbę wersji, nie gwarantowane 10 godzin historii.
    Niedostępny pakiet relaya z odpowiedzią HTTP 404 jest pomijany, także przed pierwszą publikacją.
 
 Najpierw releases, potem GHCR: brak dostępu do pakietu kończy job błędem z opisem dopiero po
-przycięciu releases. Wydanie to nie dotyka — `nightly-hygiene` startuje po `publish-desktop` i nic od
-niego nie zależy (przebieg release jest wtedy czerwony tylko na tym jobie). Ręcznie: workflow dispatch
+przycięciu releases (nie wpływa na przebieg `release.yml`, bo retencja działa w osobnym dziennym workflow).
+Ręcznie: workflow dispatch
 `Nightly hygiene` z `dry_run: true` albo lokalnie `GH_TOKEN=… GITHUB_REPOSITORY=itsoltech/canopy bun
-scripts/prune-nightly.ts --dry-run` — wypisuje tylko plan (nazwy, tagi, id). Harmonogram i wywołanie
-z release działają naprawdę.
+scripts/prune-nightly.ts --dry-run` — wypisuje tylko plan (nazwy, tagi, id). Harmonogram działa naprawdę.
 
 **Uprawnienia GHCR.** Job ma `packages: write`, ale `GITHUB_TOKEN` może listować i usuwać wersje
 pakietu organizacji tylko, gdy repozytorium ma do niego rolę **Admin**: w ustawieniach każdego
@@ -1295,6 +1422,22 @@ do pushu, nie do usuwania). Bez tego job zgłasza `GHCR canopy-…: no access to
 - GitHub „immutable releases” pozostaw wyłączone ze względu na retencję nightly, która usuwa
   stare wydania i zachowuje tagi. Upload kończy się przed publikacją; ponowienia nie zmieniają
   publicznych assetów. Zmiana ustawienia nie jest częścią tej procedury.
+
+### Opóźnienia w Release fallback
+
+W **Settings → Environments** utwórz trzy środowiska bez sekretów. Ogranicz każde
+do gałęzi `dev` i ustaw **Wait timer** w minutach.
+
+| Środowisko | Minuty | Co sprawdza automat |
+| --- | ---: | --- |
+| `nightly-delay` | 30 | Czy uruchomić Release dla najnowszego commita na `dev` z udanym Push CI |
+| `beta-delay` | 360 | Czy można promować nightly |
+| `stable-delay` | 1440 | Czy można promować betę |
+
+GitHub odlicza czas bez zajmowania runnera. `deployment: false` pomija wpis
+w historii wdrożeń. Bez ustawionego timera job ruszy od razu. Przy zmianie
+`BETA_BURN_IN_DAYS` dostosuj też `stable-delay`, żeby dodatkowe sprawdzenie
+wypadło po okresie obserwacji. Godzinowy harmonogram pozostaje aktywny.
 
 ### Rulesety i deploy key
 
@@ -1349,9 +1492,23 @@ obserwacji. Publikacja stable wymaga dokładnego SHA bety tej samej wersji bazow
 
 ### Wydania aplikacji mobilnej
 
-Po zakończeniu `Release` workflow `Mobile release` (`mobile-testflight.yml`) obsługuje wszystkie
-kanały (`dev` → `nightly`, `next` → `beta`, `main`/stabilny tag → `stable`). Wymaga sukcesu
+Workflow `Mobile release` (`mobile-testflight.yml`) obsługuje wszystkie kanały
+(`dev` → `nightly`, `next` → `beta`, `main`/stabilny tag → `stable`). Wymaga sukcesu
 joba `release` i właściwego tagu na SHA. Dla pełnego wydania wymaga też udanego `publish-desktop`.
+
+Po harmonogramie, pushu i ręcznym uruchomieniu Release wyzwalaczem jest `workflow_run`.
+Po wywołaniu Release przez bota z `GITHUB_TOKEN` GitHub może pominąć to zdarzenie.
+Dlatego przy takiej publikacji końcowy job `notify-consumers` wywołuje Mobile release na `dev`
+z parametrem `release_run_id`. Po pełnym nightly lub becie wywołuje też Release fallback
+z tym samym numerem. Oba workflowy czekają na wynik Release i odczytują jego artefakt
+`release-revision`. Jeśli GitHub dostarczy również `workflow_run`, sukces `notify-consumers`
+powstrzymuje drugie uruchomienie publikacji i timera. Przebieg bez rezerwacji wersji
+nie wywołuje żadnego z tych zadań.
+
+Pominiętą publikację mobilną można ponowić niezależnie od Desktopu poleceniem
+`gh workflow run mobile-testflight.yml --ref dev -f release_run_id="$RELEASE_RUN_ID"`.
+Podaj ID udanego przebiegu Release z dostępnym artefaktem zawierającym SHA, gałąź i zakres.
+Nadal obowiązują filtr zmian, zgodność runtime i sprawdzanie historii EAS.
 
 Jeśli różnica względem najnowszego pełnego Nightly w historii ogranicza się do zmian w `apps/mobile/`
 i ewentualnie `docs/mobile.md`, `Release` po Verified CI rezerwuje tag oraz notes bez tworzenia

@@ -1,5 +1,7 @@
 # Kontrola zakończenia zlecenia
 
+Status (2026-12-20, kod źródłowy). W webie i Desktopie ustawienia kontroli dla bota, grupy i projektu mają ikonę informacji obok aktywnego trybu. Najechanie kursorem, przejście klawiszem Tab lub dotknięcie ikony pokazuje, co robi Canopy w tym trybie. W oknie edycji opis pod listą zmienia się wraz z wyborem trybu, jeszcze przed zapisem.
+
 Status (2026-12-06, kod źródłowy). Web, Desktop i aplikacja na iOS i Androida udostępniają ustawienia kontroli oddzielnie dla projektu, grupy oraz prywatnego bota. Mechanizm wymaga gatewaya z SQLite i workera obsługującego izolowaną ocenę. Dostępność w kanałach publikacji podają [wydania Canopy](release.md).
 
 Status (2026-12-06, kod źródłowy). W webie i Desktopie ustalenia kontroli pozostają

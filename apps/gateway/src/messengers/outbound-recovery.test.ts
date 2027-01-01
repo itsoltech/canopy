@@ -7,7 +7,7 @@ import { Effect, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { messengerAccounts } from "./store-accounts.ts";
 import { messengerOutbound } from "./store-outbound.ts";
-import type { AccountLease } from "./types.ts";
+import type { AccountLease, OutboundResult } from "./types.ts";
 
 const key = Buffer.alloc(32);
 const now = new Date("2030-01-01T00:00:00.000Z");
@@ -61,8 +61,14 @@ async function outbox(queued: number) {
     claim: (holder: string, at: Date) =>
       SqlClient.SqlClient.use((sql) => accounts(sql).claimAccount(owner, account, holder, at)),
     poll: (lease: AccountLease, at: Date) => SqlClient.SqlClient.use((sql) => outbound(sql).outbound(owner, lease, at)),
-    settle: (lease: AccountLease, id: string, at: Date) =>
-      SqlClient.SqlClient.use((sql) => outbound(sql).settleOutbound(owner, lease, id, { sent: true }, at)),
+    plan: (index: number) =>
+      SqlClient.SqlClient.use(
+        (sql) => sql`INSERT INTO bot_tool_calls(id,turn_id,call_key,tool,arguments,status,result)
+        VALUES (${Bun.randomUUIDv7()},${replies[index]!.turn},'plan','{"source":"platform","name":"plan_slack_reply_retry"}',
+          '{"delay_minutes":1}','completed','{"retry_if_access_denied_minutes":1}')`,
+      ),
+    settle: (lease: AccountLease, id: string, at: Date, result: OutboundResult = { sent: true }) =>
+      SqlClient.SqlClient.use((sql) => outbound(sql).settleOutbound(owner, lease, id, result, at)),
     state: () =>
       SqlClient.SqlClient.use(
         (sql) => sql<{ status: string; notices: number }>`SELECT status,(SELECT count(*) FROM bot_messages
@@ -77,6 +83,8 @@ test("a competing messenger connection recovers a sending row after expiry witho
   const [outgoing] = f.ids;
 
   try {
+    await f.first.runPromise(f.plan(0));
+
     const contenders = await Promise.all([
       f.first.runPromise(f.claim("a", now)),
       f.second.runPromise(f.claim("b", now)),
@@ -126,6 +134,38 @@ test("a send interrupted by a restart leaves only that reply uncertain; queued r
       { status: "uncertain", notices: 1 },
       { status: "sent", notices: 1 },
       { status: "sent", notices: 1 },
+    ]);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test("an access refusal consumes one planned delay across leases and leaves other replies alone", async () => {
+  const f = await outbox(2);
+  const [planned, ordinary] = f.ids;
+  const refused = { sent: false, refused: true, refusalCode: "not_in_channel" };
+
+  try {
+    await f.first.runPromise(f.plan(0));
+    const first = (await f.first.runPromise(f.claim("first", now)))!;
+    expect((await f.first.runPromise(f.poll(first, now))).map((row) => row.id)).toEqual([planned!]);
+    await f.first.runPromise(f.settle(first, planned!, now, refused));
+    expect((await f.first.runPromise(f.poll(first, now))).map((row) => row.id)).toEqual([ordinary!]);
+    await f.first.runPromise(f.settle(first, ordinary!, now, refused));
+    expect(await f.first.runPromise(f.state())).toEqual([
+      { status: "failed", notices: 2 },
+      { status: "pending", notices: 2 },
+    ]);
+
+    const due = new Date(now.getTime() + 60_000);
+    const early = new Date(due.getTime() - 1);
+    const next = (await f.second.runPromise(f.claim("next", early)))!;
+    expect(await f.second.runPromise(f.poll(next, early))).toEqual([]);
+    expect((await f.second.runPromise(f.poll(next, due))).map((row) => row.id)).toEqual([planned!]);
+    await f.second.runPromise(f.settle(next, planned!, due, refused));
+    expect(await f.second.runPromise(f.state())).toEqual([
+      { status: "failed", notices: 3 },
+      { status: "failed", notices: 3 },
     ]);
   } finally {
     await f.dispose();

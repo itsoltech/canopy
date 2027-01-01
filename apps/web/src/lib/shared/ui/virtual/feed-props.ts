@@ -13,12 +13,18 @@ export interface VirtualFeedProps<T> {
   /** Height of a group before any of its rows was measured, in px. */
   estimate: (group: string) => number;
   label: string;
+  /** A retained, covered feed still follows its anchor. Pause speculative rendering until it returns. */
+  hidden?: boolean;
   busy?: boolean;
   top?: Snippet;
   /** In place of the rows while there are none (loading). */
   placeholder?: Snippet;
   row: Snippet<[T, number]>;
   footer?: Snippet;
+  /** Space beside the chat columns for a collapsed summary, when docked. */
+  cardSpace?: string | undefined;
+  /** Target width of the app sidebar for window-centred chat columns. */
+  sidebarWidth?: string | undefined;
   /** A status control above the footer's visible edge, beside Jump to latest when both fit. */
   footerAccessory?: Snippet;
   /** How the footer's height relates to its full height (only full-height changes move the end reserve),
@@ -26,6 +32,8 @@ export interface VirtualFeedProps<T> {
   footerFit?: { fold: FooterFold; margin: number };
   /** How a row inserted between shown rows enters (none by default: e.g. older history above). */
   inserted?: (row: T) => "unfold" | "reveal" | undefined;
+  /** Skip a second entrance when the last, provisional row is replaced by a saved one. */
+  replacesTail?: (row: T, previous: T) => boolean;
   /** Out: the reader follows the end (the latest rows are on screen). */
   atEnd?: boolean;
   /** Reader movement, before the next frame publishes the viewport. */

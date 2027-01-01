@@ -79,6 +79,7 @@
     "sidebar-row sidebar-row-padding flex w-full min-w-0 items-start gap-2 rounded-lg py-1.5 text-left focus-ring pointer-coarse:min-h-12",
     current ? "bg-zinc-950/6 dark:bg-white/8" : "hover:bg-zinc-950/4 dark:hover:bg-white/4",
   ]}
+  data-guide={involvement === "review_requested" ? "pr-requested" : "pr-row"}
   aria-current={current ? "page" : undefined}
   aria-busy={loading || undefined}
   aria-label={label}

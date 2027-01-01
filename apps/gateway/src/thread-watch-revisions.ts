@@ -28,16 +28,32 @@ export function threadWatchRevisions(runtime: WatchRuntime, owner: string) {
   return revisions;
 }
 
+/** Stops every revision probe for an owner on this runtime before its database closes. */
+export async function stopThreadWatchRevisions(runtime: WatchRuntime, owner: string): Promise<void> {
+  const owners = runtimes.get(runtime);
+  const revisions = owners?.get(owner);
+
+  if (!revisions) return;
+  owners?.delete(owner);
+
+  if (owners?.size === 0) runtimes.delete(runtime);
+  await revisions.stop();
+}
+
 class ThreadWatchRevisions {
   readonly #watches = new Set<Subscription>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #probing = false;
+  #probeRun: Promise<void> | undefined;
+  #stopped = false;
   constructor(
     readonly runtime: WatchRuntime,
     readonly owner: string,
   ) {}
 
   subscribe(watch: Watch, interval: number) {
+    if (this.#stopped) return () => {};
+
     const subscription = {
       ...watch,
       scanned: watch.cursor,
@@ -55,14 +71,33 @@ class ThreadWatchRevisions {
     };
   }
 
+  async stop() {
+    this.#stopped = true;
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    this.#watches.clear();
+    await this.#probeRun;
+  }
+
   #schedule() {
     clearTimeout(this.#timer);
     this.#timer = undefined;
 
-    if (this.#probing || !this.#watches.size) return;
+    if (this.#stopped || this.#probing || !this.#watches.size) return;
     const next = [...this.#watches].reduce((minimum, watch) => Math.min(minimum, watch.next), Infinity);
 
-    this.#timer = detachDatabaseScope(() => setTimeout(() => void this.#probe(), Math.max(0, next - Date.now())));
+    this.#timer = detachDatabaseScope(() =>
+      setTimeout(
+        () => {
+          const run = this.#probe().finally(() => {
+            if (this.#probeRun === run) this.#probeRun = undefined;
+          });
+
+          this.#probeRun = run;
+        },
+        Math.max(0, next - Date.now()),
+      ),
+    );
     this.#timer.unref();
   }
 
@@ -84,6 +119,7 @@ class ThreadWatchRevisions {
 
       const rows = await runDatabase(this.runtime, watchRevisions(owner, ids, after));
 
+      if (this.#stopped) return;
       syncMetrics?.record("sync.watch_revision.query", 0);
       databaseMonitor(this.runtime)?.collector?.measure(30, 1);
       const byThread = new Map(rows.map((row) => [row.id, row]));
@@ -107,6 +143,8 @@ class ThreadWatchRevisions {
         watch.send(watch.relevant);
       }
     } catch {
+      if (this.#stopped) return;
+
       for (const watch of watches)
         if (this.#watches.has(watch)) {
           watch.next = nextProbe(watch.interval);

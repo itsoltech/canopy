@@ -9,6 +9,10 @@
   import { applyMotionPreferences } from "#lib/features/settings/apply-motion.ts";
   import { applyDeviceAppearance } from "#lib/features/settings/device-appearance.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
+  import BrowserControlDialog from "#lib/features/preview/BrowserControlDialog.svelte";
+  import { browserControl } from "#lib/features/preview/browser-control.svelte.ts";
+  import FloatingConversation from "#lib/features/desktop/FloatingConversation.svelte";
+  import ConversationBar from "#lib/features/desktop/ConversationBar.svelte";
   import AppShell from "#lib/features/navigation/AppShell.svelte";
   import {
     GatewayCapabilities,
@@ -85,6 +89,19 @@
 
   beforeNavigate(navigationStarted);
 
+  beforeNavigate(() => {
+    browserControl.current = undefined;
+  });
+
+  $effect(() => {
+    void capabilities.clientPreferencesScope;
+
+    return () => {
+      browserControl.current = undefined;
+      browserControl.acquired.clear();
+    };
+  });
+
   onMount(() => {
     const bridge = window.canopyDesktop;
 
@@ -148,7 +165,11 @@
 
 {#if !allowed}
   <div class="flex h-dvh flex-col bg-canvas text-ink">
-    <div class="hidden h-12 shrink-0 desktop:block" data-window-drag></div>
+    {#if window.canopyConversation}
+      <ConversationBar title="Canopy" controls={{ openInMain: window.canopyConversation.openInMain }} />
+    {:else}
+      <div class="hidden h-12 shrink-0 desktop:block" data-window-drag></div>
+    {/if}
     {#if capabilities.state === "pairing"}
       <GatewayCompatibility message={capabilities.message} appUpdates={false} />
     {:else if capabilities.migration}
@@ -175,8 +196,17 @@
   </div>
 {:else if desktopStandalone || previewWindow}
   {@render children()}
+{:else if window.canopyConversation}
+  <FloatingConversation controls={window.canopyConversation} title={pageTitle(true)}
+    >{@render children()}</FloatingConversation
+  >
 {:else}
   <AppShell>{@render children()}</AppShell>
 {/if}
 {#if windowControl}<WindowControls control={windowControl} />{/if}
+{#if allowed && browserControl.current}
+  {#key browserControl.current}
+    <BrowserControlDialog request={browserControl.current} />
+  {/key}
+{/if}
 <QuitGuardOverlay />

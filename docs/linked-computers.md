@@ -1,5 +1,57 @@
 # Połączone komputery
 
+Status (2027-01-01, kod źródłowy). Bezpośrednie połączenie obsługuje
+[katalog zdalnego Agent Desktop](automation-tools.md#operacje-zdalne-agent-desktop)
+w wątkach i prywatnych rozmowach z botami.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-26, kod źródłowy). Przy wysyłaniu wiadomości do wątku na
+połączonym komputerze obowiązuje [Playful mode](ui-api.md#wskazówki-dla-agenta)
+urządzenia z kompozytorem. Domowy gateway wątku dodaje wskazówkę przy wysyłce
+do workera. Starszy gateway pomija nieznane pole. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-26, kod źródłowy). Decyzja o [operacji SSH](execution.md#stała-sesja-ssh)
+wymaga uwierzytelnienia właściciela na domowym gatewayu wątku.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). [Wątek może używać Agent Desktop](automation-tools.md#agent-desktop-na-innym-komputerze)
+na bezpośrednio połączonym komputerze po zgodzie właściciela w wątku.
+Obie strony muszą udostępniać konfigurację i obsługiwać `bot_desktop_grant_revision_v1`.
+Gateway wątku pobiera bieżącą listę i przekazuje pojedyncze operacje `RunAgentTool`
+do gatewaya wybranego workera. Operacja nie tworzy tam wątku.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Gatewaye z `preview_link_v1` przesyłają
+[podgląd wątków i zleceń botów](#osobne-połączenie-podglądu) przez osobną sesję HTTP/2.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). [Podgląd zleceń bota](#podgląd-zleceń-bota)
+korzysta z potwierdzenia bieżącej tury przez komputer wątku.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). [Agent Browser i Agent Device dla bota](#agent-browser-i-agent-device-dla-bota)
+działają bez wątku na połączonym komputerze. Oba gatewaye muszą obsługiwać
+`bot_automation_grant_revision_v1` i udostępniać sobie konfigurację.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). [Agent Desktop dla bota](#zgoda-na-agent-desktop-dla-bota)
+działa bezpośrednio przez `use_desktop`, bez wątku. Na drugim komputerze wymaga
+bezpośredniego łącza z włączonym **Share configuration** i obsługą
+`bot_desktop_grant_revision_v1` po obu stronach.
+Osobna delegacja przez `start_thread` wymaga obsługi `bot_desktop_consent_v1`
+po obu stronach. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Lokalne lustro uwzględnia rozmiar strony wybrany
+przez klienta przy odczycie historii w tle.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Pliki dołączone do odpowiedzi wymagają `question_attachments_v1` na komputerze wątku.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-13, kod źródłowy). [Konsolidacja](#konsolidacja-dodatkowego-komputera) w schemacie SQLite v22 przenosi [skompresowane zdarzenia](database-retention.md#kompresja-w-sqlite) razem z odwołaniami do obrazów i ich treścią. Kolejka kompresji pozostaje lokalna dla każdej instalacji.
+
+Status gałęzi rozwojowej (2026-12-12). Łącze używa wspólnych [okien odbioru HTTP/2](protocol.md#transport-http2). Odbiór odpowiedzi i anulowań działa także podczas oczekiwania na zapis czasu ostatniego kontaktu.
+
 Status (2026-12-09, kod źródłowy). Gateway przekazuje generowanie kształtu maskotki przez
 bezpośrednie połączenie do domu istniejącego bota albo na komputer jawnie wybranego workera.
 Generowanie z opisu używa `bot_mascot_generation_v1`, a żądanie z obrazem wymaga
@@ -66,7 +118,7 @@ zachowaniem tożsamości. Projekt połączony z innym projektem wymaga ponownego
 wyboru, ponieważ ma wspólną listę wątków.
 [Dostęp botów do projektów](bots.md#dostęp-do-projektów)
 
-Status (2026-11-29). Udostępnianie urządzeń Agent Device obejmuje workery jednego gatewaya. Wybór projektu lub urządzenia do udostępniania należy do gatewaya właściciela. [Urządzenia innego workera](automation-tools.md#urządzenia-innego-workera)
+Status (2026-11-29). W wątkach udostępnianie urządzeń Agent Device obejmuje workery jednego gatewaya. Wybór projektu lub urządzenia do udostępniania należy do gatewaya właściciela. [Urządzenia innego workera](automation-tools.md#urządzenia-innego-workera)
 
 Status (2026-11-28). Polecenia konfigurowalnych agentów ACP należą do ich gatewaya i wskazanych workerów właściciela. Domyślny profil ACP konta lub projektu obowiązuje tylko na komputerze, na którym go wybrano. Gdy wątek ACP deleguje pracę na drugi komputer, jawnie wskazuje agenta z katalogu docelowego workera. Ten sam identyfikator profilu może tam oznaczać inne CLI. [Profile ACP](configured-acp.md)
 
@@ -342,7 +394,9 @@ klienta połączonego z tym domem. Linked computers zachowuje dotychczasową
 obsługę lokalnego narzędzia w domu wątku. Połączenie dwóch gatewayów
 nie rozszerza katalogu urządzeń dostępnego agentowi.
 
-`WatchAgentPreview` i `SendAgentPreviewInput` są trasowane według domu wątku.
+### Osobne połączenie podglądu
+
+`WatchAgentPreview`, `SendAgentPreviewInput` i `AckAgentPreview` są trasowane według domu wątku.
 Dom wyprowadza sesję z lokalnego id wątku i sprawdza właściciela, grant oraz
 bieżący WorkerLink. `preview_id` i identyfikatory okien/urządzeń są nieprzezroczyste:
 przechodzą bez kwalifikowania ani zamiany, także gdy mają format UUID.
@@ -351,6 +405,26 @@ nie ma podglądu offline. Anulowanie, unlink lub odwołanie dostępu kończą st
 w domu i zwalniają pracę workera. Klient nadal używa BFF, bez bezpośredniego
 adresu lub portu narzędzia partnera. Granice:
 [protocol.md](protocol.md#interaktywny-podgląd-wątku).
+
+Dwa gatewaye z `preview_link_v1` i wspólnym dodatnim protokołem obsługują te trzy RPC
+wyłącznie przez `ComputerLinkService.ConnectPreview`. Dotyczy to także miniatury w rozmowie
+z botem. Każdy odcinek trasy przez pośrednika negocjuje funkcję niezależnie. Odcinek
+ze starszym partnerem nadal używa `Connect`. Po udanej negocjacji awaria podglądu
+kończy jego wywołania bez przenoszenia obrazu na główny strumień. Synchronizacja,
+heartbeat i pozostałe RPC mają własną sesję HTTP/2, kolejkę i okna kontroli przepływu.
+Oba połączenia nadal korzystają z tego samego łącza sieciowego.
+
+Pierwsze wywołanie otwiera drugą sesję mTLS pod tym samym adresem i z tymi samymi
+przypiętymi certyfikatami. Łączy się zawsze inicjator głównego połączenia. Gdy pierwszy
+podgląd otwiera druga strona, wysyła mu przez `Connect` pustą ramkę `preview_open`.
+Odbiorca sprawdza certyfikat partnera i porównuje nagłówek `canopy-preview-link`
+z losowym `LinkWelcome.preview_link_id` tego aktywnego połączenia. Odrzuca próbę użycia
+sesji HTTP/2 głównego strumienia oraz drugiego równoczesnego podłączenia.
+Obie strony potwierdzają gotowość ramką `preview_open` w ciągu 8 s. Potem
+`ConnectPreview` przyjmuje wyłącznie żądania tych trzech metod, odpowiedzi i anulowania.
+Podglądy w obu kierunkach współdzielą tę sesję. Gateway sprawdza ją co 30 s
+i zamyka, gdy nie ma wywołań ani ruchu od co najmniej 30 s. Zamknięcie głównego
+łącza zwalnia również jego sesję podglądu.
 
 Podgląd korzysta ze zwykłej polityki dostępu i relay wątku. Złożona wiadomość
 ma limit 2 MiB + 32 KiB; kolejka odpowiedzi mieści najwyżej dwie wiadomości
@@ -817,7 +891,7 @@ Port jest wybierany raz i
 zapisany w bazie (`network_access`), adresy są wykrywane i odświeżane, dodatkowe nazwy hostów dodaje się
 w UI; serwer w kontenerze może ustalić port przez `CANOPY_NETWORK_PORT`. Dawne `CANOPY_LINK_HOST`,
 `CANOPY_LINK_PORT`, `CANOPY_LINK_ADDRESSES`, desktopowe `computer-link.json` i wybór interfejsu
-zniknęły. BFF, główny gRPC i Postgres pozostają na swoich portach loopback. Wyłączenie dostępu nie
+zniknęły. BFF i główny gRPC pozostają na swoich portach loopback. Wyłączenie dostępu nie
 odwołuje partnerów ani nie zamyka niezależnych połączeń wychodzących. Zmiana adresu komputera jest
 ogłaszana partnerom łączem; przy zmianie wszystkich tras obu stron jednocześnie potrzebna jest trasa
 ręczna albo wykrywanie LAN (etap 6).
@@ -883,6 +957,9 @@ i obsługiwanej funkcji. Istniejące pola/numery/znaczenia pozostają addytywne.
 Każda strona może inicjować połączenie, więc wystarczy jedna osiągalna strona. Możliwe są dwa
 równoczesne strumienie; utrata jednego nie oznacza niedostępności, jeżeli drugi nadal działa.
 Heartbeat co 5 s, brak odbioru przez 20 s zamyka strumień; transport dodatkowo używa HTTP/2 PING.
+Odbiór heartbeatu aktualizuje czas w pamięci od razu. Zapis `last_seen` działa
+w tle, najwyżej raz na 5 s i najwyżej jeden naraz na połączenie. Opóźniony
+zapis nie cofa nowszego czasu. Zamykanie usługi czeka na rozpoczęte zapisy.
 Reconnect próbuje znanych tras kolejno, z backoff 1–30 s i jitterem; po handshake zachowuje adresy
 ogłoszone przez partnera. Nie ma outboxu pracy ani zdalnych akcji w etapie 1.
 
@@ -948,7 +1025,7 @@ odwołania. To trwałe odwołanie zaufania, nie kolejka komend użytkownika.
 ### Dowody
 
 `tests/integration/linked-computers.test.ts` uruchamia dwa prawdziwe core/API gatewaya,
-dwa listenery mTLS i dwie oddzielne bazy PostgreSQL w Dockerze. Sprawdza piny, szyfrowanie klucza,
+dwa listenery mTLS i dwie oddzielne bazy SQLite. Sprawdza piny, szyfrowanie klucza,
 replay/wrong/expiry/revoke/limity, obcy poprawny certyfikat, inny klucz pod tym samym adresem,
 niezgodność obu stron, obecność, reconnect po restarcie serwisu, nazwy i unlink online/offline.
 
@@ -979,6 +1056,11 @@ to share its threads” (Settings → Linked computers: znaczek „Needs an upda
 wątkach kończy się tym samym komunikatem (`FAILED_PRECONDITION`).
 
 ### Wywołania przez łącze
+
+Przy rozwiązywaniu sufiksu identyfikatora gateway pobiera najwyżej dwa pasujące
+identyfikatory komputerów właściciela, z pominięciem roli `origin`. Wymaga
+dokładnie jednego dopasowania. Sprawdzenie bezpośredniego powiązania przy
+wywołaniu nie wymaga pobierania certyfikatu ani listy adresów partnera.
 
 `RemoteRequest {call_id, method, payload, more}` niesie wywołanie `canopy.ui.v1.GatewayService` (nazwa
 metody, binarny protobuf żądania), `RemoteResponse {call_id, payload, more, end, code, message}` kolejne
@@ -1024,6 +1106,11 @@ dokładnie jednego), zdejmuje sufiks, wysyła wywołanie i kwalifikuje odpowied�
 dwóch komputerów albo lokalny uuid w wywołaniu do partnera jest odrzucane („Choose a project, worker
 and thread on the same computer”). Wyjątek: załączniki wgrane na A do wiadomości dla wątku B gateway A
 odczytuje i wgrywa na B (`UploadAttachment`), a w żądaniu podmienia na id z B.
+
+Dla `AnswerInteraction` gateway A sprawdza `question_attachments_v1` domu wątku
+i przesyła pliki tak samo jak dla wiadomości. W `attachments` zastępuje lokalne
+`attachment_id` identyfikatorami domu. Indeks pytania i pozycja w tekście pozostają
+bez zmian. Starszy dom nadal przyjmuje odpowiedzi tekstowe.
 
 Steer z plikami używa tej samej trasy: blob najpierw trafia do domu wątku, a jego worker dostarcza
 pliki przed sterowaniem trwającą turą. Dom ogłasza capability `steer_attachments_v1`; starszy dom
@@ -1212,7 +1299,7 @@ Obecnie harmonogramy wątków partnera są dostępne przez dom, a panel zachowuj
 
 ### Dowody
 
-`tests/integration/remote-threads.test.ts`: dwa prawdziwe gatewaye z osobnymi bazami PostgreSQL,
+`tests/integration/remote-threads.test.ts`: dwa prawdziwe gatewaye z osobnymi bazami SQLite,
 skryptowany worker na B, łącze mTLS. Sprawdza zsumowany overview i modele (bez echa A przez B),
 utworzenie wątku z A na workerze B (wątek tylko w bazie B) i strumień na żywo, wiadomość, steer,
 kolejkę (usunięcie tury po kwalifikowanym id) i przerwanie wykonane na B, zgodę z B odpowiedzianą z A,
@@ -1457,11 +1544,8 @@ przepełnić kolejkę i zerwać wszystkie subskrypcje przez lokalny HTTP/2 GOAWA
 Anulowanie RPC i zamknięcie łącza odblokowują oczekujących producentów. Pozostałe
 sloty pozostają dostępne dla heartbeatów, anulowań i ramek sterujących.
 
-Duże zapisane snapshoty lustra są odczytywane z PostgreSQL w kawałkach po 4 MiB
-w jednym zapytaniu, razem z kursorem. Pełna historia może przekroczyć domyślny
-limit 16 MiB pojedynczego wiersza protokołu sterownika; ten limit pozostaje bez zmian.
-Tak samo odczytywana jest baza delty. Fragmentacja nie zmienia atomowości generacji
-ani checkpointu.
+Zapisany snapshot lustra i jego kursor są odczytywane jednym zapytaniem, więc pochodzą
+z tej samej generacji. Tak samo odczytywana jest baza delty.
 
 ### Synchronizacja zakresami sekwencji — kontrakt migracji
 
@@ -1472,9 +1556,8 @@ wiersz wątku przed odroczonym zapisem dziennika. Odroczone triggery biorą glob
 blokadę `canopy.thread_mirror_journal` przed barierami wątków i zegarami;
 nie mogą pod tymi blokadami ponownie blokować wierszy `threads`.
 
-Dotyczy to również blokad niejawnych: PostgreSQL ponownie sprawdza niezmieniony
-klucz obcy przy kolejnej aktualizacji wiersza utworzonego w bieżącej transakcji.
-Dlatego zegar wskazuje na niezmienny wiersz `thread_replication_sources`, a dopiero
+Kontrakt powstał dla blokad wierszy w PostgreSQL. SQLite serializuje transakcje zapisu
+przez `BEGIN IMMEDIATE`, a układ tabel pozostał bez zmian. Zegar wskazuje na niezmienny wiersz `thread_replication_sources`, a dopiero
 ten na `threads`. Bootstrap tworzy go po zablokowaniu źródła. Dziennik aktualizuje
 wyłącznie zegar; usunięcie wątku nadal kaskadowo usuwa źródło, zegar i zakresy.
 Publikacja nie bierze globalnej blokady dziennika. Błąd publikacji jest utrwalany
@@ -1635,7 +1718,9 @@ przy niedostępnym domu. Migracja 0134 zachowuje sufiks niezmiennych rekordów
 Podczas odbudowy pozostaje dodatkowo poprzednia widoczna epoka. Odczyt zwraca
 maksymalnie cztery partie po 64 rekordy / 64 KiB, z headem widocznego checkpointu.
 Brak sufiksu po aktualizacji, retencji lub zmianie epoki oznacza nowe ograniczone
-okno 24 tur / 128 itemów z pagingiem. Nie uruchamia replay pełnej historii ani
+okno ze stronicowaniem. Lustro respektuje mniejsze `page_size`, najwyżej
+24 tury i 128 wpisów. Telefon prosi w tle o 8 tur i 48 wpisów.
+Odczyt nie uruchamia odtwarzania pełnej historii ani
 nowej subskrypcji domu. Unlink usuwa także sufiks przez kaskadę FK.
 Unlink usuwa wątek z zestawu overview; cache
 nie nadaje uprawnień i każde kolejne żądanie przechodzi zwykłe owner scoping.
@@ -1649,7 +1734,8 @@ i buforami HTTP/2/TLS:
 | Hub: osobny watch wątku lub overview | 256 wiadomości, 8 MiB zakodowanego protobuf | Odrzucenie kolejki i `DataLoss` dla tego watcha |
 | Zsumowany overview | 256 wiadomości, 8 MiB protobuf | `DataLoss`; klient łączy się po świeży snapshot |
 | Publisher liveness wątku i odebrane odpowiedzi pojedynczego linked RPC | 256 wiadomości, 64 MiB protobuf | `DataLoss`; odebrany RPC jest natychmiast anulowany u domu |
-| Wyjście całego łącza | 16 oczekujących ramek danych RPC; 240 dodatkowych slotów sterujących, każda ramka do 64 KiB | Producent RPC czeka na opróżnienie kolejki; tylko przepełnienie ramek sterujących zamyka łącze |
+| Wyjście `Connect` | 16 oczekujących ramek danych RPC; 240 dodatkowych slotów sterujących, każda ramka do 64 KiB | Producent RPC czeka na opróżnienie kolejki; tylko przepełnienie ramek sterujących zamyka łącze |
+| Wyjście `ConnectPreview` | 4 oczekujące fragmenty po 32 KiB i 140 dodatkowych miejsc na ramki sterujące | Producent czeka na miejsce. Przepełnienie przez ramki sterujące zamyka tylko sesję podglądu |
 | BFF SSE | Próg kolejki 1 MiB UTF-8; dopuszczona jedna większa ramka snapshotu | Następna ramka przy nieopróżnionej kolejce przerywa stream i upstream |
 
 Hub liczy rozmiar raz na publikację, niezależnie od liczby odbiorców; odbiorcy współdzielą
@@ -1681,7 +1767,7 @@ Logi nie zawierają surowego komunikatu błędu, danych debug GOAWAY, nagłówk�
 adresów, tokenów ani treści snapshotu.
 
 `tests/integration/linked-thread-liveness.test.ts` używa dwóch gatewayów, osobnych
-baz PostgreSQL i przypiętego mTLS. Kontroluje utratę ramek aplikacyjnych bez
+baz SQLite i przypiętego mTLS. Kontroluje utratę ramek aplikacyjnych bez
 zrywania łącza: otwarty stream bez postępu/heartbeat, brakujące zdarzenie lub
 checkpoint lustra, niezgodną bazę, pominięty fan-out metadanych, ponowne otwarcie,
 nieudaną naprawę i partnera bez nowych ramek. Czasy są skrócone wyłącznie
@@ -1740,7 +1826,7 @@ metadane i kursor na tej stronie; lokalne dane domu pozostają nietknięte.
 
 ### Weryfikacja
 
-`tests/integration/thread-mirrors.test.ts`: dwa gatewaye i oddzielne PostgreSQL, prawdziwe mTLS
+`tests/integration/thread-mirrors.test.ts`: dwa gatewaye i oddzielne bazy SQLite, prawdziwe mTLS
 i skryptowane workery. Obejmuje istniejącą historię, żywe zmiany, kolejkę i metadane plików,
 odczyt offline i szybką odmowę zapisów bez kolejki, wznowienie bez zmiany generacji, resync po
 przycięciu dziennika i zmianie epoki, usunięcia/archiwizację oraz wymianę listy po reconnect,
@@ -1758,7 +1844,7 @@ Test przejścia z kursora na zdarzenia live obserwuje pojedynczy `WatchThread` d
 rzeczywiste łącze: czeka na początkową deltę, zakończenie tury i nowszy `watch_cursor`,
 sprawdzając brak kolejnego snapshotu lub delty. Ponowne RPC nadzorcy po zmianie rewizji
 jest prawidłową rewalidacją, objętą osobno przez `linked-thread-liveness.test.ts`.
-`schema.test.ts` obejmuje migracje 0049 i 0088.
+Dziennik replikacji sprawdza `sqlite-replication-behavior.test.ts`.
 
 ## Konkretny protokół etapu 4
 
@@ -1907,7 +1993,7 @@ configuration and keeps its own”. Kolejny handshake z capability rozpoczyna sy
 
 ### Weryfikacja
 
-`tests/integration/shared-config.test.ts`: dwa prawdziwe gatewaye z osobnymi bazami PostgreSQL
+`tests/integration/shared-config.test.ts`: dwa prawdziwe gatewaye z osobnymi bazami SQLite
 i kluczami sekretów, mTLS. Obejmuje instancję z kluczem API (inny ciphertext, odbiorca odszyfrowuje,
 klucz A nie; profil z kluczem na workerze B; brak klucza w odpowiedziach BFF i w logach), listy
 modeli, wygląd (pierwsze udostępnienie z pytaniem), domyślne ustawienia wątków bez workspace'u,
@@ -1915,7 +2001,7 @@ strefę, projekt z tym samym id (raz na liście, nowy wątek na workerze A z UI 
 nieudostępnionej instancji u partnera, konflikty po edycjach offline rozstrzygnięte w obie strony
 (także sekret z zapieczętowanej wersji), łączenie zmian bez konfliktu, trwałość pytania po restarcie
 obu runtime'ów, wyłączenie i archiwizację, partnera bez capability oraz Unlink.
-`schema.test.ts` obejmuje migrację 0050 (kaskada przy usunięciu partnera). Bez testów UI.
+Bez testów UI.
 
 Odroczone po etapie 4: sekrety wątków partnera (nadal per komputer), ustawienia
 projektu (domyślne wątku w projekcie), kompozytor i układ sidebara, scalanie pól wewnątrz jednego
@@ -1981,6 +2067,39 @@ Offline `ListBots`, `GetBot`, `WatchBotConversation` i podgląd wymian czytają 
 powód z obecności i ostatni kontakt, wyszarza wiersz, blokuje composer, karty, ustawienia i akcje
 rutyn/przypomnień. Po powrocie łącza odczyt wraca do domu. Żaden zapis nie trafia do lustra.
 
+#### Podgląd zleceń bota
+
+Dom bota odczytuje bieżące tury razem z oczekującymi zgodami dla wątków
+utworzonych przez bota na osiągalnym komputerze. Ustawia
+`ListThreadApprovalsRequest.include_preview_turns` (3). Dom wątku sprawdza
+właściciela, moduły, aktywne powiązanie z botem i zgodność identyfikatora
+wywołania z turą w kolejce lub w trakcie pracy. W polu
+`ListThreadApprovalsResponse.preview_turns` (2) zwraca identyfikatory
+wątku, tury, projektu i wywołania. Starszy dom pomija to pole.
+
+Dom bota porównuje odpowiedź z zapisanym wynikiem zlecenia i sprawdza
+pochodzenie rozmowy oraz aktualny zakres projektów.
+W [`BotConversation.preview_turns`](ui-api.md#aktywność-w-rozmowie) obok
+identyfikatorów wątku i tury dla Desktop pojawia się nazwa komputera z karty
+zgody. Oba identyfikatory wskazują komputer wątku, także gdy
+rozmowę otwarto przez komputer bota. Na komputerze wątku oba są lokalne.
+Podgląd używa zwykłej trasy do domu wątku.
+
+Przy bezpośrednim `use_desktop`, `use_browser` lub `use_device` wpis
+w `BotConversation.preview_turns` ma pusty `thread_id`. Wskazuje turę bota,
+komputer, workera i aplikację lub urządzenie. Pole `direct_tool` ma wartość
+`browser`, `device` albo pozostaje puste dla Desktop.
+`WatchAgentPreview` z identyfikatorem bota i tury trafia na komputer bota.
+Jego gateway odczytuje cel z zakończonych operacji i pobiera zrzuty przez
+`RunAgentTool`. Podgląd nie przyjmuje poleceń sterowania.
+Właściciel zatrzymuje tę turę przez `InterruptBot` z `expected_turn_id`. Przesłanie
+takiego żądania na inny komputer wymaga obsługi `targeted_bot_interrupt_v1`
+na komputerze bota. Starszy gateway mógłby zatrzymać kolejną turę.
+
+Zakończenie tury usuwa ją z kolejnego odczytu bez oczekiwania na raport.
+Odłączenie relacji lub utrata połączenia również usuwa źródło.
+Lustro rozmowy pomija listę tur podglądu przy publikacji, zapisie i odczycie.
+
 ### Wywołania szyny i autoryzacja
 
 Wewnętrzne `LinkedAgentsService.CallAgentBus(LinkedAgentCall)` jest dostępne wyłącznie po
@@ -1995,6 +2114,10 @@ Przy `bot_turn_permission_v1` gateway bota wywołuje `check_bot_permission` prze
 wykonaniem narzędzia. Przy `decide_bot_permission` dom wątku ponownie sprawdza,
 czy prośba nadal oczekuje i czy turę uruchomił ten bot z tego komputera.
 Zapisuje decyzję razem z kwalifikowanym identyfikatorem bota.
+Prośba `PERMISSION` dla `ssh_shell` nie trafia do bota ani agenta rodzica.
+Dom wątku odrzuca również odpowiedź przekazaną przez drugi gateway,
+ponieważ łącze nie przenosi tożsamości użytkownika UI. Właściciel może
+odpowiedzieć w aplikacji połączonej bezpośrednio z domem wątku.
 
 `list_agents` pokazuje nazwy komputerów, status/błąd, projekty/workspace'y, workery, boty i modele.
 Katalogi botów również oznaczają dom nazwą. Model przekazuje kwalifikowane id bez zmian:
@@ -2071,6 +2194,138 @@ pracownika, dostawcy ani konta connectora. **Polityka narzędzi bota nadal dzia�
 spawn/odpowiedzi. Karta wskazuje komputer. Dopiero zatwierdzone narzędzie wysyła żądanie do B;
 B stosuje własne walidacje i lokalne granty. Odpowiedź użytkownika z UI A na kartę bota B jest
 trasowana na B i dopiero B wznawia model lub narzędzie. Sekrety nie wchodzą do tych żądań ani luster.
+
+#### Agent Browser i Agent Device dla bota
+
+W prywatnym czacie z właścicielem `use_browser` otwiera osobną przeglądarkę,
+a `use_device` steruje wskazanym urządzeniem. Obie operacje działają przy
+wyłączonym module Threads, bez tworzenia wątku i bez projektu na komputerze
+workera. Browser wymaga dostępu bota do sieci. Wyłączenie go daje w
+`list_workers` stan `direct_tools.browser = web_access_disabled`.
+
+Dom bota pyta właściciela o zgodę na czas jednej odpowiedzi, także przy
+**Full access**. Dla każdego narzędzia i workera obowiązuje osobna zgoda.
+Dla Device obejmuje ona również platformę i identyfikator urządzenia.
+Zapamiętana reguła dotyczy tej samej wersji uprawnienia na workerze.
+
+Oba gatewaye wymagają bezpośredniego łącza mTLS, **Share configuration**
+w obu kierunkach i obsługi `bot_automation_grant_revision_v1`. Worker musi
+zgłosić `bot_automation_v1`, a dla Device także `remote_device_v1`.
+Dom bota pobiera bieżące uprawnienia przez `GetOverview` z `bot_automation`.
+Gdy brakuje aktualnej listy urządzeń, dom workera prosi o nią na aktywnym
+połączeniu i czeka do 5 sekund. Dłuższe wykrywanie może zakończyć się
+w tle. Kolejny odczyt uwzględni wynik.
+
+W `list_workers` bot widzi tylko uruchomione urządzenia iOS i Android
+udostępnione dla **No project**. Fizyczne urządzenie wymaga dodatkowo
+wskazania jego stabilnego identyfikatora na komputerze workera. Symulatory
+i emulatory również wymagają zgodnego identyfikatora i platformy z bieżącej
+listy. Identyfikator urządzenia pozostaje niezmieniony przy przesyłaniu
+między komputerami, także gdy jest w formacie UUID.
+
+Przy każdej operacji i klatce podglądu dom bota przesyła przez `RunAgentTool`
+wersję z karty jako `expected_bot_grant_revision`. Dla Device jest to
+wersja udostępniania. Dom workera sprawdza właściciela, aktualne połączenie
+i możliwości workera, gotowość narzędzia, grant i cel przed wysłaniem
+polecenia oraz przed zwróceniem wyniku. Zmiana udostępniania Device albo
+wyłączenie i ponowne włączenie narzędzia unieważnia poprzednią zgodę.
+Gateway odrzuca również wynik operacji w toku.
+
+Sesje `browser-<UUID karty>` i `device-<UUID karty>` są oddzielne od sesji
+wątków. Po zakończeniu odpowiedzi dom bota wysyła `release`. Przy cofnięciu
+dostępu dom workera sam zleca zwolnienie aktywnych sesji tego narzędzia.
+Zwolnienie sesji Device pozostawia aplikację otwartą. Utrata połączenia
+może opóźnić sprzątanie do wygaśnięcia sesji na workerze.
+
+#### Zgoda na Agent Desktop dla bota
+
+W prywatnej rozmowie z właścicielem bot może wywołać `use_desktop` bez
+tworzenia wątku. Na wybranym komputerze wystarczy gotowy i włączony
+Agent Desktop. Bot nie potrzebuje na nim projektu, katalogu roboczego
+ani instancji dostawcy. Pierwsza operacja na danym komputerze wymaga
+zgody właściciela także przy **Full access**. Zgoda obejmuje kolejne
+operacje tej samej tury bota na tym workerze. Właściciel może zapisać
+regułę dla tego bota i komputera.
+
+Gdy bot może używać pulpitu, `list_workers` pobiera aktualny stan osiągalnych
+komputerów równolegle. Pierwsze wywołanie nie wymaga wcześniejszego otwarcia
+listy w aplikacji. Pole `agent_tools.desktop` wskazuje m.in. brak bezpośredniego
+łącza (`direct_link_required`) lub wyłączone współdzielenie konfiguracji
+(`share_configuration_required`).
+
+Gateway bota wysyła każdą operację osobno przez `RunAgentTool`. Na innym
+komputerze obowiązują te same warunki co w **Settings → Agent tools**.
+Oba gatewaye sprawdzają bezpośrednie połączenie z włączonym
+**Share configuration**. Gateway bota wybiera połączenie obsługujące
+`bot_desktop_grant_revision_v1`. Starszy odbiorca mógłby pominąć wymaganą
+wersję uprawnienia, więc gateway odrzuca taką próbę przed wysłaniem.
+
+Karta dla bieżącej tury zawiera wersję uprawnienia workera z
+`WorkerAgentTool.desktop_grant_revision`. Także przy zapisanej regule
+gateway bota przekazuje tę wersję jako `expected_desktop_grant_revision`
+przy każdej operacji i klatce podglądu. Gateway workera przed wysłaniem
+polecenia i przed zwróceniem wyniku sprawdza właściciela, bieżącą rejestrację
+workera, zgodność wersji narzędzia, gotowość i nieprzerwany dostęp.
+Wyłączenie i ponowne włączenie Agent Desktop unieważnia zgodę dla tej tury.
+Bot nie dostanie również wyniku operacji, podczas której zmieniono dostęp.
+Reguła na komputerze bota może nadal zatwierdzić nową turę.
+
+Do wykonania operacji przez MCP oba gatewaye muszą dodatkowo obsługiwać
+`linked_desktop_mcp_v1` na tym samym łączu, a worker docelowy
+`remote_desktop_mcp_v1`. Zasady te obowiązują też dla wątków.
+Sterowanie fizyczne i praca przy blokadzie zależą od osobnych ustawień
+na komputerze docelowym. Ich zmiana unieważnia rewizję dostępu.
+Starsze połączenie z obsługą rewizji pozwala na podstawowe operacje w tle.
+Jeśli celem jest Linux lub nie udało się potwierdzić systemu, `press` i `open`
+wymagają [aktualnego protokołu MCP](protocol.md).
+
+Kolejne operacje bota korzystają z sesji `bot-<UUID tury>`.
+Ta sesja działa również po wyłączeniu
+modułu Threads na komputerze workera. Operacje na sesjach wątków
+z identyfikatorem UUID nadal wymagają tego modułu. Po utracie połączenia
+gateway nie ponawia akcji ani nie wybiera innego komputera. Zatrzymanie
+tury nie cofa operacji już przekazanej do aplikacji.
+
+**Delegacja do wątku** nadal wymaga dostępu do projektu.
+Gdy bot w prywatnym czacie zleca pracę przez `start_thread` z
+`required_agent_tool="desktop"`, jego gateway sprawdza zgodę właściciela
+na użycie wskazanego komputera przez tego bota. Przed utworzeniem wątku
+gateway workera sprawdza zgodność workspace’u z workerem i wysyła
+`check_bot_desktop` bezpośrednio do gatewaya bota. Potwierdzenie wymaga
+aktywnego wywołania do tego partnera, właściwego identyfikatora bota, workera
+i workspace’u oraz zatwierdzonej karty lub nadal obowiązującej reguły.
+Przez pośrednika lub bez potwierdzenia nie można uruchomić takiego zadania.
+
+Gateway workera zapisuje potwierdzenie dla pierwszej tury wątku wraz
+z wersją uprawnienia workera. Przy każdej akcji Desktop sprawdza lokalnie
+powiązanie tury ze zleceniem i połączonym komputerem. Nadal obowiązują
+uprawnienia wątku, dostęp workera oraz zgody na poszczególne czynności.
+Wyłączenie i ponowne włączenie Agent Desktop na workerze unieważnia
+wcześniejsze potwierdzenie. Cofnięcie reguły na komputerze bota blokuje
+jej użycie przy kolejnych zleceniach. Aby przerwać już przyjęte zadanie,
+wybierz **Stop task** w czacie albo **Stop** w wykonującym je wątku.
+Gateway przekazuje z czatu zarówno identyfikator wątku, jak i oczekiwanej
+tury. Gdy drugi komputer nie obsługuje `targeted_interrupt_v1`, odrzuca
+żądanie przed wysłaniem. Starszy odbiorca mógłby pominąć identyfikator
+tury i zatrzymać kolejne zadanie.
+
+Zwykły start wątku przez bota, późniejsze wiadomości i dopiski bota
+do trwającej tury nie dają dostępu do pulpitu. Gdy wątek zleca pracę
+kolejnemu wątkowi, gateway sprawdza pochodzenie jego bieżącej tury.
+Jeśli uczestniczył w niej bot, odbiorca zapisuje to przy zleceniu.
+Dotyczy to także samodzielnego wątku, dopisku do trwającej tury oraz
+powrotnych raportów i pytań. Nowa, niezależna tura właściciela
+zachowuje własne uprawnienia.
+
+Zaktualizowany gateway nadal przyjmuje zwykłe `spawn` i `send` ze
+starszego komputera. Bez potwierdzonego pochodzenia tury nie pozwala
+jej użyć pulpitu. W przeciwnym kierunku gateway oznacza zlecenia
+z udziałem bota operacjami `spawn_bot_thread`, `send_bot_thread`
+i `start_bot_thread`. Pytania i raporty do wątku z takiej tury lub
+z tury o nieustalonym pochodzeniu wracają przez `question_from_bot_task`
+i `report_from_bot_task`. Starszy odbiorca odrzuca te operacje, bo nie
+potrafi zagwarantować ograniczenia dostępu do pulpitu. W takim przypadku
+wynik lub pytanie można odczytać w wątku wykonującym zadanie.
 
 ### Pytania, raporty i rozłączenie
 
@@ -2253,7 +2508,7 @@ macOS deklaruje `NSLocalNetworkUsageDescription` ([desktop.md](desktop.md)).
 
 ### Weryfikacja
 
-`tests/integration/lan-routes.test.ts`: dwa prawdziwe gatewaye z osobnymi bazami PostgreSQL i
+`tests/integration/lan-routes.test.ts`: dwa prawdziwe gatewaye z osobnymi bazami SQLite i
 przypiętym mTLS; transport multicast zastąpiony siecią w pamięci na granicy (prawdziwe kodowanie mDNS,
 adresy loopback jako „LAN”). Obejmuje trasy po parowaniu (ręczna z sukcesem, ogłoszone), wykrycie
 partnera bez znanego adresu i zapis trasy `lan` z opóźnieniem po przypiętym handshake'u oraz
@@ -2268,9 +2523,9 @@ trasę „in use” i koniec porażki po ponownym połączeniu oraz zmianę port
 próbowany na końcu i usunięty po sukcesie nowej trasy). Test statusu tras sprawdza granice pierwszego
 i podwojonego okna blokady na zegarze instancji. `linked-timeouts.test.ts` używa tego zegara po
 wykryciu utraty łącza, aby sprawdzić odzyskanie go z tym samym pinem. W obu testach pomiar żywotności
-łącza, próby TCP i TLS oraz zapis tras w PostgreSQL działają w czasie rzeczywistym.
+łącza, próby TCP i TLS oraz zapis tras w bazie działają w czasie rzeczywistym.
 `config-sync.test.ts` sprawdza, że obie strony
-wskazują starszy komputer jako wymagający aktualizacji. `schema.test.ts` obejmuje 0052. Sieć na fizycznych urządzeniach wymaga osobnej
+wskazują starszy komputer jako wymagający aktualizacji. Sieć na fizycznych urządzeniach wymaga osobnej
 kontroli, w tym zgody na sieć lokalną i współistnienia z mDNSResponder na macOS.
 
 ## Konkretny protokół etapu 7
@@ -2375,14 +2630,13 @@ maszyny przy rzeczy również podaje pośrednika; pasek blokady wątku korzysta 
 
 ### Weryfikacja i odroczenia
 
-`tests/integration/computer-relay.test.ts`: trzy prawdziwe gatewaye, osobne bazy PostgreSQL,
+`tests/integration/computer-relay.test.ts`: trzy prawdziwe gatewaye, osobne bazy SQLite,
 przypięte mTLS, skryptowane workery i model bota. Brak dostępu domyślnie (także surowym żądaniem),
 listing via P1 i przejrzystość na P2, wzajemne jawne zgody bez pętli, odczyt/zapis/steer/zgoda,
 załącznik, bot i spawn z raportem do prawdziwego źródła, granice callbacków, odmowa konfiguracji,
 origin spoofing, limity hop i pętle, odwołanie trwającego wywołania i purge obu luster oraz listingu
 żywego strumienia overview (spóźniona odpowiedź nie odtwarza usuniętego komputera), stary
 katalog, P1 offline i restart W/P1 z czytelnym powodem i bez kolejki, capability fallback oraz Unlink.
-`schema.test.ts`: migracja 0053, izolacja ownera, brak certyfikatu wpisu pośredniego i kaskady.
 Bezpośrednie W↔P2 po „przedstawieniu” przez P1, discovery relayed computers
 i przechodnia konfiguracja przez relay są odroczone. Przenoszenie rzeczy opisuje etap 8.
 
@@ -2399,6 +2653,8 @@ się do opróżniania. Po cofnięciu blokady to samo łącze może znów przyjmo
 zwykłe operacje.
 
 ## Konsolidacja dodatkowego komputera
+
+Status (2026-12-14, kod źródłowy). Konsolidacja SQLite pozostawia konfigurację [pul workerów](worker-pools.md), klucze Git, przydziały i historię kosztów na źródłowym gatewayu. Otwarty przydział, również zatrzymana maszyna, blokuje import. Ustaw rezerwę na 0, anuluj oczekujące żądania, odbierz wyniki i usuń workery. Jeśli Boat przechowuje wzorzec, usuń odpowiednią pulę na źródle, aby Canopy usunął też wzorzec. Po przeniesieniu skonfiguruj potrzebne pule na serwerze docelowym.
 
 Status (2026-12-06, kod źródłowy). Przy konsolidacji SQLite pełna kopia źródłowego gatewaya zachowuje grupy botów, ich skład i historię, udostępnienia materiałów oraz zlecenia uczestników. Na serwerze docelowym właściciel może utworzyć nową grupę i wybrać jej uczestników. Zasady kontroli odpowiedzi, ustalenia, oczekujące reakcje i rozliczenia dziennego budżetu pozostają przy instalacji, która je zapisała. Osobno importowane pliki właściciela oraz wątki workspace zachowują własne reguły dostępu.
 
@@ -2420,8 +2676,8 @@ kolumn. Cel sprawdza podpis i sumę archiwum podczas odtwarzania do osobnego
 pliku próbnego. Końcowy eksport i odczyt zatwierdzonych sekretów wymagają
 zatrzymanego gatewaya źródłowego. Cel zatwierdza dane, mapę identyfikatorów
 i potwierdzenie operacji w jednej transakcji po opróżnieniu własnego gatewaya.
-Przed dołączeniem dotychczasowej instalacji PostgreSQL do gatewaya SQLite
-trzeba ukończyć lokalną migrację do SQLite.
+Instalację z danymi w PostgreSQL przed dołączeniem
+[przenieś wydaniem 0.14.0](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql).
 
 Status (2026-11-30). Od migracji `0243` konsolidacja zachowuje nazwę agenta i gałąź zapisaną w historii zaimportowanej z T3 Code. Na komputerze docelowym można odczytać taki wątek również bez skonfigurowanej instancji ACP.
 
@@ -2682,7 +2938,7 @@ przerywa. Kontrolki wyłącznie z zestawu (`Dialog`, `Field`, `Select`, `Badge`,
 ### Weryfikacja
 
 `tests/integration/computer-moves.test.ts`: trzy prawdziwe gatewaye (A — stary laptop, C — nowy, B —
-trzeci komputer z lustrami obu), osobne bazy PostgreSQL, przypięte mTLS, skryptowane workery i model
+trzeci komputer z lustrami obu), osobne bazy SQLite, przypięte mTLS, skryptowane workery i model
 botów. Obejmuje: przeniesienie wątku z historią, załącznikiem i harmonogramem (redirect na A, zapis
 przez stary id trafia do C, lustro i lista B pokazują nowego właściciela, kontynuację na workerze C w
 nowym katalogu z notatką przekazania i numeracją tur po historii, audyt po obu stronach), wiadomość
@@ -2693,11 +2949,9 @@ wiadomość szyny do bota; odmowę przy trwającej turze; przerwania przed decyz
 zamrożeniu, restart źródła po przygotowaniu, restart celu w trakcie przygotowania) i po niej (restart
 źródła po decyzji, restart celu przed zastosowaniem przy zerwanym łączu) — zawsze dokładnie jeden dom;
 idempotentne powtórzenia `PrepareMove`/`DecideMove`; odmowę cudzej rzeczy, nieznanego komputera
-i rzeczy innego komputera; „Move everything” z listą elementów lokalnych. `schema.test.ts` obejmuje 0054
-(triggery, jeden aktywny ruch, reguły ról).
+i rzeczy innego komputera; „Move everything” z listą elementów lokalnych.
 
-`packages/db/test/computer-redirects-upgrade.test.ts` sprawdza odtworzenie przeniesień źródła
-i celu z zachowaniem parowania. `apps/gateway/test/move-content.test.ts` obejmuje pliki,
+`apps/gateway/test/move-content.test.ts` obejmuje pliki,
 prywatny graf bota i odczyt paczek starszej wersji. `apps/gateway/test/computer-link-grants.test.ts`
 sprawdza wysyłkę do bezpośredniego domu prośby o sekret i odwołanie zgody przy pobieraniu
 zakolejkowanych fragmentów konfiguracji.
@@ -3356,7 +3610,7 @@ Status: **wszystkie etapy 1–7 zaimplementowane**. Stos `feat/linked-shared-con
 Każdy etap to zamknięty fragment, który przechodzi CI. Bazą etapu 1 jest
 `dev`. Numery migracji zakładają, że `feat/linked-projects-by-origin` (0072) wejdzie pierwszy. Przy rebase
 nadajemy kolejne numery od najwyższego. Testy: dwa (w etapie 1 także trzy) prawdziwe gatewaye z osobnymi
-bazami PostgreSQL i kluczami sekretów, przypięte mTLS, skryptowane workery. Bez testów UI.
+bazami SQLite i kluczami sekretów, przypięte mTLS, skryptowane workery. Bez testów UI.
 
 1. **Silnik i ustawienia konta.** `config_items`, `config_clock`, `config_history`, `config_aliases`,
    `config_peer_cursors` (**0073_config_sync**), HLC, `ConfigSyncService.WatchConfig` i `ConfigHello`,
@@ -3546,8 +3800,7 @@ klienta. Nie powstaje drugi dziennik synchronizacji.
 ### Testy wspólnej konfiguracji
 
 Każdy etap dodaje testy integracyjne `tests/integration/config-sync-*.test.ts` opisane w etapach
-oraz oczekiwane migracje w `packages/db/test/schema.test.ts` (kaskady do `computer_peers`, unikalność
-aliasów, brak `computer_shared_*` po etapie 3). Testy bezpieczeństwa sprawdzają owner scoping, brak wartości
+i sprawdza nową bazę oraz aktualizację starszego pliku SQLite. Testy bezpieczeństwa sprawdzają owner scoping, brak wartości
 sekretów poza łączem i odrzucanie zapisów rekordów workera spoza domu.
 
 ### Federacja Issues

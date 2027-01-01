@@ -1,5 +1,5 @@
 /** Persistent app-server fixture: the answer exposes exactly the model's current conversation. */
-import { existsSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Schema } from "effect";
@@ -36,6 +36,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (id === undefined) continue;
   const params = jsonObject(request["params"]) ?? {};
   const thread = jsonString(params["threadId"]) ?? "";
+
+  if (request["method"] === "thread/fork" || request["method"] === "thread/resume") {
+    const view = params["excludeTurns"] === true ? "metadata" : "full";
+    appendFileSync(join(home, "history-requests"), `${request["method"]} ${thread} ${view}\n`);
+  }
 
   switch (request["method"]) {
     case "model/list": {

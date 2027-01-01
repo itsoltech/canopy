@@ -103,6 +103,10 @@ test("SQLite project secret delivery fences competing claims, receipt epochs and
     ).toEqual({
       lease: source.callId,
     });
+    const work = (who = owner) => runtime.runPromise(threadSecretsStore(sql, key).secretMaintenance(who));
+    expect((await work(randomUUID())).tasks.size).toBe(0);
+    expect((await work()).project.has(worker.workerId)).toBe(true);
+    await runtime.runPromise(leases.projectSecretLeaseUpdates(owner));
     const deliveries: ThreadSecretDelivery[] = [];
 
     const send = (delivery: ThreadSecretDelivery) => {
@@ -149,10 +153,13 @@ test("SQLite project secret delivery fences competing claims, receipt epochs and
     expect(await result()).toMatchObject({ status: "pending" });
     await runtime.runPromise(leases.receiptProjectSecretLease(owner, worker, receipt));
     expect(await result()).toMatchObject({ status: "saved", file: "/private/lease" });
+    expect((await work()).tasks.size).toBe(0);
     await runtime.runPromise(
       sql`UPDATE project_secret_leases SET created_at='2000-01-01T00:00:00.000000Z',expires_at='2000-01-01T00:15:00.000000Z' WHERE id=${source.callId}`,
     );
     expect(await release()).toBeUndefined();
+    expect((await work()).tasks.has("leaseExpiry")).toBe(true);
+    expect((await work()).project.has(worker.workerId)).toBe(true);
     await runtime.runPromise(leases.expireProjectSecretLeases(owner));
     await runtime.runPromise(leases.deliverProjectSecretLeases(owner, worker, send));
     expect(deliveries[1]).toMatchObject({ requestId: source.callId, revision: 2, remove: true, value: "" });
@@ -201,6 +208,9 @@ test("SQLite manual secret replay resets receipts and expiry clears ciphertext",
     expect(await runtime.runPromise(secrets.threadSecrets(owner, source.threadId))).toMatchObject([
       { requestId: id, status: "saved" },
     ]);
+    const work = (who = owner) => runtime.runPromise(secrets.secretMaintenance(who));
+    expect((await work(randomUUID())).manual.size).toBe(0);
+    expect((await work()).manual.has(worker.workerId)).toBe(true);
     const delivery = () => runtime.runPromise(secrets.secretDeliveries(worker.workerId));
     expect((await delivery())[0]?.value === value).toBe(true);
 
@@ -215,11 +225,13 @@ test("SQLite manual secret replay resets receipts and expiry clears ciphertext",
     await runtime.runPromise(secrets.secretReceipt(worker.workerId, receipt));
     const result = () => runtime.runPromise(secrets.secretResult(source.threadId, id));
     expect(await result()).toMatchObject({ status: "saved", file: "/private/file" });
+    expect((await work()).tasks.size).toBe(0);
     expect(
       (await runtime.runPromise(secrets.secretDeliveries(worker.workerId.toUpperCase(), true)))[0]?.value === value,
     ).toBe(true);
     expect(await result()).toMatchObject({ status: "pending" });
     await runtime.runPromise(sql`UPDATE thread_secrets SET expires_at='2000-01-01T00:00:00.000000Z' WHERE id=${id}`);
+    expect((await work()).tasks.has("expire")).toBe(true);
     await runtime.runPromise(secrets.expireSecrets(owner));
     expect((await delivery())[0]).toMatchObject({ revision: 2, remove: true, value: "" });
     await runtime.runPromise(secrets.secretReceipt(worker.workerId, receipt));

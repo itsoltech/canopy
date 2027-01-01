@@ -11,6 +11,7 @@ import { decode } from "#lib/shared/wire.ts";
 import { toast } from "#lib/shared/ui/toast.svelte.ts";
 import { revealThreadDirectory, updateThread } from "./api.ts";
 import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
+import { threadGroupingResult } from "@canopy/client-state/sidebar-threads";
 import { requestTitleRegeneration } from "./title-actions.ts";
 import type { ThreadActionId } from "./thread-actions.ts";
 import { ThreadBulkActions } from "./thread-bulk-actions.svelte.ts";
@@ -101,6 +102,9 @@ export class ThreadActions {
         case "pin":
           await this.settings.pinThread(thread.id, !this.settings.sidebar.pinnedThreadIds.includes(thread.id));
           break;
+        case "grouping":
+          await this.changeGrouping(thread);
+          break;
         case "rename":
         case "delete": {
           this.openDialog(action, thread);
@@ -151,6 +155,20 @@ export class ThreadActions {
     } catch (cause) {
       this.error(cause);
     }
+  }
+
+  private async changeGrouping(thread: ui.Thread) {
+    const detachedFromSource = !thread.detachedFromSource;
+    const before = this.overview.threads;
+    const saved = await updateThread(thread.id, { detachedFromSource });
+
+    if (saved?.detachedFromSource !== detachedFromSource)
+      throw new Error("Could not change the thread group. Refresh the list and try again.");
+
+    this.overview.remember([saved], before);
+    toast(threadGroupingResult(saved), {
+      action: { label: "Undo", run: () => void this.run("grouping", saved) },
+    });
   }
 
   openSnooze(thread: ui.Thread, custom = false): void {

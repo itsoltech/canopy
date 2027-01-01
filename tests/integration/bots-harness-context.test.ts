@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { BOT_CONVERSATION_RECOVERY_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Schema } from "effect";
 import { botContexts } from "./fixtures/bot-probe.ts";
@@ -14,7 +13,7 @@ const HistoryEntry = Schema.Struct({ role: Schema.String, text: Schema.String })
 /** Long messages around 90k characters; together they exceed the rebuild budget of the default window. */
 const long = (marker: string) => `${marker} ${"lorem ipsum ".repeat(7_500)} ${marker}-END`;
 
-describe.skipIf(!dockerAvailable)("bot context on the harness runtime", () => {
+describe("bot context on the harness runtime", () => {
   let f: HarnessBots;
   beforeAll(async () => {
     f = await harnessBots();

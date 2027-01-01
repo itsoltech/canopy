@@ -72,6 +72,7 @@
         description="Paste an HTTPS website URL or a Git reference such as owner/repo. Canopy also reads npx skills add and bunx skills add commands without running them."
       >
         <Input
+          data-guide="skill-source"
           name="skill-source-command"
           bind:value={command}
           placeholder="https://example.com"

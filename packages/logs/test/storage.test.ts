@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { link, mkdir, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, realpath, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tempDir } from "@canopy/testing";
 import { desktopStorageOptions } from "../src/desktop-storage.ts";
@@ -120,6 +120,68 @@ describe("bounded storage sampler", () => {
     expect((await sampler.refresh()).categories).toEqual([{ category: "data", bytes: 47n }]);
   });
 
+  test("charges only the active worker’s real scratch folders, even in a full desktop report", async () => {
+    const directory = await realpath(tempDir("canopy-storage-scratch-"));
+    const dataDir = join(directory, "remote-workers", "current", "data");
+    const scratch = join(dataDir, "scratch");
+    const ownerId = crypto.randomUUID();
+    const threadId = crypto.randomUUID();
+    const owner = join(scratch, ownerId);
+    const thread = join(owner, threadId);
+    const excluded = join(thread, "custom-worktrees");
+    const project = join(thread, "checkout");
+    const retained = join(directory, "local-worker", "data", "scratch", crypto.randomUUID(), crypto.randomUUID());
+    const other = join(scratch, "other", crypto.randomUUID());
+
+    for (const path of [excluded, project, retained, other]) {
+      await mkdir(path, { recursive: true });
+      await writeFile(join(path, "private"), Buffer.alloc(19));
+    }
+
+    await writeFile(join(project, ".git"), "gitdir: elsewhere");
+    await writeFile(join(thread, "work"), Buffer.alloc(11));
+    await link(join(thread, "work"), join(thread, "same"));
+    await symlink(other, join(owner, crypto.randomUUID()), "dir");
+    await symlink(other, join(thread, "link"), "dir");
+    await writeFile(join(owner, crypto.randomUUID()), Buffer.alloc(23));
+    await writeFile(join(dataDir, "journal.db"), Buffer.alloc(5));
+
+    const options = workerStorageOptions({
+      dataDir,
+      worktreeRoots: [excluded],
+      samplerOptions: desktopStorageOptions(directory),
+    });
+
+    const report = await new StorageSampler(options).refresh();
+
+    expect(report.status).toBe("ready");
+    expect(report.categories).toEqual([
+      { category: "scratch", bytes: 11n },
+      { category: "data", bytes: 5n },
+    ]);
+    expect(Bun.inspect(report)).not.toContain(ownerId);
+    expect(Bun.inspect(report)).not.toContain(threadId);
+  });
+
+  test("scratch limits also bound rejected entries and leave capacity for other worker data", async () => {
+    const dataDir = await realpath(tempDir("canopy-storage-scratch-limit-"));
+    const scratch = join(dataDir, "scratch", "unrecognized");
+    await mkdir(scratch, { recursive: true });
+    await writeFile(join(scratch, "private"), Buffer.alloc(23));
+    await writeFile(join(dataDir, "journal.db"), Buffer.alloc(7));
+    let now = 0;
+
+    const sampler = new StorageSampler({
+      ...workerStorageOptions({ dataDir }),
+      now: () => (now += 100),
+    });
+
+    expect(await sampler.refresh()).toMatchObject({
+      status: "partial",
+      categories: [{ category: "database", bytes: 7n }],
+    });
+  });
+
   test("desktop roots include retained worker state, classify nested logs/database, and omit project data", async () => {
     const directory = tempDir("canopy-storage-desktop-");
     await mkdir(join(directory, "local-worker", "data", "codex-home"), { recursive: true });
@@ -128,7 +190,6 @@ describe("bounded storage sampler", () => {
     await mkdir(join(directory, "local-worker", "data", "unknown-project"), { recursive: true });
     await mkdir(join(directory, "local-worker", "data", "bots", "id", "workspace"), { recursive: true });
     await mkdir(join(directory, "remote-workers", "hash", "data", "codex-home"), { recursive: true });
-    await mkdir(join(directory, "postgres", "data"), { recursive: true });
     await mkdir(join(directory, "logs"), { recursive: true });
     await mkdir(join(directory, "project"), { recursive: true });
     await writeFile(join(directory, "local-worker", "data", "journal.db"), Buffer.alloc(17));
@@ -139,15 +200,17 @@ describe("bounded storage sampler", () => {
     await writeFile(join(directory, "local-worker", "data", "unknown-project", "discarded"), Buffer.alloc(31));
     await writeFile(join(directory, "local-worker", "data", "bots", "id", "workspace", "discarded"), Buffer.alloc(37));
     await writeFile(join(directory, "project", "discarded"), Buffer.alloc(41));
-    await writeFile(join(directory, "postgres", "data", "base"), Buffer.alloc(13));
+    await writeFile(join(directory, "gateway.sqlite"), Buffer.alloc(7));
+    await writeFile(join(directory, "gateway.sqlite-wal"), Buffer.alloc(4));
+    await writeFile(join(directory, "gateway.sqlite.authority"), Buffer.alloc(2));
     await writeFile(join(directory, "logs", "worker.log"), Buffer.alloc(11));
 
     const sampler = new StorageSampler({ ...desktopStorageOptions(directory), minIntervalMs: 0 });
     const snapshot = await sampler.refresh();
 
     expect(snapshot.categories).toEqual([
-      { category: "database", bytes: 13n },
       { category: "logs", bytes: 11n },
+      { category: "database", bytes: 13n },
       { category: "data", bytes: 102n },
     ]);
   });

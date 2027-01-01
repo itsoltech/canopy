@@ -56,10 +56,10 @@ export function githubStore(sql: SqlClient.SqlClient, key: Buffer) {
         yield* sql`UPDATE github_pull_requests SET summary=NULL,summary_account_id=NULL
           WHERE owner_user_id=${owner} AND summary_account_id=${id}`;
         yield* sql`UPDATE threads SET newest_pull_request=NULL,pull_request_revision=pull_request_revision+1
-          WHERE owner_user_id=${owner} AND id IN (SELECT l.thread_id FROM thread_pull_requests l
+          WHERE owner_user_id=${owner} AND deleted_at IS NULL AND id IN (SELECT l.thread_id FROM thread_pull_requests l
           JOIN github_pull_requests p ON p.owner_user_id=l.owner_user_id AND p.id=l.pull_request_id
           JOIN github_repository_accounts r ON r.owner_user_id=p.owner_user_id AND r.repository_id=p.repository_id
-          WHERE r.owner_user_id=${owner} AND r.account_id=${id})`;
+          WHERE r.owner_user_id=${owner} AND r.account_id=${id} AND l.unlinked_at IS NULL)`;
         yield* audit(owner, status, id);
 
         return accountView(rows[0]);
@@ -116,7 +116,10 @@ export function githubStore(sql: SqlClient.SqlClient, key: Buffer) {
           const current = yield* sql<AccountRow>`SELECT * FROM github_accounts WHERE owner_user_id=${row.owner_user_id}
         AND id=${row.id} AND revision=CAST(${row.revision} AS BIGINT) ${rowLock(sql)}`.pipe(githubRows(sql));
 
-          if (current[0]) yield* clear(row.owner_user_id, row.id, "needs_reconnect");
+          if (!current.length) return false;
+          yield* clear(row.owner_user_id, row.id, "needs_reconnect");
+
+          return true;
         }),
       ),
     ...githubAttempts(sql, key, saveAccount, audit),

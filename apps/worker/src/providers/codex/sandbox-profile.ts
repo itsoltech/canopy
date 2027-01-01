@@ -1,3 +1,4 @@
+import { confirmsBrowserSession } from "./browser-isolation.ts";
 import type { v2 } from "@canopy/codex-protocol";
 import { PermissionMode, type ThreadSpec } from "@canopy/contracts";
 import { sandboxBinding } from "@canopy/domain/sandbox-profiles";
@@ -307,6 +308,9 @@ export function verifySandboxResponse(
   return Effect.gen(function* () {
     const id = response?.thread?.id;
     const registered = id ? ctx.byCodex.get(id) : undefined;
+
+    if (ctx.options.browser && !confirmsBrowserSession(ctx.options.browser, response))
+      return yield* problem(spec.threadId, "Codex could not confirm the browser-only session policy.");
 
     if (!profile && !registered?.sandboxProfile && !response?.activePermissionProfile?.id.startsWith(profilePrefix))
       return;

@@ -1,6 +1,6 @@
 import { coreBackgroundFailure } from "../core/core-broadcast.ts";
 import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
-import { rowLock } from "../store/storage-sql.ts";
+import type { SqlError } from "effect/sql";
 import { Provider, type ProfileModels } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -8,9 +8,8 @@ import { coreState } from "../core/core-context.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { accountGeneration } from "../usage/generation.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
-import { checkSources, type ReflectionSettings, type ReflectionSource } from "./reflection-source.ts";
+import { type ReflectionSettings } from "./reflection-source.ts";
 import { lockReflectionWorker, reflectionProfiles } from "./reflection-profiles.ts";
-import { lockedOwnerModule } from "../store/module-access.ts";
 import { NATIVE_ID } from "../store/instance-config.ts";
 
 function smallTier(provider: Provider, id: string) {
@@ -112,7 +111,7 @@ export async function cancelReflection(core: GatewayCore) {
     runtime,
     SqlClient.SqlClient.use(
       (sql) => sql`SELECT 1 FROM memory_reflection_settings
-    WHERE owner_user_id=${userId} AND enabled AND revision=${job.revision}`,
+    WHERE owner_user_id=${userId} AND revision=${job.revision}`,
     ),
   );
 
@@ -128,11 +127,10 @@ export async function cancelReflection(core: GatewayCore) {
 export async function reflectionGenerate(
   core: GatewayCore,
   target: GenerationTarget,
-  settings: ReflectionSettings,
+  settings: GenerationProfile & Pick<ReflectionSettings, "revision">,
   id: string,
   prompt: string,
-  sources: ReflectionSource[],
-  now: Date,
+  admitted: (sql: SqlClient.SqlClient) => Effect.Effect<boolean, SqlError.SqlError>,
 ) {
   const { connection, provider, profileId, model, effort, worker } = target;
   const { runtime, relocation } = core[coreState].options;
@@ -146,14 +144,7 @@ export async function reflectionGenerate(
         Effect.gen(function* () {
           const owner = settings.owner_user_id;
 
-          if (!(yield* lockedOwnerModule(sql, owner, "threads"))) return undefined;
-
-          const [live] =
-            yield* sql`SELECT 1 FROM memory_reflection_settings s JOIN memory_reflection_runs r USING(owner_user_id)
-      WHERE s.owner_user_id=${owner} AND s.enabled AND s.revision=${settings.revision}
-        AND r.id=${id} AND r.state='running' AND r.lease_until>${now} ${rowLock(sql, sql`FOR SHARE OF s,r`)}`;
-
-          if (!live || !(yield* checkSources(sql, settings, now, sources))) return undefined;
+          if (!(yield* admitted(sql))) return undefined;
 
           if (!(yield* lockReflectionWorker(sql, owner, worker))) return undefined;
 

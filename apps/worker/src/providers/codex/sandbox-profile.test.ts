@@ -16,7 +16,7 @@ import {
 import { sandboxBinding } from "@canopy/domain/sandbox-profiles";
 import type { JsonObject } from "@canopy/domain";
 import { tempDirs } from "@canopy/testing";
-import { Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime } from "effect";
 import { Journal } from "../../journal/index.ts";
 import { resolveProfiles } from "../profiles.ts";
 import { decodeJsonObject } from "../json.ts";
@@ -41,6 +41,7 @@ function fixture(scenario: JsonObject = {}, qualified = true) {
   setScenario(scenario);
   const provider = resolveProfiles([{ id: "native", kind: "native", providers: ["codex"] }])[0]?.resolved;
   const events: ThreadEvent[] = [];
+  const shellCalls: { turnId: string; current: (() => boolean) | undefined }[] = [];
 
   const runtime = ManagedRuntime.make(
     CodexThreads.layer({
@@ -53,7 +54,11 @@ function fixture(scenario: JsonObject = {}, qualified = true) {
       clientVersion: "test",
       publish: (event) => events.push(event),
       interact: async () => create(InteractionResponseSchema),
-      callTool: async () => create(AgentToolResultSchema),
+      callTool: async (call, _signal, _admitted, current) => {
+        shellCalls.push({ turnId: call.turnId, current });
+
+        return create(AgentToolResultSchema, { content: "fixture shell reply" });
+      },
     }).pipe(Layer.provideMerge(Journal.layer(join(root, "journal.db")))),
   );
 
@@ -70,8 +75,68 @@ function fixture(scenario: JsonObject = {}, qualified = true) {
       .split("\n")
       .map((line) => decodeJsonObject(JSON.parse(line)));
 
-  return { runtime, spec, home, events, trace, setScenario };
+  return { runtime, spec, home, events, trace, setScenario, shellCalls };
 }
+
+test("Codex limits MCP shell execution to a single live local command with no native restrictions", async () => {
+  const { runtime, spec, events, trace, setScenario, shellCalls } = fixture();
+  const shell = { shell: true, tools: { thread_shell: {} } };
+
+  try {
+    const threads = await runtime.runPromise(CodexThreads);
+
+    async function start(turn: string, scenario: JsonObject = {}) {
+      setScenario({ ...shell, ...scenario });
+      const thread = { ...spec, sandboxProfile: undefined, threadId: crypto.randomUUID(), enableThreadShell: true };
+      thread.providerThreadId = await runtime.runPromise(threads.create(thread));
+      await runtime.runPromise(threads.startTurn(thread, turn, input));
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          while (!events.some((event) => event.turnId === turn && event.body.case === "turnStarted"))
+            yield* Effect.sleep("5 millis");
+        }).pipe(Effect.timeout("2 seconds")),
+      );
+
+      return {
+        interrupt: () => runtime.runPromise(threads.interrupt(thread.threadId, turn)),
+        request: async () => {
+          await runtime.runPromise(threads.steer(thread.threadId, turn, crypto.randomUUID(), input));
+
+          return trace().at(-1)?.["shell"];
+        },
+      };
+    }
+
+    const denied = "Canopy could not verify the Codex shell policy. Use the native Codex tools.";
+    const local = await start("local");
+    expect(await local.request()).toBe("fixture shell reply");
+    expect(shellCalls[0]?.current?.()).toBe(true);
+
+    for (const restriction of [
+      { hooks: [{ enabled: true }] },
+      { requirements: { featureRequirements: { shell_tool: false } } },
+      { config: { features: { shell_tool: false } } },
+      { config: { profile: "safe", profiles: { safe: { features: { shell_tool: false } } } } },
+      { config: { shell_environment_policy: { inherit: "none" } } },
+      { layer: "enterpriseManaged" },
+    ]) {
+      setScenario({ ...shell, ...restriction });
+      expect(await local.request()).toBe(denied);
+    }
+
+    setScenario(shell);
+    await local.interrupt();
+    expect(shellCalls[0]?.current?.()).toBe(false);
+    expect(await local.request()).toBe("No active turn");
+    const overlap = await start("overlap", { wake: true });
+    expect(await overlap.request()).toBe("No active turn");
+    const remote = await start("remote", { environment: "remote" });
+    expect(await remote.request()).toBe(denied);
+    expect(shellCalls.map((call) => call.turnId)).toEqual(["local"]);
+  } finally {
+    await runtime.dispose();
+  }
+});
 
 test("advisor inspection follows the admitted Codex turn, local environment and native policy", async () => {
   const { runtime, spec, setScenario } = fixture();

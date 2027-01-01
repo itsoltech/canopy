@@ -8,7 +8,7 @@ import { ui } from "@canopy/contracts";
 import { createClient } from "@connectrpc/connect";
 import type { DesktopClientCredential } from "../remote-client.ts";
 import { remoteWorkerDirectory } from "../remote-client.ts";
-import { MigrationSource, MigrationSourceError, migrationEnvironment, migrationTools } from "./migration-source.ts";
+import { MigrationSource, MigrationSourceError, migrationEnvironment } from "./migration-source.ts";
 import { migrationSshTarget } from "./migration-ssh.ts";
 import { desktopMigrationTarget } from "./migration-target.ts";
 import { MigrationJournalFile, sourceFenced, type MigrationJournal } from "./migration-state.ts";
@@ -91,9 +91,9 @@ export class DesktopGatewayMigration {
     return desktopMigrationTarget(operation, { ...this.env, SSH_AUTH_SOCK: process.env["SSH_AUTH_SOCK"] }, this.signal);
   }
   private async database(offline: boolean) {
-    const database = await this.runtime.migrationDatabase(offline, this.signal);
+    const databasePath = await this.runtime.migrationDatabase(offline, this.signal);
 
-    return migrationEnvironment(database, this.env, this.secretsKey);
+    return migrationEnvironment(databasePath, this.env, this.secretsKey);
   }
   prepare(input: DesktopMigrationTarget) {
     return this.run("prepare", async () => {
@@ -115,10 +115,7 @@ export class DesktopGatewayMigration {
   }
   private async trial(operation: MigrationJournal) {
     const started = performance.now();
-    const database = await this.runtime.migrationDatabase(false, this.signal);
-    const env = migrationEnvironment(database, this.env, this.secretsKey);
-
-    if (database.engine === "postgres") await migrationTools(env, database.major, this.signal);
+    const env = await this.database(false);
     const capacity = await this.source.capacity(env);
 
     const target = this.target(operation);

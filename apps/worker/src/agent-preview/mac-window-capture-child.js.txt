@@ -15,7 +15,7 @@ const native = cc({
   source,
   symbols: {
     open_window: { args: ["u32", "i32", "u64", "u64", "int", "ptr"], returns: "int" },
-    next_window: { args: ["ptr", "u32", "ptr", "ptr"], returns: "int" },
+    next_window: { args: ["ptr", "u32", "ptr", "ptr", "int"], returns: "int" },
   },
 });
 const app = Buffer.from(target.app + "\0");
@@ -38,8 +38,8 @@ const write = (data) =>
   new Promise((resolve, reject) => process.stdout.write(data, (error) => (error ? reject(error) : resolve())));
 await write(Buffer.from([1]));
 for await (const request of Bun.stdin.stream()) {
-  if (request.length !== 1 || request[0] !== 1) break;
-  const size = native.symbols.next_window(ptr(jpeg), maxBytes, ptr(dimensions), ptr(title));
+  if (request.length !== 1 || (request[0] !== 1 && request[0] !== 2)) break;
+  const size = native.symbols.next_window(ptr(jpeg), maxBytes, ptr(dimensions), ptr(title), Number(request[0] === 2));
   if (size <= 0 || size > maxBytes) break;
   const titleBytes = title.indexOf(0);
   if (titleBytes < 0) break;

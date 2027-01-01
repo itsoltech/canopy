@@ -1,8 +1,12 @@
+import { prepareSlackApproval } from "./slack-approval.ts";
+import { automationKind } from "./automation-approval.ts";
+import { prepareDirectTool } from "./desktop-tool.ts";
 import { runDatabase } from "../database-runner.ts";
-import { SLACK_POST_ACTION, slackPostChannel } from "../connectors/slack-post-tool.ts";
-import { slackPostFileRows } from "../connectors/slack-post-files.ts";
+import { automationTask } from "./external-instructions.ts";
+import { SqlClient } from "effect/sql";
+import { reviewOwnerAction, reviewsOwnerCommand } from "./owner-action.ts";
 import { isHarness, providerOf } from "@canopy/domain/harnesses";
-import { interactionView } from "./tools/answer-interaction.ts";
+import { interactionViews } from "./tools/answer-interaction.ts";
 import { wantsThreadPage } from "./tools/read-thread-page.ts";
 import { isMemoryTool } from "@canopy/domain/memory-tools";
 import { botMemoryCall } from "./memory.ts";
@@ -16,7 +20,7 @@ import { platformError } from "./errors.ts";
 import { BotStore } from "./store.ts";
 import { approvalPrompt, nextReplyHop, statusPhrase } from "./policy.ts";
 import { threadSharingNotice } from "./approval-fields.ts";
-import { fileApprovalPrompt, forwardingApproval, forwardingIds, localForwardTarget } from "./forwarding.ts";
+import { forwardingApproval, forwardingIds, localForwardTarget } from "./forwarding.ts";
 import type { BotPlatformHost } from "./ports.ts";
 import type { BotTurn, PreparedBotTool, StoredCall, ToolSpec } from "./types.ts";
 import { areaTool } from "./tools/index.ts";
@@ -27,7 +31,7 @@ import { botThreadConnectionEnabled, BOT_THREADS_DISCONNECTED } from "../store/m
 import { threadToolNames, usesThreadConnection } from "./thread-tools.ts";
 import { SettingsStore } from "../store/settings.ts";
 import { usesBotProjectScope } from "./project-targets.ts";
-import { resolveBotThreadPlacement } from "./start-thread-placement.ts";
+import { resolveBotThreadPlacement, prepareBotPool, prepareDesktop } from "./start-thread-placement.ts";
 
 /** Legacy tools: an unknown provider name keeps meaning Codex, as before. */
 const legacyProvider = (name: string) => providerOf(name) || Provider.CODEX;
@@ -111,26 +115,9 @@ export async function prepareBotTool(
 ): Promise<PreparedBotTool | undefined> {
   turn = await host.bots.run((s) => s.checkCallOrigin(host.userId, turn, call));
 
-  if (
-    call.tool.source === "mcp" &&
-    call.tool.remoteName === SLACK_POST_ACTION &&
-    call.arguments["attachment_ids"] !== undefined
-  ) {
-    if (!slackPostChannel(call.arguments)) throw new Invalid("Choose a Slack conversation and valid attachment IDs.");
+  if (call.tool.source !== "platform") return prepareSlackApproval(host, turn, call);
 
-    const files = await runDatabase(
-      host.runtime,
-      slackPostFileRows(
-        { userId: host.userId, botId: turn.bot_id, turnId: turn.id, botLease: turn.lease_token },
-        forwardingIds(call.arguments),
-        await host.attachmentLimits(),
-      ),
-    );
-
-    return fileApprovalPrompt(approvalPrompt(call.tool, call.arguments, statusPhrase(call.tool)), files);
-  }
-
-  if (call.tool.source !== "platform") return undefined;
+  if (call.tool.name === "use_desktop" || automationKind(call.tool.name)) return prepareDirectTool(host, turn, call);
   call = await availableBotCall(host, {
     ...call,
     arguments: localBotMessageArgs(host, call.tool.name, call.arguments),
@@ -141,7 +128,8 @@ export async function prepareBotTool(
   const projectScope = usesBotProjectScope(call) ? await host.currentProjectIds(turn) : undefined;
   const requested = call;
 
-  call = await resolveBotThreadPlacement(host, turn, call, projectScope);
+  const placement = await resolveBotThreadPlacement(host, turn, call, projectScope);
+  call = placement;
   await host.authorizeProjectCall(turn, call, projectScope);
 
   if (["start_thread", "send_message", "send_bot_message"].includes(call.tool.name)) nextReplyHop(turn.hops);
@@ -151,11 +139,16 @@ export async function prepareBotTool(
     const ids = forwardingIds(call.arguments);
     localForwardTarget(call.arguments, ids);
     const access = await host.authorizeThreadCall(turn, call, "prepare");
+
+    if (placement.desktopComputer) return prepareDesktop(host, turn, call, placement.desktopComputer, ids);
+
     const thread = access && "restrictedThread" in access ? access.restrictedThread : undefined;
     const separateAudience = access && "projectControl" in access;
     const privateStatus = "Messaging a thread";
     const title = thread?.title.replace(/\s+/g, " ").trim();
     const phrase = thread || separateAudience ? privateStatus : await describeBotTool(host, call.tool, call.arguments);
+
+    if (placement.pool) return prepareBotPool(host, turn, call, placement.pool, phrase, ids);
 
     const prompt = thread
       ? [
@@ -184,7 +177,18 @@ export async function prepareBotTool(
   if (registered?.prepare) validate(registered.spec.parameters, call.arguments);
   await host.authorizeThreadCall(turn, call, "prepare");
 
-  return registered?.prepare?.(context(host, turn, call));
+  const prepared = await registered?.prepare?.(context(host, turn, call));
+
+  if (!reviewsOwnerCommand(call)) return prepared;
+
+  const review = await host.actions.run(SqlClient.SqlClient.use((sql) => reviewOwnerAction(sql, turn, call)));
+
+  return {
+    ...prepared,
+    ...("prompt" in review && { prompt: review.prompt }),
+    approvalExempt: review.allowed,
+    needsOwnerDecision: !review.allowed,
+  };
 }
 
 /** A reference copied from a peer can still name a thread on the bot's own home. */
@@ -259,7 +263,7 @@ export async function botPlatform(host: BotPlatformHost, turn: BotTurn, call: St
       );
 
       return {
-        interactions: questions.map(interactionView),
+        interactions: interactionViews(questions),
         turns: [],
         messages: [],
         ...(wantsThreadPage(args) && { page: { next_before: null } }),
@@ -324,7 +328,12 @@ export async function botPlatform(host: BotPlatformHost, turn: BotTurn, call: St
           turn,
           call,
           string("thread_id"),
-          string("text"),
+          optional("vault_profile_id")
+            ? string("text") +
+                "\n[canopy] Use agent_browser_vault_fill with profile=" +
+                string("vault_profile_id") +
+                " for owner review only."
+            : string("text"),
           optional("delivery") || "queue",
         );
       case "send_bot_message":
@@ -409,7 +418,7 @@ async function startThread(host: BotPlatformHost, turn: BotTurn, call: StoredCal
   // Without a model: the instance's default on the workspace's worker (bots must not guess model names).
   let model = optional("model");
 
-  if (!model) {
+  if (!model && !optional("pool_id")) {
     const workerId = (await host.overview()).projects
       .flatMap((p) => p.workspaces)
       .find((w) => w.id === string("workspace_id"))?.workerId;
@@ -434,7 +443,13 @@ async function startThread(host: BotPlatformHost, turn: BotTurn, call: StoredCal
         model: model.slice(0, 200),
         effort: optional("effort"),
         permissionMode: permission,
-        initialMessage: string("prompt"),
+        initialMessage: automationTask(
+          turn,
+          string("prompt"),
+          optional("required_agent_tool"),
+          optional("vault_grant_id"),
+          optional("vault_profile_id"),
+        ),
         title: optional("title"),
         clientRequestId: call.id,
         workspaceMode: automationMode(optional("workspace_mode")),

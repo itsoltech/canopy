@@ -1,18 +1,20 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { AgentToolCallSchema, PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
+import { type AgentToolCall, AgentToolCallSchema, PermissionMode, Provider } from "@canopy/contracts";
+import { botEntries, layoutChat } from "@canopy/domain/bot-chat";
 import { oauthRedirectUrl } from "../../apps/gateway/src/connectors/catalog.ts";
 import { eventually } from "./support/gateway.ts";
 import { fakeConnector } from "./support/connector.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 import { slackOAuthFixture } from "./support/slack-oauth.ts";
 
-describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker", () => {
+describe("direct Slack posts through gateway and worker", () => {
   const mcp = fakeConnector({ userToken: true });
   const slack = slackOAuthFixture();
   const standaloneToken = "xoxb-standalone-fixture";
   const posts: { fields: URLSearchParams; usedBotToken: boolean; usedStandaloneToken: boolean }[] = [];
+  const edits: URLSearchParams[] = [];
+  let editResponse: Response | undefined;
   const fileRequests: { path: string; body: Record<string, string> | Uint8Array }[] = [];
   let f: HarnessBots;
   let connected: Awaited<ReturnType<typeof connectSlackBots>>;
@@ -44,6 +46,15 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
                 ? { ok: true, file_id: "FREPORT", upload_url: new URL("/upload/FREPORT", request.url).href }
                 : { ok: true, files: [{ id: "FREPORT" }] },
             );
+          }
+
+          if (pathname === "/api/chat.update") {
+            const update = new URLSearchParams(await request.text());
+            edits.push(update);
+            const override = editResponse;
+            editResponse = undefined;
+
+            return override ?? Response.json({ ok: true, channel: update.get("channel"), ts: update.get("ts") });
           }
 
           if (pathname !== "/api/chat.postMessage") return fetch(request);
@@ -115,7 +126,9 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     const post = (await catalog()).find((tool) => tool.name.endsWith("__canopy_post_slack"))!;
     expect(post.readOnly).toBe(false);
 
-    return { account, bot, fileBot, post };
+    const edit = (await catalog()).find((tool) => tool.name.endsWith("__canopy_edit_slack"))!;
+
+    return { account, bot, fileBot, post, edit };
   }
 
   test("a standing rule is explicit, scoped to a destination, and revocable", async () => {
@@ -181,7 +194,9 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     const routine = (await f.settled(bot.id)).routines[0]!;
 
     const runRoutine = async () => {
-      await f.query("UPDATE bot_routines SET next_run_at=now() WHERE id=$1", [routine.id]);
+      await f.query("UPDATE bot_routines SET next_run_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id=$1", [
+        routine.id,
+      ]);
       await core.bots.tick();
     };
 
@@ -197,6 +212,7 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     expect(posts).toHaveLength(2);
     expect(posts[1]?.fields.get("thread_ts")).toBe("1234.234567");
     expect(mcp.calls).toEqual([]);
+    await correctRoutinePost();
 
     await replyIn("C456", "1234.345678");
     const other = await pending();
@@ -270,9 +286,154 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     expect(sent.content).toContain("https://app.slack.com/archives/C123/p1234000003");
     expect(JSON.parse((await core.connectors.handle(toolCall, f.workerId)).content)).toEqual(JSON.parse(sent.content));
     expect(posts).toHaveLength(3);
+    await editFromThread(toolCall);
     await f.release("slack-post");
     await f.finished(thread.id, turn.turn!.id);
   }, 45_000);
+
+  async function correctRoutinePost() {
+    const { bot, edit } = connected;
+
+    const correction = await f.tool(bot.id, edit.name, {
+      channel: "C123",
+      message_id: "1234.000002",
+      expected_version: 1,
+      find: "Release",
+      replace: "Nightly",
+    });
+
+    const card = await eventually(
+      async () =>
+        (await f.read(bot.id)).approvals.find((a) => a.turnId === correction.turnId && a.status === "pending"),
+      Boolean,
+    );
+
+    expect(card?.fields[0]?.value).toContain("Nightly update");
+    await f.gw.api.answerBotApproval({ approvalId: card!.id, approve: true });
+    await f.settled(bot.id);
+    expect(Object.fromEntries(edits.at(-1)!)).toMatchObject({ ts: "1234.000002", text: "Nightly update" });
+  }
+
+  async function editFromThread(post: AgentToolCall) {
+    const { api, core } = f.gw;
+    const { edit } = connected;
+    const initial = edits.length;
+    expect(edit.readOnly).toBe(false);
+
+    const invoke = async (find: string, replace: string) => {
+      const callId = Bun.randomUUIDv7();
+
+      const call = create(AgentToolCallSchema, {
+        ...post,
+        callId,
+        toolName: edit.name,
+        argumentsJson: JSON.stringify({
+          channel: "C123",
+          message_id: "1234.000003",
+          expected_version: 1,
+          find,
+          replace,
+        }),
+      });
+
+      const send = () => core.connectors.handle(call, f.workerId);
+      const response = send();
+
+      const preview = await eventually(
+        () =>
+          f.query<{ body: string }>(
+            "SELECT request->'input'->>'updated_message' AS body FROM interaction_requests WHERE id=$1 AND status='pending'",
+            [callId],
+          ),
+        (rows) => rows.length > 0,
+      );
+
+      expect(preview[0]?.body).toBe("Thread " + replace);
+
+      return { callId, response, send };
+    };
+
+    const first = await invoke("update", "complete");
+    const competing = await invoke("update", "in progress");
+    expect(edits.length).toBe(initial);
+    await api.answerInteraction({ requestId: first.callId, allow: true });
+    const updated = await first.response;
+    expect(updated.isError).toBe(false);
+    expect(updated.content).toContain("Edited the Slack message");
+    expect(JSON.parse((await first.send()).content)).toEqual(JSON.parse(updated.content));
+    await api.answerInteraction({ requestId: competing.callId, allow: true });
+    expect((await competing.response).isError).toBe(true);
+    expect(edits).toHaveLength(initial + 1);
+    expect(Object.fromEntries(edits.at(-1)!)).toMatchObject({
+      channel: "C123",
+      ts: "1234.000003",
+      text: "Thread complete",
+    });
+  }
+
+  test("a connector bot updates only its own checklist through the Slack app", async () => {
+    const { fileBot: bot, bot: other, post, edit } = connected;
+    const { api } = f.gw;
+    const target = { channel: "CPROGRESS" };
+
+    const pending = (turnId: string) =>
+      eventually(
+        async () =>
+          (await f.read(bot.id)).approvals.find((card) => card.status === "pending" && card.turnId === turnId),
+        Boolean,
+      );
+
+    const before = posts.length;
+    const beforeEdits = edits.length;
+    const posted = await f.tool(bot.id, post.name, { ...target, message: "Checking", tasks: ["Build", "Verify"] });
+    const card = (await pending(posted.turnId))!;
+    expect(card.fields[0]?.value).toContain("☐ Build");
+    await api.answerBotApproval({ approvalId: card.id, approve: true });
+    await f.settled(bot.id);
+    expect(posts.at(-1)?.fields.get("text")).toBe("Checking · 0/2\n☐ Build\n☐ Verify");
+
+    const args = {
+      ...target,
+      message_id: `1234.00000${before + 1}`,
+      expected_version: 1,
+      updates: [{ item: 1, status: "completed" }],
+    };
+
+    await f.tool(other.id, edit.name, args);
+    expect((await f.settled(other.id)).messages.at(-1)?.text).toContain("confirmed text post");
+    const changed = await f.tool(bot.id, edit.name, args);
+    const approval = (await pending(changed.turnId))!;
+    expect(approval.fields[0]?.value).toContain("✅ Build");
+    expect(approval.ruleOptions[0]).toMatchObject({
+      kind: "slack_progress",
+      targetId: connected.account.id,
+      toolName: target.channel,
+    });
+    await api.answerBotApproval({ approvalId: approval.id, approve: true, ruleOptionId: approval.ruleOptions[0]!.id });
+    await f.settled(bot.id);
+    expect(posts).toHaveLength(before + 1);
+    expect(edits).toHaveLength(beforeEdits + 1);
+    expect(edits.at(-1)?.get("text")).toBe("Checking · 1/2\n✅ Build\n☐ Verify");
+
+    // Revoke the rule after approval, between reserving the message and dispatch.
+    await f.query(`CREATE TRIGGER revoke_edit AFTER UPDATE OF pending_edit ON messenger_posts
+      WHEN NEW.pending_edit IS NOT NULL AND NEW.channel_id='CPROGRESS' BEGIN
+        UPDATE bot_approval_rules SET revoked_at='2027-01-01T00:00:00.000000Z'
+          WHERE kind='slack_progress' AND tool_name='CPROGRESS';
+      END`);
+
+    try {
+      await f.tool(bot.id, edit.name, { ...args, expected_version: 2, updates: [{ item: 2, status: "completed" }] });
+      const blocked = await f.settled(bot.id);
+      expect(blocked.approvals.at(-1)?.allowedByRule?.id).toBe(approval.ruleOptions[0]!.id);
+      expect(await f.query("SELECT version,pending_edit FROM messenger_posts WHERE channel_id='CPROGRESS'")).toEqual([
+        { version: 2, pending_edit: null },
+      ]);
+      expect(edits).toHaveLength(beforeEdits + 1);
+    } finally {
+      await f.query("DROP TRIGGER revoke_edit");
+    }
+  }, 30_000);
 
   test("a private bot chat shares a file-only reply and rejects files from another chat", async () => {
     const { api } = f.gw;
@@ -394,6 +555,17 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     await f.tool(bot.id, "post_slack_message", { account_id: accountId, channel, message: "Release update" });
     const allowed = await f.settled(bot.id);
     expect(allowed.approvals.at(-1)?.allowedByRule).toMatchObject({ id: rule.id });
+    const history = layoutChat({ entries: botEntries(allowed), participants: new Map(), me: "me", kind: "direct" });
+
+    const deliveries = history.flatMap((row) =>
+      row.kind === "message" && row.message.publication ? [row.message.publication] : [],
+    );
+
+    expect(deliveries.map((post) => [post.preview, post.rule?.id])).toEqual([
+      ["Release announced", undefined],
+      ["Release update", rule.id],
+    ]);
+    expect(history.filter((row) => row.kind === "approval").map((row) => row.id)).toEqual([first!.id]);
     expect(posts).toHaveLength(postsBefore + 2);
     expect(posts.at(-1)!.fields.has("thread_ts")).toBe(false);
 
@@ -412,4 +584,114 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     expect(blocked.messages.at(-1)?.text).toContain("Choose a destination from your active Slack subscriptions.");
     expect(posts).toHaveLength(postsBefore + 2);
   }, 30_000);
+
+  test("a progress post changes in place, gated by edit approval, version and original bot", async () => {
+    const { api } = f.gw;
+    const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");
+    const account = (await api.listMessengerAccounts({})).accounts.find((row) => row.name === "Work Slack")!;
+    const channel = "CTASKS";
+    const destination = { account_id: account.id, channel };
+
+    const subscribe = (botId: string) =>
+      api.saveBotMessengerRoute({
+        route: {
+          botId,
+          accountId: account.id,
+          channelIds: [channel],
+          userIds: ["UOWNER"],
+          mentions: true,
+          delivery: "notify",
+        },
+      });
+
+    const { route } = await subscribe(bot.id);
+
+    const pending = () =>
+      eventually(async () => (await f.read(bot.id)).approvals.find((card) => card.status === "pending"), Boolean);
+
+    const before = posts.length;
+    const initialEdits = edits.length;
+    await f.tool(bot.id, "post_slack_message", {
+      ...destination,
+      reply_to: "1700000000.123456",
+      message: "Checking",
+      tasks: ["Inspect **build**", "Verify"],
+    });
+    const first = (await pending())!;
+    expect(first.prompt).toContain("☐ Inspect **build**");
+    await api.answerBotApproval({ approvalId: first.id, approve: true, ruleOptionId: first.ruleOptions[0]!.id });
+    const posted = await f.settled(bot.id);
+    const message_id = `1234.00000${before + 1}`;
+    expect(posted.messages.at(-1)?.text).toContain(message_id);
+    expect(posts.at(-1)!.fields.get("text")).toBe("Checking · 0/2\n☐ Inspect build\n☐ Verify");
+    const target = { ...destination, message_id, expected_version: 1 };
+    const edit = "edit_slack_message";
+
+    const patch = {
+      ...target,
+      updates: [
+        { item: 1, status: "completed" },
+        { item: 2, status: "in_progress" },
+      ],
+    };
+
+    const foreign = await f.add(Provider.CODEX, f.workerId, "full_auto");
+    await subscribe(foreign.id);
+    await f.tool(foreign.id, edit, patch);
+    expect((await f.settled(foreign.id)).messages.at(-1)?.text).toContain("confirmed text post");
+    await f.tool(bot.id, edit, { ...target, find: "Checking", replace: "Final answer" });
+    expect((await f.settled(bot.id)).messages.at(-1)?.text).toContain("task statuses");
+    await f.tool(bot.id, edit, patch);
+    const approval = (await pending())!;
+    expect(approval.fields[0]?.value).toContain("✅ Inspect **build**");
+    expect(approval.ruleOptions[0]).toMatchObject({ kind: "slack_progress", targetId: account.id, toolName: channel });
+    expect(approval.ruleOptions[1]?.kind).toBe("slack_edit");
+    expect(edits).toHaveLength(initialEdits);
+    await api.answerBotApproval({ approvalId: approval.id, approve: true, ruleOptionId: approval.ruleOptions[0]!.id });
+    await f.settled(bot.id);
+    const updated = edits.at(-1)!;
+    expect(Object.fromEntries(updated)).toMatchObject({
+      channel,
+      ts: message_id,
+      text: "Checking · 1/2\n✅ Inspect build\n⏳ Verify",
+    });
+    expect(updated.get("blocks")).toContain('"bold":true');
+    expect(updated.has("client_msg_id")).toBe(false);
+    expect(updated.has("thread_ts")).toBe(false);
+    await f.tool(bot.id, edit, patch);
+    expect((await f.settled(bot.id)).messages.at(-1)?.text).toContain("version 2");
+    expect(edits).toHaveLength(initialEdits + 1);
+    const finish = { ...target, expected_version: 2, updates: [{ item: 2, status: "completed" }] };
+    editResponse = Response.json({ ok: false, error: "cant_update_message" });
+    await f.tool(bot.id, edit, finish);
+    expect((await f.settled(bot.id)).messages.at(-1)?.text).toContain("declined the edit");
+    await f.tool(bot.id, edit, finish);
+    const done = await f.settled(bot.id);
+    expect(done.messages.filter((m) => m.recipientId === "channel").map((m) => m.text)).toEqual([
+      "Checking · 2/2\n✅ Inspect **build**\n✅ Verify",
+    ]);
+    expect(edits.at(-1)?.get("text")).toBe("Checking · 2/2\n✅ Inspect build\n✅ Verify");
+    expect(posts).toHaveLength(before + 1);
+    // This bot can publish and update checklists here, but changing ordinary text still needs a decision.
+    await f.tool(bot.id, "post_slack_message", { ...destination, message: "Announcement" });
+    await f.settled(bot.id);
+    await f.tool(bot.id, edit, {
+      ...target,
+      message_id: `1234.00000${before + 2}`,
+      find: "Announcement",
+      replace: "New release",
+    });
+    const correction = (await pending())!;
+    expect(correction.ruleOptions.map((option) => option.kind)).toEqual(["slack_edit"]);
+    await api.answerBotApproval({ approvalId: correction.id, approve: false });
+    await f.settled(bot.id);
+    expect(edits).toHaveLength(initialEdits + 3);
+    await api.deleteBotApprovalRule({ botId: bot.id, ruleId: approval.ruleOptions[0]!.id });
+    await f.tool(bot.id, edit, { ...target, expected_version: 3, updates: [{ item: 2, status: "blocked" }] });
+    const last = (await pending())!;
+    await api.deleteBotMessengerRoute({ routeId: route!.id });
+    await api.answerBotApproval({ approvalId: last.id, approve: true });
+    expect((await f.settled(bot.id)).messages.at(-1)?.text).toContain("active Slack subscriptions");
+    expect(edits).toHaveLength(initialEdits + 3);
+  }, 45_000);
 });

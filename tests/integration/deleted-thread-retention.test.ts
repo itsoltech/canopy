@@ -1,14 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { purgedWorkerStorage } from "../../apps/gateway/src/store/worker-storage.ts";
 import { pruneDatabase } from "../../apps/gateway/src/maintenance/prune.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
-import { eventually, failure, startTestGateway, type ScriptedTestGateway } from "./support/gateway.ts";
+import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
 
-const databases = dockerAvailable ? ["sqlite", "postgres"] : ["sqlite"];
-
-describe.each(databases)("permanent thread deletion on %s", (database) => {
+describe("permanent thread deletion on sqlite", () => {
   let gateway: ScriptedTestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -89,7 +86,7 @@ describe.each(databases)("permanent thread deletion on %s", (database) => {
   };
 
   beforeAll(async () => {
-    gateway = database === "sqlite" ? await startScriptedSqliteTestGateway() : await startTestGateway();
+    gateway = await startScriptedSqliteTestGateway();
     projectId = (await gateway.api.createProject({ name: "Deleted thread retention" })).project!.id;
     workspaceId = (
       await gateway.api.createWorkspace({ projectId, workerId: gateway.workerId, rootPath: "/repo/deleted-retention" })
@@ -134,7 +131,7 @@ describe.each(databases)("permanent thread deletion on %s", (database) => {
           gateway.workerId,
           sourceWorkspace,
           workspaceId,
-          database === "sqlite" ? JSON.stringify([thread]) : `{${thread}}`,
+          JSON.stringify([thread]),
           JSON.stringify([
             {
               threadId: thread,
@@ -153,16 +150,16 @@ describe.each(databases)("permanent thread deletion on %s", (database) => {
     await waitForUnload(deleted);
     await purge(deleted);
 
-    const scopes = (worker: string, completed: string[]) =>
-      gateway.runtime.runPromise(purgedWorkerStorage(gateway.userId, worker, completed));
+    const scopes = async (worker: string) =>
+      (await gateway.runtime.runPromise(purgedWorkerStorage(gateway.userId, worker))).scopes;
 
-    expect((await scopes(sourceWorker, [])).find((g) => g.threadId === deleted)).toEqual({
+    expect((await scopes(sourceWorker)).find((g) => g.threadId === deleted)).toEqual({
       threadId: deleted,
       provider: Provider.CLAUDE,
       providerProfileId: "acct",
       providerThreadIds: [],
     });
-    expect((await scopes(gateway.workerId, [])).find((g) => g.threadId === deleted)).toEqual({
+    expect((await scopes(gateway.workerId)).find((g) => g.threadId === deleted)).toEqual({
       threadId: deleted,
       provider: Provider.CODEX,
       providerProfileId: "native",
@@ -171,7 +168,7 @@ describe.each(databases)("permanent thread deletion on %s", (database) => {
   });
 
   test("delete rejects restore before maintenance and purges history with archive retention disabled", async () => {
-    const beforeActivity = database === "sqlite" ? (await gateway.api.getOwnerActivity({})).totals : undefined;
+    const beforeActivity = (await gateway.api.getOwnerActivity({})).totals;
     const thread = await createThread("history to purge");
     const recordedActivity = beforeActivity ? (await gateway.api.getOwnerActivity({})).totals : undefined;
 

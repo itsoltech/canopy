@@ -85,7 +85,7 @@ async function archive({ host, turn, call, string, flag, action }: ToolContext) 
 export const archiveThreadTool: PlatformTool = {
   ...define(
     "archive_thread",
-    "Threads: archive (default) or unarchive a single thread with the UI's cascade rules. Archiving interrupts work and cancels queued turns/schedules. You can archive without approval if you created every affected thread and still have access. Other requests require approval. Use archive_threads for a request to archive multiple threads with one decision.",
+    "Threads: archive (default) or unarchive a single thread with its side threads. Archiving interrupts work and cancels queued turns/schedules. You can archive without approval if you created every affected thread and still have access. Other requests require approval. Use archive_threads for a request to archive multiple threads with one decision.",
     object({ thread_id: str, archived: bool }, ["thread_id"]),
     (args) => `${args["archived"] === false ? "Restoring" : "Archiving"} ${label(args["thread_name"], "a thread")}`,
     archive,

@@ -14,6 +14,7 @@ public class CanopyPinnedFetchModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CanopyPinnedFetch")
     Events("onResponse", "onData", "onEnd", "onError")
+    OnDestroy { self.calls.destroy() }
 
     AsyncFunction("start") {
       (id: String, url: String, method: String, headers: [String: String], body: Data?, pin: String) in
@@ -123,8 +124,26 @@ private func probe(host: String, port: Int, pin: String, timeoutMs: Int, promise
   return { finish(["ok": false, "kind": "connect", "code": "canceled"]) }
 }
 
-/// Requests share one session (its connections are reused per route); delegate callbacks are serial.
+/// Keep preview frames, their controls and sync on separate sessions per pin.
+/// All sessions use the same serial delegate queue and certificate checks.
 final class PinnedCalls: NSObject, URLSessionDataDelegate {
+  private enum Traffic {
+    case regular, preview, previewControl
+
+    init(_ request: URLRequest) {
+      switch request.url?.lastPathComponent {
+      case "WatchAgentPreview": self = .preview
+      case "AckAgentPreview", "SendAgentPreviewInput": self = .previewControl
+      default: self = .regular
+      }
+    }
+  }
+
+  private struct SessionKey: Hashable {
+    let pin: String
+    let traffic: Traffic
+  }
+
   final class Call {
     let id: String
     let pin: String
@@ -145,9 +164,10 @@ final class PinnedCalls: NSObject, URLSessionDataDelegate {
   }()
   private var byTask: [URLSessionTask: Call] = [:]
   private var byId: [String: URLSessionDataTask] = [:]
-  private var sessions: [String: URLSession] = [:]
-  private func session(pin: String) -> URLSession {
-    if let existing = sessions[pin] { return existing }
+  private var sessions: [SessionKey: URLSession] = [:]
+  private var destroyed = false
+  private func session(_ key: SessionKey) -> URLSession {
+    if let existing = sessions[key] { return existing }
     let config = URLSessionConfiguration.ephemeral
     // Overview and thread streams stay open and may be quiet for a long time.
     config.timeoutIntervalForRequest = 24 * 3600
@@ -158,7 +178,7 @@ final class PinnedCalls: NSObject, URLSessionDataDelegate {
     config.urlCredentialStorage = nil
     config.waitsForConnectivity = false
     let value = URLSession(configuration: config, delegate: self, delegateQueue: queue)
-    sessions[pin] = value
+    sessions[key] = value
     return value
   }
 
@@ -168,7 +188,9 @@ final class PinnedCalls: NSObject, URLSessionDataDelegate {
 
   func start(id: String, request: URLRequest, pin: String) {
     queue.addOperation {
-      let task = self.session(pin: pin).dataTask(with: request)
+      guard !self.destroyed else { return }
+      let key = SessionKey(pin: pin, traffic: Traffic(request))
+      let task = self.session(key).dataTask(with: request)
       self.byTask[task] = Call(id: id, pin: pin)
       self.byId[id] = task
       task.resume()
@@ -185,6 +207,18 @@ final class PinnedCalls: NSObject, URLSessionDataDelegate {
   func reset() {
     queue.addOperation {
       for session in self.sessions.values { session.finishTasksAndInvalidate() }
+      self.sessions.removeAll()
+    }
+  }
+
+  func destroy() {
+    queue.addOperation {
+      self.destroyed = true
+      // Include running tasks that still belong to sessions retired by reset().
+      for task in self.byId.values { task.cancel() }
+      self.byId.removeAll()
+      self.byTask.removeAll()
+      for session in self.sessions.values { session.invalidateAndCancel() }
       self.sessions.removeAll()
     }
   }

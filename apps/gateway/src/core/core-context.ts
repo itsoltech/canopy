@@ -40,6 +40,7 @@ export interface GatewayCoreOptions extends DiagnosticsOptions {
   readonly relocation?: import("../migration/relocation-fence-runtime.ts").RelocationRuntime;
   readonly managedMobilePush?: import("../push/managed-enrollment.ts").ManagedPushOptions;
   readonly relaySettingsKey?: Buffer;
+  readonly browserMaskRoot?: Buffer;
   readonly skillSources?: import("../agent-environment/source-discovery.ts").SourceOptions;
   readonly updates?: Partial<Omit<GatewayUpdatesOptions, "persistence" | "authenticate">>;
   readonly sshSecretsKey?: Buffer;
@@ -53,6 +54,14 @@ export interface GatewayCoreOptions extends DiagnosticsOptions {
   readonly commandTimeoutMs?: number;
   /** Test-only interval for the local UI watch's durable revision probe. */
   readonly watchProbeMs?: number;
+  /** Test-only periodic controls/batch refresh interval for sequence thread watches (default: 5_000 ms). */
+  readonly sequenceWatchRefreshMs?: number;
+  /** Test-only poll interval for owner overview feeds (default: FEED_CHECK_MS = 2_000 ms). */
+  readonly feedCheckMs?: number;
+  /** Test-only timeout for listing workspace git refs from a worker (default: 20_000 ms). */
+  readonly worktreeRefsTimeoutMs?: number;
+  /** Test-only timeout for connector test tool discovery (default: 20_000 ms). */
+  readonly connectorTestTimeoutMs?: number;
   /** Per file, per message and how many files (docs/ui-api.md, "Załączniki"); defaults: DEFAULT_ATTACHMENT_LIMITS. */
   readonly attachmentLimits?: AttachmentLimits;
   /** How long a Claude task that completed by itself waits for Claude's own wake-up turn (core/background-tasks.ts). */
@@ -86,7 +95,6 @@ export const TTL = {
   startTurn: 24 * 3600,
   interruptTurn: 60,
   steerTurn: 24 * 3600,
-  setGoal: 3600,
   stopTask: 300,
 } as const;
 

@@ -14,7 +14,9 @@ import { CliInstallMethod } from "@canopy/contracts";
 import { processGovernor, killProcessTree } from "@canopy/process-governor";
 import type { DiscoveredCli } from "./discovery.ts";
 import { planRecipe, type Recipe, type RecipeTools } from "./recipes.ts";
+import { codexInstallerEnv, macCodexSelection } from "./codex-standalone.ts";
 import { checkAntigravityTarget } from "./antigravity-install.ts";
+import { sameOmarchyInstall } from "./omarchy.ts";
 
 /**
  * Runs one fixed recipe (recipes.ts) and makes sure a working CLI is left behind (docs/provider-cli.md): the new
@@ -37,7 +39,7 @@ export interface InstallInput {
   /** Where installer scripts are kept while they run (removed afterwards). */
   readonly workDir: string;
   /** The CLI as found after the recipe ran. */
-  rediscover(): Promise<DiscoveredCli>;
+  rediscover(activate?: boolean): Promise<DiscoveredCli>;
   onLines(lines: readonly string[]): void;
   readonly timeoutMs?: number;
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -158,7 +160,7 @@ async function run(
   env: Record<string, string>,
   timeoutMs: number,
   line: (text: string) => void,
-  beforeStart?: () => Promise<void>,
+  beforeStart?: () => Promise<void> | void,
 ): Promise<number | null> {
   return processGovernor.run({ kind: "install" }, async () => {
     processGovernor.invalidate();
@@ -197,12 +199,13 @@ function recipeRunner(
   env: Record<string, string>,
   scriptDir: string,
   emit: (line: string) => void,
+  beforeStart?: () => void,
 ) {
   const { before, target, tools } = input;
 
   return async (recipe: Recipe, timeoutMs: number): Promise<string | undefined> => {
     let argv: readonly string[];
-    let powershellEnv: Record<string, string> | undefined;
+    let scriptEnv: Record<string, string> | undefined;
     let scriptName: string | undefined;
     let script: string | undefined;
 
@@ -211,7 +214,7 @@ function recipeRunner(
       scriptName = powershell ? "install.ps1" : "install.sh";
 
       const url =
-        powershell || before.spec.name === "antigravity"
+        powershell || before.spec.name === "antigravity" || before.spec.name === "codex"
           ? new URL(recipe.url)
           : scriptUrl(recipe.url, before.spec.name, input.env ?? process.env);
 
@@ -230,17 +233,10 @@ function recipeRunner(
           ]
         : ["bash", script, ...recipe.args];
 
-      if (powershell && before.spec.name === "codex") {
-        powershellEnv = Object.fromEntries(
-          Object.entries(env).filter(
-            ([key]) => !/^CODEX_(?:INSTALL_|NON_INTERACTIVE$|UPDATE_FROM_RELEASE$)/i.test(key),
-          ),
-        );
-        powershellEnv["CODEX_NON_INTERACTIVE"] = "1";
-      }
+      if (before.spec.name === "codex") scriptEnv = codexInstallerEnv(env, tools.home, powershell);
     } else argv = recipe.argv;
     emit(`$ ${argv.map((arg) => (arg === script ? scriptName : arg)).join(" ")}`);
-    const commandEnv = powershellEnv ?? { ...env, ...(recipe.kind === "run" && recipe.env) };
+    const commandEnv = scriptEnv ?? { ...env, ...(recipe.kind === "run" && recipe.env) };
     const google = before.spec.name === "antigravity";
 
     const code = await run(
@@ -251,7 +247,7 @@ function recipeRunner(
         : commandEnv,
       timeoutMs,
       emit,
-      google ? () => checkAntigravityTarget(before, target, tools, input.rediscover) : undefined,
+      google ? () => checkAntigravityTarget(before, target, tools, input.rediscover) : beforeStart,
     );
 
     if (code === null) return `the installer did not finish within ${Math.round(timeoutMs / 60_000)} minutes`;
@@ -262,14 +258,25 @@ function recipeRunner(
   };
 }
 
+function restoreLink(path: string, target: string) {
+  const temp = `${path}.canopy-${Bun.randomUUIDv7()}`;
+  symlinkSync(target, temp);
+
+  try {
+    renameSync(temp, path);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
 export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
   const { before, target, tools } = input;
   const { env, secrets } = installEnv(input.env ?? process.env);
 
-  const rediscover = () => {
+  const rediscover = (activate = false) => {
     processGovernor.invalidate();
 
-    return input.rediscover();
+    return input.rediscover(activate);
   };
 
   const emit = (text: string) => {
@@ -278,7 +285,18 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
     if (line) input.onLines([line]);
   };
 
-  // A native launcher is a symlink to one version: remember it to put it back.
+  const standalone =
+    before.spec.name === "codex" && before.method === CliInstallMethod.NATIVE && tools.platform === "darwin";
+
+  let selection: ReturnType<typeof macCodexSelection>;
+
+  const checkSelection = () => {
+    selection = macCodexSelection(before.path, before.resolvedPath, tools);
+
+    if (!selection) throw new Error("The Codex installation changed. Check for updates again.");
+  };
+
+  // Keep the visible launcher as well as the version it selects.
   let launcher: string | undefined;
 
   try {
@@ -295,7 +313,7 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
 
   const scriptDir = join(input.workDir, Bun.randomUUIDv7());
 
-  const execute = recipeRunner(input, env, scriptDir, emit);
+  const execute = recipeRunner(input, env, scriptDir, emit, standalone ? checkSelection : undefined);
 
   let failure: string | undefined;
 
@@ -307,15 +325,25 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
     rmSync(scriptDir, { recursive: true, force: true });
   }
 
-  let after = await rediscover();
+  let after = await rediscover(!failure);
+
+  const lostSelection = () =>
+    (before.omarchyTarget && !sameOmarchyInstall(before, after)) ||
+    (before.method === CliInstallMethod.BUN &&
+      tools.platform === "win32" &&
+      (after.path !== before.path || after.method !== before.method));
 
   if (!failure) {
     if (!after.path) failure = `${before.spec.label} was not found after the install`;
+    else if (lostSelection())
+      failure = `Canopy couldn’t verify the ${before.spec.label} update. Check the installed version`;
     else if (
       before.spec.name === "antigravity" &&
       (!after.nativeRevision || (before.path && after.resolvedPath !== before.resolvedPath))
     )
       failure = "The selected Antigravity binary could not be verified after the update";
+    else if (standalone && (after.path !== before.path || after.method !== CliInstallMethod.NATIVE))
+      failure = "Canopy couldn’t verify the Codex update. Check the installed version";
     else if (!after.version) failure = `${after.path} does not run (--version failed)`;
     else if (target !== "latest" && after.version !== target) failure = `expected ${target}, found ${after.version}`;
   }
@@ -328,19 +356,22 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
 
   emit(`Failed: ${failure}`);
 
-  if (!before.version) return { ok: false, error: redactLine(failure, secrets), after };
+  if (!before.version || (standalone && !selection)) return { ok: false, error: redactLine(failure, secrets), after };
 
   // Put the previous version back if it no longer answers.
-  if (after.version === before.version && after.path === before.path)
+  if (
+    after.version === before.version &&
+    after.path === before.path &&
+    !lostSelection() &&
+    (!standalone || after.resolvedPath === before.resolvedPath)
+  )
     return { ok: false, error: `${redactLine(failure, secrets)}; ${before.version} is still in use`, after };
 
   if (launcher && before.path) {
     try {
-      const temp = `${before.path}.canopy-${process.pid}`;
-      rmSync(temp, { force: true });
-      symlinkSync(launcher, temp);
-      renameSync(temp, before.path);
-      emit(`Restored ${before.path} → ${launcher}`);
+      if (selection) restoreLink(selection.path, selection.target);
+      restoreLink(before.path, launcher);
+      emit(`Restored ${before.spec.label} launcher`);
     } catch (error) {
       emit(`Could not restore the launcher: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -349,7 +380,7 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
   }
 
   if (
-    after.version !== before.version &&
+    (after.version !== before.version || lostSelection()) &&
     [
       CliInstallMethod.NPM,
       CliInstallMethod.BUN,
@@ -372,7 +403,11 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
     after = await rediscover();
   }
 
-  const kept = after.version === before.version && existsSync(after.path);
+  const kept =
+    after.version === before.version &&
+    !lostSelection() &&
+    existsSync(after.path) &&
+    (!standalone || after.resolvedPath === before.resolvedPath);
 
   return {
     ok: false,

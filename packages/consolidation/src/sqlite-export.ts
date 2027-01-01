@@ -7,12 +7,7 @@ import { createPrivateKey, X509Certificate } from "node:crypto";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
-import {
-  POSTGRES_BASELINE_MIGRATION,
-  SQLITE_SCHEMA_VERSION,
-  sqliteStatus,
-  registerSqliteSchemaFunctions,
-} from "@canopy/db/sqlite-bootstrap";
+import { SQLITE_SCHEMA_VERSION, sqliteStatus, registerSqliteSchemaFunctions } from "@canopy/db/sqlite-bootstrap";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { certificateIdentity } from "@canopy/transport/computer-identity";
 import { loadSecretsKey, decryptSecret } from "@canopy/db/secrets";
@@ -186,7 +181,7 @@ export async function exportSqliteProjection(
       version: CANOPY_VERSION,
       operationId,
       catalogSignature: catalog.signature,
-      database: { sqliteSchemaVersion: SQLITE_SCHEMA_VERSION, schemaMigration: POSTGRES_BASELINE_MIGRATION },
+      database: { sqliteSchemaVersion: SQLITE_SCHEMA_VERSION, schemaMigration: 246 },
       source: { nodeId, ownerUserId: owner, ownerEmail: identity.email, name: identity.name, certificate },
       fence: offline ? "drained" : null,
     });

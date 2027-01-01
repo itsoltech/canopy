@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, writeFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
+import sharp from "sharp";
 import {
   AgentTool,
   AgentToolSessionDefaultsSchema,
@@ -75,18 +76,31 @@ test("shared screenshot viewers capture once, gate on exact ACK, and stopThread 
     expect(captures()).toHaveLength(firstCaptureCount);
     ack("one", 0n);
     ack("one", 99n);
-    await new Promise<void>((resolve) => setTimeout(resolve, 550));
+    const changed = join(f.dir, "changed.png");
+    const quietUntil = performance.now() + 150;
+    await sharp({ create: { width: 1200, height: 600, channels: 3, background: "red" } })
+      .png()
+      .toFile(changed);
+    const remaining = quietUntil - performance.now();
+
+    if (remaining > 0) await Bun.sleep(remaining);
+    expect(captures()).toHaveLength(firstCaptureCount);
     expect(events.filter((update) => update.state === "frame")).toHaveLength(2);
     ack("one", 1n);
+    // A subsequent capture proves the first unchanged image was processed without consuming an ACK slot.
+    await eventually(() => captures().length >= firstCaptureCount + 2);
+    expect(events.filter((update) => update.state === "frame")).toHaveLength(2);
+    f.update({ windowImages: { "window-1": changed } });
     await eventually(
       () => events.filter((update) => update.previewId === "one" && update.state === "frame").length === 2,
     );
     expect(events.filter((update) => update.previewId === "two" && update.state === "frame")).toHaveLength(1);
     const path = captures()[0]?.args.at(-1) ?? "";
     expect(existsSync(path)).toBe(false);
+    const afterChange = captures().length;
     f.update({ screenshotDelay: 5000 });
     ack("one", 2n);
-    await eventually(() => captures().length === firstCaptureCount + 2);
+    await eventually(() => captures().length > afterChange);
     const stoppedAt = Date.now();
     await manager.stopThread("thread");
     expect(Date.now() - stoppedAt).toBeLessThan(1500);
@@ -188,6 +202,9 @@ test("device catalog keeps selection usable without an active session and maps t
   });
   const resolved = await f.tools.resolvePreviewScope(f.scope);
   expect(resolved.executable).toBe(f.path(AgentTool.DEVICE));
+  expect(f.calls().map((call) => call.args)).toEqual([["--version"]]);
+  await expect(f.tools.run(f.scope)).rejects.toThrow("Choose a device");
+  expect(f.calls().some((call) => call.command === "doctor")).toBe(true);
   const runtime = f.runtime();
   const catalog = await deviceCatalog(runtime);
   expect(catalog.selected).toBe(false);
@@ -308,7 +325,7 @@ test("catalog-only screenshot backend emits selectable targets and never capture
   const backend = screenshotPreview({
     runtime: f.runtime(controller.signal),
     signal: controller.signal,
-    active: () => true,
+    waitForCapacity: async (signal) => signal.throwIfAborted(),
     emit: (update) => updates.push(update),
   });
 

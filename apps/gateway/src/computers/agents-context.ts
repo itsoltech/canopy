@@ -15,6 +15,15 @@ import type { ComputerServices } from "./ports.ts";
 export const SEND_ISOLATED_BOT_MESSAGE = "send_isolated_bot_message";
 export const START_INDEPENDENT_THREAD = "start_thread";
 
+// A previous home would accept ordinary spawn/send and give the bot the thread's Desktop rights.
+// Keep the original operation in the durable route, but require a receiver with the new checks.
+export const BOT_THREAD_SPAWN = "spawn_bot_thread";
+export const BOT_THREAD_SEND = "send_bot_thread";
+export const BOT_THREAD_START = "start_bot_thread";
+export const BOT_THREAD_QUESTION = "question_from_bot_task";
+export const BOT_THREAD_REPORT = "report_from_bot_task";
+export const CHECK_BOT_DESKTOP = "check_bot_desktop";
+
 export const CHECK_BOT_PERMISSION = "check_bot_permission";
 export const DECIDE_BOT_PERMISSION = "decide_bot_permission";
 
@@ -23,6 +32,9 @@ export function isLinkedPermissionOperation(operation: string) {
 }
 
 export type Actor = {
+  /** Local admission facts only. Never copy a source turn or an origin claim from tool arguments. */
+  sourceTurnId?: string;
+  botOrigin?: boolean;
   requiresIsolatedBot?: boolean;
   stayOnHome?: boolean;
   id: string;

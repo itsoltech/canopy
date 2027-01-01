@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { GoalDirective, ItemStatus, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
-import { Effect } from "effect";
+import { Effect, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { GatewayStore } from "@canopy/gateway/store";
 import { coreDeliver } from "../../apps/gateway/src/core/core-commands.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("worker outbox across a module transition on another gateway", () => {
+describe("worker outbox across a module transition on another gateway", () => {
   let home: TestGateway;
   let settings: TestGateway;
 
@@ -19,7 +18,7 @@ describe.skipIf(!dockerAvailable)("worker outbox across a module transition on a
     const other = await home.addWorker("settings worker");
     settings = await startTestGateway({
       storage: {
-        pg: home.pg,
+        db: home.db,
         secretsKey: home.secretsKey,
         workerId: other.workerId,
         workerCredential: other.credential,
@@ -52,45 +51,53 @@ describe.skipIf(!dockerAvailable)("worker outbox across a module transition on a
   test("replayed offline native starts cannot enter the resumed queue ahead of their journal commit", async () => {
     const threadId = await createThread();
     const providerTurn = crypto.randomUUID();
-    const release = Promise.withResolvers<void>();
+    const locker = ManagedRuntime.make(home.db.layer);
     const holding = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
     const repeatedUnload = Promise.withResolvers<void>();
+    let delayed: Promise<void> | undefined;
     let unloads = 0;
-    home.worker.handlers.set("unloadThread", (value, reply) => {
+
+    home.worker.handlers.set("unloadThread", async (value, reply) => {
       if ("threadId" in value && value.threadId === threadId) {
         unloads++;
 
-        if (unloads === 1)
-          home.worker.emit(threadId, providerTurn, {
+        if (unloads === 1) {
+          // Hold the SQLite write lock so the replayed event stays unpersisted while the first unload ACK is checked.
+          delayed = locker.runPromise(
+            Effect.flatMap(SqlClient.SqlClient, (sql) =>
+              sql.withTransaction(
+                Effect.gen(function* () {
+                  yield* sql`SELECT id FROM threads WHERE id=${threadId}`;
+                  holding.resolve();
+                  yield* Effect.promise(() => release.promise);
+                }),
+              ),
+            ),
+          );
+          await holding.promise;
+          await home.worker.writeEvent(threadId, providerTurn, {
             case: "turnStarted",
             value: { providerTurnRef: "native:old-turn" },
           });
+          reply(true);
+          await Bun.sleep(100);
+          release.resolve();
+
+          return;
+        }
 
         if (unloads === 2) repeatedUnload.resolve();
       }
 
       reply(true);
     });
-    await enable("bots");
-    await enable("threads", "bots");
-
-    const delayed = home.runtime.runPromise(
-      Effect.flatMap(SqlClient.SqlClient, (sql) =>
-        sql.withTransaction(
-          Effect.gen(function* () {
-            yield* sql`SELECT id FROM threads WHERE id=${threadId}::uuid FOR UPDATE`;
-            holding.resolve();
-            yield* Effect.promise(() => release.promise);
-          }),
-        ),
-      ),
-    );
 
     try {
-      await holding.promise;
+      await enable("bots");
+      await enable("threads", "bots");
       home.worker.link.send({ case: "heartbeat", value: {} });
       await repeatedUnload.promise;
-      release.resolve();
       await delayed;
       await eventually(
         () =>
@@ -104,6 +111,7 @@ describe.skipIf(!dockerAvailable)("worker outbox across a module transition on a
     } finally {
       release.resolve();
       await delayed;
+      await locker.dispose();
       home.worker.handlers.delete("unloadThread");
     }
   }, 15000);
@@ -175,7 +183,7 @@ describe.skipIf(!dockerAvailable)("worker outbox across a module transition on a
     const pause = Promise.withResolvers<() => void>();
 
     const reportTask = (taskId: string) =>
-      worker.emit(threadId, "", {
+      worker.writeEvent(threadId, "", {
         case: "itemStarted",
         value: {
           item: {
@@ -186,10 +194,10 @@ describe.skipIf(!dockerAvailable)("worker outbox across a module transition on a
         },
       });
 
-    worker.handlers.set("unloadThread", (_, reply) => {
+    worker.handlers.set("unloadThread", async (_, reply) => {
       if (!reportedLate) {
         reportedLate = true;
-        reportTask("late-journal-task");
+        await reportTask("late-journal-task");
       }
 
       reply(true);
@@ -217,7 +225,7 @@ describe.skipIf(!dockerAvailable)("worker outbox across a module transition on a
 
     await home.api.setGoal({ threadId, action: "set", objective: "Native goal" });
     worker.emit(threadId, "", { case: "goalState", value: { nativeStatus: "active", objective: "Native goal" } });
-    reportTask("native-task");
+    await reportTask("native-task");
     await eventually(
       () => home.api.getThread({ threadId }),
       (r) => r.thread?.backgroundTasks === 1,

@@ -20,7 +20,13 @@ export const currentRewindBinding = (
 });
 
 /** Called under the thread admission lock, also for previews. Inherited turns belong to another thread. */
-export const rewindTarget = (sql: SqlClient.SqlClient, owner: string, threadId: string, turnId: string) =>
+export const rewindTarget = (
+  sql: SqlClient.SqlClient,
+  owner: string,
+  threadId: string,
+  turnId: string,
+  supportsBefore: boolean,
+) =>
   Effect.gen(function* () {
     const thread = (yield* sql<ThreadRow>`SELECT ${placementThreadColumns(sql)} FROM threads s WHERE id=${threadId}
       AND owner_user_id=${owner} AND deleted_at IS NULL AND archived_at IS NULL ${rowLock(sql, sql`FOR UPDATE`)}`.pipe(
@@ -34,7 +40,7 @@ export const rewindTarget = (sql: SqlClient.SqlClient, owner: string, threadId: 
 
     // A checkpoint belongs to the turn being edited, even when its conversation prefix comes from a fork.
     // Compare actual starts, not queue slots. A conversation rewind can hide the switch without undoing it.
-    const [target] = yield* sql<TurnRow & { before_worktree_switch: boolean }>`
+    const [target] = yield* sql<TurnRow & { before_worktree_switch: boolean; author_user_id: string | null }>`
       SELECT u.*, u.provider='claude' AND EXISTS (
         SELECT 1 FROM turns s WHERE s.thread_id=u.thread_id AND s.worktree_switch_source_cwd IS NOT NULL
           AND (s.first_seq IS NULL OR u.first_seq IS NULL OR s.first_seq>=u.first_seq)
@@ -91,22 +97,47 @@ export const rewindTarget = (sql: SqlClient.SqlClient, owner: string, threadId: 
 
     const sourceBinding = currentRewindBinding(thread);
 
-    const replacementBinding =
-      provider === sourceBinding.provider && profileId === sourceBinding.profileId
-        ? sourceBinding
-        : {
-            generation: "",
-            provider,
-            profileId,
-            model: prefix.model ?? "",
-            effort: prefix.effort ?? "",
-            serviceTier: prefix.service_tier ?? "",
-          };
+    const currentProfile = provider === sourceBinding.provider && profileId === sourceBinding.profileId;
+
+    const replacementBinding = currentProfile
+      ? sourceBinding
+      : {
+          generation: "",
+          provider,
+          profileId,
+          model: prefix.model ?? "",
+          effort: prefix.effort ?? "",
+          serviceTier: prefix.service_tier ?? "",
+        };
 
     const matchingCheckpoint = target.provider === provider && profiles?.checkpoint === profileId;
 
-    if (previous && !previous.provider_turn_ref)
-      return yield* Effect.fail(new Invalid("The agent did not record this rewind point. Choose an earlier message."));
+    // A missing end reference says nothing about delivery. Only the worker can locate the
+    // stopped input in this exact session, after fencing starts. Never skip a retained turn.
+    let beforeProviderTurnRef = "";
+
+    if (previous && !previous.provider_turn_ref) {
+      const stopped = target.status === "interrupted" && target.interrupt_source === "user";
+
+      const sameSession =
+        matchingCheckpoint &&
+        previous.thread_id === thread.id &&
+        currentProfile &&
+        previous.provider_session_id === thread.provider_thread_id &&
+        target.provider_session_id === thread.provider_thread_id;
+
+      const ownInput = target.author_user_id === thread.owner_user_id && target.input.humanAuthored !== false;
+
+      if (provider === "claude" && stopped && ownInput && sameSession && suffix.length === 1)
+        beforeProviderTurnRef = target.id;
+
+      if (!beforeProviderTurnRef)
+        return yield* Effect.fail(
+          new Invalid("The agent did not record this rewind point. Choose an earlier message."),
+        );
+
+      if (!supportsBefore) return yield* Effect.fail(new Invalid("Update this thread's worker to use Edit from here."));
+    }
 
     const tasks =
       (yield* sql<{ count: number }>`SELECT CAST(count(*) AS integer) AS count FROM thread_items
@@ -116,6 +147,7 @@ export const rewindTarget = (sql: SqlClient.SqlClient, owner: string, threadId: 
       thread,
       target,
       previous,
+      beforeProviderTurnRef,
       sourceBinding,
       replacementBinding,
       prefixSessionId: prefix.provider_session_id,
@@ -123,7 +155,7 @@ export const rewindTarget = (sql: SqlClient.SqlClient, owner: string, threadId: 
       tasks,
       filesUnavailable: !matchingCheckpoint
         ? "The file checkpoint and conversation prefix belong to different provider profiles."
-        : provider !== "claude"
+        : provider !== "claude" || beforeProviderTurnRef
           ? "Files stay as they are."
           : target.before_worktree_switch
             ? "The thread switched worktrees after this message started."

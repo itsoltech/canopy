@@ -6,7 +6,6 @@ import { bots } from "@canopy/contracts";
  * History uses the durable journal; a matching digest avoids re-sending unchanged control state on reopen. */
 export async function* watchConversation(
   read: (cursor?: string) => Promise<bots.BotConversation>,
-  linked: () => Promise<bots.BotApproval[]>,
   signal: AbortSignal,
   incremental: boolean,
   cursor: string,
@@ -15,7 +14,6 @@ export async function* watchConversation(
 
   while (!signal.aborted) {
     const snapshot = await read(incremental ? cursor : undefined);
-    snapshot.approvals.push(...(await linked()));
 
     const controls = create(bots.BotConversationSchema, {
       ...snapshot,
@@ -47,6 +45,8 @@ export async function* watchConversation(
               delta: true,
               removedMessageIds: snapshot.removedMessageIds,
               controlsUnchanged: true,
+              // Include the live pairs on every update. A resumed watcher can lack any thread subscriptions.
+              previewTurns: snapshot.previewTurns,
             })
           : snapshot;
 

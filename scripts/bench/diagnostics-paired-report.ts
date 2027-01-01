@@ -25,7 +25,6 @@ const Measurement = Schema.Struct({
   on: Schema.Boolean,
   slotOn: Schema.optional(Schema.Boolean),
   rpcP95Ms: Schema.NullOr(Schema.Number),
-  pgCpuPercent: Schema.Number,
   worker: Resource,
   driverBff: Schema.optional(Resource),
   historyReadP95Ms: Schema.optional(Schema.NullOr(Schema.Number)),
@@ -78,7 +77,6 @@ for (const end of accepted) {
     const add = (metric: string, delta: number) => deltas.push({ pair: end.pair, phase, metric, delta });
     add("gateway.cpuPp", b.cpuPercent - a.cpuPercent);
     add("worker.cpuPp", b.worker.cpuPercent - a.worker.cpuPercent);
-    add("postgres.cpuPp", b.pgCpuPercent - a.pgCpuPercent);
 
     if (a.driverBff && b.driverBff) {
       add("driverBff.cpuPp", b.driverBff.cpuPercent - a.driverBff.cpuPercent);
@@ -90,11 +88,9 @@ for (const end of accepted) {
       "total.cpuPp",
       b.cpuPercent +
         b.worker.cpuPercent +
-        b.pgCpuPercent +
         (b.driverBff?.cpuPercent ?? 0) -
         a.cpuPercent -
         a.worker.cpuPercent -
-        a.pgCpuPercent -
         (a.driverBff?.cpuPercent ?? 0),
     );
 

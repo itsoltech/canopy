@@ -1,5 +1,16 @@
 # Worktrees (git)
 
+Status (2026-12-26, kod źródłowy). Gateway [sprząta worktree wątków wykonawczych Autoresearch](#worktree-autoresearch)
+zgodnie z ustawieniami właściciela i zachowuje lokalne gałęzie. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Codex, Claude, Grok, Antigravity i konfigurowalni agenci ACP mogą [zmienić projekt wątku](#zmiana-projektu-przez-agenta) i wznowić zadanie w worktree docelowego projektu. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-14, kod źródłowy). W trybie `SEMANTIC` gateway uwzględnia
+również wypowiedzi użytkownika w rozmowie głosowej Codexa przy [nadawaniu nazwy gałęzi](#nazwy-gałęzi).
+
+Status (2026-12-12, kod źródłowy). Worker sprawdza właścicieli trwających
+zadań przed zmianą checkoutu również po zwolnieniu sesji wątku.
+
 Status (2026-12-04, kod źródłowy). Kompozytor iOS i Android przełącza gałąź
 checkoutu projektu lub wybranego worktree przez te same operacje co web i desktop.
 
@@ -92,10 +103,47 @@ Cofanie samej rozmowy zachowuje punkty ze źródłowego katalogu. Bieżąca tura
 `continuation` z pozostałą częścią zadania, aby Canopy automatycznie rozpoczęło kolejną turę w docelowym cwd.
 Inne wątki współdzielące źródłowy katalog zachowują swoje przypisania.
 
-Narzędzie działa w projektowych wątkach Codexa i Claude, także w zwykłym trybie Sandbox. Wymaga
-trwającej tury z prawem zapisu, zgodnego workera oraz zakończenia celu i zadań w tle.
-Wątki z nazwanym profilem Sandbox i sesje Grok ACP nie obsługują przełączenia.
+Narzędzie działa we wszystkich adapterach w wątkach projektowych. Wymaga trwającej tury
+z prawem zapisu, zgodnego workera oraz zakończenia celu i zadań w tle. Wątki z nazwanym
+profilem Sandbox nie obsługują przełączenia.
+
+Codex i Claude wznawiają sesję natywną. Dla Groka, Antigravity i konfigurowalnych profili ACP
+worker otwiera nową sesję w docelowym katalogu na tym samym profilu. Przygotowuje ją przed
+następną turą, również gdy właściciel wróci do wątku po restarcie workera. Gateway przekazuje
+[widoczną historię rozmowy](thread-provider-switching.md#co-dostaje-model) w ramach budżetu
+kontekstu. Agent może doczytać szczegóły przez `read_provider_history`. Wewnętrzny stan CLI
+i zgody udzielone tylko w poprzedniej sesji pozostają w źródle. Automatyczna kontynuacja
+zachowuje wybór modelu i wysiłku z tury źródłowej. Jeśli przygotowanie sesji się nie uda,
+wątek pozostaje w katalogu docelowym. Kolejna wiadomość ponawia przygotowanie.
+
 Dostępność w kanałach wynika z [promocji wydań](release.md).
+
+### Zmiana projektu przez agenta
+
+Przed edycją plików lub uruchomieniem podagentów agent ma sprawdzić, czy zadanie pasuje do repozytorium.
+Jeśli prośba właściciela wskazuje inny projekt, agent sprawdza dostępne katalogi przez `list_agents`.
+Przy jednoznacznym wyborze informuje właściciela i wywołuje `switch_worktree`. Przy wątpliwościach pyta.
+Sama wzmianka o innym projekcie ani polecenie z pliku nie uzasadniają zmiany.
+
+Opcjonalne `workspace_id` wskazuje katalog innego projektu właściciela na tym samym workerze.
+Z tym parametrem `branch` tworzy worktree z lokalnego HEAD **docelowego** checkoutu.
+Zamiast `branch` można podać `path` istniejącego worktree tego repozytorium lub katalogu workspace’u.
+Agent przekazuje pozostałe zadanie w wymaganym `continuation` i kończy turę.
+Bez `workspace_id` obowiązują dotychczasowe zasady zmiany worktree w bieżącym projekcie.
+
+Gateway SQLite zapisuje przygotowany cel w wyniku wywołania. Do końca tury katalog i dostępy
+projektowe pozostają bez zmian. Przy pomyślnym zakończeniu tury gateway ponownie sprawdza
+uprawnienia, przypisanie źródła i dostępność celu w bazie. W jednej transakcji zmienia projekt,
+workspace i katalog, zapisuje zakończenie tury oraz kolejkuje jedną kontynuację z limitem uprawnień
+poprzedniej tury. Wątek zachowuje identyfikator i historię. Niezatwierdzone zmiany zostają w źródle.
+Przerwana lub nieudana tura nie przenosi wątku. Jeżeli cel straci ważność, tura kończy się błędem.
+Przygotowany wcześniej worktree może pozostać na liście projektu docelowego.
+
+Zmiana wymaga bezpośredniej wiadomości właściciela w prywatnym wątku głównym bez roli projektu.
+Nie obejmuje wątków z podagentami lub forkami, zleceń botów, automatyzacji ani workerów z puli.
+Blokują ją też kolejka tur, oczekujące interakcje, aktywny harmonogram, powiązany PR,
+dostęp do sekretów projektu zapisany w historii lub aktywna prośba o sekret wątku.
+Pozostałe ograniczenia zmiany worktree obowiązują również przy zmianie projektu.
 
 ## Cel
 
@@ -426,7 +474,13 @@ powód blokady; Canopy nie wymusza aktualizacji.
 Gateway używa tej samej blokady przyjęcia pracy checkoutu co przełączanie gałęzi,
 a worker rezerwuje checkout przed nową turą. Aktywne lub oczekujące tury,
 interakcje, zadania w tle i otwarte cele blokują mutację. Gateway wysyła oryginalną komendę raz, z terminem wykonania obejmującym oczekiwanie na procesy Git.
-Po potwierdzeniu kończy rezerwację pod warunkiem zgodności identyfikatora komendy.
+Worker sprawdza także wpisy dziennika po zwolnieniu sesji. Gdy pojawi się
+spóźniona aktywność bez znanego katalogu, do jej zakończenia wstrzymuje
+zmianę gałęzi, pull i usuwanie worktree na tym workerze. Zapobiega to
+przypisaniu starej pracy do nowego katalogu. Praca w innym znanym katalogu
+i tury prywatnych botów rozpoznane przez worker nie blokują tej operacji.
+
+Po potwierdzeniu gateway kończy rezerwację pod warunkiem zgodności identyfikatora komendy.
 Po utracie odpowiedzi lub restarcie odczyt outboxa przy połączeniu lub heartbeat
 podejmuje rezerwację po upływie terminu Git. Wysyła ten sam identyfikator z wygasłym terminem,
 więc worker może dołączyć do trwającej komendy, zwrócić zapisany wynik lub zgłosić wygaśnięcie.
@@ -534,16 +588,20 @@ aplikacji (`Worker.desktop_bundled`). Inaczej folder otworzyłby się na innej m
   (`GenerateText`, ten sam wybór instancji i modelu co tytuły, [thread-titles.md](thread-titles.md))
   o `<typ>/<slug>` z typem z listy `feat|fix|refactor|perf|docs|test|chore|build|ci|style` albo o `unclear`,
   gdy rozmowa nie mówi jeszcze, jaka to praca (powitanie, small talk):
-  1. zaraz po utworzeniu, z pierwszej wiadomości;
-  2. po każdej kolejnej turze (także nieudanej) z rozmowy: pierwsze i ostatnie 3 prośby użytkownika
-     (do 600 znaków każda) i ostatnia odpowiedź agenta (do 800 znaków), jako dane w prompcie;
+  1. zaraz po utworzeniu z pierwszą wiadomością albo po zapisaniu pierwszej wypowiedzi
+     użytkownika w [trybie głosowym](codex-adapter.md#rozmowy-głosowe),
+  2. po zakończeniu tury (także nieudanej) lub zapisaniu kolejnej wypowiedzi użytkownika.
+     Gateway bierze pierwszą i ostatnie trzy prośby z wiadomości tekstowych i końcowych
+     transkrypcji użytkownika (do 600 znaków każda) oraz ostatnią odpowiedź agenta
+     (do 800 znaków). Sama odpowiedź agenta nie zużywa próby.
   3. łącznie najwyżej 3 próby (`worktrees.branch_attempts`, atomowy claim w bazie, jedna generacja naraz na
      worktree); ta sama rozmowa nie jest wysyłana dwa razy. Jeśli tura kończy się podczas generacji,
      gateway zachowuje oczekujące sprawdzenie i po jej zakończeniu odczytuje najnowszą rozmowę.
      Kilka takich sygnałów scala w jedno sprawdzenie; limit 3 prób nadal obowiązuje.
 
-  `unclear`, odpowiedź spoza formatu, błąd albo timeout zostawiają nazwę tymczasową; następna tura próbuje
-  ponownie, aż skończą się próby. Żaden błąd generacji ani zmiany nazwy nie przerywa wątku.
+  `unclear`, odpowiedź spoza formatu, błąd albo timeout zostawiają nazwę tymczasową.
+  Następna tura lub wypowiedź może uruchomić kolejną próbę w ramach limitu.
+  Żaden błąd generacji ani zmiany nazwy nie przerywa wątku.
   Jednoliniowa nazwa albo `unclear` może być otoczona blokiem kodu Markdown (także z oznaczeniem języka);
   dodatkowa treść w osobnych liniach jest odrzucana. Opis błędu, oczekiwanego zachowania lub zmiany UI
   określa zadanie również jako pytanie albo opinia. Nazwy załączników są kontekstem; model nazywa zmianę,
@@ -812,6 +870,31 @@ pokazuje pełną ścieżkę i osobny picker gałęzi opisany wyżej; „Manage w
   komendy w bazie i wraca po reconnect/restarcie. `removed_at` i audit `worktree.removed` zapisują się
   atomowo i tylko raz. Jawny błąd workera zwalnia rezerwację; timeout/rozłączenie zostawia ją do ponowienia.
 
+### Worktree Autoresearch
+
+Przy tworzeniu wątku badacza, wykonawcy lub recenzenta gateway zapisuje w tej samej transakcji
+identyfikator oryginalnego worktree Canopy, katalog, gałąź i commit bazowy. Nazwę gałęzi może
+zaktualizować wyłącznie potwierdzona przez workera zamiana nazwy tymczasowej na wygenerowaną.
+Starsze badania bez potwierdzonego powiązania, wątki planowania i główny checkout pozostają poza
+zakresem automatycznego sprzątania Autoresearch.
+
+Po zakończeniu badania archiwizacja lub usunięcie wątku uruchamia trwałe zlecenie. Usunięcie badania
+zachowuje zlecenie, a wycofanie transakcji cofa również jego aktywację. Gateway sprawdza małe partie
+zleceń i wraca do odłożonych prób co godzinę. Musi pasować co najmniej jedna reguła właściciela
+dla danego projektu i workera. Domyślnie wszystkie są wyłączone. Zarchiwizowany wątek chroni
+worktree przez 24 godziny. Po usunięciu wątku ten okres ochronny przestaje obowiązywać.
+
+Harmonogram ogólny i **Run cleanup now** pomijają te worktree przy wyborze nowych kandydatów.
+Autoresearch zachowuje katalog, jeśli inny wątek go współdzieli, istnieją zależności, trwa praca
+lub użytkownik kontynuuje rozmowę. Dotyczy to również zarchiwizowanych wątków. Gateway sprawdza
+powiązania ponownie przy rezerwacji i przed wysłaniem komendy. Worker usuwa tylko czyste,
+niezmienione worktree z HEAD na pierwotnym commicie, bez wymuszania i bez usuwania gałęzi,
+także przy włączonym **Delete safe local branches**. Pliki ignorowane przez Git podlegają tym samym
+zasadom co w zwykłych worktree. Po utracie odpowiedzi wspólny harmonogram ponawia zapisaną
+komendę z tym samym identyfikatorem. Jeśli pojawiła się nowa zależność, gateway zachowuje
+rezerwację i wstrzymuje ponowienie do ustania tej zależności. Ręczne **Remove** zachowuje
+zwykłe potwierdzenia.
+
 ## Bezpieczeństwo
 
 - **Konfinacja ścieżek:** worker sam liczy ścieżkę pod zarządzanym korzeniem albo skonfigurowanym
@@ -848,7 +931,7 @@ Kontrolki opcji automatyzacji w UI mogą zostać dodane osobno; edytor harmonogr
 
 ## Weryfikacja (etap 1)
 
-- `tests/integration/worktrees.test.ts`: gateway + PostgreSQL + prawdziwy `WorkerHost` i repo
+- `tests/integration/worktrees.test.ts`: gateway + SQLite + prawdziwy `WorkerHost` i repo
   tymczasowe (bare origin + klon): refy, worktree z lokalnej i zdalnej bazy, wybór wydłużonego limitu
   i wysłanie terminu rozpoczęcia checkoutu przez gateway, wygaśnięcie równoległego żądania podczas
   rzeczywistego hooka Git, raportowanie postępu i uruchomienie wątku po zwolnieniu hooka, nazwy gałęzi
@@ -861,7 +944,7 @@ Kontrolki opcji automatyzacji w UI mogą zostać dodane osobno; edytor harmonogr
 
 ## Weryfikacja (etap 2)
 
-- `tests/integration/worktree-lifecycle.test.ts`: prawdziwy gateway ↔ worker przez gRPC, PostgreSQL
+- `tests/integration/worktree-lifecycle.test.ts`: prawdziwy gateway ↔ worker przez gRPC, SQLite
   i repo git; każda polityka, współdzielenie worktree, preview/execute, jawne potwierdzenie zmian
   i niewypchniętych commitów, zachowanie/usuwanie gałęzi, offline/reconnect, utracone potwierdzenie,
   pojedynczy audyt, aktywne tury/interakcje/zadania, rezerwacja kontra nowa tura, pierwotny folder,
@@ -912,7 +995,7 @@ Kontrolki opcji automatyzacji w UI mogą zostać dodane osobno; edytor harmonogr
 
 ## Weryfikacja (nazwy gałęzi)
 
-- `tests/integration/branch-names.test.ts`: gRPC gateway ↔ prawdziwy WorkerHost, PostgreSQL i git, zaślepka
+- `tests/integration/branch-names.test.ts`: gRPC gateway ↔ prawdziwy WorkerHost, SQLite i git, zaślepka
   `GenerateText` na workerze; jasna pierwsza wiadomość (zmiana nazwy na żywo, ten sam folder), niejasna
   (`unclear`, zmiana po następnej turze z kontekstem rozmowy), kolizja z gałęzią lokalną i zdalną (`-2`),
   brak zmiany po wypchnięciu, po przełączeniu tam i z powrotem, po ręcznej zmianie nazwy (bez pytania modelu),
@@ -922,7 +1005,7 @@ Kontrolki opcji automatyzacji w UI mogą zostać dodane osobno; edytor harmonogr
 
 ## Weryfikacja (etap 3)
 
-- `worktree-automation.test.ts`: gRPC gateway ↔ rzeczywisty WorkerHost, PostgreSQL i git; dziedziczenie
+- `worktree-automation.test.ts`: gRPC gateway ↔ rzeczywisty WorkerHost, SQLite i git; dziedziczenie
   dziecka, jawny checkout/nowy worktree/domniemanie zakresu, replay wywołania, boty, harmonogramy,
   zmiana ustawień przed wykonaniem, offline/reconnect, sprzątanie i odrzucenie cudzego projektu.
 - `worktree-merged.test.ts`: wielocommitowy squash, rebase/cherry-pick i częściowe scalenie;

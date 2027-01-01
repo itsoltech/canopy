@@ -14,7 +14,7 @@ import { Schema } from "effect";
 import { Journal, type ThreadEventInit } from "../../journal/index.ts";
 import type { NativeToolPolicy } from "../native-tools.ts";
 import type { Env, ProfileUserConfiguration, ResolvedProfile } from "../profiles.ts";
-import type { ViewImageResult } from "../../images/index.ts";
+import type { ThreadMediaOptions } from "../mcp-media.ts";
 import { ClaudeEventMapper } from "./mapping.ts";
 import type { AutoAllow } from "./permissions.ts";
 import type { AutomationMcpOptions } from "../local-automation.ts";
@@ -27,7 +27,7 @@ export class ClaudeThreadError extends Schema.TaggedError<ClaudeThreadError>()("
   message: Schema.String,
 }) {}
 
-export interface ClaudeThreadsOptions extends AutomationMcpOptions {
+export interface ClaudeThreadsOptions extends AutomationMcpOptions, ThreadMediaOptions {
   onUsage?(snapshot: import("@canopy/contracts").ProviderUsageSnapshot): void;
   /** Isolated Claude config dir (CLAUDE_CONFIG_DIR, claude/home.ts). */
   readonly home: string;
@@ -65,8 +65,6 @@ export interface ClaudeThreadsOptions extends AutomationMcpOptions {
   /** The thread's attachments directory: readable without a prompt (additionalDirectories). */
   attachmentsDir?(threadId: string): string;
   secretsDir?(threadId: string): string;
-  /** The platform's view_image (worker-side; docs/agent-bus.md). */
-  viewImage?(threadId: string, cwd: string, path: string): Promise<ViewImageResult>;
   /** Prepares image previews and writes the event to the journal. */
   recordEvent?(
     journal: Journal["Service"],

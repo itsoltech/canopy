@@ -76,24 +76,26 @@ export function Swap({ value, children, style }: { value: string; children: Reac
   );
 }
 
-/** A disclosure chevron that turns with its panel (web `t-acc-chevron`): right when closed, down when open. */
+/** A disclosure chevron that turns with its panel. Vertical chevrons point down when closed, up when open. */
 export function Chevron({
   open,
+  vertical = false,
   size,
   color,
   easing,
 }: {
   open: boolean;
+  vertical?: boolean;
   size?: number;
   color?: string;
   easing?: typeof smoothOut;
 }) {
-  const turn = useTween(open ? 90 : 0, { easing });
+  const turn = useTween(open ? (vertical ? 180 : 90) : 0, { easing });
   const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get()}deg` }] }));
 
   return (
     <Animated.View style={style}>
-      <Icon name="chevron-right" size={size} color={color} />
+      <Icon name={vertical ? "chevron-down" : "chevron-right"} size={size} color={color} />
     </Animated.View>
   );
 }

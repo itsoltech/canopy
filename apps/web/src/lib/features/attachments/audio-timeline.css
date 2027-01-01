@@ -1,0 +1,115 @@
+.audio-inline {
+  --player-accent: var(--color-brand-500);
+  --player-track: color-mix(in srgb, currentColor 18%, transparent);
+  --player-ink: currentColor;
+  display: inline-grid;
+  container-type: inline-size;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  width: 26rem;
+  max-width: 100%;
+  box-sizing: border-box;
+  vertical-align: middle;
+  white-space: normal;
+  text-align: left;
+  border-radius: 0.875rem;
+  padding: 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+.audio-inline :is(button, a) {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  color: inherit;
+}
+.audio-inline :is(a, button):hover {
+  background: var(--player-track);
+}
+.audio-inline .audio-toggle {
+  margin-right: 0.625rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  color: white;
+  background: var(--color-brand-600);
+}
+.audio-inline .audio-toggle:hover {
+  background: var(--color-brand-700);
+}
+.audio-timeline {
+  display: block;
+}
+.audio-sound {
+  display: flex;
+  align-items: center;
+  margin-left: 0.5rem;
+}
+.audio-volume {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0.375rem 0.375rem;
+  white-space: normal;
+}
+.audio-volume .video-slider[aria-orientation="vertical"] {
+  width: 2rem;
+  height: 6rem;
+  background: linear-gradient(to top, var(--player-accent) var(--played), var(--player-track) var(--played)) center /
+    4px 100% no-repeat;
+}
+.audio-volume .video-slider-thumb {
+  left: 50%;
+  top: calc(100% - var(--played));
+  background: var(--player-accent);
+  transform: translate(-50%, -50%);
+}
+.audio-inline .video-slider-preview {
+  color: white;
+  z-index: 1;
+}
+.audio-timeline .video-slider {
+  height: 2.25rem;
+  border-radius: 0.25rem;
+}
+.audio-timeline.has-wave .video-slider {
+  background: none;
+  overflow: hidden;
+}
+.audio-timeline canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.audio-timeline canvas:first-child {
+  opacity: 0.75;
+}
+.audio-played {
+  clip-path: inset(0 calc(100% - var(--played)) 0 0);
+}
+.audio-head,
+.audio-cursor {
+  position: absolute;
+  inset-block: 0;
+  pointer-events: none;
+  width: 1px;
+  background: currentColor;
+}
+.audio-head {
+  width: 2px;
+  left: clamp(0px, var(--played), calc(100% - 2px));
+}
+.audio-cursor {
+  opacity: 0.5;
+}
+@container (width < 17rem) {
+  .audio-sound {
+    display: none;
+  }
+}
+:where(html:not([data-motion="full"])) .audio-inline :is(.video-slider, .video-slider-thumb, .video-slider-preview) {
+  transition: none;
+}

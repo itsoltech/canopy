@@ -14,7 +14,7 @@ import { claudeModelName, concreteModelName } from "./model-metadata.ts";
  * - Codex: app-server `model/list` (model metadata and account service tiers of this instance),
  * - Claude: `Query.supportedModels()` of a query that never gets a prompt,
  * - a CLIProxyAPI profile also asks the proxy (`GET /v1/models`): Codex keeps the catalog models the proxy
- *   serves and adds compatible proxy models (no effort data); Claude Code discovers proxy models itself
+ *   serves and adds compatible proxy models (see codex/proxy-models.ts); Claude Code discovers proxy models itself
  *   (CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY).
  * Proxy entries are scoped by family and wire protocol (`proxyModelFits`). Models that cannot run an agent
  * turn (image, video, speech, embeddings...) are left out (`isAgentModel`), and
@@ -229,7 +229,7 @@ export async function proxyCapabilities(
 
 type CliProxyProfile = Extract<ResolvedProfile, { kind: "cliproxyapi" }>;
 
-async function proxyGet(profile: CliProxyProfile, path: string, fetchImpl: FetchModels): Promise<JsonObject> {
+export async function proxyGet(profile: CliProxyProfile, path: string, fetchImpl: FetchModels): Promise<JsonObject> {
   const url = new URL(path, profile.baseUrl.href.endsWith("/") ? profile.baseUrl : new URL(`${profile.baseUrl.href}/`));
   let response: Response;
 
@@ -257,7 +257,7 @@ function strings(value: JsonValue | undefined): string[] | undefined {
 
 /**
  * Codex through a proxy: the catalog models the proxy serves (with their efforts), then the proxy's other
- * compatible agent models (Codex runs them with generic metadata, so no efforts are known). Both must fit
+ * compatible agent models (before adding proxy reasoning metadata). Both must fit
  * the harness; explicit proxy protocol metadata also applies to models known by the catalog.
  */
 export function codexProxyModels(catalog: readonly ModelInit[], proxy: readonly ProxyModel[]): ModelInit[] {

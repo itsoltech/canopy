@@ -30,6 +30,43 @@ export function videoType(data: Uint8Array, fileSize = data.length): string | un
   return undefined;
 }
 
+/** Audio-only tracks can share the same container and brands as a movie. */
+export function audioOnlyType(data: Uint8Array, video: string): string | undefined {
+  if (video === "video/webm") {
+    const segment = ebmlElements(data, 0, data.length).find((element) => element.id === 0x18538067);
+
+    const tracks =
+      segment && ebmlElements(data, segment.start, segment.end).find((element) => element.id === 0x1654ae6b);
+
+    if (!tracks) return undefined;
+
+    const types = ebmlElements(data, tracks.start, tracks.end)
+      .filter((entry) => entry.id === 0xae)
+      .map((entry) => {
+        const type = ebmlElements(data, entry.start, entry.end).find((element) => element.id === 0x83);
+
+        return type && type.end === type.start + 1 ? data[type.start] : undefined;
+      });
+
+    return types.includes(2) && !types.includes(1) ? "audio/webm" : undefined;
+  }
+
+  const movie = boxes(data, 0, data.length).find((box) => box.type === "moov");
+
+  if (!movie) return undefined;
+
+  const handlers = boxes(data, movie.start, movie.end)
+    .filter((box) => box.type === "trak")
+    .map((track) => {
+      const media = boxes(data, track.start, track.end).find((box) => box.type === "mdia");
+      const handler = media && boxes(data, media.start, media.end).find((box) => box.type === "hdlr");
+
+      return handler && handler.end >= handler.start + 12 ? word(data, handler.start + 8, 4) : undefined;
+    });
+
+  return handlers.includes("soun") && !handlers.includes("vide") ? "audio/mp4" : undefined;
+}
+
 function duration(value: number): number | undefined {
   return Number.isFinite(value) && value > 0 && value <= 0xffff_ffff ? Math.round(value) : undefined;
 }

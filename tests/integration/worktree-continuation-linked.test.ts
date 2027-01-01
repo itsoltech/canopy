@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { dockerAvailable } from "@canopy/db/testing";
 import { nodeRef } from "@canopy/domain/computers";
 import { tempDir } from "@canopy/testing";
 import { linkedProjectFixture } from "./support/linked-projects.ts";
 import { git } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("continue a removed worktree at its linked home", () => {
+describe("continue a removed worktree at its linked home", () => {
   const dir = tempDir("canopy-linked-continuation-");
   let f: Awaited<ReturnType<typeof linkedProjectFixture>>;
   beforeAll(async () => {

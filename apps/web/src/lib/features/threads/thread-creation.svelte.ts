@@ -7,6 +7,8 @@ import { Schema } from "effect";
 import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { goto } from "$app/navigation";
+import { permissionModes, type PermissionDisplayMode } from "./labels.ts";
+import { newThreadVoice } from "./new-thread-voice.svelte.ts";
 import { draftDelivery } from "#lib/features/drafts/api.ts";
 import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
 import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -48,11 +50,13 @@ export const startingPath = (id: string) => `/threads/starting/${encodeURICompon
 export class ThreadCreation {
   readonly at = timestampFromMs(Date.now());
   readonly model: string;
+  readonly permissionMode: PermissionDisplayMode;
   scroll: ThreadScrollPosition = { mode: "anchor", key: "creation:start", offset: -8 };
   handoff = $state(false);
   capture: (() => void) | undefined;
   snapshot = $state<CreationSnapshot>();
   content = $state<ui.ComposerDraftContent>();
+  playfulMode = $state(false);
   notice = $state("");
   submitting = $state(false);
   unavailable = $state(false);
@@ -73,7 +77,11 @@ export class ThreadCreation {
     this.#draft = draft;
     const pending = draft?.pendingForm ? new URLSearchParams(draft.pendingForm) : undefined;
     const encoded = pending?.get("composerContent") ?? form?.get("composerContent");
+    this.playfulMode = pending?.get("playfulMode") === "true";
     this.model = pending?.get("model") ?? String(form?.get("model") ?? "");
+    // The form includes inherited permissions. The draft only carries explicit choices.
+    const mode = pending ? pending.get("permissionMode") : form?.get("permissionMode");
+    this.permissionMode = permissionModes.find((option) => option.value === mode)?.value ?? "UNKNOWN";
     this.content = encoded ? fromJsonString(ui.ComposerDraftContentSchema, String(encoded)) : draft?.outgoing();
     this.snapshot = {
       requestId,
@@ -108,6 +116,8 @@ export class ThreadCreation {
   #updateDraft() {
     const draft = this.#matchingDraft();
     const snapshot = this.snapshot;
+
+    if ((snapshot?.error || this.notice) && newThreadVoice.waitingFor(this)) newThreadVoice.cancel();
 
     if (snapshot?.threadId && this.current && !devicePreferences.view.onboardingSent)
       devicePreferences.setView({ onboardingSent: true });
@@ -192,7 +202,10 @@ export class ThreadCreation {
       };
 
     try {
-      await prepareDraftForm(draft, form);
+      // The form captures or restores the send setting before waiting for draft sync.
+      const preparation = prepareDraftForm(draft, form);
+      this.playfulMode = form.get("playfulMode") === "true";
+      await preparation;
 
       if (!this.current || this.#matchingDraft() !== draft) return;
       onsending?.(this.requestId);
@@ -369,7 +382,11 @@ class ThreadCreations {
     return job;
   }
 
-  async start(draft: WebComposerDraft, form: FormData, onsending?: (requestId: string) => void) {
+  async start(
+    draft: WebComposerDraft,
+    form: FormData,
+    { follow, onsending }: { follow: boolean; onsending: (requestId: string) => void },
+  ) {
     this.#scoped();
     // Editing a pending draft rotates its key before hidden form fields update.
     let requestId = new URLSearchParams(draft.pendingForm).get("clientRequestId") || draft.requestId;
@@ -385,6 +402,11 @@ class ThreadCreations {
     form.set("clientRequestId", requestId);
     const job = existing ?? this.#remember(new ThreadCreation(requestId, draft, form));
     const submit = !existing || existing.retryable;
+
+    // Set only the initial position. Scrolling during preparation still controls the handoff.
+    if (!existing && !draft.pendingForm && follow) job.scroll = { mode: "following" };
+
+    if (submit && !draft.pendingForm && form.get("startMode") === "voice") newThreadVoice.request(job);
 
     // The send survives an interrupted navigation to the progress view.
     const opening = goto(startingPath(job.requestId));

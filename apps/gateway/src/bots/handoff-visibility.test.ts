@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { bots, Provider } from "@canopy/contracts";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
-import { dockerAvailable, startPostgres } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { Effect, Layer } from "effect";
 import { storeHooksLayer } from "../store-hooks.ts";
@@ -41,6 +40,45 @@ function channelInput(sql: SqlClient.SqlClient, route: string, bot: string, text
   });
 }
 
+function checkWatchdogBatch(sql: SqlClient.SqlClient, owner: string, thread: string, turn: string) {
+  return Effect.gen(function* () {
+    const steer = crypto.randomUUID();
+    const earlier = crypto.randomUUID();
+
+    const report = () =>
+      sql`SELECT 1 WHERE ${canReportBotTurn(sql, sql`${thread}`, sql`${turn}`, { requireSingleOrigin: true })}`;
+
+    yield* sql`INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input,status,last_seq)
+      VALUES(${earlier},${thread},1,'user',${owner},'{}','completed',1)`;
+    yield* sql`INSERT INTO turn_steers(id,thread_id,turn_id,input,status,background_note)
+      VALUES(${steer},${thread},${turn},'{"sourceKind":"watchdog"}','accepted',true)`;
+    expect(yield* report()).toHaveLength(0);
+
+    for (const kind of ["command", "task"]) {
+      const call = crypto.randomUUID();
+      const watchdog = crypto.randomUUID();
+      yield* sql`INSERT INTO agent_bus_calls(id,source_thread_id,source_turn_id,tool,arguments,status,result,completed_at)
+        VALUES(${call},${thread},${turn},'create_watchdog','{}','completed',json_object('watchdog_id',${watchdog}),${databaseNow(sql)})`;
+      yield* sql`INSERT INTO process_watchdogs(id,owner_user_id,thread_id,call_id,target_kind,target_task_id,trigger_on,hops,expires_at)
+        VALUES(${watchdog},${owner},${thread},${call},${kind},${kind === "task" ? "build" : null},'["exit"]',1,${databaseNow(sql)})`;
+      yield* sql`INSERT INTO process_watchdog_notes(id,watchdog_id,thread_id,steer_id,status,body,hops)
+        VALUES(${crypto.randomUUID()},${watchdog},${thread},${steer},'steering','{}',1)`;
+    }
+
+    // Both watches were created here, but the monitored task can belong to a different audience.
+    yield* sql`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
+      VALUES(${thread},'build',${earlier},'background_task','completed','{}',1,1)`;
+    expect(yield* report()).toHaveLength(0);
+    yield* sql`UPDATE thread_items SET turn_id=${turn} WHERE thread_id=${thread} AND item_id='build'`;
+    expect(yield* report()).toHaveLength(1);
+    // One older watch must block the whole batch even alongside a valid note.
+    yield* sql`UPDATE agent_bus_calls SET source_turn_id=${earlier} WHERE id IN
+      (SELECT call_id FROM process_watchdogs WHERE thread_id=${thread} AND target_kind='command')`;
+    expect(yield* report()).toHaveLength(0);
+    yield* sql`UPDATE turn_steers SET status='dropped' WHERE id=${steer}`;
+  });
+}
+
 const checkVisibility = SqlClient.SqlClient.use((sql) =>
   sql.withTransaction(
     Effect.gen(function* () {
@@ -66,12 +104,21 @@ const checkVisibility = SqlClient.SqlClient.use((sql) =>
       yield* sql`INSERT INTO projects(id,name,slug,owner_user_id) VALUES(${project},'Reports','reports',${owner})`;
       yield* sql`INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider)
     VALUES(${thread},${thread},${project},${owner},'main','gateway','openai')`;
-      yield* sql`INSERT INTO turns(id,thread_id,ordinal,trigger,bot_call_id,hops,input) VALUES(${turn},${thread},1,'bot',${first.call},1,'{}')`;
+      yield* sql`INSERT INTO turns(id,thread_id,ordinal,trigger,bot_call_id,hops,input) VALUES(${turn},${thread},2,'bot',${first.call},1,'{}')`;
       yield* sql`INSERT INTO turn_steers(id,thread_id,turn_id,input,status,bot_call_id) VALUES(${crypto.randomUUID()},${thread},${turn},'{}','accepted',${second.call})`;
 
       const report = () =>
         sql`SELECT 1 WHERE ${canReportBotTurn(sql, sql`${thread}`, sql`${turn}`, { requireSingleOrigin: true })}`;
 
+      expect(yield* report()).toHaveLength(1);
+
+      if (isSqlite(sql)) yield* checkWatchdogBatch(sql, owner, thread, turn);
+      // A platform note without a matching CI delivery cannot inherit the conversation from its label.
+      const note = crypto.randomUUID();
+      yield* sql`INSERT INTO turn_steers(id,thread_id,turn_id,input,status,background_note)
+        VALUES(${note},${thread},${turn},'{"sourceKind":"pr_checks"}','accepted',true)`;
+      expect(yield* report()).toHaveLength(0);
+      yield* sql`UPDATE turn_steers SET status='dropped' WHERE id=${note}`;
       expect(yield* report()).toHaveLength(1);
       yield* sql`UPDATE bot_tool_calls SET result='{"completion":"unavailable"}' WHERE id=${second.call}`;
       expect(yield* report()).toHaveLength(0);
@@ -159,16 +206,3 @@ test("SQLite handoffs and thread reports follow the active audience across two m
 
   await Effect.runPromise(checkVisibility.pipe(Effect.provide(sqliteLayer(file, { existing: true }))));
 });
-
-test.skipIf(!dockerAvailable)(
-  "PostgreSQL handoffs and thread reports follow the same audience across conversations",
-  async () => {
-    const pg = await startPostgres({ migrated: true });
-
-    try {
-      await Effect.runPromise(checkVisibility.pipe(Effect.provide(pg.layer)));
-    } finally {
-      await pg.stop();
-    }
-  },
-);

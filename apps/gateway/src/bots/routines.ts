@@ -2,6 +2,8 @@ import { botTime, rowLock, databaseNow } from "./storage.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots } from "@canopy/contracts";
+import { withReadSnapshot } from "@canopy/db/sqlite-client";
+import { ROUTINE_REQUEST_PREFIX } from "@canopy/domain/bot-chat";
 import cronstrue from "cronstrue";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
@@ -9,7 +11,8 @@ import { cronProblem, nextCronRun, nextStoredCronRun } from "../store/cron.ts";
 import { Invalid, NotFound } from "../store/store.ts";
 import { lockedOwnerModule, moduleDisabledMessage } from "../store/module-access.ts";
 import { stopRoutine } from "./routine-activity.ts";
-import { nextHop } from "./policy.ts";
+import { nextHop, statusPhrase } from "./policy.ts";
+import { routineRuns } from "./routine-runs.ts";
 import type { BotRow, BotTurn } from "./types.ts";
 
 export const ROUTINE_LIMIT = 20;
@@ -228,6 +231,16 @@ export function routineStore(sql: SqlClient.SqlClient, hooks: Hooks) {
     );
 
   return {
+    listRoutineRuns: (user: string, request: bots.ListBotRoutineRunsRequest) =>
+      withReadSnapshot(
+        sql,
+        Effect.gen(function* () {
+          yield* hooks.owned(user, request.botId);
+          const routine = yield* get(request.botId, request.routineId);
+
+          return yield* routineRuns(sql, routine, request.before, statusPhrase);
+        }),
+      ),
     routines: (user: string, botId: string) =>
       Effect.gen(function* () {
         yield* hooks.owned(user, botId);
@@ -237,6 +250,14 @@ export function routineStore(sql: SqlClient.SqlClient, hooks: Hooks) {
     createRoutine: (user: string, turn: BotTurn, id: string, patch: RoutinePatch, now: Date) =>
       Effect.gen(function* () {
         yield* hooks.owned(user, turn.bot_id, true);
+
+        if (turn.client_request_id.startsWith(ROUTINE_REQUEST_PREFIX)) {
+          // A routine keeps its creating call's ID even after deletion.
+          const created = yield* sql`SELECT 1 FROM bot_tool_calls c JOIN bot_routines r ON r.id=c.id
+            WHERE c.turn_id=${turn.id} AND r.bot_id=${turn.bot_id} AND r.kind='routine' LIMIT 1`;
+
+          if (created.length) return yield* Effect.fail(new Invalid("This request already created a routine."));
+        }
 
         if ((yield* rows(turn.bot_id)).length >= ROUTINE_LIMIT)
           return yield* Effect.fail(new Invalid(`at most ${ROUTINE_LIMIT} routines per bot`));

@@ -1,14 +1,82 @@
+import { createHash, createPrivateKey, X509Certificate } from "node:crypto";
 import { Database } from "bun:sqlite";
-import { sqliteArchiveVersion, POSTGRES_BASELINE_MIGRATION, publishSqliteRestore } from "@canopy/db/sqlite-bootstrap";
+import { Schema } from "effect";
+import { sqliteArchiveVersion, publishSqliteRestore } from "@canopy/db/sqlite-bootstrap";
 import { DatabaseMigrationError } from "@canopy/db/migration-source";
-import { ownerError, verifiedIdentity, type DatabaseSnapshot } from "./postgres-metadata.ts";
-import { validateReceipt, type RestoreReceipt } from "./postgres-target.ts";
+import { decryptSecret, loadSecretsKey } from "@canopy/db/secrets";
 import { openRelocationDatabase } from "./sqlite-relocation.ts";
 
-export type SqliteSnapshot = Omit<DatabaseSnapshot, "postgresMajor"> & {
+export interface SqliteSnapshot {
   engine: "sqlite";
   sqliteSchemaVersion: number;
-};
+  schemaMigration: number;
+  nodeId: string | null;
+  certificateSha256: string | null;
+  encryptedKeySha256: string | null;
+}
+
+export interface RestoreReceipt {
+  runId: string;
+  archiveSha256: string;
+}
+
+const ownerError = "CANOPY_DEV_USER_EMAIL must select the gateway's existing database owner.";
+
+const decodeReceipt = Schema.decodeUnknownSync(
+  Schema.Struct({
+    runId: Schema.String.check(Schema.isUUID()),
+    archiveSha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+  }),
+);
+
+function validateReceipt(receipt: RestoreReceipt) {
+  const result = decodeReceipt(receipt);
+
+  return { ...result, runId: result.runId.toLowerCase() };
+}
+
+/** Signed manifests name the final PostgreSQL migration each SQLite schema was derived from. */
+export function sqliteSchemaMigration(version: number) {
+  return version === 1 ? 243 : 246;
+}
+
+function verifiedIdentity(
+  identity: { nodeId: string; certificate: string; privateKey: string } | undefined,
+  env: NodeJS.ProcessEnv,
+) {
+  if (!identity) return { nodeId: null, certificateSha256: null, encryptedKeySha256: null };
+
+  try {
+    const certificate = new X509Certificate(identity.certificate);
+    const encrypted = Buffer.from(identity.privateKey, "hex");
+    const privateKey = createPrivateKey(decryptSecret(loadSecretsKey(env), encrypted));
+
+    const nodeId = createHash("sha256")
+      .update(certificate.publicKey.export({ type: "spki", format: "der" }))
+      .digest("hex");
+
+    const now = Date.now();
+
+    if (
+      nodeId !== identity.nodeId ||
+      !certificate.checkPrivateKey(privateKey) ||
+      !certificate.verify(certificate.publicKey) ||
+      now < Date.parse(certificate.validFrom) ||
+      now >= Date.parse(certificate.validTo)
+    )
+      throw new Error();
+
+    return {
+      nodeId,
+      certificateSha256: createHash("sha256").update(certificate.raw).digest("hex"),
+      encryptedKeySha256: createHash("sha256").update(encrypted).digest("hex"),
+    };
+  } catch {
+    throw new DatabaseMigrationError(
+      "Check that CANOPY_SECRETS_KEY matches the database gateway identity and certificate.",
+    );
+  }
+}
 
 function snapshot(db: Database, env: NodeJS.ProcessEnv, version = sqliteArchiveVersion(db)): SqliteSnapshot {
   const owner = db
@@ -28,9 +96,9 @@ function snapshot(db: Database, env: NodeJS.ProcessEnv, version = sqliteArchiveV
   if (rows.length > 1 || (identity && identity.owner !== owner.id)) throw new DatabaseMigrationError(ownerError);
 
   return {
-    engine: "sqlite" as const,
+    engine: "sqlite",
     sqliteSchemaVersion: version,
-    schemaMigration: version === 1 ? 243 : POSTGRES_BASELINE_MIGRATION,
+    schemaMigration: sqliteSchemaMigration(version),
     ...verifiedIdentity(identity, env),
   };
 }

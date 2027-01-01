@@ -15,6 +15,7 @@ export interface WorktreeLifecycleRow extends WorktreeRow {
   all_deleted: boolean;
   all_archived: boolean;
   archive_grace_period: boolean;
+  research_managed: boolean;
   busy: boolean;
   removal_token: string | null;
   removal_command: Uint8Array | null;
@@ -24,6 +25,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Shared by preview and the locked reservation. Includes every thread sharing the worktree. */
 const snapshot = (sql: SqlClient.SqlClient) => sql`SELECT w.*,
+  ${
+    isSqlite(sql) ? sql`EXISTS (SELECT 1 FROM autoresearch_worktrees a WHERE a.worktree_id=w.id)` : sql`false`
+  } AS research_managed,
   (SELECT max(activity.at) FROM (
     SELECT w.last_used_at AS at
     UNION ALL SELECT max(t.created_at) FROM threads t WHERE t.worktree_id=w.id
@@ -70,6 +74,7 @@ const lifecycleRows =
           all_archived: Boolean(row.all_archived),
           all_deleted: Boolean(row.all_deleted),
           busy: Boolean(row.busy),
+          research_managed: Boolean(row.research_managed),
           archive_grace_period: Boolean(row.archive_grace_period),
         })),
       ),
@@ -191,6 +196,9 @@ export function worktreeLifecycleStore(sql: SqlClient.SqlClient) {
           AND removal_token = ${token} AND removed_at IS NULL RETURNING id`;
 
           if (!rows.length) return [];
+
+          if (isSqlite(sql))
+            yield* sql`DELETE FROM autoresearch_worktrees WHERE owner_user_id=${owner} AND worktree_id=${id}`;
           yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id, details)
           VALUES (${Bun.randomUUIDv7()}, ${owner}, 'worktree.removed', 'worktree', ${id},
             ${JSON.stringify({ commandId: token, branchDeleted })})`;

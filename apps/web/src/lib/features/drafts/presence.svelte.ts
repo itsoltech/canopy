@@ -23,7 +23,7 @@ export function threadDraftPresence(threadId: () => string) {
 
   return {
     get current() {
-      return local || remoteDrafts.threadIds.includes(threadId());
+      return local || remoteDrafts.threadIds.has(threadId());
     },
   };
 }

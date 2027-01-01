@@ -1,4 +1,4 @@
-import { diagnosticsLinks } from "./link-snapshots.ts";
+import { diagnosticsLinks, workerResources } from "./link-snapshots.ts";
 import { diagnosticsGrants, setDiagnosticsGrant } from "./grants.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
@@ -183,6 +183,7 @@ export class DiagnosticsService {
         message.payload.value.measures = [];
         message.payload.value.workerMeasuresSupported = false;
         message.payload.value.storage = undefined;
+        message.payload.value.hostResources = undefined;
       }
 
       if (connection.hello.capabilities.includes("diagnostics_v1")) link?.report(message.payload.value, connection);
@@ -339,6 +340,8 @@ export class DiagnosticsService {
   async overview(request: ui.DiagnosticsRequest) {
     const minutes = windowMinutes(request.windowMinutes);
     await this.peers.catalog();
+
+    if (request.workerResourcesOnly) return workerResources(this, this.#host);
 
     return create(ui.DiagnosticsSnapshotSchema, {
       computers: [

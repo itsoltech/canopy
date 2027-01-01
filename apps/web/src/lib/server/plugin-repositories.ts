@@ -1,3 +1,4 @@
+import { readBoundedBody } from "./bounded-body.ts";
 import { isHttpError, json } from "@sveltejs/kit";
 import { Schema } from "effect";
 import {
@@ -18,12 +19,7 @@ import { MAX_ARCHIVE_BYTES } from "#lib/features/plugins/installation/zip.ts";
 import { SOURCE_BYTES } from "#lib/features/plugins/runtime/protocol.ts";
 import { requireSameOrigin } from "./files.ts";
 import { resolvePluginRepository, type PluginRepositoryRevision } from "./plugin-repository-forges.ts";
-import {
-  decodeRepositoryJson,
-  PluginRepositoryError,
-  readRepositoryBytes,
-  type RepositoryFetch,
-} from "./plugin-repository-transport.ts";
+import { decodeRepositoryJson, PluginRepositoryError, type RepositoryFetch } from "./plugin-repository-transport.ts";
 
 const requestBodyLimit = 2048;
 const mediaLimit = 4 * 1024 * 1024;
@@ -152,7 +148,7 @@ async function repositoryResponse(request: Request, signal: AbortSignal, fetcher
 
   if (mime !== "application/json") throw new PluginRepositoryError(415, "Send the repository address as JSON.");
 
-  const body = await readRepositoryBytes(
+  const body = await readBoundedBody(
     request,
     requestBodyLimit,
     signal,

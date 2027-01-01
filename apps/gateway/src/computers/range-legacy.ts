@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { isSqlite } from "../store/storage-sql.ts";
 import { enqueueLegacy } from "../store/range-seed.ts";
 import { StoredThreadFields } from "../store/stored-thread-fields.ts";
+import { saveSqliteContent } from "./range-content-write.ts";
 import { contentHash } from "./range-leases.ts";
 
 /** Called under the source barrier when legacy_ready is false. Converts moved history entity by entity. */
@@ -55,9 +56,13 @@ export function prepareRangeLegacy(sql: SqlClient.SqlClient, thread: string) {
               }
 
               const sha = digest.digest("hex");
-              yield* sql`INSERT INTO thread_replication_content(thread_id,sha256,data)
-                SELECT thread_id,${sha},substr(history,${entity.start + 1},${entity.length}) FROM computer_moved_threads
-                WHERE thread_id=${thread} ON CONFLICT DO NOTHING`;
+              yield* saveSqliteContent(
+                sql,
+                thread,
+                sha,
+                sql`SELECT substr(history,${entity.start + 1},${entity.length}) AS data FROM computer_moved_threads
+                  WHERE thread_id=${thread}`,
+              );
 
               return { sha };
             }

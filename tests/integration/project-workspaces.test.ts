@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { nodeRef } from "@canopy/domain/computers";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Provider } from "@canopy/contracts";
@@ -11,7 +10,7 @@ import { linkedProjectFixture } from "./support/linked-projects.ts";
 import { workspaceWorker } from "./support/workspace-worker.ts";
 import { git } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("project workspaces on other workers", () => {
+describe("project workspaces on other workers", () => {
   const dir = tempDir("canopy-project-workspaces-");
   let fixture: Awaited<ReturnType<typeof linkedProjectFixture>>;
   let local: Awaited<ReturnType<typeof workspaceWorker>>;

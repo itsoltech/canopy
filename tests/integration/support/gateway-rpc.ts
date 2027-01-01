@@ -3,6 +3,7 @@ import { createGrpcTransport } from "@connectrpc/connect-node";
 import { ui } from "@canopy/contracts";
 import type { AttachmentLimits } from "@canopy/domain";
 import { GatewayCore, type GatewayCoreOptions } from "@canopy/gateway/core";
+import { sqliteStorageRoots } from "@canopy/logs/desktop-storage";
 import { startGrpcServer } from "@canopy/transport";
 import { ServerSqliteMigration } from "../../../apps/gateway/src/api/server-sqlite-migration.ts";
 import { gatewayProcessApi } from "../../../apps/gateway/src/api/process-routes.ts";
@@ -31,6 +32,10 @@ export interface GatewayRpcOptions {
   messengerTransport?: GatewayCoreOptions["messengerTransport"];
   secretTtlMs?: number;
   watchProbeMs?: number;
+  sequenceWatchRefreshMs?: number;
+  feedCheckMs?: number;
+  worktreeRefsTimeoutMs?: number;
+  connectorTestTimeoutMs?: number;
   log?: GatewayCoreOptions["log"];
   diagnostics?: boolean;
   logSources?: GatewayCoreOptions["logSources"];
@@ -54,6 +59,20 @@ export async function startGatewayRpc(
           fetch: () => Response.json({ latest: "0.0.0", version: "0.0.0" }),
         });
 
+  const diagnosticsStorage =
+    options.diagnosticsStorage && options.sqlitePath
+      ? {
+          ...options.diagnosticsStorage,
+          roots: () => {
+            const roots = options.diagnosticsStorage!.roots();
+
+            return roots.some((root) => root.category === "database")
+              ? roots
+              : [...roots, ...sqliteStorageRoots(options.sqlitePath!)];
+          },
+        }
+      : options.diagnosticsStorage;
+
   const core = new GatewayCore({
     ...(options.role && { role: options.role }),
     serverSqliteMigration: ServerSqliteMigration.open(
@@ -63,6 +82,7 @@ export async function startGatewayRpc(
     ),
     ...(options.managedMobilePush && { managedMobilePush: { ...options.managedMobilePush, secretsKey } }),
     relaySettingsKey: secretsKey,
+    browserMaskRoot: secretsKey,
     ...(options.skillSources && { skillSources: options.skillSources }),
     runtime,
     instanceId: "test",
@@ -71,10 +91,13 @@ export async function startGatewayRpc(
     ...(options.messengerTransport && { messengerTransport: options.messengerTransport }),
     ...(options.logSources && { logSources: options.logSources }),
     ...(options.diagnosticsLogDirectory && { diagnosticsLogDirectory: options.diagnosticsLogDirectory }),
-    ...(options.diagnosticsStorage && { diagnosticsStorage: options.diagnosticsStorage }),
+    ...(diagnosticsStorage && { diagnosticsStorage }),
     ...(cliRegistry && {
       cliLatest: {
         sources: {
+          "agent-browser": cliRegistry.url.href,
+          "agent-desktop": cliRegistry.url.href,
+          "agent-device": cliRegistry.url.href,
           claude: cliRegistry.url.href,
           codex: cliRegistry.url.href,
           grok: cliRegistry.url.href,
@@ -88,6 +111,10 @@ export async function startGatewayRpc(
     ...(options.github && { github: options.github }),
     ...(options.secretTtlMs !== undefined && { secretTtlMs: options.secretTtlMs }),
     ...(options.watchProbeMs !== undefined && { watchProbeMs: options.watchProbeMs }),
+    ...(options.sequenceWatchRefreshMs !== undefined && { sequenceWatchRefreshMs: options.sequenceWatchRefreshMs }),
+    ...(options.feedCheckMs !== undefined && { feedCheckMs: options.feedCheckMs }),
+    ...(options.worktreeRefsTimeoutMs !== undefined && { worktreeRefsTimeoutMs: options.worktreeRefsTimeoutMs }),
+    ...(options.connectorTestTimeoutMs !== undefined && { connectorTestTimeoutMs: options.connectorTestTimeoutMs }),
     ...(options.botModel && { botModel: options.botModel }),
     ...(options.botClock && { botClock: options.botClock }),
     ...(options.proxyAccountsClock && { proxyAccountsClock: options.proxyAccountsClock }),

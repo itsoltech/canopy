@@ -39,24 +39,28 @@ function scopeFilter(scope: ui.MemoryNoteScope): MemoryScope["kind"] | undefined
 function scopeLabels(runtime: CoreRuntime, ownerId: string, scopes: readonly MemoryScope[]) {
   return runDatabase(
     runtime,
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const projects = new Set<string>();
-      const workers = new Set<string>();
-      const bots = new Set<string>();
-      const conversations = new Set<string>();
+    SqlClient.SqlClient.use((sql) => labelsFor(sql, ownerId, scopes)),
+  );
+}
 
-      for (const scope of scopes) {
-        if ("projectId" in scope) projects.add(scope.projectId);
+export function labelsFor(sql: SqlClient.SqlClient, ownerId: string, scopes: readonly MemoryScope[]) {
+  return Effect.gen(function* () {
+    const projects = new Set<string>();
+    const workers = new Set<string>();
+    const bots = new Set<string>();
+    const conversations = new Set<string>();
 
-        if ("workerId" in scope) workers.add(scope.workerId);
+    for (const scope of scopes) {
+      if ("projectId" in scope) projects.add(scope.projectId);
 
-        if ("botId" in scope) bots.add(scope.botId);
+      if ("workerId" in scope) workers.add(scope.workerId);
 
-        if ("conversationId" in scope) conversations.add(scope.conversationId);
-      }
+      if ("botId" in scope) bots.add(scope.botId);
 
-      const rows = yield* sql<{ kind: string; id: string; label: string }>`
+      if ("conversationId" in scope) conversations.add(scope.conversationId);
+    }
+
+    const rows = yield* sql<{ kind: string; id: string; label: string }>`
         SELECT 'project' AS kind,id,name AS label FROM projects
           WHERE id IN (${uuidSet(sql, [...projects])}) AND owner_user_id=${ownerId}
         UNION ALL SELECT 'worker',w.id,w.name FROM workers w
@@ -72,9 +76,8 @@ function scopeLabels(runtime: CoreRuntime, ownerId: string, scopes: readonly Mem
           JOIN bot_channel_routes r ON r.id=c.route_id
           WHERE c.id IN (${uuidSet(sql, [...conversations])}) AND r.owner_user_id=${ownerId}`;
 
-      return new Map(rows.map(({ kind, id, label }) => [`${kind}/${id}`, label]));
-    }),
-  );
+    return new Map(rows.map(({ kind, id, label }) => [`${kind}/${id}`, label]));
+  });
 }
 
 function filterOptions(scopes: readonly MemoryScope[], labels: ReadonlyMap<string, string>) {
@@ -95,7 +98,7 @@ function filterOptions(scopes: readonly MemoryScope[], labels: ReadonlyMap<strin
   return { projects: options(projects, "project", "Project"), workers: options(workers, "worker", "Worker") };
 }
 
-function uiNote(note: MemoryNote, labels: ReadonlyMap<string, string>): ui.MemoryNote {
+export function uiNote(note: MemoryNote, labels: ReadonlyMap<string, string>): ui.MemoryNote {
   const { scope, source } = note;
   const projectId = "projectId" in scope ? scope.projectId : "";
   const workerId = "workerId" in scope ? scope.workerId : "";

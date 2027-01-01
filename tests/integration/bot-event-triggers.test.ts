@@ -1,8 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import type { JsonObject } from "@canopy/domain";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { bots, CommandSchema, Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
+import { sqliteTimestamp } from "@canopy/db/sqlite-client";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
@@ -19,7 +20,7 @@ const tool = (name: string, args: JsonObject): ModelReply => ({
 
 const lastTool = (i: ModelInput) => (i.messages.at(-1)?.role === "tool" ? i.messages.at(-1)!.text : undefined);
 
-describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events become coalesced background runs", () => {
+describe("bot event triggers: scoped thread events become coalesced background runs", () => {
   let gw: TestGateway;
   let core: GatewayCore;
   let clock: Date;
@@ -136,7 +137,7 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     const id = crypto.randomUUID();
     await query(
       `INSERT INTO threads(id, root_thread_id, project_id, owner_user_id, kind, runtime, provider, status, title)
-       VALUES($1::uuid, $1::uuid, $2::uuid, $3::uuid, 'main', 'gateway', 'anthropic', 'running', $4)`,
+       VALUES($1, $1, $2, $3, 'main', 'gateway', 'anthropic', 'running', $4)`,
       [id, projectId, gw.userId, title],
     );
 
@@ -148,10 +149,13 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     const turn = crypto.randomUUID();
     await query(
       `INSERT INTO turns(id, thread_id, ordinal, trigger, author_user_id, input, status)
-       VALUES($1::uuid, $2::uuid, $3, 'user', $4::uuid, '{}', 'running')`,
+       VALUES($1, $2, $3, 'user', $4, '{}', 'running')`,
       [turn, threadId, ordinal, gw.userId],
     );
-    await query("UPDATE turns SET status = $2, completed_at = now(), last_seq = 0 WHERE id = $1::uuid", [turn, status]);
+    await query(
+      "UPDATE turns SET status = $2, completed_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'), last_seq = 0 WHERE id = $1",
+      [turn, status],
+    );
 
     return turn;
   };
@@ -434,10 +438,10 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     const call = crypto.randomUUID();
     const [turn] = await query<{ id: string }>("SELECT id FROM bot_turns WHERE bot_id = $1 LIMIT 1", [id]);
     await query(
-      `INSERT INTO bot_tool_calls(id, turn_id, call_key, tool, arguments, status) VALUES ($1::uuid, $2::uuid, $3, '{}', '{}', 'completed')`,
+      `INSERT INTO bot_tool_calls(id, turn_id, call_key, tool, arguments, status) VALUES ($1, $2, $3, '{}', '{}', 'completed')`,
       [call, turn!.id, `own-${call}`],
     );
-    await query("INSERT INTO bot_started_threads(thread_id, bot_id) VALUES ($1::uuid, $2::uuid)", [own, id]);
+    await query("INSERT INTO bot_started_threads(thread_id, bot_id) VALUES ($1, $2)", [own, id]);
     await finish(own, "failed");
     await idle(id);
     expect(await runs(trigger.id)).toHaveLength(0);
@@ -446,7 +450,7 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     const reported = await finish(watched, "failed", 2);
     await query(
       `INSERT INTO bot_thread_watches(call_id, bot_id, target_thread_id, target_turn_id, hops, delivered)
-       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 1, true)`,
+       VALUES ($1, $2, $3, $4, 1, true)`,
       [call, id, watched, reported],
     );
     await idle(id);
@@ -552,40 +556,33 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     expect(await openBatch(trigger.id)).toEqual([{ matched: 1 }]);
     await release();
 
-    const gate = Promise.withResolvers<void>();
-    const holding = Promise.withResolvers<void>();
-
-    // Another session holds the trigger, as a matcher adding an event does, while the batch falls due.
-    const matcher = gw.runtime.runPromise(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        yield* sql.withTransaction(
-          Effect.gen(function* () {
-            yield* sql`SELECT id FROM bot_routines WHERE id = ${trigger.id}::uuid FOR UPDATE`;
-            holding.resolve();
-            yield* Effect.promise(() => gate.promise);
-            yield* sql`UPDATE bot_trigger_batches SET matched = matched + 1,
-              events = events || jsonb_build_array(events -> 0) WHERE trigger_id = ${trigger.id}::uuid AND status = 'open'`;
-          }),
-        );
-      }),
-    );
-
-    await holding.promise;
+    // Another connection holds the SQLite write lock, as a matcher adding an event does, while the batch falls due.
+    const lockDb = new Database(gw.db.path);
+    let committed = false;
+    lockDb.exec("BEGIN IMMEDIATE");
     const ticking = deliver();
 
     try {
-      const blocked = await eventually(
-        () => query("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()"),
-        (rows) => rows.length > 0,
-      );
-
-      expect(blocked.length).toBeGreaterThan(0);
-    } finally {
-      gate.resolve();
-      await matcher;
+      await Bun.sleep(50);
+      lockDb
+        .query(
+          "UPDATE bot_trigger_batches SET matched = matched + 1, events = json_insert(events, '$[#]', json_extract(events, '$[0]')) WHERE trigger_id = ? AND status = 'open'",
+        )
+        .run(trigger.id);
+      lockDb.exec("COMMIT");
+      committed = true;
       await ticking;
+    } finally {
+      if (!committed) {
+        try {
+          lockDb.exec("ROLLBACK");
+        } catch {
+          // Ignore rollback failure when transaction is already closed.
+        }
+      }
+
+      lockDb.close();
+      await ticking.catch(() => {});
     }
 
     await idle(id);
@@ -602,7 +599,7 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     await deliver();
     expect((await runs(trigger.id)).map((r) => r.status)).toEqual(["queued"]);
 
-    await query("UPDATE threads SET archived_at = now() WHERE id = $1::uuid", [watched]);
+    await query("UPDATE threads SET archived_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1", [watched]);
     const seen: ModelInput[] = [];
     model = async (i) => {
       seen.push(i);
@@ -635,8 +632,8 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     const lease = crypto.randomUUID();
 
     const [turn] = await query<BotTurn>(
-      `UPDATE bot_turns SET status = 'running', lease_token = $2::uuid, lease_until = now() + interval '1 minute'
-       WHERE routine_id = $1::uuid RETURNING *`,
+      `UPDATE bot_turns SET status = 'running', lease_token = $2, lease_until = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 minute')
+       WHERE routine_id = $1 RETURNING *`,
       [trigger.id, lease],
     );
 
@@ -646,23 +643,28 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     const write = async () => {
       const command = crypto.randomUUID();
       await query(
-        `WITH c AS (INSERT INTO worker_commands(id, worker_id, kind, payload, expires_at)
-           VALUES ($4::uuid, $3::uuid, 'runBotTurn', $5::bytea, now() + interval '1 day'))
-         INSERT INTO bot_harness_turns(turn_id, bot_id, worker_id, command_id) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid)`,
-        [turn!.id, id, gw.workerId, command, toBinary(CommandSchema, frame(command, id))],
+        `INSERT INTO worker_commands(id, worker_id, kind, payload, expires_at)
+         VALUES ($1, $2, 'runBotTurn', $3, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 day'))`,
+        [command, gw.workerId, toBinary(CommandSchema, frame(command, id))],
       );
+      await query(`INSERT INTO bot_harness_turns(turn_id, bot_id, worker_id, command_id) VALUES ($1, $2, $3, $4)`, [
+        turn!.id,
+        id,
+        gw.workerId,
+        command,
+      ]);
 
       return command;
     };
 
     const status = async (command: string) =>
-      (await query<{ status: string }>("SELECT status FROM worker_commands WHERE id = $1::uuid", [command]))[0]?.status;
+      (await query<{ status: string }>("SELECT status FROM worker_commands WHERE id = $1", [command]))[0]?.status;
 
     const row = async () =>
       (
         await query<{ input: string; lease_token: string | null; job: string | null }>(
           `SELECT t.input, t.lease_token, h.command_id AS job FROM bot_turns t
-           LEFT JOIN bot_harness_turns h ON h.turn_id = t.id WHERE t.id = $1::uuid`,
+           LEFT JOIN bot_harness_turns h ON h.turn_id = t.id WHERE t.id = $1`,
           [turn!.id],
         )
       )[0]!;
@@ -674,22 +676,19 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
       core.bots.run((s) => s.recheckTrigger(gw.userId, { ...turn!, lease_token: token }, clock));
 
     // One of the two events is settled before the first send: the refusal is recorded with the check.
-    await query("UPDATE threads SET archived_at = now() WHERE id = $1::uuid", [second]);
+    await query("UPDATE threads SET archived_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1", [second]);
     expect(await dispatchable(first)).toBe(false);
     expect(await status(first)).toBe("failed");
     // Its payload (events and context) is cleared; the row keeps its id and result for late deliveries.
     expect(
-      (
-        await query<{ size: number }>("SELECT length(payload) AS size FROM worker_commands WHERE id = $1::uuid", [
-          first,
-        ])
-      )[0]?.size,
+      (await query<{ size: number }>("SELECT length(payload) AS size FROM worker_commands WHERE id = $1", [first]))[0]
+        ?.size,
     ).toBe(0);
     // Restoring the thread cannot revive a refused command.
-    await query("UPDATE threads SET archived_at = NULL WHERE id = $1::uuid", [second]);
+    await query("UPDATE threads SET archived_at = NULL WHERE id = $1", [second]);
     expect(await dispatchable(first)).toBe(true);
     expect(await status(first)).toBe("failed");
-    await query("UPDATE threads SET archived_at = now() WHERE id = $1::uuid", [second]);
+    await query("UPDATE threads SET archived_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1", [second]);
 
     // A gateway that lost the lease changes nothing; the holder restarts the run with the event still current.
     expect(await recheck(crypto.randomUUID())).toBe("lost");
@@ -704,34 +703,36 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     expect(await core.bots.run((s) => s.harnessDispatchable(first))).toBe(false);
 
     // The first send is recorded before the frame leaves; after it, a settled event never stops recovery.
-    await query("UPDATE bot_turns SET lease_token = $2::uuid WHERE id = $1::uuid", [turn!.id, lease]);
+    await query("UPDATE bot_turns SET lease_token = $2 WHERE id = $1", [turn!.id, lease]);
     const next = await write();
     expect(await dispatchable(next)).toBe(true);
     expect(await status(next)).toBe("delivered");
-    await query("UPDATE threads SET archived_at = now() WHERE id = $1::uuid", [watched]);
+    await query("UPDATE threads SET archived_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1", [watched]);
     expect(await dispatchable(next)).toBe(true);
-    await query("DELETE FROM bot_harness_turns WHERE turn_id = $1::uuid", [turn!.id]);
-    await query("DELETE FROM worker_commands WHERE id = ANY($1::uuid[])", [[first, next]]);
+    await query("DELETE FROM bot_harness_turns WHERE turn_id = $1", [turn!.id]);
+    await query("DELETE FROM worker_commands WHERE id IN (SELECT value FROM json_each($1))", [
+      JSON.stringify([first, next]),
+    ]);
 
     // A trigger run waits for its worker's bot link on any gateway; a link without the bot harness fails it.
     const [saved] = await query<{ journal: string | null; presence: string | null }>(
-      `SELECT bot_journal_id AS journal, bot_presence_until::text AS presence FROM worker_connections
-       WHERE worker_id = $1::uuid`,
+      `SELECT bot_journal_id AS journal, bot_presence_until AS presence FROM worker_connections
+       WHERE worker_id = $1`,
       [gw.workerId],
     );
 
     const link = async (journal: string | null, presence: string | null) => {
       await query(
         `INSERT INTO worker_connections(worker_id, instance_id, epoch, bot_journal_id, bot_presence_until)
-         VALUES ($1::uuid, 'other-gateway', 1, $2, $3::timestamptz)
-         ON CONFLICT (worker_id) DO UPDATE SET bot_journal_id = $2, bot_presence_until = $3::timestamptz`,
+         VALUES ($1, 'other-gateway', 1, $2, $3)
+         ON CONFLICT (worker_id) DO UPDATE SET bot_journal_id = $2, bot_presence_until = $3`,
         [gw.workerId, journal, presence],
       );
 
       return core.bots.run((s) => s.workerBotLink(gw.workerId));
     };
 
-    expect(await link("journal", new Date(Date.now() + 30_000).toISOString())).toBe("present");
+    expect(await link("journal", sqliteTimestamp(new Date(Date.now() + 30_000)))).toBe("present");
     expect(await link("journal", null)).toBe("away");
     expect(await link(null, null)).toBe("outdated");
 
@@ -742,35 +743,37 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     const outcome = async () =>
       (
         await query<{ outcome: number | null; error_code: string }>(
-          "SELECT outcome, error_code FROM bot_harness_turns WHERE turn_id = $1::uuid",
+          "SELECT outcome, error_code FROM bot_harness_turns WHERE turn_id = $1",
           [turn!.id],
         )
       )[0];
 
     const waiting = await write();
-    await query("UPDATE worker_commands SET status = 'delivered' WHERE id = $1::uuid", [waiting]);
+    await query("UPDATE worker_commands SET status = 'delivered' WHERE id = $1", [waiting]);
     expect(await settle()).toBe(false);
     expect(await status(waiting)).toBe("delivered");
     // A stale check naming another, removed worker never touches this worker's command.
     const other = (await gw.addWorker(`Removed ${crypto.randomUUID().slice(0, 8)}`)).workerId;
-    await query("UPDATE workers SET archived_at = now() WHERE id = $1::uuid", [other]);
+    await query("UPDATE workers SET archived_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1", [other]);
     expect(await core.bots.run((s) => s.settleRemovedWorker(turn!.id, other))).toBe(true);
     expect(await status(waiting)).toBe("delivered");
-    await query("UPDATE workers SET archived_at = now() WHERE id = $1::uuid", [gw.workerId]);
+    await query("UPDATE workers SET archived_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1", [
+      gw.workerId,
+    ]);
     expect(await link("journal", null)).toBe("removed");
     expect(await settle()).toBe(true);
     expect(await status(waiting)).toBe("failed");
     expect((await outcome())?.outcome).toBeNull();
-    await query("UPDATE worker_commands SET status = 'completed' WHERE id = $1::uuid", [waiting]);
+    await query("UPDATE worker_commands SET status = 'completed' WHERE id = $1", [waiting]);
     await settle();
     expect(await outcome()).toEqual({ outcome: 3, error_code: "BOT_WORKER_REMOVED" });
-    await query("UPDATE workers SET archived_at = NULL WHERE id = $1::uuid", [gw.workerId]);
-    await query("DELETE FROM bot_harness_turns WHERE turn_id = $1::uuid", [turn!.id]);
-    await query("DELETE FROM worker_commands WHERE id = $1::uuid", [waiting]);
+    await query("UPDATE workers SET archived_at = NULL WHERE id = $1", [gw.workerId]);
+    await query("DELETE FROM bot_harness_turns WHERE turn_id = $1", [turn!.id]);
+    await query("DELETE FROM worker_commands WHERE id = $1", [waiting]);
 
     // Only the worker's current registration refuses a command it cannot run, and only one never attempted.
     const [{ epoch } = { epoch: "0" }] = await query<{ epoch: string }>(
-      "SELECT epoch::text AS epoch FROM worker_connections WHERE worker_id = $1::uuid",
+      "SELECT epoch AS epoch FROM worker_connections WHERE worker_id = $1",
       [gw.workerId],
     );
 
@@ -791,13 +794,13 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     // A matching command handed to the link counts as attempted, even while its ACK is outstanding.
     expect(await send(id)).toBe(true);
     expect(await refuse(pending, epoch)).toBe("delivered");
-    await query("UPDATE worker_commands SET status = 'pending', delivered_epoch = NULL WHERE id = $1::uuid", [pending]);
+    await query("UPDATE worker_commands SET status = 'pending', delivered_epoch = NULL WHERE id = $1", [pending]);
     expect(await refuse(pending, epoch)).toBe("failed");
-    await query("DELETE FROM bot_harness_turns WHERE turn_id = $1::uuid", [turn!.id]);
-    await query("DELETE FROM worker_commands WHERE id = $1::uuid", [pending]);
+    await query("DELETE FROM bot_harness_turns WHERE turn_id = $1", [turn!.id]);
+    await query("DELETE FROM worker_commands WHERE id = $1", [pending]);
 
     if (saved) await link(saved.journal, saved.presence);
-    else await query("DELETE FROM worker_connections WHERE worker_id = $1::uuid", [gw.workerId]);
+    else await query("DELETE FROM worker_connections WHERE worker_id = $1", [gw.workerId]);
   });
 
   test("events recorded before Bots is turned off are never delivered after it is turned back on", async () => {
@@ -815,32 +818,42 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
       await gw.api.updateUserSettings({ expectedVersion: user!.version, modules: { enabled } });
     };
 
-    // A source transaction records its event before both transitions and commits after them.
-    const gate = Promise.withResolvers<void>();
-    const recorded = Promise.withResolvers<void>();
-    const late = crypto.randomUUID();
+    // Capture an event recorded with the pre-disable generation, then replay it after both transitions.
+    await finish(watched, "failed", 7);
 
-    const source = gw.runtime.runPromise(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        yield* sql.withTransaction(
-          Effect.gen(function* () {
-            yield* sql`INSERT INTO turns(id, thread_id, ordinal, trigger, author_user_id, input, status)
-              VALUES (${late}::uuid, ${watched}::uuid, 7, 'user', ${gw.userId}::uuid, '{}', 'running')`;
-            yield* sql`UPDATE turns SET status = 'failed', completed_at = now(), last_seq = 0 WHERE id = ${late}::uuid`;
-            recorded.resolve();
-            yield* Effect.promise(() => gate.promise);
-          }),
-        );
-      }),
+    const [staleEvent] = await query<{
+      id: string;
+      owner_user_id: string;
+      event: string;
+      occurrence: string;
+      facts: string;
+      context: string;
+      candidates: string;
+      hops: number;
+      generation: number;
+    }>(
+      "SELECT id, owner_user_id, event, occurrence, facts, context, candidates, hops, generation FROM bot_trigger_events WHERE owner_user_id = $1",
+      [gw.userId],
     );
 
-    await recorded.promise;
+    expect(staleEvent).toBeDefined();
     await settings("threads");
     await settings("threads", "bots");
-    gate.resolve();
-    await source;
+    await query(
+      `INSERT INTO bot_trigger_events(id, owner_user_id, event, occurrence, facts, context, candidates, hops, generation)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        staleEvent!.id,
+        staleEvent!.owner_user_id,
+        staleEvent!.event,
+        staleEvent!.occurrence,
+        staleEvent!.facts,
+        staleEvent!.context,
+        staleEvent!.candidates,
+        staleEvent!.hops,
+        staleEvent!.generation,
+      ],
+    );
     expect(await query("SELECT id FROM bot_trigger_events WHERE owner_user_id = $1", [gw.userId])).toHaveLength(1);
     await idle(id);
     expect(await runs(trigger.id)).toHaveLength(0);
@@ -855,7 +868,7 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     const trigger = await watchFailures(id);
     const watched = await thread(project);
     const delegated = await thread(project, "Delegated work");
-    await query("UPDATE threads SET memory_audience = $2 WHERE id = $1::uuid", [delegated, `conversation:${id}:x`]);
+    await query("UPDATE threads SET memory_audience = $2 WHERE id = $1", [delegated, `conversation:${id}:x`]);
 
     const results: string[] = [];
     model = async (i) => {

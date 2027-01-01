@@ -2,6 +2,7 @@
   import type { connectors, ui } from "@canopy/contracts";
   import { untrack } from "svelte";
   import { deleteMessengerAccount, messengerStatus, saveMessengerAccount } from "#lib/features/bots/messengers/api.ts";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import { requestJson } from "#lib/shared/http.ts";
   import { objectOf, str } from "#lib/shared/json.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
@@ -11,6 +12,7 @@
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import StatusDot from "#lib/shared/ui/StatusDot.svelte";
   import ConnectorIcon from "./ConnectorIcon.svelte";
+  import { rememberConnectorTask } from "./connector-task.ts";
   import ManualReturn from "./ManualReturn.svelte";
   import SlackBotAppSetup from "./SlackBotAppSetup.svelte";
   import SlackBotSetupDialog from "./SlackBotSetupDialog.svelte";
@@ -35,6 +37,7 @@
     onrefresh: () => void;
   } = $props();
 
+  const capabilities = useGatewayCapabilities();
   let open = $state(untrack(() => account.status === "needs_authorization"));
   let editing = $state(false);
   let removing = $state(false);
@@ -75,6 +78,7 @@
         await requestJson("POST", `/api/connectors/${linkedUser.id}/oauth`, { slackMessaging: true }, 65000),
       );
 
+      rememberConnectorTask(capabilities?.clientPreferencesScope, true);
       window.location.assign(str(result["authorizationUrl"]));
 
       if (window.canopyDesktop) waiting = true;
@@ -124,6 +128,11 @@
 >
   {#snippet summary()}
     <span
+      data-guide={account.enabled && account.status === "connected"
+        ? "slack-connected"
+        : open
+          ? "slack-status"
+          : "slack-expand"}
       class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 @min-[24rem]:grid-cols-[auto_minmax(0,1fr)_auto]"
     >
       <ConnectorIcon type="slack" class="row-span-2 @min-[24rem]:row-span-1" />
@@ -164,6 +173,7 @@
             size="sm"
             variant={needsAuthorization || needsReconnect ? "primary" : "secondary"}
             disabled={busy || waiting || userUnavailable}
+            data-guide={needsAuthorization || needsReconnect ? "slack-authorize" : undefined}
             onclick={authorize}>{needsAuthorization ? "Authorize Slack Bot" : "Reconnect Slack Bot"}</Button
           >
         {/if}

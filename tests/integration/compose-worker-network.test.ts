@@ -14,7 +14,6 @@ test("the distributed worker network exposes only the TCP relay and preserves th
   expect(worker["networks"]).toEqual(["default"]);
   expect(objectOf(worker["environment"])["CANOPY_WORKER_TRUSTED_HTTP_ORIGIN"]).toBe("http://gateway:7443");
   expect(gateway["networks"]).toEqual({ control: { aliases: ["gateway-upstream"] } });
-  expect(objectOf(services["postgres"])["networks"]).toEqual(["control"]);
   expect(relay["networks"]).toEqual({ default: { aliases: ["gateway"] }, control: {} });
   expect(relay["command"]).toEqual(["TCP4-LISTEN:7443,reuseaddr,fork", "TCP4:gateway-upstream:7443"]);
   expect(relay["ports"]).toBeUndefined();

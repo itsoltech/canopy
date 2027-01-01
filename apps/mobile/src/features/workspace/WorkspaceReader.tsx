@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from "react";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import type { WorkspaceTab } from "@canopy/domain/workspace";
+import { TransferStatus } from "../files/FileDownload";
+import type { FileTransfer } from "../files/useFileTransfer";
 import { Button } from "../../ui/Button";
 import { styles, useColors } from "../../ui/theme";
 import { useDevicePreferences } from "../settings/device-preferences";
-import { CopyAction } from "../viewers/copy-action";
+import { GoToLine } from "./GoToLine";
 import { WorkspaceText } from "./WorkspaceText";
 import { isMarkdownFile, WorkspaceMarkdown } from "./WorkspaceMarkdown";
 
@@ -12,14 +14,12 @@ export function WorkspaceReader({
   tab,
   name,
   actions,
-  onKeep,
-  onLocate,
+  transfer,
 }: {
+  transfer: FileTransfer;
   tab: WorkspaceTab;
   name: string;
   actions: ReactNode;
-  onKeep: () => void;
-  onLocate: () => void;
 }) {
   const document = tab.document;
   const c = useColors();
@@ -30,18 +30,10 @@ export function WorkspaceReader({
 
   return (
     <>
-      <View style={{ padding: 12, gap: 8 }}>
+      <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 8 }}>
         {actions}
         <View style={{ flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          {tab.preview && <Button size="sm" title="Keep tab" onPress={onKeep} />}
-          <Button
-            size="sm"
-            title="Go to line"
-            onPress={() => {
-              setSource(true);
-              onLocate();
-            }}
-          />
+          <GoToLine document={document} onOpen={() => setSource(true)} />
           {markdown && (
             <Button
               size="sm"
@@ -52,20 +44,25 @@ export function WorkspaceReader({
               }}
             />
           )}
-          <CopyAction text={document.text} label="Copy text" />
-          <CopyAction text={document.path} label="Copy path" />
         </View>
-        <Text numberOfLines={1} style={[styles.caption, { color: c.muted }]}>
-          {document.file?.relativePath || document.path}
-        </Text>
         {document.file?.truncated && (
-          <Text style={[styles.caption, { color: c.muted }]}>Showing the first 2 MB. This file is read only.</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <Text style={[styles.caption, { color: c.muted, flexGrow: 1 }]}>Showing the first 2{"\u00a0"}MB</Text>
+            <Button
+              title={transfer.preview ? (Platform.OS === "android" ? "Open with…" : "Preview full file") : "Download"}
+              size="sm"
+              reserveTouchTarget
+              disabled={transfer.disabled}
+              onPress={transfer.preview ?? transfer.download}
+            />
+          </View>
         )}
         {!document.editable && !document.file?.truncated && (
           <Text style={[styles.caption, { color: c.muted }]}>
             {document.readOnlyReason || "This file is read only."}
           </Text>
         )}
+        <TransferStatus transfer={transfer} />
         {document.error ? (
           <Text accessibilityRole="alert" style={[styles.body, { color: c.danger }]}>
             {document.error}

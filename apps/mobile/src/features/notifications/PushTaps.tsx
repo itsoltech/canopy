@@ -51,6 +51,9 @@ function PushTapListener() {
     if (destination.case === "threadId" && threadsEnabled) router.navigate({ pathname: "/thread/[id]", params });
 
     if (destination.case === "botId" && botsEnabled) router.navigate({ pathname: "/bot/[id]", params });
+
+    if (destination.case === "autoresearchId" && threadsEnabled && !destination.value.includes("~"))
+      router.navigate({ pathname: "/autoresearch", params: { run: destination.value } });
   });
 
   useEffect(() => {

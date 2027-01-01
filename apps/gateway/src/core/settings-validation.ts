@@ -1,5 +1,10 @@
 import { ui, type SandboxProfile } from "@canopy/contracts";
-import { MAX_ATTACHMENT_FILE_BYTES, MAX_ATTACHMENT_FILE_MIB, validModuleOrder } from "@canopy/domain";
+import {
+  MAX_ATTACHMENT_COUNT,
+  MAX_ATTACHMENT_FILE_BYTES,
+  MAX_ATTACHMENT_FILE_MIB,
+  validModuleOrder,
+} from "@canopy/domain";
 import { isEntityId } from "@canopy/domain/computers";
 import { normalizeSandboxProfile } from "@canopy/domain/sandbox-profiles";
 import { isCheckInterval } from "@canopy/domain/update-checks";
@@ -65,10 +70,10 @@ export function validateUserSettings(request: ui.UpdateUserSettingsRequest) {
       maxMessageBytes < maxFileBytes ||
       maxMessageBytes > 1024n ** 3n ||
       maxFiles < 1 ||
-      maxFiles > 100
+      maxFiles > MAX_ATTACHMENT_COUNT
     )
       throw new InvalidError(
-        `Choose up to ${MAX_ATTACHMENT_FILE_MIB} MiB per file, at least that much per message (up to 1 GiB), and 1–100 files.`,
+        `Choose up to ${MAX_ATTACHMENT_FILE_MIB} MiB per file, at least that much per message (up to 1 GiB), and 1–${MAX_ATTACHMENT_COUNT} files.`,
       );
   }
 

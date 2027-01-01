@@ -39,14 +39,14 @@ export const idle = (gw: TestGateway, threadId: string) =>
       (
         await sql<{ n: number }>(
           gw,
-          `SELECT count(*)::int AS n FROM turns WHERE thread_id=$1::uuid AND status IN ('queued','running')`,
+          `SELECT count(*) AS n FROM turns WHERE thread_id=$1 AND status IN ('queued','running')`,
           [threadId],
         )
       )[0]!.n +
       (
         await sql<{ n: number }>(
           gw,
-          `SELECT count(*)::int AS n FROM threads WHERE id=$1::uuid AND status IN ('creating','running')`,
+          `SELECT count(*) AS n FROM threads WHERE id=$1 AND status IN ('creating','running')`,
           [threadId],
         )
       )[0]!.n,
@@ -71,27 +71,31 @@ export async function verifyMovedPreviews(a: TestGateway, c: TestGateway, t: str
   const data = new TextEncoder().encode("verified transcript preview");
   const hash = createHash("sha256").update(data).digest("hex");
   const unverified = createHash("sha256").update("old reference").digest("hex");
+  const unverifiedData = new TextEncoder().encode("old reference");
   await sql(
     a,
     `INSERT INTO blobs(sha256,size_bytes,mime_type,data)
-    VALUES($1,$3,'text/plain',$4), ($2,13,'text/plain',convert_to('old reference','UTF8'))`,
-    [hash, unverified, data.length, data],
+    VALUES($1,$3,'text/plain',$4), ($2,13,'text/plain',$5)`,
+    [hash, unverified, data.length, data, unverifiedData],
   );
-  await sql(a, "INSERT INTO thread_blobs(thread_id,sha256,verified) VALUES($1::uuid,$2,true),($1::uuid,$3,false)", [
-    t,
+  await sql(a, "INSERT INTO thread_blobs(thread_id,sha256,verified) VALUES($1,$2,1),($1,$3,0)", [t, hash, unverified]);
+  await sql(c, "INSERT INTO blobs(sha256,size_bytes,mime_type,data) VALUES($1,0,'text/plain',$2)", [
     hash,
-    unverified,
-  ]);
-  await sql(c, "INSERT INTO blobs(sha256,size_bytes,mime_type,data) VALUES($1,0,'text/plain',decode('','hex'))", [
-    hash,
+    new Uint8Array(),
   ]);
   const moveId = await startMove();
   await eventually(
     () => c.api.getMoves({}),
     (v) => v.moves.some((m) => m.id === moveId && m.state === "done"),
   );
-  expect(await sql(c, "SELECT sha256,verified FROM thread_blobs WHERE thread_id=$1::uuid", [t])).toEqual([
-    { sha256: hash, verified: true },
-  ]);
+  expect(
+    (
+      await sql<{ sha256: string; verified: number }>(
+        c,
+        "SELECT sha256,verified FROM thread_blobs WHERE thread_id=$1",
+        [t],
+      )
+    ).map((row) => ({ sha256: row.sha256, verified: Boolean(row.verified) })),
+  ).toEqual([{ sha256: hash, verified: true }]);
   expect((await c.api.getThreadBlob({ threadId: t, sha256: hash })).data).toEqual(data);
 }

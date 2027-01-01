@@ -9,7 +9,8 @@
  * - `executable`: native programs (ELF, PE, Mach-O): rejected.
  */
 
-import { videoType } from "./video.ts";
+import { audioSignature } from "./audio.ts";
+import { audioOnlyType, videoType } from "./video.ts";
 
 export type SniffedKind = "image" | "video" | "convertible" | "file" | "executable";
 
@@ -87,6 +88,10 @@ export function sniff(bytes: Uint8Array, name = ""): Sniffed {
   if (ascii(0, "RIFF") && ascii(8, "WEBP")) return binary("image", "image/webp");
 
   const video = videoType(bytes);
+
+  const audio = video ? audioOnlyType(bytes, video) : audioSignature(bytes);
+
+  if (audio) return binary("file", audio);
 
   if (video) return binary("video", video);
 

@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { moduleLists } from "@canopy/contracts";
 import { expect, test } from "bun:test";
 import { Code } from "@connectrpc/connect";
+import { parseObject } from "@canopy/domain/json";
 import {
   MODULE_LIST_HOME,
   OWNER_ISSUE_LIST_CAPABILITY,
@@ -24,6 +25,7 @@ import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import {
   connectIssueMcp,
   issueMcp,
+  issueStart,
   issueProject,
   linearMcp,
   linearRow,
@@ -460,7 +462,9 @@ test("v2 module filters exclude linked v1 homes and reject explicitly selecting 
 
   const v2 = await desktop(native);
   const v1 = await desktop(projectPrFixture([9]), [PROJECT_PR_LIST_V2_CAPABILITY, OWNER_ISSUE_LIST_V2_CAPABILITY]);
-  const v2Linear = linearMcp([linearRow(2)]);
+  const createdAt = "2026-10-23T12:15:00.123Z";
+  const issue = { ...linearRow(2), createdAt };
+  const v2Linear = linearMcp([issue]);
   const v1Linear = linearMcp([linearRow(9)]);
   const session = new ModuleListSession();
   const api = origin.gateway.api;
@@ -498,6 +502,7 @@ test("v2 module filters exclude linked v1 homes and reject explicitly selecting 
 
     const filteredPrs = await prs({ reviewStatus: "approved" });
     const filteredIssues = await issues({ provider: "linear" });
+    expect(parseObject(JSON.stringify(filteredIssues))).toMatchObject({ items: [{ key: "LIN-2", createdAt }] });
     expect(filteredPrs.items.map(({ number, homeId }) => [number, homeId])).toEqual([[2, v2.homeId]]);
     expect(filteredIssues.items.map(({ key, homeId }) => [key, homeId])).toEqual([["LIN-2", v2.homeId]]);
     expect(filteredIssues.sources.map(({ homeId, source }) => [homeId, source?.provider])).toEqual([
@@ -591,20 +596,23 @@ test("Issues merge tied rows in both directions and fence remote source and proj
     expect(await eventually(async () => b.links.reachable().includes(a.nodeId), Boolean, 15_000)).toBe(true);
     expect(a.links.capabilities(b.nodeId)).toContain(OWNER_ISSUE_LIST_CAPABILITY);
     const canonical = [local.projectId, remote.projectId].sort()[0]!;
+
+    // A project mapping can exist before the peer's first configuration batch commits.
+    // Applying that batch between pages legitimately invalidates the cursor.
+    const mapped = async (from: Desktop, peer: Desktop, projectId: string) => {
+      if (from.links.config?.syncing.get(peer.nodeId) !== false) return false;
+
+      const [row] = await from.links.store.query<{ local_id: string }>(
+        "SELECT local_id FROM config_items WHERE owner_user_id=$1 AND kind='project' AND global_id=$2 AND unsupported=''",
+        [from.gateway.userId, canonical],
+      );
+
+      return row?.local_id === projectId;
+    };
+
     expect(
       await eventually(
-        async () => {
-          const maps = await Promise.all(
-            [a, b].map(({ links, gateway }) =>
-              links.store.query(
-                "SELECT local_id FROM config_items WHERE owner_user_id=$1 AND kind='project' AND global_id=$2 AND unsupported=''",
-                [gateway.userId, canonical],
-              ),
-            ),
-          );
-
-          return maps.every((rows) => rows.length === 1);
-        },
+        async () => (await mapped(a, b, local.projectId)) && (await mapped(b, a, remote.projectId)),
         Boolean,
         15_000,
       ),
@@ -632,6 +640,13 @@ test("Issues merge tied rows in both directions and fence remote source and proj
 
     const projectId = qualifyId(remote.projectId, b.nodeId);
     const sourceId = qualifyId(remote.account.id, b.nodeId);
+    const remoteIssue = () => a.gateway.api.listIssues({ homeId: b.homeId, projectId, sourceId, includeThreads: true });
+    const row = (await remoteIssue()).items[0]!;
+    const started = (await a.gateway.api.createThread(issueStart(row))).thread!;
+    expect(started.workspaceId).toBe(qualifyId(remote.workspaceId, b.nodeId));
+    expect((await remoteIssue()).items[0]?.threadHistory?.threads.map((thread) => thread.threadId)).toEqual([
+      started.id,
+    ]);
     const before = fakeA.calls.length;
     expect((await page(a, sessionA, "", projectId, sourceId)).items.map((row) => row.key)).toEqual(["LIN-2", "LIN-4"]);
     const remoteCalls = fakeB.calls.length;
@@ -646,7 +661,28 @@ test("Issues merge tied rows in both directions and fence remote source and proj
       Code.InvalidArgument,
     );
 
+    const waitForRemoteGrant = async (expected: "granted" | "revoked") => {
+      const applied = await eventually(
+        async () => {
+          const { accounts } = await a.gateway.api.listConnectors({});
+          const account = accounts.find((row) => row.id === remote.account.id);
+
+          if (!account || account.allProjects) return false;
+
+          return expected === "granted"
+            ? account.projectIds.includes(local.projectId)
+            : account.projectIds.length === 0;
+        },
+        Boolean,
+        15_000,
+      );
+
+      expect(applied, `Expected the remote connector grant to be ${expected} on A`).toBe(true);
+    };
+
+    await waitForRemoteGrant("granted");
     const revoked = await page(a, sessionA, "", local.projectId);
+    expect(revoked.nextCursor).not.toBe("");
     const remoteAccount = (await b.gateway.api.listConnectors({})).accounts.find((row) => row.id === remote.account.id);
     await b.gateway.api.setConnectorAccess({
       accountId: remote.account.id,
@@ -655,7 +691,11 @@ test("Issues merge tied rows in both directions and fence remote source and proj
     });
     expect(await prErrorCode(page(a, sessionA, revoked.nextCursor, local.projectId))).toBe(Code.FailedPrecondition);
 
+    // B rejects its old cursor immediately. Applying the same revocation on A changes
+    // the local Issues scope, so let it commit before taking the snapshot for disconnect.
+    await waitForRemoteGrant("revoked");
     const beforeOffline = await page(a, sessionA);
+    expect(beforeOffline.nextCursor).not.toBe("");
     await b.gateway.api.updateNetworkAccess({ action: "set_enabled", enabled: false });
     await b.links.close();
     expect(

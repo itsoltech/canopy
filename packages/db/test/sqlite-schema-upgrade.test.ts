@@ -4,38 +4,31 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
 import {
+  assertStorageColumnLayout,
   createSqliteSchemaV1,
-  createSqliteSchemaV5,
-  createSqliteSchemaV6,
-  createSqliteSchemaV7,
-  createSqliteSchemaV8,
-  createSqliteSchemaV16,
   SQLITE_SCHEMA_VERSION,
-  sqliteV9,
+  sqliteV22,
 } from "../src/sqlite-schema/index.ts";
-import { sqliteArchiveVersion, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
+import { sqliteArchiveVersion, upgradeSqliteFile, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
+import { openSqliteSchemaFileSnapshot, openSqliteSchemaSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
 
 const directory = tempDirs();
 const time = "2024-01-02T03:04:05.123456Z";
 
-test("v9 keeps queued messages and allows a distinct quota continuation", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV8(db);
-  db.exec(sqliteV9);
-  db.exec("PRAGMA user_version=9");
+function recoveryQueue(db: Database, status: "failed" | "interrupted") {
   const owner = randomUUID();
   const project = randomUUID();
   const thread = randomUUID();
   const source = randomUUID();
-  const recovery = randomUUID();
   db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
   db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
   db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
     VALUES(?, ?, ?, ?, 'main','gateway','openai','idle')`).run(thread, project, thread, owner);
   db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,author_user_id)
-    VALUES(?,?,1,'user','failed','{}',?),(?,?,3,'user','queued','{"text":"Queued prompt"}',?)`).run(
+    VALUES(?,?,1,'user',?,'{}',?),(?,?,3,'user','queued','{"text":"Queued prompt"}',?)`).run(
     source,
     thread,
+    status,
     owner,
     randomUUID(),
     thread,
@@ -45,6 +38,36 @@ test("v9 keeps queued messages and allows a distinct quota continuation", () => 
   const insert = db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,resumes_turn_id,resume_reason)
     VALUES(?, ?, ?, 'recovery','queued','{}', ?, ?)`);
 
+  return { insert, thread, source };
+}
+
+test.each([
+  { schema: "fresh", version: SQLITE_SCHEMA_VERSION },
+  { schema: "v20", version: 20 },
+])("$schema threads start unpaused and retain a policy pause across restart", ({ version }) => {
+  const path = join(directory("canopy-policy-pause-"), "gateway.sqlite");
+  let expectedTurn: string;
+  {
+    using db = openSqliteSchemaFileSnapshot(path, version);
+    const { thread, source } = recoveryQueue(db, "failed");
+    upgradeSqliteSchema(db);
+    expect(db.query("SELECT policy_paused_turn_id FROM threads WHERE id=?").values(thread)).toEqual([[null]]);
+    db.query("UPDATE threads SET policy_paused_turn_id=? WHERE id=?").run(source, thread);
+    expectedTurn = source;
+  }
+
+  using db = new Database(path, { readwrite: true });
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  const pause = db.query("SELECT policy_paused_turn_id FROM threads");
+  expect(pause.values()).toEqual([[expectedTurn]]);
+  db.query("UPDATE threads SET policy_paused_turn_id=NULL WHERE policy_paused_turn_id=?").run(expectedTurn);
+  expect(pause.values()).toEqual([[null]]);
+});
+
+test("v9 keeps queued messages and allows a distinct quota continuation", () => {
+  using db = openSqliteSchemaSnapshot(9);
+  const { insert, thread, source } = recoveryQueue(db, "failed");
+  const recovery = randomUUID();
   expect(sqliteArchiveVersion(db)).toBe(9);
   expect(() => insert.run(recovery, thread, 2, source, "provider_quota")).toThrow("turns_provider_not_queued");
   upgradeSqliteSchema(db);
@@ -58,9 +81,26 @@ test("v9 keeps queued messages and allows a distinct quota continuation", () => 
   ]);
 });
 
+test("v18 keeps existing recoveries and allows one worker update continuation per interrupted turn", () => {
+  using db = openSqliteSchemaSnapshot(18);
+  const { insert, thread, source } = recoveryQueue(db, "interrupted");
+  insert.run(randomUUID(), thread, 2, source, "provider_quota");
+  const resume = (reason: string | null, ordinal: number) => insert.run(randomUUID(), thread, ordinal, source, reason);
+  expect(() => resume("worker_update", 4)).toThrow("turns_provider_not_queued");
+
+  upgradeSqliteSchema(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  resume("worker_update", 4);
+  expect(() => resume("worker_update", 5)).toThrow("UNIQUE constraint failed: turns.resumes_turn_id");
+  expect(() => resume(null, 5)).toThrow("turns_provider_not_queued");
+  expect(db.query("SELECT resume_reason FROM turns WHERE resumes_turn_id=? ORDER BY ordinal").values(source)).toEqual([
+    ["provider_quota"],
+    ["worker_update"],
+  ]);
+});
+
 test("v6 backfills retained activity once, ignoring moved thread creation", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV6(db);
+  using db = openSqliteSchemaSnapshot(6);
   const owner = randomUUID();
   const project = randomUUID();
   const thread = randomUUID();
@@ -93,8 +133,7 @@ test("v6 backfills retained activity once, ignoring moved thread creation", () =
 });
 
 test("v7 opens provider usage for Antigravity and preserves saved quota, activity and bot limit behavior", () => {
-  using db = new Database(":memory:", { safeIntegers: true });
-  createSqliteSchemaV7(db);
+  using db = openSqliteSchemaSnapshot(7, { safeIntegers: true });
   const owner = randomUUID();
   const worker = randomUUID();
   const bot = randomUUID();
@@ -150,35 +189,59 @@ test("v7 opens provider usage for Antigravity and preserves saved quota, activit
   ).toEqual([[owner, "provider.limit", "codex/native", 70]]);
 });
 
-test("v5 upgrades with existing bus receipts and opens the allowlist only for plugin proposals", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV5(db);
-  const owner = randomUUID();
-  const project = randomUUID();
-  const thread = randomUUID();
-  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
-  db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
-  db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
+test.each([{ version: 5 }, { version: 17 }, { version: 42 }, { version: 43 }])(
+  "v$version upgrades preserve bus receipts and enforce the updated tool allowlist",
+  ({ version }) => {
+    using db = openSqliteSchemaSnapshot(version);
+    const owner = randomUUID();
+    const project = randomUUID();
+    const thread = randomUUID();
+    db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+    db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
+    db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
     VALUES(?,?,?,?,'main','gateway','openai','idle')`).run(thread, project, thread, owner);
 
-  const store = (tool: string) =>
-    db
-      .query(
-        "INSERT INTO agent_bus_calls(id,source_thread_id,tool,arguments,status,completed_at) VALUES(?,?,?,'{}','completed',?)",
-      )
-      .run(randomUUID(), thread, tool, time);
+    const store = (tool: string) =>
+      db
+        .query(
+          "INSERT INTO agent_bus_calls(id,source_thread_id,tool,arguments,status,completed_at) VALUES(?,?,?,'{}','completed',?)",
+        )
+        .run(randomUUID(), thread, tool, time);
 
-  store("list_threads");
-  expect(() => store("propose_plugin")).toThrow("agent_bus_calls_tool_check");
+    store("list_threads");
 
-  upgradeSqliteSchema(db);
-  store("propose_plugin");
-  expect(() => store("unknown_tool")).toThrow("agent_bus_calls_tool_check");
-  expect(db.query("SELECT tool FROM agent_bus_calls ORDER BY tool").values()).toEqual([
-    ["list_threads"],
-    ["propose_plugin"],
-  ]);
-});
+    if (version === 5) expect(() => store("propose_plugin")).toThrow("agent_bus_calls_tool_check");
+
+    if (version < 18) expect(() => store("show_model")).toThrow("agent_bus_calls_tool_check");
+    else store("show_model");
+
+    if (version < 43) expect(() => store("show_timeline")).toThrow("agent_bus_calls_tool_check");
+    else store("show_timeline");
+    expect(() => store("create_watchdog")).toThrow("agent_bus_calls_tool_check");
+
+    upgradeSqliteSchema(db);
+    store("propose_plugin");
+
+    if (version < 18) store("show_model");
+
+    if (version < 43) store("show_timeline");
+    store("create_watchdog");
+    store("list_watchdogs");
+    store("cancel_watchdog");
+    db.exec("UPDATE agent_bus_calls SET result='{\"updated\":true}' WHERE tool IN ('show_model', 'show_timeline')");
+    expect(() => store("unknown_tool")).toThrow("agent_bus_calls_tool_check");
+    expect(() => db.exec("UPDATE agent_bus_calls SET tool='unknown_tool'")).toThrow("agent_bus_calls_tool_check");
+    expect(db.query("SELECT tool FROM agent_bus_calls ORDER BY tool").values()).toEqual([
+      ["cancel_watchdog"],
+      ["create_watchdog"],
+      ["list_threads"],
+      ["list_watchdogs"],
+      ["propose_plugin"],
+      ["show_model"],
+      ["show_timeline"],
+    ]);
+  },
+);
 
 function connectors(db: Database, owner: string) {
   const account = randomUUID();
@@ -321,8 +384,7 @@ test("v1 catalog and 0244–0246 data upgrade roll back together and retry once"
 });
 
 test("v17 preserves existing room job relations and enables bounded peer replies", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV16(db);
+  using db = openSqliteSchemaSnapshot(16);
   const owner = randomUUID();
   const project = randomUUID();
   const worker = randomUUID();
@@ -402,4 +464,98 @@ test("v17 preserves existing room job relations and enables bounded peer replies
 
   db.query("DELETE FROM bot_room_jobs WHERE id=?").run(job);
   expect(db.query("SELECT id FROM finish_checks WHERE id=?").all(finish)).toEqual([]);
+});
+
+test("v19 indexes retained issue chips once per message and follows queue and steer changes", () => {
+  using db = openSqliteSchemaSnapshot(19);
+  const { thread, source } = recoveryQueue(db, "interrupted");
+  const account = randomUUID();
+
+  const issue = {
+    kind: "MENTION_KIND_ISSUE",
+    name: "APP-5",
+    source: account,
+    path: "https://linear.app/team/issue/APP-5",
+    issue: { provider: "linear", title: "Bug" },
+  };
+
+  const input = JSON.stringify({
+    message: "APP-5",
+    mentions: [
+      issue,
+      issue,
+      {
+        ...issue,
+        name: "org/repo#5",
+        path: "https://github.com/org/repo/pull/5",
+        issue: { provider: "github", pullRequest: true },
+      },
+    ],
+  });
+
+  db.query("UPDATE turns SET input=? WHERE id=?").run(input, source);
+  db.query("UPDATE turns SET input=? WHERE status='queued'").run(JSON.stringify({ message: issue.path }));
+  upgradeSqliteSchema(db);
+
+  const rows = () =>
+    db.query("SELECT thread_id,turn_id,steer_id,account_id,issue_key FROM issue_thread_mentions").values();
+
+  expect(rows()).toEqual([[thread, source, null, account, "APP-5"]]);
+  const steer = randomUUID();
+  db.query(`INSERT INTO turn_steers(id,thread_id,turn_id,input,author_user_id)
+    SELECT ?,thread_id,id,?,author_user_id FROM turns WHERE id=?`).run(steer, input, source);
+  db.query("UPDATE turns SET input='{}' WHERE id=?").run(source);
+  expect(rows()).toEqual([[thread, source, steer, account, "APP-5"]]);
+  db.query("UPDATE turn_steers SET status='dropped' WHERE id=?").run(steer);
+  expect(rows()).toEqual([]);
+  db.query("UPDATE turns SET input=? WHERE status='queued'").run(input);
+  expect(rows()).toHaveLength(1);
+  db.exec("UPDATE turns SET status='cancelled' WHERE status='queued'");
+  expect(rows()).toEqual([]);
+});
+
+test("v22 accepts only SQLite's exact column additions for both LF and CRLF bundles", () => {
+  using db = openSqliteSchemaSnapshot(21);
+  const definition = db.query<{ sql: string }, [string]>("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?");
+  const tables = ["thread_events", "thread_replication_content", "thread_replication_journal"];
+  const before = tables.map((name) => ({ name, sql: definition.get(name)!.sql }));
+  db.exec(sqliteV22);
+
+  for (const { name, sql } of before) {
+    const after = definition.get(name)!.sql;
+
+    for (const eol of ["\n", "\r\n"]) {
+      const source = sql.replaceAll(/\r?\n/g, eol);
+      const target = after.replaceAll(/\r?\n/g, eol);
+      assertStorageColumnLayout(name, source, target);
+      expect(() => assertStorageColumnLayout(name, source, source)).toThrow("Unexpected SQLite storage column layout");
+      const changed = target.replace("CHECK (", "CHECK (0 AND ");
+      expect(() => assertStorageColumnLayout(name, source, changed)).toThrow("Unexpected SQLite storage column layout");
+      const otherEnding = target.replace(eol, eol === "\n" ? "\r\n" : "\n");
+      expect(() => assertStorageColumnLayout(name, source, otherEnding)).toThrow(
+        "Unexpected SQLite storage column layout",
+      );
+    }
+  }
+});
+
+test("a failed v22 queue backfill rolls back the storage columns and retries after reopening", async () => {
+  const path = join(directory("canopy-storage-retry-"), "gateway.sqlite");
+  {
+    using db = openSqliteSchemaFileSnapshot(path, 21);
+    db.exec("PRAGMA journal_mode=WAL");
+    recoveryQueue(db, "failed");
+    // Make the queue INSERT fail after installing all three table definitions.
+    db.exec("CREATE TEMP TABLE thread_storage_compaction(thread_id TEXT,ready_at TEXT)");
+    await expect(upgradeSqliteFile(db)).rejects.toThrow("no column named event_seq");
+    expect(db.query("PRAGMA writable_schema").values()).toEqual([[0]]);
+    expect(sqliteArchiveVersion(db)).toBe(21);
+  }
+
+  using db = new Database(path, { readwrite: true });
+  expect(sqliteArchiveVersion(db)).toBe(21);
+  await upgradeSqliteFile(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  expect(db.query("SELECT event_seq FROM thread_storage_compaction").values()).toEqual([[0]]);
+  expect(db.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
 });

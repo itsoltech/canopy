@@ -1,24 +1,21 @@
 <script lang="ts">
   import type { Provider, ui } from "@canopy/contracts";
-  import { formatCount } from "#lib/shared/format.ts";
+  import { formatElapsed, goalHeading, goalNotes } from "@canopy/client-state/goal-display";
   import Button from "#lib/shared/ui/Button.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { swap } from "#lib/shared/ui/motion.ts";
-  import StatusDot from "#lib/shared/ui/StatusDot.svelte";
   import { textTones } from "#lib/shared/ui/tone.ts";
   import ComposerPanelBody from "../threads/components/ComposerPanelBody.svelte";
   import ComposerPanelHeader from "../threads/components/ComposerPanelHeader.svelte";
   import { setGoal } from "./api.ts";
   import GoalStats from "./GoalStats.svelte";
-  import { formatElapsed, goalActions, goalLook, goalPending, isFinishedGoal, type GoalAction } from "./goals.ts";
+  import { goalActions, isFinishedGoal, type GoalAction } from "./goals.ts";
 
   /**
-   * The thread's goal above the composer: objective, status and usage in one line that unfolds into the
-   * details (whole objective, the harness's last verdict, tokens, time, turns or checks). Pause, resume
-   * and clear (asks once more); an achieved goal can be dismissed. The harness confirms a decision
-   * with its next report, until then the status says what it waits for. `onchange` gets the goal the
-   * gateway returned, before the stream brings it.
+   * Opening the goal replaces its preview with usage and reveals the full objective.
+   * In the compact composer the bar can open independently. The harness confirms
+   * each command in its next report, after the gateway returns the requested state.
    */
   let {
     goal,
@@ -39,31 +36,18 @@
   } = $props();
 
   const id = $props.id();
-  const look = $derived(goalLook(goal.status));
-  const pending = $derived(goalPending(goal));
+  const { icon, tone, label: status } = $derived(goalHeading(goal));
   const availableActions = $derived(goalActions(goal.status));
   const finished = $derived(isFinishedGoal(goal.status));
-
-  const usage = $derived(
-    [
-      goal.tokensUsed > 0n || goal.tokenBudget > 0n
-        ? `${formatCount(goal.tokensUsed)}${goal.tokenBudget > 0n ? ` / ${formatCount(goal.tokenBudget)}` : ""} tokens`
-        : "",
-      goal.timeUsedSeconds > 0n ? formatElapsed(goal.timeUsedSeconds) : "",
-    ]
-      .filter(Boolean)
-      .join(" · "),
-  );
-
-  // The harness's verdict matters once it stopped working on the goal (achieved, blocked, a limit).
-  const reason = $derived(goal.status !== "active" && goal.status !== "paused" ? goal.lastReason : "");
 
   let open = $state(false);
   let peek = $state(false);
   const expanded = $derived(compact ? peek : open);
-  let confirming = $state(false);
+  let clearTarget = $state<string>();
+  const confirming = $derived(clearTarget === goal.id && availableActions.clear);
   let busy = $state<GoalAction>();
   let error = $state<string>();
+  const { problem, reason, check } = $derived(goalNotes(goal, error));
 
   $effect.pre(() => {
     if (compact || !peek) return;
@@ -80,7 +64,7 @@
       const updated = await setGoal(threadId, action);
 
       if (updated) onchange?.(updated);
-      confirming = false;
+      clearTarget = undefined;
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "The change failed";
     } finally {
@@ -89,7 +73,16 @@
   }
 </script>
 
-<section data-keeps-compact aria-labelledby="{id}-label" class="min-w-0">
+{#snippet elapsed()}
+  <span
+    class="flex items-center gap-1 text-(length:--type-compact)/5 whitespace-nowrap text-zinc-600 tabular-nums sm:text-xs/5 dark:text-zinc-400"
+  >
+    <Icon name="clock" size="sm" tone="inherit" />
+    {formatElapsed(goal.timeUsedSeconds)}
+  </span>
+{/snippet}
+
+<section data-keeps-compact aria-label="Goal" class="@container/goal min-w-0">
   <ComposerPanelHeader
     {expanded}
     controls="{id}-details"
@@ -99,25 +92,43 @@
     }}
   >
     {#snippet children()}
-      <Icon name={look.icon} size="sm" class={textTones[look.tone]} />
-      <span id="{id}-label" class="sr-only">Goal</span>
-      <span class="min-w-0 flex-1 truncate text-zinc-800 dark:text-zinc-200">{goal.objective}</span>
-      <span
-        class={["flex shrink-0 items-center gap-1.5 text-sm/5 whitespace-nowrap sm:text-xs/5", textTones[look.tone]]}
-      >
-        {#key pending ?? look.label}<span class="flex items-center gap-1.5" in:swap
-            ><StatusDot tone={look.tone} active={look.active && !pending} />{pending ?? look.label}</span
-          >{/key}
+      <span class="flex min-w-0 flex-1 items-center gap-3">
+        <span class={["min-w-0 font-medium", textTones[tone]]} aria-live="polite">
+          {#key status}
+            <span class="flex items-center gap-1.5" in:swap>
+              <Icon name={icon} size="md" tone="inherit" />
+              {status}
+            </span>
+          {/key}
+        </span>
+        {#if expanded}
+          <GoalStats {goal} {provider} class="@max-2xl/goal:hidden" />
+        {:else}
+          <span class="min-w-0 flex-1 truncate text-zinc-800 @max-[30rem]/goal:sr-only dark:text-zinc-200"
+            >{goal.objective}</span
+          >
+        {/if}
+        {#if goal.timeUsedSeconds > 0n}
+          <span
+            class={[
+              "ml-auto shrink-0",
+              confirming ? "@max-lg/goal:hidden" : "@max-[21rem]/goal:hidden",
+              !expanded && "@min-[30rem]/goal:hidden",
+            ]}
+          >
+            {@render elapsed()}
+          </span>
+        {/if}
       </span>
-      {#if usage}<span
-          class="shrink-0 text-sm/5 text-zinc-500 tabular-nums max-sm:hidden sm:text-xs/5 dark:text-zinc-400"
-          >{usage}</span
-        >{/if}
     {/snippet}
     {#snippet actions()}
       {#if confirming}
-        <Button size="sm" variant="danger" loading={busy === "clear"} onclick={() => act("clear")}>Clear goal</Button>
-        <Button size="sm" variant="ghost" disabled={Boolean(busy)} onclick={() => (confirming = false)}>Keep</Button>
+        <Button size="sm" variant="danger" {disabled} loading={busy === "clear"} onclick={() => act("clear")}>
+          <span>Clear <span class="@max-xs/goal:sr-only">goal</span></span>
+        </Button>
+        <Button size="sm" variant="ghost" disabled={Boolean(busy)} onclick={() => (clearTarget = undefined)}
+          >Keep</Button
+        >
       {:else}
         {#if availableActions.pause}
           <IconButton
@@ -142,35 +153,50 @@
           <IconButton
             icon="x-mark"
             size="sm"
-            label="Clear the goal…"
+            label="Clear the goal"
             disabled={disabled || Boolean(busy)}
-            onclick={() => (confirming = true)}
+            onclick={() => (clearTarget = goal.id)}
           />
         {:else if finished && ondismiss}
-          <IconButton icon="x-mark" size="sm" label="Dismiss" onclick={ondismiss} />
+          <IconButton icon="x-mark" size="sm" label="Dismiss goal" onclick={ondismiss} />
         {/if}
       {/if}
     {/snippet}
   </ComposerPanelHeader>
-  {#if reason && !expanded && !compact}
-    <p class="line-clamp-2 px-3 pb-2 text-sm/5 text-pretty text-zinc-600 sm:text-xs/5 dark:text-zinc-400">{reason}</p>
+  {#if problem}
+    <p
+      class="max-h-[16dvh] overflow-y-auto overscroll-contain px-3 pb-2 text-sm/5 wrap-anywhere text-rose-700 sm:text-xs/5 dark:text-rose-400"
+      role="alert"
+    >
+      {problem}
+    </p>
   {/if}
-  <!-- This tab's failed call, else the worker's (Goal.error: the last goal command did not reach the harness). -->
-  {#if error || goal.error}<p class="px-3 pb-2 text-sm/5 text-rose-700 sm:text-xs/5 dark:text-rose-400" role="alert">
-      {error ?? goal.error}
-    </p>{/if}
-  <ComposerPanelBody id="{id}-details" open={expanded}>
-    <div class="grid gap-3 px-3 pt-2.5 pb-3">
-      <p class="text-base/6 break-words whitespace-pre-wrap text-zinc-950 sm:text-sm/6 dark:text-white">
+  {#if reason && (expanded || !compact)}
+    <p
+      class={[
+        "px-3 pb-2 text-sm/5 text-pretty wrap-anywhere text-zinc-600 sm:text-xs/5 dark:text-zinc-400",
+        expanded ? "max-h-[16dvh] overflow-y-auto overscroll-contain" : "line-clamp-2",
+      ]}
+    >
+      {reason}
+    </p>
+  {/if}
+  <ComposerPanelBody id="{id}-details" open={expanded} scrollClass="max-h-[min(32dvh,20rem)]">
+    <div class="grid grid-cols-1 gap-2 px-3 pt-1 pb-3">
+      <p class="text-base/6 wrap-anywhere whitespace-pre-wrap text-zinc-950 sm:text-sm/6 dark:text-white">
         {goal.objective}
       </p>
-      {#if goal.lastReason}
-        <p class="text-sm/5 text-pretty text-zinc-600 dark:text-zinc-400">
+      {#if check}
+        <p class="text-sm/5 text-pretty wrap-anywhere text-zinc-600 dark:text-zinc-400">
           <span class="font-medium text-zinc-700 dark:text-zinc-300">Latest check:</span>
-          {goal.lastReason}
+          {check}
         </p>
       {/if}
-      <GoalStats {goal} {provider} />
+      <GoalStats {goal} {provider} class="@2xl/goal:hidden">
+        {#if goal.timeUsedSeconds > 0n}
+          <span class={confirming ? "@lg/goal:hidden" : "@min-[21rem]/goal:hidden"}>{@render elapsed()}</span>
+        {/if}
+      </GoalStats>
     </div>
   </ComposerPanelBody>
 </section>

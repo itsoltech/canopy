@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentTool, ui } from "@canopy/contracts";
+import { agentToolInstallRequest } from "@canopy/domain/release/agent-tools";
 import { agentTools, workerTool, type ToolWorker } from "@canopy/domain/agent-tool-settings";
 import { Pressable, Text, View } from "react-native";
 import { useOverview } from "../../state/overview";
@@ -11,7 +12,7 @@ import { Switch } from "../../ui/Switch";
 import { useColors, useTypography, weightedFont } from "../../ui/theme";
 import { useWorkerPresence } from "../computers/presence";
 import { AgentToolDefaults } from "./AgentToolDefaults";
-import { AgentToolWorkerRow } from "./AgentToolWorkerRow";
+import { AgentToolWorkerRow, type AgentToolAccess } from "./AgentToolWorkerRow";
 import { useOpenSettingsSection } from "./navigation";
 import { SettingsTopics } from "./SettingsTopics";
 import { ResourceState, useSettingsResource } from "./resource";
@@ -182,7 +183,7 @@ function ToolCard({
   const items = workers.map(({ worker }) => workerTool(worker, tool));
   const enabled = items.filter((item) => item?.enabled).length;
   const installing = items.filter((item) => item?.tool?.install?.state === "running").length;
-  const failed = items.filter((item) => !item?.tool?.ready && item?.tool?.install?.state === "failed").length;
+  const failed = items.filter((item) => item?.tool?.install?.state === "failed").length;
 
   const summary = [
     `${enabled} of ${workers.length} enabled`,
@@ -200,11 +201,11 @@ function ToolCard({
 
   const targets = editable.filter(({ worker }) => workerTool(worker, tool)?.enabled === all);
 
-  function enable(entries: ToolWorker[], enabled: boolean) {
+  function setAccess(entries: ToolWorker[], access: AgentToolAccess) {
     void action.run(
       entries,
       async (api, workerId, signal) => {
-        await api.setAgentToolEnabled({ workerId, tool, enabled }, { signal });
+        await api.setAgentToolEnabled({ workerId, tool, ...access }, { signal });
 
         return true;
       },
@@ -244,7 +245,7 @@ function ToolCard({
           value={all}
           mixed={enabled > 0 && !all}
           disabled={action.pending || !targets.length}
-          onChange={(value) => enable(targets, value)}
+          onChange={(enabled) => setAccess(targets, { enabled })}
         />
       </View>
       <Expand open={open} style={{ gap: 16 }}>
@@ -255,15 +256,12 @@ function ToolCard({
             tool={tool}
             name={name}
             busy={action.pending}
-            onEnable={(value) => enable([entry], value)}
-            onInstall={() =>
+            onAccessChange={(access) => setAccess([entry], access)}
+            onInstall={(version) =>
               void action.run(
                 [entry],
                 async (api, workerId, signal) => {
-                  await api.installAgentTool(
-                    { workerId, tool, installRuntime: tool === AgentTool.BROWSER },
-                    { signal },
-                  );
+                  await api.installAgentTool(agentToolInstallRequest(workerId, tool, version), { signal });
 
                   return true;
                 },

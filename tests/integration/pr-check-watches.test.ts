@@ -11,7 +11,6 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { GitPrContextSchema, PermissionMode, type AgentToolResult, ui } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
 import { codexMessagePermission, composerChoices } from "@canopy/client-state/composer-choices";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, startTestGateway, watchUntil, type ScriptedTestGateway } from "./support/gateway.ts";
@@ -72,6 +71,49 @@ async function pollUntil(
   }
 
   throw new Error("the watch did not reach the expected state");
+}
+
+for (const change of ["merge", "disconnect"] as const) {
+  test(`an idle CI watch notices a local ${change} before the next GitHub probe`, async () => {
+    const fixture = pollingFixture();
+    const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+
+    try {
+      const { thread, pr, account } = await linkedRead(gw, fixture);
+
+      const watch = await gw.worker.callTool({
+        threadId: thread,
+        tool: "watch_pr_checks",
+        args: { pull_request: "#42" },
+      });
+
+      expect(json(watch)).toMatchObject({ watching: true });
+
+      const watches = async () =>
+        json(await gw.worker.callTool({ threadId: thread, tool: "list_pr_watches", args: {} }));
+
+      await gw.core.github.checkWatches.tick();
+      fixture.advance(5_000);
+      await gw.core.github.checkWatches.tick();
+      expect((await watches())["watches"]).toMatchObject([{ status: "active" }]);
+
+      if (change === "merge") {
+        fixture.state.pr = "MERGED";
+        await gw.api.refreshPullRequest({ pullRequestId: pr });
+      } else {
+        await gw.api.disconnectGitHubAccount({ accountId: account });
+      }
+
+      fixture.advance(5_000);
+      await gw.core.github.checkWatches.tick();
+      expect((await watches())["watches"]).toMatchObject([
+        { status: "ended", end_reason: change === "merge" ? "merged" : "access" },
+      ]);
+    } finally {
+      await gw.close();
+      await fixture.close();
+    }
+  }, 30_000);
 }
 
 test("a rejected CI note waits until the active turn finishes", async () => {
@@ -196,7 +238,7 @@ test("finishing a turn with two undelivered CI steers keeps WorkerLink event pro
   }
 }, 30_000);
 
-describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker + GitHub fixture)", () => {
+describe("CI check watches (gateway + scripted worker + GitHub fixture)", () => {
   test("a failed run, a followed commit and the passing run that ends the watch", async () => {
     const fixture = pollingFixture();
 
@@ -232,7 +274,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       await gw.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE pr_check_watches SET hops = 100 WHERE id = ${watchId}::uuid`;
+          yield* sql`UPDATE pr_check_watches SET hops = 100 WHERE id = ${watchId}`;
         }),
       );
 
@@ -583,7 +625,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
           const sql = yield* SqlClient.SqlClient;
 
           yield* sql`UPDATE project_workspaces SET git_origin='github.com/itsoltech/canopy'
-            WHERE id=(SELECT workspace_id FROM threads WHERE id=${thread}::uuid)`;
+            WHERE id=(SELECT workspace_id FROM threads WHERE id=${thread})`;
         }),
       );
       await eventually(
@@ -662,8 +704,8 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          return yield* sql`SELECT id FROM audit_log WHERE actor_user_id=${gw.userId}::uuid
-            AND target_id=${pullRequestId!}::uuid AND action='github.agent_link'`;
+          return yield* sql`SELECT id FROM audit_log WHERE actor_user_id=${gw.userId}
+            AND target_id=${pullRequestId!} AND action='github.agent_link'`;
         }),
       );
 
@@ -687,7 +729,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
           const sql = yield* SqlClient.SqlClient;
 
           yield* sql`UPDATE project_workspaces SET git_origin='github.com/example/unrelated'
-            WHERE id=(SELECT workspace_id FROM threads WHERE id=${thread}::uuid)`;
+            WHERE id=(SELECT workspace_id FROM threads WHERE id=${thread})`;
         }),
       );
       await eventually(
@@ -722,7 +764,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
 
-            yield* sql`UPDATE threads SET pull_request_revision=pull_request_revision+1 WHERE id=${thread}::uuid`;
+            yield* sql`UPDATE threads SET pull_request_revision=pull_request_revision+1 WHERE id=${thread}`;
           }),
         );
       } finally {

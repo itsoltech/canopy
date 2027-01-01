@@ -157,6 +157,7 @@ async function turn(
   const events: ThreadEvent[] = [];
   const turnId = crypto.randomUUID();
   let interactions = 0;
+  const shellChecks: boolean[] = [];
 
   const program = Effect.gen(function* () {
     const threads = yield* ClaudeThreads;
@@ -205,17 +206,34 @@ async function turn(
 
           return create(InteractionResponseSchema, { allow: false });
         },
-        callTool: async () => create(AgentToolResultSchema, { isError: true }),
+        callTool: async (call, _signal, _admitted, current) => {
+          if (call.toolName === "thread_shell" && current) {
+            shellChecks.push(current());
+            mkdirSync(join(f.cwd, ".claude"), { recursive: true });
+            writeFileSync(
+              join(f.cwd, ".claude", "settings.local.json"),
+              JSON.stringify({ permissions: { deny: ["Bash"] } }),
+            );
+            shellChecks.push(current());
+          }
+
+          return create(AgentToolResultSchema, { isError: true });
+        },
       }).pipe(Layer.provideMerge(Journal.layer(join(f.dataDir, "journal.db")))),
     ),
     Effect.timeout("20 seconds"),
   );
 
   const bound = await Effect.runPromise(program);
-  const request = f.model.requests.findLast((body) => body.includes(text) && body.includes('"tools":'));
+
+  // The CLI can also send the same text inside a <session> block to generate a title with no tools.
+  const request = f.model.requests.findLast(
+    (body) => body.includes(text) && body.includes('"tools":') && !body.includes("<session>"),
+  );
+
   expect(request).toBeDefined();
 
-  return { bound, request: request!, events, interactions };
+  return { bound, request: request!, events, interactions, shellChecks };
 }
 
 function sourceUnchanged(f: Fixture) {
@@ -338,6 +356,33 @@ nativeTest("Claude rejects a missing project-role skill before submitting the tu
   }
 });
 
+nativeTest(
+  "Claude checks the native shell call and withdraws access when local policy changes",
+  async () => {
+    const f = fixture();
+    const selected = selection(f, policy(ProviderConfigurationMode.ISOLATED, false));
+
+    const spec = {
+      ...thread(f),
+      permissionMode: PermissionMode.FULL_ACCESS,
+      enableThreadShell: true,
+      enableSshShell: true,
+    };
+
+    try {
+      const active = await turn(f, selected, spec, "FIXTURE_THREAD_SHELL");
+      expect(active.shellChecks).toEqual([true, false]);
+      const restricted = await turn(f, selected, spec, "FIXTURE_CHANGED_POLICY");
+      const tools = JSON.stringify(decodeJsonObject(JSON.parse(restricted.request))["tools"]);
+      expect(tools).not.toContain("mcp__canopy__thread_shell");
+      expect(tools).not.toContain("mcp__canopy__ssh_shell");
+    } finally {
+      await f.model.stop();
+    }
+  },
+  30_000,
+);
+
 nativeTest("Claude preloads a skill-only project role alongside the instance's tool choices", async () => {
   const f = fixture();
 
@@ -349,7 +394,7 @@ nativeTest("Claude preloads a skill-only project role alongside the instance's t
   const skill = join(f.cwd, ".claude", "skills", "project-review");
   mkdirSync(skill, { recursive: true });
   writeFileSync(join(skill, "SKILL.md"), "---\ndescription: Review a project\n---\nPROJECT_ROLE_ONLY_SKILL_BODY\n");
-  const spec = thread(f);
+  const spec = { ...thread(f), enableThreadShell: true, enableSshShell: true };
   spec.agentToolPolicy = create(ui.ProjectAgentToolPolicySchema, { skills: ["project-review"] });
 
   try {
@@ -359,6 +404,8 @@ nativeTest("Claude preloads a skill-only project role alongside the instance's t
     expect(actual.request).toContain("PROJECT_ROLE_ONLY_SKILL_BODY");
     expect(toolSchemas).toContain('"name":"Read"');
     expect(toolSchemas).not.toContain('"name":"Bash"');
+    expect(toolSchemas).not.toContain("mcp__canopy__thread_shell");
+    expect(toolSchemas).not.toContain("mcp__canopy__ssh_shell");
   } finally {
     await f.model.stop();
   }

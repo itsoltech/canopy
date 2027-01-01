@@ -11,6 +11,9 @@ import type { ToolJsonSpec } from "../agent-bus/tool-specs.ts";
 export const VIEW_IMAGE_TOOL = "view_image";
 
 export const ViewImage = Schema.Struct({
+  original: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "Request original dimensions when the image fits the model byte limit.",
+  }),
   path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)).annotate({
     description:
       "Absolute path of the image (or relative to the thread's working directory), e.g. an attachment path from the user's message.",
@@ -21,7 +24,7 @@ export type ViewImageArgs = Schema.Schema.Type<typeof ViewImage>;
 
 export const VIEW_IMAGE_DESCRIPTION =
   "Look at an image file: PNG, JPEG, GIF, WebP, HEIC, AVIF or TIFF in the working directory or attached by the user. " +
-  "The image is scaled to at most 2000 px on its long edge and returned to you as an image. Use it for screenshots, photos and diagrams; " +
+  "By default the image is scaled to at most 2000 px on its long edge and returned to you as an image. Use it for screenshots, photos and diagrams; " +
   "read text files with your normal tools.";
 
 export function viewImageSpec(): ToolJsonSpec {

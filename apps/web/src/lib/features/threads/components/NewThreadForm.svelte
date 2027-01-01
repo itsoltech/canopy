@@ -8,6 +8,7 @@
   import PendingDraft from "#lib/features/drafts/PendingDraft.svelte";
   import type { WebComposerDraft } from "#lib/features/drafts/state.svelte.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+  import { tasks } from "#lib/features/explore/catalog.ts";
   import type { NewThreadModelChoice } from "#lib/features/models/new-thread-model-choice.svelte.ts";
   import FirstSendNotice from "#lib/features/onboarding/FirstSendNotice.svelte";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -57,6 +58,43 @@
   } = $props();
 
   const capabilities = useGatewayCapabilities();
+
+  function isSample() {
+    if (page.url.searchParams.get("setup") !== "1" || draft.files.files.length) return false;
+    const { text, mentions, quotes } = draft.content();
+
+    return !mentions.length && !quotes.length && tasks.some((task) => !task.destination && task.message === text);
+  }
+
+  function start(formData: FormData) {
+    if (blocked || busy || draft.preparing || (permissions.shellUnavailable && draft.text.startsWith("!"))) return;
+
+    if (permissions.provider === Provider.ACP && draft.choices.sandboxProfile) {
+      draft.selectSandboxPermissions(PermissionMode[permissions.mode], undefined);
+      formData.set("composerContent", toJsonString(ui.ComposerDraftContentSchema, draft.outgoing()));
+    }
+
+    busy = true;
+    const remembered = projectId;
+    void threadCreations
+      .start(draft, formData, {
+        follow: formData.get("startMode") !== "voice" && isSample(),
+        onsending(requestId) {
+          if (remembered) onremember(remembered);
+          onsending?.(requestId);
+        },
+      })
+      .catch(() => {
+        busy = false;
+      });
+  }
+
+  export function startVoice(trigger: HTMLButtonElement) {
+    if (!trigger.form || draft.locked || permissions.provider !== Provider.CODEX) return;
+    const formData = new FormData(trigger.form);
+    formData.set("startMode", "voice");
+    start(formData);
+  }
 </script>
 
 <form
@@ -65,21 +103,7 @@
   class="grid gap-3 [anchor-name:--conversation-composer]"
   use:enhance={({ cancel, formData }) => {
     cancel();
-    if (blocked || busy || draft.preparing || (permissions.shellUnavailable && draft.text.startsWith("!"))) return;
-    if (permissions.provider === Provider.ACP && draft.choices.sandboxProfile) {
-      draft.selectSandboxPermissions(PermissionMode[permissions.mode], undefined);
-      formData.set("composerContent", toJsonString(ui.ComposerDraftContentSchema, draft.outgoing()));
-    }
-    busy = true;
-    const remembered = projectId;
-    void threadCreations
-      .start(draft, formData, (requestId) => {
-        if (remembered) onremember(remembered);
-        onsending?.(requestId);
-      })
-      .catch(() => {
-        busy = false;
-      });
+    start(formData);
   }}
 >
   <input type="hidden" name="projectId" value={projectId} />

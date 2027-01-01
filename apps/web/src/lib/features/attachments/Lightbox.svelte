@@ -92,11 +92,12 @@
       <div
         class={[
           "grid min-h-0 w-full flex-1 scroll-stable grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-auto rounded-lg",
+          video && "[container-type:size]",
           zoomed ? "pointer-events-auto" : "place-items-center",
         ]}
       >
         {#if video}
-          <div class="pointer-events-auto"><VideoPlayer {src} {poster} active={open} label={name} /></div>
+          <VideoPlayer {src} {poster} active={open} label={name} />
         {:else}
           <AttachmentImage
             {src}

@@ -1,6 +1,6 @@
 import type { ui } from "@canopy/contracts";
 import type { OverviewState } from "#lib/features/overview/overview-state.svelte.ts";
-import type { ThreadEvent } from "@canopy/domain/thread-notification";
+import { threadNotificationTitle, type ThreadEvent } from "@canopy/domain/thread-notification";
 import type { ToastTone } from "#lib/shared/ui/toast.svelte.ts";
 import type { Notice } from "./deliver.ts";
 
@@ -27,7 +27,7 @@ function place(overview: OverviewState, thread: ui.Thread): string {
 }
 
 export function threadNotice(overview: OverviewState, thread: ui.Thread, event: ThreadEvent): Notice {
-  const title = thread.title || "Untitled thread";
+  const title = threadNotificationTitle(thread);
   const where = place(overview, thread);
   const headline = where ? `${status[event].body} · ${where}` : status[event].body;
 

@@ -24,6 +24,8 @@
     local,
     preview,
     markdown,
+    model,
+    creative,
     rendered = $bindable(false),
     state,
     onkeep,
@@ -38,6 +40,8 @@
     local: boolean;
     preview: boolean;
     markdown: boolean;
+    model: boolean;
+    creative: boolean;
     rendered?: boolean;
     state: {
       path: string;
@@ -61,7 +65,7 @@
   const parent = $derived(slash >= 0 ? state.path.slice(0, slash + 1) : "");
   const leaf = $derived(state.path.slice(slash + 1));
   const native = useFileReveal();
-  const revealLabel = $derived(local ? native.label(document.target.threadId) : undefined);
+  const revealLabel = $derived(native.label(document.target.threadId));
 </script>
 
 <div class="@container flex h-10 shrink-0 items-center gap-2 border-b border-divider bg-surface pr-2 pl-3">
@@ -69,15 +73,15 @@
     <span class="text-muted select-text">{parent}</span><span class="font-medium select-text">{leaf}</span>
   </p>
   {#if notice}<FileNoticePill {notice} />{/if}
-  {#if markdown}
+  {#if markdown || model || creative}
     <SegmentedChoice
       label="View"
-      class="shrink-0"
-      disabled={state.text === undefined}
+      class={["shrink-0", creative && "creative-view-switch"]}
+      disabled={!model && state.text === undefined}
       bind:value={() => (rendered ? "rendered" : "source"), (value) => (rendered = value === "rendered")}
       options={[
         { value: "source", label: "Source" },
-        { value: "rendered", label: "Rendered" },
+        { value: "rendered", label: creative ? "Creative" : model ? "3D" : "Rendered" },
       ]}
     />
   {/if}

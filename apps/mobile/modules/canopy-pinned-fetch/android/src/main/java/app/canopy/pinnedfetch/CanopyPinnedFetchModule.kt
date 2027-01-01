@@ -73,24 +73,28 @@ private fun pinFailure(error: Throwable?): Boolean {
 }
 
 class CanopyPinnedFetchModule : Module() {
-  private data class Clients(val unary: OkHttpClient, val streaming: OkHttpClient)
+  // onResponse reads until EOF. A quiet watch must never queue its own ACK or other actions.
+  private enum class Traffic(val total: Int, val perHost: Int) {
+    UNARY(16, 8),
+    STREAM(32, 32),
+    PREVIEW(4, 4),
+    PREVIEW_CONTROL(8, 8),
+  }
+
+  private data class PoolKey(val pin: String, val traffic: Traffic)
 
   // Read lock allows concurrent stream/RPC bridge emissions; write lock forms an exclusive OnDestroy/reset boundary.
   private val lifecycle = ReentrantReadWriteLock()
   @Volatile private var destroyed = false
   private val calls = ConcurrentHashMap<String, Call>()
-  private val clients = ConcurrentHashMap<String, Clients>()
+  private val clients = ConcurrentHashMap<PoolKey, OkHttpClient>()
   private val probeSockets = ConcurrentHashMap<String, Socket>()
-  // onResponse reads until EOF, so every quiet watch occupies a dispatcher slot. Keep the two
-  // budgets separate: watches must never queue sends, stops or snapshot requests behind themselves.
-  // Share these dispatchers across pins and resets so new pools cannot multiply the concurrency.
-  private val unaryDispatcher = Dispatcher().apply {
-    maxRequests = 16
-    maxRequestsPerHost = 8
-  }
-  private val streamingDispatcher = Dispatcher().apply {
-    maxRequests = 32
-    maxRequestsPerHost = 32
+  // Share dispatchers across pins and resets so new pools cannot multiply the concurrency.
+  private val dispatchers = Traffic.entries.associateWith { traffic ->
+    Dispatcher().apply {
+      maxRequests = traffic.total
+      maxRequestsPerHost = traffic.perHost
+    }
   }
   private val base by lazy {
     OkHttpClient.Builder()
@@ -112,24 +116,18 @@ class CanopyPinnedFetchModule : Module() {
    * they run here instead: in parallel, and without delaying requests or other modules. */
   private val probes = Executors.newCachedThreadPool { task -> Thread(task, "canopy-probe").apply { isDaemon = true } }
 
-  /** Separate pools per pin and request kind, with the same certificate verification for both. */
-  private fun client(pin: String, streaming: Boolean): OkHttpClient {
-    val pair = clients.computeIfAbsent(pin) {
+  /** A dispatcher alone would still multiplex frames with sync on the same HTTP/2 connection. */
+  private fun client(pin: String, traffic: Traffic): OkHttpClient {
+    return clients.computeIfAbsent(PoolKey(pin, traffic)) {
       val (context, trust) = context(pin)
-      val unary = base.newBuilder()
-        .dispatcher(unaryDispatcher)
+      base.newBuilder()
+        .dispatcher(dispatchers.getValue(traffic))
         .connectionPool(ConnectionPool())
         .sslSocketFactory(context.socketFactory, trust)
         // The exact certificate pin is stronger than a host name check (addresses change, names are optional).
         .hostnameVerifier { _, _ -> true }
         .build()
-      val streaming = unary.newBuilder()
-        .dispatcher(streamingDispatcher)
-        .connectionPool(ConnectionPool())
-        .build()
-      Clients(unary, streaming)
     }
-    return if (streaming) pair.streaming else pair.unary
   }
 
   /** Expo posts OnDestroy before clearing its registry. Serialize teardown against concurrent bridge access. */
@@ -141,10 +139,7 @@ class CanopyPinnedFetchModule : Module() {
   }
 
   private fun evictClients() {
-    clients.values.forEach {
-      it.unary.connectionPool.evictAll()
-      it.streaming.connectionPool.evictAll()
-    }
+    clients.values.forEach { it.connectionPool.evictAll() }
     clients.clear()
   }
 
@@ -154,8 +149,7 @@ class CanopyPinnedFetchModule : Module() {
       destroyed = true
     }
     // Dispatcher cancels queued calls before running ones can release slots and promote them.
-    unaryDispatcher.cancelAll()
-    streamingDispatcher.cancelAll()
+    dispatchers.values.forEach { it.cancelAll() }
     calls.values.forEach { it.cancel() }
     calls.clear()
     probeSockets.values.forEach {
@@ -166,8 +160,7 @@ class CanopyPinnedFetchModule : Module() {
     evictClients()
     // Do not await network threads on Expo's lifecycle thread. Canceled callbacks drain normally;
     // shutdownNow could discard dispatched calls before their terminal callbacks release resources.
-    unaryDispatcher.executorService.shutdown()
-    streamingDispatcher.executorService.shutdown()
+    dispatchers.values.forEach { it.executorService.shutdown() }
   }
 
   private fun release(id: String, call: Call, pool: ConnectionPool) {
@@ -195,7 +188,12 @@ class CanopyPinnedFetchModule : Module() {
         // Connect identifies streaming in the request media type, before a response can be queued.
         // Unary uses application/proto or application/json; parameters and header case are parsed above.
         val streaming = type?.type == "application" && type.subtype in setOf("connect+proto", "connect+json")
-        val client = client(pin.lowercase(), streaming)
+        val traffic = when (request.url.pathSegments.last()) {
+          "WatchAgentPreview" -> Traffic.PREVIEW
+          "AckAgentPreview", "SendAgentPreviewInput" -> Traffic.PREVIEW_CONTROL
+          else -> if (streaming) Traffic.STREAM else Traffic.UNARY
+        }
+        val client = client(pin.lowercase(), traffic)
         val call = client.newCall(request)
         calls[id] = call
         call.enqueue(callback(id, client.connectionPool))

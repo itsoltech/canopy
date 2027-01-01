@@ -46,7 +46,10 @@
     <div
       class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 text-sm/5 text-zinc-500 @xl:grid-cols-[minmax(0,auto)_auto_minmax(0,1fr)_minmax(0,auto)_auto] dark:text-zinc-400"
     >
-      <span class="col-start-1 row-start-1 truncate" title={describeWhen(schedule)}>{describeWhen(schedule)}</span>
+      <span
+        class="col-start-1 row-start-1 line-clamp-2 min-w-0 text-balance wrap-anywhere @xl:line-clamp-none @xl:truncate"
+        title={describeWhen(schedule)}>{describeWhen(schedule)}</span
+      >
       <div class="col-start-2 row-start-1 shrink-0">
         <Button
           variant="text"

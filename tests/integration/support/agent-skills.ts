@@ -13,7 +13,7 @@ import { openGatewayLink } from "@canopy/worker/gateway-link";
 import { Journal } from "@canopy/worker/journal";
 import { serveLink, WorkerHost } from "@canopy/worker/runtime";
 import { ManagedRuntime } from "effect";
-import type { TestGateway } from "./gateway.ts";
+import type { ScriptedTestGateway } from "./gateway.ts";
 
 export function skillFiles(name = "code-review", content = "Review the patch carefully.") {
   return [
@@ -40,7 +40,7 @@ export const librarySkill = () =>
 
 /** The fixture never reads or writes a real CLI home and never launches a harness. */
 export async function skillMachine(
-  gateway: TestGateway,
+  gateway: ScriptedTestGateway,
   root: string,
   name: string,
   os = "linux",

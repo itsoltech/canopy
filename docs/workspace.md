@@ -1,5 +1,66 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-29, kod źródłowy). W webie i Desktopie **Thread details** pokazuje
+[odłączenie od wątku źródłowego](threads.md#odłączanie-wątku).
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-29, kod źródłowy). W webie i Desktopie pliki `*.creative.json`
+otwierają [oś czasu Creative](creative.md) w karcie z przełącznikiem **Source**.
+**Open timeline in side panel** pokazuje podgląd obok wątku. W obu widokach
+można [sterować filmem z klawiatury](creative.md#web-i-desktop), regulować
+wysokość osi, zmieniać szerokość nazw i zwijać grupy warstw. Po wybraniu
+warstwy można [zmienić napis, styl lub czas sekwencji](creative.md#edycja-warstw)
+i zatwierdzić zapis w projekcie oraz ponowny render. W wąskim oknie
+panel zajmuje cały ekran. Na [telefonie](mobile.md#oś-czasu-creative) wybierz
+**Open timeline** nad treścią zapisanego manifestu. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-28, kod źródłowy). Web i Desktop montują zawartość zwiniętej karty
+Thread details po jej otwarciu. Zmiana szerokości przycisku szczegółów aktualizuje
+rezerwę miejsca bezpośrednio na kolumnach rozmowy. Gdy inna zakładka zasłania
+rozmowę, klient wstrzymuje uzupełnianie zapasu wierszy i automatyczne
+doczytywanie starszej pracy. Nadal odbiera nowe wiadomości i zachowuje
+pozycję czytania. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-22, kod źródłowy). Na telefonie [pasek pliku](#pasek-pliku)
+zawiera menu **File** i przycisk **Save** dla niezapisanych zmian.
+Można [pobrać cały plik i otworzyć dokument na telefonie](#binaria-obrazy-i-duże-pliki),
+również gdy plik przekracza 2 MiB.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). W webie i Desktopie [pasek zakładek](#jeden-rząd-nagłówka-i-przepełnienie)
+zajmuje mniej miejsca i dopasowuje liczbę kart do długości nazw. Widoki panelu
+mają podpisy **Files**, **Diff** i **Preview**. W wąskim oknie wybór widoku mieści
+się w menu **Side panel**. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). W trybie Remote Desktop może [wskazać plik
+z rozmowy](#pliki-w-wiadomości) na komputerze, na którym działa aplikacja.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). W webie i Desktopie [podsumowanie wątku](#podsumowanie-wątku)
+pokazuje samodzielne wątki uruchomione w innych projektach i na innych workerach
+oraz wyjaśnia, które trafią do archiwum razem ze źródłem.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). [Podgląd 3MF](#tacki-i-profil-druku-3mf)
+pokazuje tacki i zapisane ustawienia druku. W Desktopie **Send to** otwiera projekt
+w lokalnym slicerze. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). W webie i Desktopie **Thread details** pokazuje pod nazwą workera obciążenie CPU, zajętą pamięć RAM i wolne miejsce na dysku z danymi workera. Odczyty widać w rozwiniętej karcie, podglądzie i arkuszu wąskiego widoku. Na pasku bocznym panel **Workers** pozwala porównać maszyny. [Zakres i aktualność pomiarów](diagnostics.md#zasoby-komputera-workera)
+
+Status (2026-12-14, kod źródłowy). W Desktopie można anulować pobieranie
+pojedynczego pliku z rozmowy.
+
+Status (2026-12-12, kod źródłowy). W webie i Desktopie `Report a bug` w
+[Preview](#panel-filespreview) dodaje oznaczony zrzut do edytowalnego szkicu wątku.
+
+Status (2026-12-12, kod źródłowy). Automatyczne sprawdzenie niezmienionego modelu
+zachowuje widok 3D. Po zamknięciu pliku parser FBX zwalnia dane sceny.
+
+Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [modele 3D](#modele-3d) w formatach STL, OBJ, 3MF, GLB, glTF i FBX można oglądać w karcie pliku, bezpośrednio w rozmowie i w panelu bocznym. Model wraz z plikami towarzyszącymi może zajmować do 100 MiB. Widok CAD mierzy siatkę i porównuje wynik z planem. W scenach można oglądać materiały, szkielet i animacje. W panelu można włączyć śledzenie agenta.
+
+Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [menu pliku w wiadomości](#pliki-w-wiadomości)
+wyświetla akcje bez pustych wierszy, niezależnie od formatowania wiadomości.
+
 Status gałęzi rozwojowej (2026-12-09). Compact obniża pasek zakładek i nagłówek
 zadokowanego panelu oraz zmniejsza padding etykiet. [Układ nagłówka](#jeden-rząd-nagłówka-i-przepełnienie)
 
@@ -229,35 +290,52 @@ i prawego panelu, obecnie z widokami Files, Diff i Preview.
 ### Jeden rząd nagłówka i przepełnienie
 
 Kolejność: **sygnet/avatar projektu → tytuł wątku jako pierwsza karta → karty plików
-i zasobów → przełącznik zakładek → akcje wątku → przełączniki `Files`, `Diff` i `Preview`**. Nie pokazujemy
+i zasobów → menu pozostałych kart → akcje wątku → widoki panelu**. Nie pokazujemy
 nazwy projektu, osobnego tytułu w breadcrumbs ani osobnego rzędu zakładek. Sygnet ma
 dostępną nazwę projektu i tooltip, karta tytułu pełną nazwę w tooltipie i dostępnej
 nazwie; kliknięcie wraca z pliku do rozmowy, a `Switch tab` używa tego samego tytułu.
-Karta zachowuje animację generowania tytułu i wskaźnik aktywności. Nagłówek ma wysokość istniejącego
-headera. Standard używa 3 rem, Compact 2,5 rem od `sm` bez wskaźnika
-dotykowego. Obszary przeciągania okna i kontrolki systemowe desktopu mają odrębną
-rezerwę. Zakładki są klikalne w każdym stanie paska okna.
+Karta zachowuje animację generowania tytułu i wskaźnik aktywności. Od `sm` bez
+wskaźnika dotykowego nagłówek ma 2,5 rem w Standard i 2,25 rem w Compact.
+Na węższych ekranach i przy dotyku zachowuje 3 rem. Nagłówek zadokowanego
+panelu ma tę samą wysokość. Na macOS poza pełnym ekranem oba uwzględniają
+[miejsce na przyciski okna](desktop.md#okno-na-macos-pasek-tytułu-i-przeciąganie).
 
-Karta tytułu ma `min-width: 0`, ellipsis i maks. `min(20rem, 50%)`, gdy obok są
-widoczne inne karty, a 20 rem, gdy reszta jest w overflow lub kart nie ma. Jej
-zmierzona szerokość wchodzi do przydziału miejsca dla kart plików. Zakładki mają szerokość treści (do 12 rem),
-stały slot dirty/close i pełną ścieżkę w tooltipie. Pas używa `density-chrome`:
-etykiety kart mają 13 px (`--type-compact`) na telefonie i desktopie, a poziomy
-padding etykiety przy domyślnej skali wynosi 10 px w Standard i 8 px w Compact.
-Rozmiary skalują się razem z Interface size. Karta tytułu jest zawsze widoczna
-na pozycji 1. Aktywna karta zachowuje widoczność, ale jej nazwa także skraca się,
-gdy brakuje miejsca. Akcje po prawej mają niekurczące się
-sloty, a poniżej 40 rem przyciski panelu pokazują same ikony z dostępnymi nazwami.
+Karta wątku ma do 20 rem szerokości. Z pozostałymi kartami dzieli miejsce
+w obrębie jednego rzędu i zajmuje najwyżej połowę pasa. Każda karta pliku
+lub modułu ma szerokość treści do 12 rem i stałe miejsce na przycisk zamykania
+lub znacznik niezapisanych zmian. Podpowiedź zawiera pełną ścieżkę. Karta
+**Diff** ma ikonę pliku z plusem i minusem.
 
-Pas zakładek nie zawija się ani nie poszerza aplikacji. Po `Thread` pokazuje aktywną
-kartę i sąsiednie karty mieszczące się w reszcie miejsca. Pozostałe są pod chipem
-`+N`, który istnieje tylko wtedy, gdy coś jest ukryte; jego menu wymienia ukryte
-karty z pełną ścieżką i dirty. Aktywna nigdy nie trafia wyłącznie do overflow:
-zmiana karty, resize i zamknięcie przeliczają widoczny wycinek bez zmiany kolejności
-modelu. Roving tabindex obejmuje widoczne nagłówki, a wybór z menu przenosi fokus
-do nowego aktywnego nagłówka. Nagłówek nie ma `+` ani stałego przełącznika `⌄`.
-Na telefonie tytuł pozostaje skrócony, a nazwa aktywnej karty także ma ellipsis.
-Nie dokładamy drugiego rzędu ani poziomego scrolla strony.
+Pas używa `density-chrome`. Etykiety kart mają domyślnie 13 px w Standard
+i 12 px w Compact na komputerze. Poziomy odstęp przy etykiecie wynosi
+odpowiednio 10 i 8 px. Gdy na zakładki pozostaje mniej niż 16 rem, nazwa
+pliku zajmuje też miejsce ikony typu pliku. Poniżej 12 rem zmniejszają się
+odstępy wewnątrz kart. Rozmiary skalują się razem z Interface size.
+
+Po prawej od zakładek są akcje wątku, w tym **Archive thread** z ikoną
+i podpowiedzią. Za separatorem znajdują się podpisane skróty **Files**, **Diff**
+i **Preview** oraz **3D**, gdy agent udostępnił model. Poniżej 32 rem wewnątrz
+paska skróty zastępuje menu **Side panel**. Po zadokowaniu panelu wybór widoku
+przenosi się do jego nagłówka. Poniżej 13,5 rem dostępnej szerokości tego nagłówka
+menu z bieżącym widokiem zastępuje przełącznik **Files / Diff / Preview / 3D**.
+Przycisk zamknięcia zostaje obok. Poniżej 8 rem widoczna jest sama strzałka menu,
+a nazwę widoku można odczytać z podpowiedzi i czytnikiem ekranu. Przy obsłudze
+klawiaturą fokus przechodzi do przełącznika w panelu i wraca po zamknięciu.
+
+Pas mierzy tytuł, nazwy kart i miejsca na ich kontrolki niezależnie od widocznego
+zestawu. Najpierw próbuje zmieścić wszystkie karty bez rezerwy na menu. Dłuższe
+nazwy mogą się skrócić, zanim zniknie karta. Przy braku miejsca obok karty wątku
+zostaje najdłuższy ciąg sąsiednich kart zawierający aktywną kartę pliku lub modułu.
+Gdy aktywna jest rozmowa, pas pokazuje karty od początku listy. Zmiana szerokości
+okna, wybór i zamykanie kart zachowują kolejność w modelu.
+
+Menu **More tabs** pojawia się tuż za ostatnią widoczną kartą, tylko gdy są ukryte
+karty. Przycisk pokazuje ich liczbę, np. **2 more tabs**. Poniżej 20 rem szerokości
+pasa liczbę widać na symbolu stosu kart. Kropka sygnalizuje niezapisane zmiany.
+Menu pokazuje nazwy ukrytych kart, ich ścieżki i stan zapisu. Roving tabindex
+obejmuje widoczne karty. Po wyborze z menu lub ukryciu karty z fokusem przy
+zmniejszeniu okna fokus przechodzi na aktywną kartę. Na telefonie tytuł i nazwa
+aktywnej karty mogą mieć wielokropek. Pas nie zawija się ani nie poszerza strony.
 
 Środkowy przycisk myszy zamyka kartę pliku lub modułu po zwolnieniu przycisku,
 również nad jej ikoną zamknięcia, bez wcześniejszego przełączania na tę kartę
@@ -280,7 +358,7 @@ szerokości i dzielą tło chrome; macOS zachowuje traffic lights po lewej.
 
 ### Pasek pliku
 
-Nad plikiem jest jeden rząd (40 px): ścieżka (katalog wyciszony, nazwa wyróżniona,
+W webie i Desktopie nad plikiem jest jeden rząd (40 px): ścieżka (katalog wyciszony, nazwa wyróżniona,
 obie do zaznaczenia), dla Markdown przełącznik `Source`/`Rendered`, `Edit` (podczas
 edycji w tym samym miejscu `Discard changes`/`Stop editing` i `Save file`) oraz
 jedno menu `⋯`: `Keep tab` (dla podglądu), `Reload`, `Go to line`, `Copy path`,
@@ -293,8 +371,11 @@ W web i desktopie `Rendered` centruje treść Markdown zgodnie z Thread width.
 Pasek pliku i `Source`, także podczas edycji, zajmują całą dostępną szerokość
 karty. [Wygląd](appearance.md#szerokość-w-web-i-desktopie)
 
-W aplikacji mobilnej pasek edytowalnego pliku Markdown ma przełącznik **Edit**,
-**Source** i **Rendered**. Oba widoki podglądu korzystają z bieżącego szkicu.
+W aplikacji mobilnej [menu **File**](mobile.md#akcje-pliku) jest obok ścieżki.
+**Download file** zapisuje kopię pliku na telefonie, gdy w karcie nie ma zmian.
+Po zmianie treści na pasku pojawia się **Save**. Dla edytowalnego pliku Markdown
+pod paskiem jest przełącznik **Edit**, **Source** i **Rendered**.
+Oba widoki podglądu korzystają z bieżącego szkicu.
 Renderowanie uruchamia się po wybraniu **Rendered** i montuje tylko okno bloków
 dokumentu. [Aplikacja mobilna](mobile.md)
 
@@ -368,20 +449,24 @@ przy rozstrzyganiu nazwy pliku. Podgląd otwiera się na wskazanej linii.
 
 `Download file` od razu pokazuje stan przygotowania. W desktopie plik zapisuje
 się przez systemowe okno zapisu, a Canopy pokazuje odebrany i całkowity rozmiar,
-szacowany czas do końca po zmierzeniu tempa oraz wynik pobierania. W web
-postęp i wynik pokazuje lista pobrań przeglądarki. Opcja jest dostępna w web
-oraz dla plików innych workerów w desktopie. Pobieranie wymaga obsługi `thread_file_download_v1` przez workera
-i jego gateway. Dla wbudowanego workera własnego desktopu menu oferuje
+szacowany czas do końca po zmierzeniu tempa oraz wynik pobierania. Przycisk
+`Cancel` przy pliku przerywa tylko jego pobieranie. W webie postęp i wynik
+można sprawdzić na liście pobrań przeglądarki i tam też anulować pobieranie.
+Opcja `Download file` jest dostępna w webie, w trybie Remote i dla plików innych workerów
+w trybie Local. Pobieranie wymaga obsługi `thread_file_download_v1` przez workera
+i jego gateway. Dla workera uruchomionego przez tę aplikację menu oferuje
 `Reveal in Finder` na macOS, `Reveal in Explorer` na Windows albo `Reveal in file manager`
 na Linux, jeśli worker obsługuje tę akcję. Ta sama akcja jest w `File actions`
 podglądu. Menedżer plików wskazuje plik, bez uruchamiania jego zawartości.
 
 Wskazywanie w menedżerze plików wymaga połączonego workera z capability `thread_file_reveal_v1`.
-Nie pojawia się w przeglądarce, na telefonie, w trybie desktop remote ani dla
-wątków połączonego komputera lub innego workera. Ograniczenie egzekwują także BFF
-i gateway: tylko lokalny desktopowy token usługi, własny wątek i własny wbudowany
-worker; RPC nie jest przekazywane przez linked computers. Bezpośrednie wywołanie
-zdalnym tokenem urządzenia nie uruchomi okna na tamtym komputerze.
+W trybie Remote gateway musi obsługiwać `RevealDesktopThreadFile` i potwierdzić
+powiązanie sesji tej aplikacji z workerem wątku. Przy starszym gatewayu nadal
+można pobrać plik. W trybie Local działa dotychczasowe `RevealThreadFile`.
+Akcji nie ma w przeglądarce, na telefonie ani dla wątków połączonego komputera
+lub innego workera. [Kontrola dostępu](ui-api.md#pliki-wątku) obejmuje również
+bezpośrednie wywołania API. Otwieranie pliku w domyślnej aplikacji pozostaje
+dostępne tylko w trybie Local.
 
 W web/desktop zaznaczenie treści pliku pokazuje wspólną akcję `Cite`; dostępne są
 także menu kontekstowe i `Alt+Q`. Działa w `Rendered`, źródle i edytorze kodu.
@@ -500,6 +585,19 @@ Dostępność nightly/beta/stable wynika z [promocji wydań](release.md).
 
 ### Podsumowanie wątku
 
+W **Thread details** nad subagentami sekcja **Threads started here** pokazuje
+niezarchiwizowane wątki uruchomione bezpośrednio z tego wątku przez `start_thread`.
+Korzysta z całej dostępnej listy wątków. Najpierw pokazuje te, które czekają na
+odpowiedź użytkownika. Przy tytule widać projekt, workera i stan pracy, w tym
+aktywność wątków bocznych po zakończeniu głównej tury. **Completed** opisuje
+wynik ostatniej tury. Menu wiersza udostępnia m.in. **Archive thread**.
+
+W uruchomionym wątku **Started by** prowadzi do wątku źródłowego, także po jego
+archiwizacji. Po odłączeniu link ma nagłówek **Detached from**, a na liście
+zleceń źródła przy wątku widać **Detached**. Każde zlecenie można zarchiwizować osobno.
+Archiwizacja źródła obejmuje też otwarte, nadal połączone zlecenia na tym samym gatewayu, w tym dalsze poziomy
+`start_thread` i wątki boczne. [Zasady archiwizacji](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków)
+
 **Artifacts** pojawia się po pierwszej publikacji w bieżącym wątku, nad sekcją
 pull requestów. Nagłówek zwija listę i podaje jej liczność. W skróconym widoku
 widać trzy najnowsze pozycje. Przy dłuższej liście **Show all** rozwija przewijaną listę
@@ -548,6 +646,9 @@ Karta ma stałą szerokość 20 rem i jest zakotwiczona w prawym górnym rogu ob
 `Thread` (inset 12 px od góry, 16 px od prawej), niezależnie od prawego panelu.
 Zwija się do **pigułki** w tym samym rogu: gałąź, najnowszy PR ze stanem i checkami
 oraz liczba subagentów. Ma wewnętrzny scroll i jest niemodalna.
+Przy wejściu do rozmowy ze zwiniętą kartą widok tworzy tylko pigułkę i obudowę
+karty z nagłówkiem. Pierwsze otwarcie montuje treść. Pozostaje ona na czas animacji
+zamykania i jest gotowa do ponownego otwarcia w tej samej rozmowie.
 
 - **Dok:** gdy obok kolumny o minimalnej szerokości mieści się 22 rem (karta, inset
   i odstęp), stan karty wynika z jednego wyboru urządzenia (`threadPanelCollapsed`):
@@ -672,6 +773,22 @@ i powrót z innego wątku. Cel pozostaje wyłącznie w pamięci workspace’u da
 klatki nie są zachowywane. Preview może działać obok karty pliku lub PR.
 Współrzędne myszy i gestów liczymy względem obrazu, z pominięciem pustych marginesów.
 
+W panelu, karcie i osobnym oknie `Report a bug` zatrzymuje klatkę do
+[oznaczenia problemu i zasłonięcia danych](automation-tools.md#zgłaszanie-błędu-z-preview).
+`Add to draft` dopisuje źródło, wymiary obrazu, dostępne wymiary viewportu,
+uwagę i gotowy PNG do szkicu tego wątku. Zachowuje wcześniejszy tekst,
+cytowania i załączniki. Użytkownik może dalej edytować wiadomość i sam
+decyduje o wysłaniu. Canopy pokazuje kartę wątku, pozostawiając kartę
+Preview do ponownego wyboru. Na wąskim ekranie zamyka arkusz podglądu.
+
+Osobne okno przekazuje gotowy raport do okna, które je otworzyło.
+Oba okna muszą mieć ten sam zakres klienta, wątek i worker. Identyfikator
+okna źródłowego trafia do usuwanego po odczycie fragmentu adresu. Przed
+przekazaniem obrazu przez `BroadcastChannel` okno źródłowe potwierdza
+dostępność szkicu. Po przełączeniu wątku wróć w nim do pierwotnej rozmowy
+i ponów dodawanie. Po przeładowaniu okna źródłowego zamknij osobne okno
+i otwórz je ponownie z wątku.
+
 Przycisk `Open in sidebar` przekazuje ten sam wątek, narzędzie, bezpieczny cel i
 sesję wątku do większego interaktywnego Preview i ustawia fokus na jego pasku
 narzędzi. Mini Preview zatrzymuje się, gdy Preview jest widoczny w panelu lub karcie; po jego
@@ -781,6 +898,10 @@ wymaga osobnego projektu ochrony lokalnych danych. Tło aplikacji nie oznacza di
 
 ### Limity i zwalnianie pamięci
 
+Rejestr prywatnych widoków Diff usuwa martwe odwołania po zebraniu obiektów
+przez środowisko uruchomieniowe. Zmiana zakresu dostępu od razu czyści rejestr
+i zamyka wszystkie nadal żywe widoki.
+
 | Zasób | Proponowany limit i zachowanie |
 | --- | --- |
 | Zakładki na wątek | 12 łącznie z `Thread` i pojedynczym podglądem, tak samo na telefonie; przy limicie picker wskazuje kartę do zamknięcia, bez cichego usuwania utrwalonych kart |
@@ -841,7 +962,7 @@ skrótów desktopu i webu korzystają z odrębnych wartości domyślnych.
 | Akcja | Proponowany skrót / dostępna alternatywa |
 | --- | --- |
 | Wybór zakładki | Left/Right, Home/End w `tablist`; Enter/Space aktywuje, bez uruchamiania odczytu samym fokusem |
-| Następna/poprzednia karta | Desktop: `Ctrl+Tab` / `Ctrl+Shift+Tab`; także web: `Alt+PageDown` / `Alt+PageUp`, również w polach tekstowych; menu `+N` dla ukrytych kart |
+| Następna/poprzednia karta | Desktop: `Ctrl+Tab` / `Ctrl+Shift+Tab`; także web: `Alt+PageDown` / `Alt+PageUp`, również w polach tekstowych; menu `More tabs` dla ukrytych kart |
 | Zamknięcie | Desktop: `Mod+W` zamyka aktywną kartę pliku lub modułu; stała karta rozmowy pozostaje otwarta. Delete przy fokusie nagłówka karty, menu i paleta; dirty guard zawsze działa |
 | Zapis i linia | `Mod+S` zapisuje szkic edytowalnego pliku; `Mod+G` tylko przy fokusie viewera/edytora, otwiera `Go to line` |
 | Podsumowanie i Files | `Toggle thread details` i `Toggle Files` w palecie; Escape w karcie podsumowania zwija ją do pigułki |
@@ -919,7 +1040,7 @@ przy otwarciu panelu.
 
 ### Odczyt, edycja i koszty podświetlania
 
-Zachowujemy limit odczytu **2 MiB**, edycji **400 KiB** i wyłączony zapis/usunięcie
+Zachowujemy limit odczytu do podglądu **2 MiB**, edycji **400 KiB** i wyłączony zapis/usunięcie
 przy `truncated` albo pustym hashu. Sprawdzamy również limit nowej treści oraz
 rozmiar body protobuf JSON przed wysłaniem; rozmiar po base64/escapowaniu może być
 większy. Brak podnoszenia limitów BFF w ramach nowego layoutu.
@@ -982,11 +1103,18 @@ z obsługą `thread_file_download_v1`.
 
 Rastrowe PNG/JPEG/WebP/GIF/AVIF tylko po sniffingu typu i sprawdzeniu rozmiaru,
 z wymiarami i rozmiarem w stopce. Limit dekodowania: 16 megapikseli i jedna aktywna
-bitmapa; nie animujemy GIF w tle. Przekroczenie daje metadane i instrukcję
-otwarcia na komputerze wątku, bez próby dekodowania. Zwalniamy object URL i bitmapę
+bitmapa; nie animujemy GIF w tle. Po przekroczeniu limitu web i Desktop pokazują
+metadane i instrukcję otwarcia na komputerze wątku. Zwalniamy object URL i bitmapę
 przy dezaktywacji. Dla SVG i HTML pokazujemy źródło, nigdy aktywny dokument.
-Archiwa, PDF i inne binaria mają stan metadanych, bez Edit i bez automatycznego
-pobierania zasobów. Nie rozszerzamy podglądu do przeglądarki dokumentów.
+W webie i Desktopie pozostałe archiwa, PDF i inne binaria poza modelami 3D
+pokazują metadane bez edycji i bez automatycznego pobierania zasobów.
+
+Na telefonie karta PDF, dokumentu biurowego lub dużego obrazu udostępnia
+[podgląd systemowy i pobranie oryginału](mobile.md#akcje-pliku). iOS używa
+Quick Look, a Android otwiera plik w wybranej aplikacji. Jeśli urządzenie
+nie obsługuje formatu, nadal można zapisać plik. Limit 2 MiB dotyczy treści
+wyświetlanej bezpośrednio w karcie. Większy plik telefon pobiera na żądanie
+zakresami z kontrolą wersji.
 
 Tekst ponad 2 MiB ma jawny napis `Showing the first 2 MB` i pozostaje read-only.
 Cel linii poza odczytanym prefiksem nie udaje sukcesu: `This line is outside the preview.`
@@ -994,6 +1122,182 @@ z akcją `Go to line` w dostępnym zakresie. Odczyt dowolnego okna wielkiego pli
 pełne pobieranie i nowy indeks linii pozostają poza v1, zamiast skanować gigabajty
 dla jednego linku. Lokalne `Open in default app` działa tylko przy istniejącym
 `onThisComputer`; nigdy nie otwiera aplikacji na odległym komputerze.
+
+### Modele 3D
+
+Status gałęzi rozwojowej (2026-12-13). Web, Desktop, iOS i Android korzystają
+z tego samego podglądu siatek i scen. Dostępność w wydaniach zależy od kanału.
+
+Po powiadomieniu o zmianie karta pliku ponownie sprawdza dostęp i metadane.
+Jeśli źródło, wersja i parametry podglądu pozostały takie same, zachowuje
+bieżącą scenę i kamerę. Jawne przeładowanie nadal odświeża pliki towarzyszące,
+w tym tekstury. Parser FBX przechowuje drzewo pliku, powiązania i scenę tylko
+w obrębie pojedynczego importu, także gdy import kończy się błędem.
+
+Pliki `.stl` (binarne i ASCII), `.obj`, `.3mf`, `.glb`, `.gltf` i `.fbx` otwiera się w **Files**
+lub przez link z wiadomości agenta, np. `[gear.stl](./gear.stl)`.
+Na telefonie link otwiera model w karcie pliku. Dla tekstu **View source**
+pokazuje źródło, a **Preview 3D** pozwala obejrzeć również niezapisane zmiany.
+Link do linii otwiera tekst. Dotknięcie załącznika otwiera jego zapisaną wersję
+na pełnym ekranie z akcją zapisu lub udostępnienia.
+
+Na iOS i Androidzie **Preview 3D** przy udanym wywołaniu `show_model` otwiera
+widok z tego miejsca rozmowy. **Open 3D model** w menu wątku otwiera ostatni
+widok agenta. W obu przypadkach **Follow agent** działa na pełnym ekranie
+i kończy się po jego zamknięciu. **Refresh model** ponownie pobiera model
+z plikami towarzyszącymi. Widok pliku korzysta z istniejącej obserwacji zmian
+w **Files**. Wczytanie historii nie otwiera podglądu.
+
+Na webie i Desktopie w [rozmowie](transcript.md#6-frontend) **Preview 3D** rozwija model pod
+wiadomością, a **Hide preview** zamyka go. Zwykłe kliknięcie linku nadal
+otwiera plik zgodnie z ustawieniem urządzenia. Dla ścieżek z wiadomości
+Canopy odczytuje bieżącą wersję z dysku. Po kolejnym zapisie w katalogu wątku
+rozwinięty podgląd sygnalizuje zmianę. **Refresh model** wczytuje nową
+wersję. Dla siatek do druku zachowuje ustawienie kamery. Załącznik pokazuje wersję z chwili
+wysłania i ma osobną akcję pobierania.
+
+- Przeciągnięcie obraca model, Shift z przeciągnięciem przesuwa widok,
+  a gest szczypania i przyciski powiększenia zmieniają skalę. Kółko myszy
+  w karcie pliku zmienia skalę, a w rozmowie przewija wątek. Po ustawieniu fokusu
+  na modelu działają strzałki, `+`, `-` i `Home` (jak **Reset view**).
+- **Solid** pokazuje powierzchnię, **Wireframe** krawędzie trójkątów.
+  W trybie **Solid** oświetlenie jest domyślnie włączone. Wyłączenie **Lighting**
+  nadaje całej powierzchni jednolity kolor bez cieniowania. Siatka nie korzysta
+  z oświetlenia. Po powrocie do **Solid** przywracamy poprzednie ustawienie.
+  Zmiana oświetlenia zachowuje położenie kamery i nie wymaga pobierania modelu.
+  Wymiary to rozpiętość wzdłuż X, Y, Z przed obrotem kamery. 3MF podaje
+  jednostkę modelu (domyślnie mm). STL i OBJ nie określają jednostki.
+  Dla OBJ dzielimy wielokąty, także wklęsłe, na trójkąty.
+  Dla 3MF składamy obiekty i transformacje z sekcji `build`, również z części
+  wewnątrz archiwum. Wybór **Materials** wczytuje kolory powierzchni
+  i osadzone tekstury PNG lub JPEG. Dla OBJ wczytuje lokalne biblioteki MTL,
+  kolor `Kd` i mapę `map_Kd` z koordynatami UV. Materiały nie zmieniają
+  wymiarów siatki.
+- Dla tekstu **Source** otwiera dotychczasowy edytor lub podgląd do 2 MiB.
+  Link do linii i niezapisane zmiany otwierają źródło. **3D** pokazuje także
+  szkic przed zapisem. Po zmianie na dysku obserwacja pliku odświeża czysty
+  model w karcie pliku. Szkic zachowuje ochronę przed konfliktem.
+
+#### Tacki i profil druku 3MF
+
+W webie, Desktopie i na telefonie **View profile** pokazuje dane odczytane
+z projektu, m.in. drukarkę i jej profil, dyszę, proces, wysokość warstwy, rodzaj
+i rozmiar płyty oraz filamenty z kolorami. Pokazuje też nazwy tacek i liczby
+przypisanych instancji. Canopy nie zgaduje profilu na podstawie nazwy pliku.
+
+Dla modelu w milimetrach z zapisanym obrysem stołu widok domyślny to **Build plate**
+lub **All plates**. Menu widoku pozwala wybrać pojedynczą tackę. Jej numer widać
+przy przedniej krawędzi. Można obracać i powiększać układ. Przy jednym filamencie
+bryły mają jego kolor, jeśli projekt go podaje. Widok nie symuluje ścieżek dyszy
+ani zmian filamentu. **Solid**, **Wireframe**, **Materials** i **CAD** nadal
+obejmują całą geometrię bez stołu. Jawny wybór widoku przez agenta ma pierwszeństwo.
+
+Czytnik obsługuje pola z `Metadata/project_settings.config` i przypisania
+z `Metadata/model_settings.config` oraz podstawowe ustawienia z `Metadata/Slic3r_PE.config`.
+Dla wielu tacek stosuje układ Bambu Studio i OrcaSlicera. Kolejne kolumny biegną
+wzdłuż X, wiersze wzdłuż ujemnego Y, a odstęp wynosi 20% szerokości lub głębokości
+stołu. Numery obiektów i ich kolejnych wystąpień wskazują elementy sekcji `build`.
+Widok wszystkich tacek zachowuje też obiekty bez przypisania. Bez listy tacek
+sam obrys wyznacza jeden stół. Bez obrysu lub przy błędnych przypisaniach
+pozostaje zwykły widok modelu. Pliki ustawień mają limit 2 MiB każdy, a lista
+tacek do 64 pozycji.
+
+W Desktopie [**Send to**](desktop.md#otwieranie-projektów-3mf) otwiera w wybranym
+programie tymczasową kopię całego pliku, również gdy widać jedną tackę. Dotyczy
+to też załączników i plików zdalnych. Canopy nie rozpoczyna druku. **Download 3MF**
+zapisuje cały projekt i jest dostępne także w przeglądarce.
+
+#### Sceny, szkielet i animacje
+
+GLB, glTF i FBX otwierają się w trybie **Materials**. Dla modeli z teksturami
+i animacją najłatwiej przesłać samodzielny GLB. Importer glTF obsługuje
+materiały PBR i używa dołączonych dekoderów Draco, Meshopt i KTX2.
+W FBX wygląd zależy od obsługi materiałów przez Three.js. Odczyt dużego
+FBX może na chwilę zająć główny wątek przeglądarki.
+
+- **Scene** otwiera hierarchię i wyszukiwanie. Kliknięcie obiektu na modelu
+  albo jego nazwy wybiera węzeł. **Focus** kadruje zaznaczenie, **Isolate**
+  pokazuje je osobno, a **Show all** przywraca widoczność ukrytych części.
+- **Rig** nakłada na model połączenia i stawy. W trybie **Weights** wybór
+  kości pokazuje jej wpływ na wierzchołki w skali od 0 do 1. Bez wybranej
+  kości widoczna jest największa waga dla każdego wierzchołka.
+- **Lighting** steruje cieniowaniem, odbiciami studyjnymi, cieniami i mocą
+  światła w trybach **Materials** i **Solid**. Podgląd korzysta z własnych lamp.
+- Dla sceny z animacjami pasek pod modelem pozwala wybrać klip, uruchomić
+  lub zatrzymać odtwarzanie, zmienić prędkość i zapętlenie. Przeciągnięcie
+  suwaka zatrzymuje ruch na wybranym czasie. Przyciski obok odtwarzania
+  przesuwają czas o 1/30 s niezależnie od częstotliwości klatek źródła.
+  Samo otwarcie pliku pokazuje pierwszy klip w pauzie. Gdy widok znika
+  z ekranu, odtwarzanie wstrzymuje się do jego powrotu.
+
+#### Panel 3D i rysunek wymiarowy
+
+Ikona panelu przy modelu w wiadomości lub w karcie zapisanego pliku otwiera
+podgląd obok rozmowy. Na wąskim ekranie panel zajmuje całe okno.
+Można też wybrać **3D** obok **Files**, **Diff** i **Preview**.
+Po pierwszym wywołaniu [`show_model`](agent-bus.md#podgląd-modelu-3d-show_model)
+przez agenta przycisk **3D** w nagłówku wątku otwiera ostatni widok.
+
+**Follow agent** jest domyślnie wyłączone. Po włączeniu panel przechodzi do
+ostatniego widoku agenta, a następnie reaguje na jego kolejne polecenia,
+również po wysłaniu nowej wiadomości w tym wątku. Agent może zmienić model,
+rzut, obrót, powiększenie, oświetlenie i opis. W scenach może też wybrać
+węzeł, pokazać szkielet i sterować odtwarzaniem. Po zapisie pliku może zlecić
+odświeżenie. Wyłączenie śledzenia pozostawia bieżący widok. Zamykanie panelu,
+przejście do innego panelu lub zmiana wątku kończy śledzenie. Samo otwarcie
+historii nie pobiera modeli. Włączone ograniczenie ruchu pomija animację obrotu.
+
+Dla STL, OBJ i 3MF **CAD** we wszystkich trzech miejscach pokazuje rzut prostokątny z liniami
+wymiarowymi. Dostępnych jest sześć kierunków, domyślnie widok z góry.
+Wymiary X, Y i Z wynikają z granic geometrii. Dla STL i OBJ zakładamy mm
+(`assumed`), chyba że agent podał jednostkę (`agent`). To interpretacja liczb
+z pliku, bez przeskalowania geometrii. W 3MF zawsze obowiązuje jednostka pliku.
+
+- **Mesh** pokazuje wynik z siatki, **Target** wartość z planu agenta,
+  a **Difference** wynik pomniejszony o cel. Domyślna tolerancja bezwzględna
+  wynosi 0,1 jednostki. Porównujemy wartości przed zaokrągleniem do wyświetlenia.
+- Agent może też wskazać do sześciu punktów w układzie modelu i osie pomiaru.
+  Wybór nazwy w tabeli zaznacza odcinek na rysunku i w razie potrzeby zmienia rzut.
+  Mierzymy od najbliższego przecięcia siatki po jednej stronie punktu do
+  najbliższego po drugiej. Brak jednoznacznego wyniku daje **Unknown**.
+  Jeden odcinek mierzy szerokość otworu lub grubość ścianki tylko w tym miejscu.
+  Nie potwierdza kształtu całego otworu, drożności ani dokładności wydruku.
+- Podgląd używa bieżącego pliku i planu z wczytanej historii. Po zmianie geometrii
+  warto zweryfikować położenie punktów. Rzut i tabela nie edytują modelu.
+
+#### Zasoby podglądu
+
+Three.js ładuje się dopiero po otwarciu widoku 3D. Łączny limit źródła i plików
+towarzyszących wynosi 100 MiB. Klient pobiera do 48 różnych plików z katalogu
+modelu lub jego podkatalogów, najwyżej cztery naraz. Obsługuje bufory BIN,
+biblioteki MTL i obrazy. Pomija ścieżki bezwzględne, przejścia przez `..`
+i adresy sieciowe. Załączniki muszą zawierać wszystkie zasoby. Zmiana samej
+tekstury wymaga odświeżenia modelu. Brak tekstury może pozostawić widoczną
+geometrię, a brak wymaganego bufora uniemożliwia otwarcie sceny.
+
+Na telefonie Metro dołącza lokalny podgląd wraz z dekoderami i kodem workera.
+Izolowany WebView uruchamia skrypt sprawdzony przez CSP, bez połączeń z siecią
+i dostępu do plików urządzenia. Klient natywny pobiera dane przez sparowane
+połączenie, weryfikuje rewizję kolejnych zakresów i ścieżki zasobów względem
+katalogu modelu. Przekazuje po jednym fragmencie do 128 KiB i czeka na
+potwierdzenie. Zamknięcie lub przejście aplikacji do tła przerywa odczyt
+i zwalnia WebView. Po powrocie do aplikacji widoczny model ładuje się ponownie.
+
+Web Worker czyta STL, OBJ i 3MF, sprawdza granice i przekazuje bufory
+geometrii bez kopiowania. Limit siatki indeksowanej wynosi 1 500 000
+wierzchołków, a całego widoku 1 350 000 trójkątów. Ściana OBJ może mieć
+do 4096 wierzchołków. W 3MF rozpakowujemy pliki modeli, relacje główne,
+ustawienia druku i używane tekstury (łącznie do 96 MiB). Głębokość złożeń ograniczamy do 32,
+a liczbę instancji do 10 000. Dla scen obowiązują też limity 10 000 węzłów,
+256 klipów i 128 obrazów. Jeden obraz może mieć do 16 777 216 pikseli,
+a wszystkie tekstury razem do 33 554 432 pikseli.
+
+Widok rysuje klatki podczas ruchu i po zmianie ustawień lub rozmiaru.
+Zamknięcie zwalnia zasoby GPU i przerywa odczyt. W pamięci klienta może
+zostać ostatnia geometria do druku z początkiem tekstu lub plik główny sceny
+(do 16 MiB, dla tej samej rewizji). Samo oglądanie nie zapisuje kopii
+modeli ani wygenerowanych podglądów na dysku.
+[Przesyłanie modelu](ui-api.md#pliki-wątku)
 
 ### Linie, zakresy i ponowne otwarcie
 

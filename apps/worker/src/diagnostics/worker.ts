@@ -1,20 +1,13 @@
 import { stat, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { StorageSampler } from "@canopy/logs/storage";
-import { workerStorageOptions } from "@canopy/logs/worker-storage";
-import type { StorageRoot, StorageSamplerOptions } from "@canopy/logs/storage";
+import { workerStorageOptions, type WorkerStorageOptions } from "@canopy/logs/worker-storage";
 import { WorkerMeasurements } from "./measurements.ts";
 import { WorkerTurns } from "./turns.ts";
 import { gitMetric, METRIC_DEFINITIONS, type GitFamily } from "@canopy/domain/diagnostics";
 import type { JournalStatistics } from "../journal/statistics.ts";
 
-export interface WorkerStorageSetup {
-  readonly logDirectory?: string;
-  readonly worktreeRoots?: readonly string[];
-  readonly externalProviderHomes?: readonly string[];
-  readonly additionalRoots?: readonly StorageRoot[];
-  readonly samplerOptions?: StorageSamplerOptions;
-}
+export type WorkerStorageSetup = Omit<WorkerStorageOptions, "dataDir">;
 
 export class WorkerDiagnostics {
   enabled = false;
@@ -47,16 +40,7 @@ export class WorkerDiagnostics {
 
   start(dataDir: string, journal?: () => JournalStatistics, storage: WorkerStorageSetup = {}) {
     if (this.#timer) return;
-    this.#storage = new StorageSampler(
-      storage.samplerOptions ??
-        workerStorageOptions({
-          dataDir,
-          ...(storage.logDirectory && { logDirectory: storage.logDirectory }),
-          ...(storage.worktreeRoots && { worktreeRoots: storage.worktreeRoots }),
-          ...(storage.externalProviderHomes && { externalProviderHomes: storage.externalProviderHomes }),
-          ...(storage.additionalRoots && { additionalRoots: storage.additionalRoots }),
-        }),
-    );
+    this.#storage = new StorageSampler(workerStorageOptions({ ...storage, dataDir }));
     this.enabled = true;
     this.#at = this.monotonic();
     this.#cpu = process.cpuUsage();
@@ -103,6 +87,7 @@ export class WorkerDiagnostics {
   async #disk(dataDir: string) {
     try {
       const fs = await statfs(dataDir);
+      this.measurements.host.disk(fs.bavail * fs.bsize, fs.blocks * fs.bsize);
 
       const files = await Promise.all(
         ["journal.db", "journal.db-wal", "journal.db-shm"].map((name) =>
@@ -117,7 +102,7 @@ export class WorkerDiagnostics {
         files.reduce((sum, file) => sum + (file?.size ?? 0), 0),
       );
     } catch {
-      /* Unsupported or inaccessible storage stays unmeasured. */
+      this.measurements.host.clearDisk();
     }
   }
 
@@ -163,6 +148,7 @@ export class WorkerDiagnostics {
     this.#timer = undefined;
     this.enabled = false;
     this.#storage?.close();
+    this.measurements.host.clearDisk();
     this.turns.active.clear();
     this.#sent.clear();
     this.measurements.reset();

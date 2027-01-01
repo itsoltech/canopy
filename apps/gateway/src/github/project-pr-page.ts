@@ -5,6 +5,7 @@ import type { GitHubPullRequests } from "./pull-requests.ts";
 import type { ProjectPrNativeAccess } from "./store-project-repositories.ts";
 import { diagnostic, type SourceDiagnostic } from "../module-lists/diagnostics.ts";
 import { GitHubHttpFailure, githubDiagnosticReason, repositoryDenied } from "./http-failure.ts";
+import { cachedRepositoryPages } from "./module-list-cache.ts";
 import type { RepositoryBatch } from "./module-repository-batch.ts";
 import {
   batchControl,
@@ -61,7 +62,13 @@ async function nativeRestPage(
   prs: GitHubPullRequests,
   access: ProjectPrNativeAccess,
   state: ProjectPrBrowseState,
-  control: { signal: AbortSignal; deadline: number; force: boolean; authorize: () => Promise<void> },
+  control: {
+    signal: AbortSignal;
+    deadline: number;
+    force: boolean;
+    background?: boolean;
+    authorize: () => Promise<void>;
+  },
 ): Promise<ProjectPrPage> {
   const { signal, deadline, force, authorize } = control;
   const repositoryName = access.repository_name;
@@ -80,7 +87,7 @@ async function nativeRestPage(
       key: `project-pr-rest:${access.mapping_revision}:${query}`,
       path: `/repos/${repositoryName}/pulls?${query}`,
       ttl: 30_000,
-      priority: "continuation",
+      priority: control.background ? "background" : "continuation",
       repoScope: { repositoryId: access.repository_id, repositoryName },
       signal,
       deadline,
@@ -186,6 +193,10 @@ function nativePrPage(
   };
 }
 
+function nativeBatch(prs: GitHubPullRequests, wave: NativePrWave, request: RepositoryBatch) {
+  return wave.cacheOnly ? cachedRepositoryPages(prs.client, request) : prs.client.readBatch(request);
+}
+
 async function nativeBrowseBatch(
   prs: GitHubPullRequests,
   reads: readonly NativePrBrowse[],
@@ -196,7 +207,7 @@ async function nativeBrowseBatch(
   if (!first) return [];
   const { state, after } = first;
 
-  const results = await prs.client.readBatch({
+  const results = await nativeBatch(prs, wave, {
     ...batchControl(first, wave),
     scopeKey: batchScope(first, `pr-browse-v2:${state}`),
     repositories: reads.map((read) => ({
@@ -206,7 +217,7 @@ async function nativeBrowseBatch(
     fields: prBrowseFields,
     variableTypes: { states: "[PullRequestState!]", after: "String" },
     operation: "CanopyProjectPullRequests",
-    priority: after ? "continuation" : "listFirstPage",
+    priority: first.background ? "background" : after ? "continuation" : "listFirstPage",
   });
 
   return reads.map(({ access, after }, i) => {
@@ -255,7 +266,7 @@ async function nativeLinkedBatch(
     first.numbers.map((_, i) => [`number${i}`, "Int!"]),
   );
 
-  const results = await prs.client.readBatch({
+  const results = await nativeBatch(prs, wave, {
     ...batchControl(first, wave),
     scopeKey: batchScope(first, "pr-linked-v2"),
     repositories: reads.map((read) => ({
@@ -265,7 +276,7 @@ async function nativeLinkedBatch(
     fields: prLinkedFields(first.numbers.length),
     variableTypes,
     operation: "CanopyProjectLinkedPullRequests",
-    priority: "listFirstPage",
+    priority: first.background ? "background" : "listFirstPage",
   });
 
   return reads.map(({ access, numbers }, i) => {
@@ -311,11 +322,11 @@ export function mergePrPages(first: ProjectPrPage, second: ProjectPrPage): Proje
   };
 }
 
-interface NativePrJob {
+export interface NativePrJob {
   signal: AbortSignal;
-  progress: (page: ProjectPrPage) => void;
+  progress?: (page: ProjectPrPage) => void;
   finish: (page: ProjectPrPage) => void;
-  fail: (cause: unknown) => void;
+  fail?: (cause: unknown) => void;
 }
 
 export async function runNativePrBrowse(
@@ -338,9 +349,9 @@ export async function runNativePrBrowse(
           if (!job || !outcome) continue;
 
           if (outcome.next) {
-            job.progress(outcome.page);
+            job.progress?.(outcome.page);
             pending.set({ ...read, after: outcome.next }, { job, first: outcome.page });
-          } else if (outcome.fallback && !sharedFailure)
+          } else if (!control.cacheOnly && outcome.fallback && !sharedFailure)
             fallback.push(async () => {
               try {
                 job.finish(
@@ -348,6 +359,7 @@ export async function runNativePrBrowse(
                     ...control,
                     signal: AbortSignal.any([control.signal, job.signal]),
                     force: read.force,
+                    ...(read.background && { background: true }),
                     authorize: read.authorize,
                   }),
                 );
@@ -358,7 +370,7 @@ export async function runNativePrBrowse(
           else job.finish(outcome.page);
         }
       } catch (cause) {
-        for (const read of group) jobs.get(read)?.fail(cause);
+        for (const read of group) jobs.get(read)?.fail?.(cause);
       }
     }),
   );
@@ -373,7 +385,17 @@ export async function runNativePrBrowse(
         const current = pending.get(read);
         const next = results[i];
 
-        if (current && next) current.job.finish(mergePrPages(current.first, next.page));
+        if (!current || !next) continue;
+
+        // A previous continuation can remain in SQLite while a newer first page is being refreshed.
+        if (
+          control.cacheOnly &&
+          current.first.verifiedAt &&
+          next.page.verifiedAt &&
+          timestampMs(next.page.verifiedAt) < timestampMs(current.first.verifiedAt)
+        )
+          continue;
+        current.job.finish(mergePrPages(current.first, next.page));
       }
     }),
     ...fallback.map((read) => read()),

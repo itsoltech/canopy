@@ -11,12 +11,12 @@ export function workspaceImageUrl(threadId: string, path: string, itemId: string
   return `${filesPath(threadId)}?${new URLSearchParams({ path, itemId, image: "1" })}`;
 }
 
-export function workspaceVideoUrl(threadId: string, path: string, itemId?: string): string {
+export function workspaceMediaUrl(kind: "video" | "model", threadId: string, path: string, itemId?: string): string {
   const query = new URLSearchParams({ path });
 
   if (itemId) query.set("itemId", itemId);
 
-  return `${filesPath(threadId)}/video?${query}`;
+  return `${filesPath(threadId)}/${kind}?${query}`;
 }
 
 export async function readFile(
@@ -25,8 +25,11 @@ export async function readFile(
   itemId = "",
   expectedSha256 = "",
   signal?: AbortSignal,
+  includeModelSource = false,
 ): Promise<ui.ThreadFile> {
   const query = new URLSearchParams({ path, itemId, expectedSha256, omitVideoContent: "1" });
+
+  if (!includeModelSource) query.set("omitLargeModelContent", "1");
 
   return decode(
     ui.ThreadFileSchema,

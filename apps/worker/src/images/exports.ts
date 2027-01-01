@@ -1,5 +1,6 @@
 import type { ExportThreadImage, ThreadImageExportSchema } from "@canopy/contracts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
+import { MAX_ATTACHMENT_FILE_BYTES } from "@canopy/domain";
 import { IMAGE_REPLY_LIMITS } from "@canopy/domain/image-replies";
 import { imageRefusal, insideImageRoot, openImageSource, snapshotImage } from "./export-source.ts";
 import { pinImageRoot, rootChanged, type ImageRoot } from "./export-root.ts";
@@ -91,11 +92,10 @@ export class ThreadImageExports {
     if (!request.roots.length || request.roots.some((root) => !roots.some((pin) => pin.path === root)))
       throw imageRefusal("This file is outside this thread's directory. Choose a file inside it.");
 
-    if (
-      !/^[a-f0-9-]{36}$/i.test(request.exportId) ||
-      request.maxBytes <= 0n ||
-      request.maxBytes > BigInt(IMAGE_REPLY_LIMITS.fileBytes)
-    )
+    const workspaceOnly = !request.allowLocalTemp && request.roots.length === 1 && request.roots[0] === scope.cwd;
+    const maxBytes = workspaceOnly ? MAX_ATTACHMENT_FILE_BYTES : IMAGE_REPLY_LIMITS.fileBytes;
+
+    if (!/^[a-f0-9-]{36}$/i.test(request.exportId) || request.maxBytes <= 0n || request.maxBytes > BigInt(maxBytes))
       throw imageRefusal("This file exceeds the remaining attachment limit. Choose a smaller file.");
     let entry = known;
 

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { bots, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -11,7 +10,7 @@ import { setModules } from "./support/module-settings.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("linked bots survive home restarts and updates", () => {
+describe("linked bots survive home restarts and updates", () => {
   let a: TestGateway;
   let b: TestGateway;
   let la: LinkedComputers;
@@ -309,7 +308,21 @@ describe.skipIf(!dockerAvailable)("linked bots survive home restarts and updates
   }, 45_000);
 
   test("either home can pause a history mirror and recover its cursor when the module returns", async () => {
-    const botId = ids.at(-1)!;
+    const botId = (await b.api.listBots({})).bots[0]!.id;
+    const project = (await b.api.createProject({ name: "Linked work" })).project!;
+    const threadId = crypto.randomUUID();
+
+    await b.core.linkedAgents.query(
+      `INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,status)
+       VALUES($1,$1,$2,$3,'main','gateway','anthropic','idle')`,
+      [threadId, project.id, b.userId],
+    );
+    await b.core.linkedAgents.query("INSERT INTO bot_started_threads(thread_id,bot_id) VALUES($1,$2)", [
+      threadId,
+      botId,
+    ]);
+    const delegated = () => a.api.listBotDelegatedThreads({ botId: qualified(botId) });
+    expect((await delegated()).threads).toMatchObject([{ threadId: qualified(threadId), state: "idle" }]);
 
     const preview = async () =>
       (await la.botMirror.conversations(node)).find((entry) => entry.bot?.id === qualified(botId))?.bot?.lastMessage
@@ -326,6 +339,7 @@ describe.skipIf(!dockerAvailable)("linked bots survive home restarts and updates
       await setModules(gateway, keep);
 
       try {
+        expect(await failure(delegated())).toContain("Enable both Threads and Bots");
         expect(
           await eventually(
             async () => watches(),

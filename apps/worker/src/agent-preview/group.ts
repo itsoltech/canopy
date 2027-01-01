@@ -1,8 +1,11 @@
-import { AgentTool, type RunAgentTool, type AgentToolSessionDefaults } from "@canopy/contracts";
+import { AgentTool, type AgentPreviewInput, type RunAgentTool, type AgentToolSessionDefaults } from "@canopy/contracts";
 import type { AgentTools } from "../agent-tools/index.ts";
-import { browserPreview } from "./browser.ts";
+import { BROWSER_MASKS_LOST } from "@canopy/domain/agent-tool-settings";
+import { BrowserMasksLost } from "../agent-tools/browser-handoff.ts";
+import { browserPreview, PrivateReturnBlocked } from "./browser.ts";
 import { screenshotPreview } from "./screenshots.ts";
 import { followDesktopPreview } from "./desktop-follow-preview.ts";
+import { CapturePacing, type Capture } from "./capture-pacing.ts";
 import { FrameDemand } from "./frame-demand.ts";
 import { PreviewRuntime } from "./runtime.ts";
 import { PreviewInputQueue } from "./input-queue.ts";
@@ -31,7 +34,10 @@ function cancellable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 export class PreviewGroup {
   readonly watches = new Map<string, PreviewWatch>();
   readonly demand = new FrameDemand();
-  readonly input: PreviewInputQueue;
+  readonly pacing = new CapturePacing();
+  readonly #input: PreviewInputQueue;
+  readonly #browser;
+  #returning = false;
   readonly #abort = new AbortController();
   readonly #ready: Promise<PreviewBackend>;
   readonly #followAgent: boolean;
@@ -47,18 +53,54 @@ export class PreviewGroup {
     tools: AgentTools,
     scope: RunAgentTool,
     fail: (detail: string) => void,
+    activeGroups: (source: Capture["source"]) => number,
     defaults?: AgentToolSessionDefaults,
     followAgent = false,
     leasedDevice = false,
+    control?: { id: string; maskKey: Uint8Array; returned: () => void },
   ) {
     this.#followAgent = followAgent;
-    this.#ready = this.#open(tools, scope, fail, defaults, leasedDevice);
+
+    if (scope.tool === AgentTool.BROWSER) {
+      this.#browser = tools.browserHandoffs.watch(
+        scope.session,
+        control?.id ?? "",
+        this.#abort.signal,
+        () => {
+          if (!this.#abort.signal.aborted) fail("The owner took control in Browser Preview.");
+
+          return this.close();
+        },
+        () => control?.returned(),
+        control?.maskKey,
+      );
+    }
+
+    this.#ready = this.#open(tools, scope, fail, activeGroups, defaults, leasedDevice);
     void this.#ready.catch((error) => {
       if (!this.#abort.signal.aborted) fail(error instanceof Error ? error.message : "Preview could not start");
     });
-    this.input = new PreviewInputQueue(
+    this.#input = new PreviewInputQueue(
       () => this.#ready,
       (owner, error) => {
+        if (
+          this.#returning &&
+          control &&
+          (error instanceof PrivateReturnBlocked || error instanceof BrowserMasksLost)
+        ) {
+          this.#returning = false;
+          const detail = error instanceof BrowserMasksLost ? BROWSER_MASKS_LOST : error.message;
+          this.watches.get(owner)?.offer({ state: "return-blocked", browserHandoffId: control.id, detail });
+
+          return;
+        }
+
+        if (this.#returning) {
+          if (!this.#abort.signal.aborted) fail("Browser control could not be returned. Reopen Browser Preview.");
+
+          return;
+        }
+
         this.watches.get(owner)?.offer({ ...this.#metadata, state: "ready", detail: error.message.slice(0, 4096) });
       },
     );
@@ -68,10 +110,13 @@ export class PreviewGroup {
     tools: AgentTools,
     scope: RunAgentTool,
     fail: (detail: string) => void,
+    activeGroups: (source: Capture["source"]) => number,
     defaults: AgentToolSessionDefaults | undefined,
     leasedDevice: boolean,
   ): Promise<PreviewBackend> {
     const signal = this.#abort.signal;
+
+    if (this.#browser?.ready) await cancellable(this.#browser.ready(), signal);
     const resolved = await cancellable(tools.resolvePreviewScope(scope, defaults), signal);
     signal.throwIfAborted();
     const localDaemon = { ...resolved.env, AGENT_DEVICE_DAEMON_TRANSPORT: "socket" };
@@ -118,21 +163,22 @@ export class PreviewGroup {
             state: bounded.state === "connecting" ? "connecting" : "ready",
           };
 
+        if (bounded.state === "frame") this.pacing.observe(bounded);
+
         for (const watch of this.watches.values()) watch.offer(bounded, this.#currentCursor, stillCurrent);
 
         if (bounded.state === "error") fail(bounded.detail ?? "Preview backend failed");
       },
-      active: () => [...this.watches.values()].some((watch) => watch.capacity),
-      waitForCapacity: (sourceSignal: AbortSignal, captureMs = 0) =>
+      waitForCapacity: (sourceSignal: AbortSignal, previous?: Capture, refreshAt = Infinity) =>
         this.demand.wait(sourceSignal, () =>
-          Math.max(0, Math.min(...Array.from(this.watches.values(), (watch) => watch.nextFrameIn)) - captureMs),
+          Math.max(0, Math.min(refreshAt - Date.now(), this.pacing.waitMs(this.watches, activeGroups, previous))),
         ),
     };
 
     const backend = this.#followAgent
       ? followDesktopPreview(context)
       : scope.tool === AgentTool.BROWSER
-        ? browserPreview(context)
+        ? browserPreview(context, this.#browser?.handoff)
         : screenshotPreview(context);
 
     this.#backend = backend;
@@ -142,9 +188,22 @@ export class PreviewGroup {
     return backend;
   }
 
+  enqueue(owner: string, inputs: readonly AgentPreviewInput[]): void {
+    if (this.#returning) return;
+    const handoff = this.#browser?.handoff;
+    const returning = inputs[0]?.kind === "return-browser";
+
+    if ((handoff || returning) && !handoff?.acquired) throw new Error("Wait for browser control before sending input.");
+    this.#returning = returning;
+    this.#input.enqueue(owner, inputs);
+
+    if (this.pacing.resume()) this.demand.changed();
+  }
+
   add(watch: PreviewWatch): void {
+    this.pacing.resume();
     this.watches.set(watch.id, watch);
-    this.input.add(watch.id);
+    this.#input.add(watch.id);
     watch.offer(this.#metadata);
 
     if (this.#frame) {
@@ -164,7 +223,7 @@ export class PreviewGroup {
     this.demand.changed();
 
     if (!this.watches.size) await this.close();
-    else await this.input.remove(id);
+    else await this.#input.remove(id);
   }
 
   close(): Promise<void> {
@@ -172,13 +231,13 @@ export class PreviewGroup {
     this.#frame = undefined;
     this.#frameCurrent = undefined;
     this.#abort.abort();
-    this.#closed = this.#finish();
+    this.#closed = this.#finish().finally(() => this.#browser?.release());
 
     return this.#closed;
   }
 
   async #finish(): Promise<void> {
-    await Promise.allSettled([this.#ready, this.input.close()]);
+    await Promise.allSettled([this.#ready, this.#input.close()]);
     // Abort rejects the admission promise before a CLI acquiring a browser stream has finished.
     // Wait for that acquisition/release too, before native session cleanup can run.
     await this.#starting?.catch(() => undefined);

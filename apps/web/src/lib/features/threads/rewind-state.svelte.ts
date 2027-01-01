@@ -1,3 +1,5 @@
+import { playful } from "#lib/features/playful/mode.ts";
+import { showAside } from "#lib/features/playful/aside.svelte.ts";
 import { getContext, setContext } from "svelte";
 import type { ui } from "@canopy/contracts";
 import { changeRewind, type RewindAction } from "./rewind-api.ts";
@@ -96,6 +98,12 @@ export class ThreadRewind {
       }
 
       if (result.status === "completed" && result.draft) this.draft = result.draft;
+
+      if (action.action === "rewind" && result.status === "completed")
+        showAside(threadId, "rewind", playful.rewound(result.rewindId));
+
+      if (action.action === "restore" && result.status === "restored" && action.rewindId === result.rewindId)
+        showAside(threadId, "restore", playful.restored(result.rewindId));
       this.#retry = undefined;
       this.canRetry = false;
 

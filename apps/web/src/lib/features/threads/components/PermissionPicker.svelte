@@ -19,6 +19,7 @@
     permissionLook,
     permissionModes,
     savedFullAutoDescription,
+    type PermissionDisplayMode,
     type PermissionModeKey,
   } from "../labels.ts";
   import { defaultSandboxProfile, nativeWindowsSandboxMode } from "../sandbox-profiles.ts";
@@ -46,9 +47,10 @@
     sandboxProfiles,
     onmanage,
     compact = false,
+    modeOnly = false,
     class: className,
   }: {
-    value: PermissionModeKey;
+    value: PermissionDisplayMode;
     provider?: Provider | undefined;
     onselect: (mode: PermissionModeKey) => void;
     /** false hides Full auto for a selected worker without a sandbox. */
@@ -57,7 +59,7 @@
     disabled?: boolean;
     /** A bound sandbox profile is managed in the thread permissions dialog. */
     fixed?: boolean;
-    scope?: "message" | "next" | undefined;
+    scope?: "message" | "now" | "next" | undefined;
     nextTurnMode?: PermissionModeKey | undefined;
     confirmFullAccess?: boolean;
     /** Let a shared composer own the confirmation across picker instances. */
@@ -68,6 +70,8 @@
     onmanage?: (() => void) | undefined;
     /** Show a compact set of access choices inside the composer's model panel. */
     compact?: boolean;
+    /** Always show the mode name without a profile in forms that only pick a mode. */
+    modeOnly?: boolean;
     class?: ClassValue;
   } = $props();
 
@@ -87,8 +91,10 @@
     FULL_ACCESS: "shield-off",
   } as const;
 
-  const modeName = (mode: PermissionModeKey) =>
-    mode === "FULL_AUTO" ? `Sandbox - ${sandboxProfileName ?? defaultSandboxProfile.label}` : permissionLabel(mode);
+  const modeName = (mode: PermissionDisplayMode) =>
+    mode === "FULL_AUTO" && !modeOnly
+      ? `Sandbox - ${sandboxProfileName ?? defaultSandboxProfile.label}`
+      : permissionLabel(mode);
 
   const sandboxModeNote = $derived(
     provider === Provider.CLAUDE && fullAuto === false && !sandboxProfileName
@@ -101,11 +107,13 @@
   const selection = $derived(
     nextTurnMode
       ? `Now: ${modeName(value)} · Next: ${modeName(nextTurnMode)}`
-      : scope === "message"
-        ? `This message: ${modeName(value)}`
-        : scope === "next"
-          ? `Next turn: ${modeName(value)}`
-          : modeName(value),
+      : scope === "now"
+        ? `Now: ${modeName(value)}`
+        : scope === "message"
+          ? `This message: ${modeName(value)}`
+          : scope === "next"
+            ? `Next turn: ${modeName(value)}`
+            : modeName(value),
   );
 
   const label = $derived(`Permissions: ${selection}`);
@@ -146,7 +154,7 @@
     ]}
     aria-label={label}
     chevronClass={sandboxSelected ? "shrink-0 @max-[24rem]/context:hidden" : "shrink-0"}
-    title={nextTurnMode || sandboxSelected
+    title={nextTurnMode || scope || sandboxSelected
       ? label
       : savedFullAuto
         ? savedFullAutoDescription
@@ -155,7 +163,7 @@
           : `Permissions: ${permissionLabel(value)}`}
   >
     <Icon name={look.icon} class={["size-3.5 shrink-0", tone !== "neutral" && look.iconClass]} />
-    {#if compact || sandboxSelected || nextTurnMode || scope}
+    {#if compact || modeOnly || sandboxSelected || nextTurnMode || scope}
       <span class="min-w-0 truncate">{selection}</span>
     {:else}
       <span class="max-sm:sr-only @max-[34rem]/context:sr-only">{permissionLabel(value)}</span>

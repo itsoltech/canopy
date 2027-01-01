@@ -1,5 +1,9 @@
 # Przenoszenie wątku na inny worker
 
+Status (2026-12-16, kod źródłowy). [Zmiana worktree](worktrees.md#zmiana-worktree-przez-agenta) w sesjach ACP działa w obrębie jednego workera. Ograniczenia przenoszenia natywnej sesji między workerami pozostają w mocy. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-13, kod źródłowy). [Odzyskiwanie pracy z puli](worker-pool-recovery.md) używa transferu rodzin wątków do osobnych drzew roboczych i dodatkowo porównuje skróty stanu Git przed usunięciem maszyny.
+
 Status (2026-11-28). Wątek z aktywnym konfigurowalnym profilem ACP wymaga workera, na którym działa program i znajduje się jego rozmowa. Podgląd przeniesienia wskazuje tę zależność również wtedy, gdy profilu używa jeden z wątków bocznych. [Profile ACP](configured-acp.md)
 
 Status (2026-11-28): zaimplementowane w web i desktopie dla workerów jednego gatewaya: wątek
@@ -25,9 +29,9 @@ workerze wątek już nie działa.
 
 ## Co przechodzi
 
-- **Historia Canopy** zostaje w PostgreSQL gatewaya; zmienia się tylko miejsce wątku: `worker_id`, `workspace_id`,
-  `cwd`, `worktree_id`, instancja dostawcy (`provider_profile_id`) oraz
-  generacja przypisania (`provider_binding_id`), gdy obie strony obsługują `thread_provider_switch_v1`.
+- **Historia Canopy** zostaje w bazie SQLite gatewaya. Przeniesienie aktualizuje `worker_id`, `workspace_id`,
+  `cwd`, `worktree_id`, instancję dostawcy (`provider_profile_id`) oraz
+  generację przypisania (`provider_binding_id`), gdy obie strony obsługują `thread_provider_switch_v1`.
 - **Sesja harnessu** (`provider_thread_id` zostaje ten sam):
   - Claude: transkrypt `<dom>/projects/<katalog projektu>/<sesja>.jsonl` i katalog `<sesja>/` (subagenci,
     wyniki narzędzi). Katalog projektu zachowuje nazwę od starego folderu: Claude wznawia sesję po id w dowolnym
@@ -71,7 +75,7 @@ Podgląd i start odmawiają z powodem, gdy:
   z rodzicem), a jego wątki boczne są w innym folderze,
 - wątek jest zajęty: tura w toku lub w kolejce, pytanie, steer, zadanie w tle, aktywny cel, praca szyny agentów
   albo niedokończone komendy workera — odmowa, nie czekanie,
-- harness to Grok albo Antigravity: nie potrafią wznowić sesji w innym folderze (jak przy `switch_worktree`),
+- harness to Grok albo Antigravity: transfer wymaga przeniesienia natywnej sesji,
 - konfigurowalny agent ACP prowadzi jedną z przenoszonych sesji,
 - historia sesji zawiera sekret projektu (znacznik w dzienniku workera, jak przy wznowieniu): sesja nie opuszcza
   workera; podgląd i eksport odmawiają,
@@ -268,17 +272,14 @@ i osobnym potwierdzeniem plików z sekretami, lista „To do again on …”, po
   wykonywalny, `.env`, niewybrany nowy `deploy.pem`, rodzina dwóch sesji Claude; zapis po eksporcie odrzuca
   `verify`; anulowanie przywraca starsze kopie obu sesji celu i usuwa ref; paczka nazywająca inny plik domu jest
   odrzucana przed zmianą domu; eksport odmawia przy innym HEAD.
-- `tests/integration/thread-transfer.test.ts`: gateway z PostgreSQL i dwa workery z adapterami Claude i Codexa.
+- `tests/integration/thread-transfer.test.ts`: gateway z SQLite i dwa workery z adapterami Claude i Codexa.
   Test sprawdza potwierdzenie sekretu, wycofanie ruchu po błędzie repozytorium lub po odpowiedzi celu
   z nieaktualną generacją oraz ponowienie po sprzątnięciu. Po zmianie Claude na Codexa aktywna sesja
   i zmiany plików przechodzą na drugi worker. Następna zmiana na Claude odtwarza kontekst z historii
   Canopy. Ruch powrotny instaluje sesję Claude na pierwszym workerze i kolejna tura ją wznawia.
   Oddzielny przypadek sprawdza powrót sesji Codexa na worker bez obsługi zmiany dostawcy.
-- `packages/db/test/thread-transfers.test.ts`: zamrożony wątek odrzuca turę, przywrócenie tury, wątek boczny,
-  zmianę harmonogramu i archiwizację; miejsce zmienia tylko zatwierdzający ruch.
 - `tests/integration/computer-move-files.test.ts`: rezerwacja celu — inny partner nie kontynuuje ani nie odrzuca
   ruchu, krok nie wskaże obcego folderu, po przygotowaniu ruchu kroki są odrzucane.
-- `packages/db/test/schema.test.ts`: migracja `0227`.
 
 - `tests/integration/computer-moves.test.ts`: ruch między komputerami ze skryptowanymi workerami bez
   `thread_transfer_v1` dalej przechodzi od notatki przekazania.

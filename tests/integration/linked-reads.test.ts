@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Message } from "@bufbuild/protobuf";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Provider, ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { eventually } from "./support/gateway.ts";
@@ -15,11 +14,13 @@ test("gateway policies cover the contract and restrict which actions a linked ho
   expect(SERVED.has("SaveComposerDraft")).toBe(false);
   expect(WORKER_SETTINGS.has("InstallAcpRegistryAgent")).toBe(true);
   expect(SERVED.has("StartProviderLogin")).toBe(false);
+  expect(SERVED.has("ResetThreadBrowser")).toBe(false);
+  expect(SERVED.has("CreativeEdit")).toBe(false);
   expect(GATEWAY_RPC_POLICY.watchDiagnosticsLogSource.auth).toBe("localServiceOnly");
   expect(SERVED.has("WatchDiagnosticsLogSource")).toBe(false);
 });
 
-describe.skipIf(!dockerAvailable)("reads and pushed changes across linked homes", () => {
+describe("reads and pushed changes across linked homes", () => {
   let f: Awaited<ReturnType<typeof linkedTimeouts>>;
   const calls = () => f.requests.get("ListModels") ?? 0;
   /** Linked reads this computer starts for ListModels (a refused or failing one still costs a peer request). */

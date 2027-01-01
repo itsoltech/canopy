@@ -27,6 +27,21 @@ message WorkspaceCopyManifest {
 }
 
 message WorkspaceCopyScan { string root_path = 1; }
+// A preview returns only pool_preview. Supplying its revision builds a private,
+// content-checked snapshot and returns a manifest for authorize/read/release.
+message WorkspaceCopyPoolSnapshot {
+  string root_path = 1;
+  bool include_changes = 2;
+  string expected_revision = 3;
+}
+message WorkspaceCopyPoolPreview {
+  string revision = 1;
+  string branch = 2;
+  uint32 changed_files = 3;
+  uint32 untracked_files = 4;
+  repeated string excluded = 5;
+  string head = 6;
+}
 message WorkspaceCopyRead {
   string token = 1;
   string path = 2;
@@ -94,6 +109,8 @@ message WorkspaceCopyOperation {
     WorkspaceCopyAuthorize authorize = 8;
     WorkspaceCopyReadBatch read_batch = 9;
     WorkspaceCopyBatch write_batch = 10;
+    WorkspaceCopyPoolSnapshot pool_snapshot = 11;
+    WorkspaceCopyPoolCloneFinish pool_clone_finish = 12;
   }
 }
 message WorkspaceCopyResult {
@@ -102,4 +119,14 @@ message WorkspaceCopyResult {
   string directory = 3;
   WorkspaceCopyBatch batch = 4;
   repeated WorkspaceCopyStaged staged = 5;
+  WorkspaceCopyPoolPreview pool_preview = 6;
+}
+
+// Separate action so an older worker cannot publish an unprocessed Git pack.
+message WorkspaceCopyPoolCloneFinish {
+  string token = 1;
+  string sha256 = 2;
+  string head = 3;
+  string branch = 4;
+  string url = 5;
 }

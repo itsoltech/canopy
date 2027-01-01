@@ -5,6 +5,7 @@ import { GITHUB_HOME, splitId } from "@canopy/domain/computers";
 import { useSession } from "../../state/session";
 import { Button, Field, Notice } from "../../ui/components";
 import { PickerSheet, SelectField } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { RepositoryAccessActions } from "./RepositoryAccessActions";
 
 interface LinkPullRequestProps {
@@ -20,6 +21,7 @@ export function LinkPullRequestUrl({ threadId, revision, onlinked, initialUrl = 
   const [selection, setSelection] = useState<github.GitHubRepositoryAccountResponse>();
   const [accountId, setAccountId] = useState("");
   const [choosing, setChoosing] = useState(false);
+  const anchor = usePickerAnchor();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const node = splitId(threadId).node;
@@ -89,6 +91,7 @@ export function LinkPullRequestUrl({ threadId, revision, onlinked, initialUrl = 
         autoCorrect={false}
         onChangeText={(value) => {
           setUrl(value);
+          setChoosing(false);
           setSelection(undefined);
         }}
       />
@@ -96,6 +99,8 @@ export function LinkPullRequestUrl({ threadId, revision, onlinked, initialUrl = 
         (selection.candidates.length > 1 ? (
           <>
             <SelectField
+              ref={anchor}
+              expanded={choosing}
               label="GitHub account"
               value={selection.candidates.find((a) => a.id === accountId)?.login ?? "Choose an account"}
               onPress={() => setChoosing(true)}
@@ -114,6 +119,7 @@ export function LinkPullRequestUrl({ threadId, revision, onlinked, initialUrl = 
         onPress={() => void (selection ? link() : check())}
       />
       <PickerSheet
+        anchor={anchor}
         title="Choose an account"
         visible={choosing}
         value={accountId}

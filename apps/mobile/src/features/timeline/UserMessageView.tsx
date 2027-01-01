@@ -1,8 +1,11 @@
-import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useCallback, useMemo, useState, useRef, type ComponentRef, type ReactNode } from "react";
+import { Pressable, StyleSheet, Text, View, type PressableProps } from "react-native";
 import { MentionKind, type Mention, type ui } from "@canopy/contracts";
+import type { MessageShortcut } from "@canopy/client-state/message-ranges";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { attachmentPreviewKind } from "@canopy/domain/attachment-preview";
 import { hasPlatformNote } from "@canopy/domain/platform";
+import type { PromptShortcut } from "@canopy/domain/playful-prompts";
 import { withoutIds } from "@canopy/domain/humanize";
 import type { IconName } from "@canopy/ui/icons";
 import { Icon } from "../../ui/Icon";
@@ -10,8 +13,10 @@ import { Spinner } from "../../ui/Badge";
 import { styles, useColors } from "../../ui/theme";
 import { useTone } from "../../ui/tone";
 import { mentionElements } from "../composer/MessageText";
+import { PromptHint } from "../playful/PromptHint";
 import { Markdown } from "../../ui/markdown";
 import { AgentSteer } from "./AgentSteer";
+import { SenderLabel } from "./SenderLabel";
 import { AgentMessageBubble } from "./AgentMessageBubble";
 import { MessageAttachments } from "../attachments/MessageAttachments";
 import { storedAttachmentKind } from "../attachments/attachment-display";
@@ -26,19 +31,12 @@ export interface MessageNote {
   /** "spinner" while it is on its way. */
   readonly icon?: IconName | "spinner";
   readonly tone?: "neutral" | "amber";
+  readonly answer?: boolean;
 }
-
-/** A message that joined the turn while the agent worked (delivered steer). */
-export const STEERED: MessageNote = { icon: "arrow-turn-down-right", text: "Steered into this turn" };
-
-/** A steer on its way: sent to the worker, or taken by the provider and waiting for the agent's next step. */
-export const steeringNote = (steer: ui.Steer): MessageNote =>
-  steer.status === "accepted"
-    ? { icon: "arrow-turn-down-right", text: "Accepted, joins at the agent's next step" }
-    : { icon: "spinner", text: "Steering into the running turn…" };
 
 interface UserMessageProps {
   text: string;
+  shortcuts?: readonly MessageShortcut[] | undefined;
   note?: MessageNote | undefined;
   pending?: boolean;
   /** Files not placed in the text show as chips above it. */
@@ -61,6 +59,7 @@ interface UserMessageProps {
  */
 export function UserMessageView({
   text,
+  shortcuts,
   note,
   pending = false,
   attachments = [],
@@ -75,11 +74,16 @@ export function UserMessageView({
 }: UserMessageProps) {
   const c = useColors();
   const [selected, setSelected] = useState<ui.Attachment>();
-  const violet = useTone("violet").text;
+  const violet = useTone("violet");
   const amber = useTone("amber").text;
   const agent = Boolean(fromAgent || sender || sourceThreadId || opening);
   const placed = new Set(mentions.flatMap((m) => (m.kind === MentionKind.ATTACHMENT ? [m.name] : [])));
-  const loose = attachments.filter((a) => !placed.has(a.id) || storedAttachmentKind(a) === "image");
+  const audioRef = useRef<((id: string) => void) | null>(null);
+
+  const loose = attachments.filter(
+    (a) => !placed.has(a.id) || storedAttachmentKind(a) === "image" || attachmentPreviewKind(a) === "audio",
+  );
+
   const body = !opening && !mentions.length && hasPlatformNote(text) ? withoutIds(text) : text;
 
   const actions = useMessageActions(body, agent ? "agent_message" : "text_selection", {
@@ -89,7 +93,7 @@ export function UserMessageView({
     onEdit,
   });
 
-  const color = note?.tone === "amber" ? amber : agent ? violet : c.muted;
+  const color = note?.tone === "amber" ? amber : agent || note?.answer ? violet.text : c.muted;
 
   const icon =
     note?.icon === "spinner" ? (
@@ -98,24 +102,29 @@ export function UserMessageView({
       <Icon name={opening ? "arrow-turn-down-right" : (note?.icon ?? "sparkles")} size={14} color={color} />
     ) : null;
 
-  const onAttachment = (id: string) => setSelected(attachments.find((file) => file.id === id));
+  const onAttachment = useCallback(
+    (id: string) => {
+      const file = attachments.find((item) => item.id === id);
+
+      if (file && attachmentPreviewKind(file) === "audio") audioRef.current?.(id);
+      else setSelected(file);
+    },
+    [attachments],
+  );
 
   const hasContent = Boolean(body.trim() || quotes.length || onEdit);
 
-  const files = loose.length > 0 && <MessageAttachments files={loose} pending={pending} />;
-  const content = <AgentText text={body} mentions={mentions} quotes={quotes} onAttachment={onAttachment} />;
+  const files = loose.length > 0 && <MessageAttachments audioRef={audioRef} files={loose} pending={pending} />;
 
-  const overlays = (
-    <>
-      {actions.menu}
-      {selected && <AttachmentViewer file={selected} onClose={() => setSelected(undefined)} />}
-    </>
-  );
+  const onLongPress = actions.available ? actions.openMenu : undefined;
+  const bodyProps = { mentions, quotes, onAttachment, shortcuts, onLongPress };
+
+  const content = <MessageBody text={body} color={agent || note?.answer ? violet.panel.text : c.text} {...bodyProps} />;
 
   const status = opening?.label ?? note?.text;
 
   const message =
-    agent && status ? (
+    agent && status && !note?.answer ? (
       <AgentSteer
         sourceId={sender?.threadId || sourceThreadId || ""}
         sender={sender}
@@ -125,21 +134,29 @@ export function UserMessageView({
         pending={pending}
         icon={icon}
         actions={actions.trigger}
-        onActions={actions.available ? actions.openMenu : undefined}
+        onActions={onLongPress}
       >
         {files}
         {hasContent && (
-          <Pressable {...actions.trigger} disabled={!actions.available}>
+          <Pressable {...actions.trigger} ref={undefined} disabled={!actions.available}>
             {content}
           </Pressable>
         )}
       </AgentSteer>
     ) : (
       <View style={{ alignItems: "flex-end", gap: 4 }}>
-        {agent || note ? (
+        {agent && note?.answer ? (
+          <SenderLabel
+            verb={note.text}
+            threadId={sender?.threadId || sourceThreadId || ""}
+            sender={sender}
+            color={color}
+            leading={sender?.botId ? undefined : icon}
+          />
+        ) : agent || note ? (
           <View style={[styles.row, { gap: 4, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }]}>
             {icon}
-            <Text style={[styles.meta, { flexShrink: 1, color }]}>
+            <Text accessibilityLiveRegion={pending ? "polite" : "none"} style={[styles.meta, { flexShrink: 1, color }]}>
               {[agent && "From an agent", note?.text].filter(Boolean).join(" · ")}
             </Text>
           </View>
@@ -155,20 +172,9 @@ export function UserMessageView({
             {content}
           </AgentMessageBubble>
         ) : hasContent ? (
-          <Pressable
-            {...actions.trigger}
-            style={{
-              maxWidth: "85%",
-              paddingHorizontal: 16,
-              paddingVertical: 10,
-              borderRadius: 16,
-              borderBottomRightRadius: 6,
-              backgroundColor: c.userBubble,
-              opacity: pending ? 0.7 : 1,
-            }}
-          >
-            <MessageBody text={body} mentions={mentions} quotes={quotes} onAttachment={onAttachment} color={c.text} />
-          </Pressable>
+          <UserBubble actions={actions.trigger} answer={Boolean(note?.answer)} pending={pending}>
+            {content}
+          </UserBubble>
         ) : null}
       </View>
     );
@@ -178,40 +184,85 @@ export function UserMessageView({
       <ThreadMessageSwipe at={sentAt} onReply={actions.reply}>
         {message}
       </ThreadMessageSwipe>
-      {overlays}
+      {actions.menu}
+      {selected && <AttachmentViewer file={selected} onClose={() => setSelected(undefined)} />}
     </>
   );
 }
 
 type MessageBodyProps = {
   text: string;
+  shortcuts: readonly MessageShortcut[] | undefined;
   mentions: readonly Mention[];
   quotes: readonly ui.Quote[];
   onAttachment: (id: string) => void;
+  onLongPress: (() => void) | undefined;
   color?: string;
 };
 
-function MessageBody({ text, mentions, quotes, color, onAttachment }: MessageBodyProps) {
+function MessageBody({ text, mentions, quotes, color, onAttachment, shortcuts, onLongPress }: MessageBodyProps) {
   const loose = quotes.filter((quote) => quote.start === undefined);
+  const body = useRef<ComponentRef<typeof View>>(null);
+  const [shown, setShown] = useState<{ shortcut: PromptShortcut; tap: { y: number; height: number } }>();
+
+  const show = useCallback((shortcut: PromptShortcut, pageY: number) => {
+    const box = body.current?.getBoundingClientRect();
+
+    if (box) setShown({ shortcut, tap: { y: Math.max(0, pageY - box.top), height: box.height } });
+  }, []);
+
+  if (shown && !shortcuts?.includes(shown.shortcut)) setShown(undefined);
+
+  const elements = useMemo(
+    () => mentionElements(text, mentions, onAttachment, quotes, shortcuts && { shortcuts, show, onLongPress }),
+    [text, mentions, onAttachment, quotes, shortcuts, show, onLongPress],
+  );
 
   return (
-    <View style={{ gap: 8 }}>
+    <View ref={body} style={{ gap: 8 }}>
       {loose.length ? <MessageQuotes quotes={loose} /> : null}
-      {text.trim() ? (
-        <Markdown
-          text={text}
-          breaks
-          color={color}
-          selectable={false}
-          elements={mentionElements(text, mentions, onAttachment, quotes)}
-        />
-      ) : null}
+      {text.trim() ? <Markdown text={text} breaks color={color} selectable={false} elements={elements} /> : null}
+      {shown && <PromptHint {...shown} text={text} onClose={() => setShown(undefined)} />}
     </View>
   );
 }
 
-function AgentText(props: Omit<MessageBodyProps, "color">) {
-  const violet = useTone("violet").panel.text;
+const bubbleStyles = StyleSheet.create({
+  user: {
+    maxWidth: "85%",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 16,
+    borderBottomRightRadius: 6,
+  },
+});
 
-  return <MessageBody {...props} color={violet} />;
+function UserBubble({
+  actions,
+  answer,
+  pending,
+  children,
+}: {
+  actions: PressableProps;
+  answer: boolean;
+  pending: boolean;
+  children: ReactNode;
+}) {
+  const c = useColors();
+  const violet = useTone("violet");
+
+  return (
+    <Pressable
+      {...actions}
+      style={[
+        bubbleStyles.user,
+        answer
+          ? { backgroundColor: violet.panel.background, borderColor: violet.panel.ring, borderWidth: 1 }
+          : { backgroundColor: c.userBubble },
+        pending && { opacity: 0.7 },
+      ]}
+    >
+      {children}
+    </Pressable>
+  );
 }

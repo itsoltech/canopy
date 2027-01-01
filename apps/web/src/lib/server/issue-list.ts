@@ -1,6 +1,8 @@
-import type { connectors, ui } from "@canopy/contracts";
+import { connectors, type ui } from "@canopy/contracts";
 import { OWNER_ISSUE_LIST_CAPABILITY, OWNER_ISSUE_LIST_V2_CAPABILITY, splitId } from "@canopy/domain/computers";
 import { Code, ConnectError, type Client } from "@connectrpc/connect";
+import type { JsonBody } from "#lib/shared/http.ts";
+import { encode } from "#lib/shared/wire.ts";
 import { messageFields, sourceStateJson, timestampJson } from "./module-list-json.ts";
 import { moduleHomeJson, moduleHomeRefresh, moduleListHomes } from "./module-list-homes.ts";
 import { mergeModuleList } from "./module-list-pages.ts";
@@ -78,6 +80,7 @@ export async function listIssues(
       api.listIssues(
         {
           ...requestFilters,
+          includeThreads: true,
           ...moduleHomeRefresh(home, cursor, refresh, refreshSourceIds),
           homeId: home.homeId,
           cursor,
@@ -110,15 +113,17 @@ export async function listIssues(
     listContractVersion: result.listContractVersion,
     availableRepositories: result.availableRepositories,
     capabilities: { author: upgraded, provider: upgraded, repository: upgraded, selectiveRefresh: upgraded },
-  };
+  } satisfies JsonBody;
 }
 
 function issueJson(message: connectors.IssueListItem) {
-  const { source, otherSources, workspaces, updatedAt, viewerIsAuthor, ...row } = messageFields(message);
+  const { source, otherSources, workspaces, createdAt, updatedAt, viewerIsAuthor, threadHistory, ...row } =
+    messageFields(message);
 
   return {
     ...row,
     viewerIsAuthor: viewerIsAuthor ?? null,
+    ...(threadHistory && { threadHistory: encode(connectors.IssueThreadHistorySchema, threadHistory) }),
     ...(source && { source: messageFields(source) }),
     otherSources: otherSources.map(messageFields),
     workspaces: workspaces.map((match) => {
@@ -126,6 +131,7 @@ function issueJson(message: connectors.IssueListItem) {
 
       return { ...fields, ...(workspace && { workspace: messageFields(workspace) }) };
     }),
+    ...(createdAt && { createdAt: timestampJson(createdAt) }),
     ...(updatedAt && { updatedAt: timestampJson(updatedAt) }),
   };
 }

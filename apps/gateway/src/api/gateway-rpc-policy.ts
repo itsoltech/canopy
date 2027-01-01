@@ -3,6 +3,10 @@ import { ui } from "@canopy/contracts";
 import {
   localOnly,
   policyByMethod,
+  poolPolicies,
+  memoryPolicies,
+  automationPolicies,
+  importPolicies,
   serveHere,
   forwardHome,
   workerSetting,
@@ -10,6 +14,7 @@ import {
   customLocal,
   localServiceOnly,
   type RpcPolicy,
+  type CustomRoutes,
 } from "./gateway-rpc-policy-values.ts";
 
 /**
@@ -17,20 +22,18 @@ import {
  * role-specific authorization from the caller's ActorContext.
  */
 export const GATEWAY_RPC_POLICY = {
+  ...poolPolicies,
   getProjectAgentRoles: forwardHome,
   saveProjectAgentRole: forwardHome,
   importProjectAgentRole: forwardHome,
   deleteProjectAgentRole: forwardHome,
-  listMemoryNotes: localOnly,
-  updateMemoryNote: localOnly,
-  deleteMemoryNote: localOnly,
-  getMemoryHabits: localOnly,
-  updateMemoryReflection: localOnly,
-  resolveMemoryHabit: localOnly,
+  ...automationPolicies,
+  ...memoryPolicies,
   listMessengerAccounts: localOnly,
   saveMessengerAccount: localOnly,
   deleteMessengerAccount: localOnly,
   listBotMessengerRoutes: localOnly,
+  manageDiscordAccess: localOnly,
   saveBotMessengerRoute: { ...localOnly, feedNudge: "delta" },
   deleteBotMessengerRoute: { ...localOnly, feedNudge: "delta" },
   getUsageStats: localOnly,
@@ -221,6 +224,8 @@ export const GATEWAY_RPC_POLICY = {
   getBotFinishPolicy: localOnly,
   updateBotFinishPolicy: localOnly,
   listBotFinishFindings: localOnly,
+  getPersonalVault: localOnly,
+  updatePersonalVault: { ...localOnly, feedNudge: "delta" },
   listBots: customHome,
   getBot: forwardHome,
   sendBotMessage: { ...forwardHome, feedNudge: "delta" },
@@ -236,6 +241,8 @@ export const GATEWAY_RPC_POLICY = {
   deleteBotApprovalRule: { ...forwardHome, feedNudge: "delta" },
   interruptBot: { ...forwardHome, feedNudge: "delta" },
   retryBot: { ...forwardHome, feedNudge: "delta" },
+  listBotDelegatedThreads: forwardHome,
+  listBotRoutineRuns: forwardHome,
   setBotRoutineEnabled: { ...forwardHome, feedNudge: "delta" },
   deleteBotRoutine: { ...forwardHome, feedNudge: "delta" },
   setBotTriggerEnabled: { ...forwardHome, feedNudge: "delta" },
@@ -310,6 +317,7 @@ export const GATEWAY_RPC_POLICY = {
   regenerateTitle: forwardHome,
   setGoal: forwardHome,
   stopBackgroundTask: forwardHome,
+  cancelWatchdog: forwardHome,
   updateWorkspace: forwardHome,
   removeWorkspace: forwardHome,
   listProviderInstances: localOnly,
@@ -331,7 +339,9 @@ export const GATEWAY_RPC_POLICY = {
   refreshAgentTools: workerSetting,
   runAgentTool: workerSetting,
   setAgentToolEnabled: workerSetting,
+  watchCodexVoice: forwardHome,
   watchAgentPreview: forwardHome,
+  resetThreadBrowser: localOnly,
   ackAgentPreview: forwardHome,
   sendAgentPreviewInput: forwardHome,
   uploadAttachment: forwardHome,
@@ -358,9 +368,11 @@ export const GATEWAY_RPC_POLICY = {
   getThreadFileHighlight: forwardHome,
   watchThreadFiles: forwardHome,
   writeThreadFile: forwardHome,
+  creativeEdit: localOnly,
   deleteThreadFile: forwardHome,
   openThreadFile: localServiceOnly,
   revealThreadFile: localServiceOnly,
+  revealDesktopThreadFile: localOnly,
   getThreadBlob: forwardHome,
   getVisual: forwardHome,
   listThreadArtifacts: forwardHome,
@@ -375,6 +387,7 @@ export const GATEWAY_RPC_POLICY = {
   listIssues: forwardHome,
   getNewThreadSuggestion: localOnly,
   searchThreads: localOnly,
+  searchProjectMessages: localOnly,
   markThreadSeen: forwardHome,
   setThreadRead: forwardHome,
   setThreadArchived: forwardHome,
@@ -387,22 +400,9 @@ export const GATEWAY_RPC_POLICY = {
   archiveWorkerSkill: workerSetting,
   previewWorkerSkill: workerSetting,
   setWorkerEnvironmentOverride: workerSetting,
-  scanImport: localOnly,
-  listImportCandidates: localOnly,
-  startImport: localOnly,
-  listImportRuns: localOnly,
-  getImportRun: localOnly,
-  cancelImportRun: localOnly,
-  resumeImportRun: localOnly,
-  undoImportRun: localOnly,
-  continueImportedThread: localOnly,
-  listImportLibrary: localOnly,
+  ...importPolicies,
 } satisfies Record<keyof typeof ui.GatewayService.method, RpcPolicy>;
 
-export type CustomRoutedMethod = {
-  [K in keyof typeof GATEWAY_RPC_POLICY]: (typeof GATEWAY_RPC_POLICY)[K]["routing"] extends "customHome" | "customLocal"
-    ? K
-    : never;
-}[keyof typeof GATEWAY_RPC_POLICY];
+export type CustomRoutedMethod = CustomRoutes<typeof GATEWAY_RPC_POLICY>;
 
 export const gatewayRpcMethods = policyByMethod(GATEWAY_RPC_POLICY);

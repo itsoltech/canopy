@@ -217,7 +217,7 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
 
   return async function* (method, request, signal, peerNodeId) {
     const requestSignal =
-      core && method.methodKind !== "unary" ? moduleStreamSignal(core, method.localName, signal) : signal;
+      core && method.methodKind !== "unary" ? moduleStreamSignal(core, method.localName, signal, request) : signal;
 
     if (peerNodeId) refuseRemoteBranchSwitch(method, core?.computers?.hello().capabilities ?? [], request);
 
@@ -368,7 +368,8 @@ export function sharedHost(core: GatewayCore, _local: UiHandlers): SharedHost {
       for (const project of archived) {
         const threads = await core.listThreads(project.id, true);
 
-        for (const thread of threads.filter((t) => !t.parentThreadId)) await core.setThreadArchived(thread.id, true);
+        for (const thread of threads.filter((t) => !t.parentThreadId))
+          await core.setThreadArchived(thread.id, true, "tree");
         core.hub.publishOverview(
           create(ui.OverviewUpdateSchema, {
             change: {

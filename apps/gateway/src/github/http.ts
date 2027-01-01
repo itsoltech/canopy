@@ -16,6 +16,8 @@ export interface GitHubOptions {
   readonly fetch?: typeof fetch;
   readonly now?: () => number;
   readonly wait?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Minimum spacing between GitHub mutations in ms (production default: 1_000). */
+  readonly mutationPaceMs?: number;
 }
 
 export function githubConfig(options: GitHubOptions = {}) {
@@ -66,6 +68,7 @@ export class GitHubHttp {
   readonly config;
   readonly now;
   readonly wait;
+  readonly mutationPaceMs: number;
   #fetch;
   #injectedFetch;
   constructor(options: GitHubOptions = {}) {
@@ -74,6 +77,7 @@ export class GitHubHttp {
     this.#injectedFetch = options.fetch;
     this.now = options.now ?? Date.now;
     this.wait = options.wait ?? ((ms: number, signal: AbortSignal) => setTimeout(ms, undefined, { signal }));
+    this.mutationPaceMs = options.mutationPaceMs ?? 1_000;
   }
   async detailed(path: string, init: RequestInit, secrets: readonly string[] = []) {
     if (/^\/repos\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/jobs\/[1-9][0-9]*\/logs$/.test(path))

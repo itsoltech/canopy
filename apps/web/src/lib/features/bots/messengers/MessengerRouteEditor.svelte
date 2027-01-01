@@ -8,6 +8,7 @@
   import Input from "#lib/shared/ui/Input.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
   import Textarea from "#lib/shared/ui/Textarea.svelte";
+  import DiscordDirectory from "./DiscordDirectory.svelte";
   import { saveMessengerRoute, saveOnEnter } from "./api.ts";
   import { messengerIds, providerCopy, providerOf } from "./providers.ts";
 
@@ -15,12 +16,14 @@
     botId,
     route,
     accounts,
+    discordAccessAvailable,
     onsaved,
     oncancel,
   }: {
     botId: string;
     route?: ui.BotMessengerRoute;
     accounts: ui.MessengerAccount[];
+    discordAccessAvailable: boolean;
     onsaved: () => void;
     oncancel: () => void;
   } = $props();
@@ -45,6 +48,14 @@
 
   const provider = $derived(providerOf(accounts.find((account) => account.id === accountId)));
   const text = $derived(providerCopy(provider));
+  const directory = $derived(provider === "discord" && discordAccessAvailable);
+
+  function changeAccount() {
+    // A selection on one account must never grant message access on another.
+    users = "";
+    channels = "";
+    error = "";
+  }
 
   async function save() {
     if (busy) return;
@@ -52,11 +63,18 @@
 
     try {
       if (!accountId) throw new Error("Choose a messenger account before saving.");
+
+      if (directory && !users.trim()) throw new Error("Choose at least 1 allowed author or enter a Discord user ID.");
+
       const channelIds = messengerIds(channels, "channel", provider);
       const userIds = messengerIds(users, "author", provider);
 
       if ((mentions || observe) && !channelIds.length)
-        throw new Error(`Add ${text.label} channel IDs for mentions or channel monitoring.`);
+        throw new Error(
+          directory
+            ? "Choose a Discord channel for mentions or channel monitoring."
+            : `Add ${text.label} channel IDs for mentions or channel monitoring.`,
+        );
 
       if (!directMessages && !mentions && !observe) {
         if (provider !== "telegram") throw new Error("Choose at least one kind of message to receive.");
@@ -86,11 +104,7 @@
   }
 </script>
 
-<div class="grid min-w-0 gap-3 rounded-xl border border-zinc-950/10 p-4 dark:border-white/10" aria-busy={busy}>
-  <h4 class="font-medium">{route ? "Edit message route" : "Add message route"}</h4>
-  <Field label="Messenger account"
-    ><Select class="min-w-0" bind:value={accountId} {options} disabled={busy || !!route} /></Field
-  >
+{#snippet rawIds()}
   <Field
     label="Allowed author IDs"
     description={provider === "telegram"
@@ -99,6 +113,7 @@
   >
     <Input
       onkeydown={(event) => saveOnEnter(event, save)}
+      data-guide={provider === "slack" && !users.trim() ? "route-authors" : undefined}
       bind:value={users}
       placeholder={text.userPlaceholder}
       disabled={busy}
@@ -108,12 +123,36 @@
   <Field label="Channel IDs" optional={!mentions && !observe && directMessages} description={text.channelDescription}>
     <Input
       onkeydown={(event) => saveOnEnter(event, save)}
+      data-guide={provider === "slack" && (mentions || observe) && !channels.trim() ? "route-channels" : undefined}
       bind:value={channels}
       placeholder={text.channelPlaceholder}
       disabled={busy}
       spellcheck={false}
     />
   </Field>
+{/snippet}
+
+<div class="grid min-w-0 gap-3 rounded-xl border border-zinc-950/10 p-4 dark:border-white/10" aria-busy={busy}>
+  <h4 class="font-medium">{route ? "Edit message route" : "Add message route"}</h4>
+  <Field label="Messenger account"
+    ><Select
+      class="min-w-0"
+      data-guide={provider !== "slack" && accounts.some((account) => providerOf(account) === "slack")
+        ? "route-account"
+        : undefined}
+      bind:value={accountId}
+      onchange={changeAccount}
+      {options}
+      disabled={busy || !!route}
+    /></Field
+  >
+  {#if directory}
+    {#key accountId}
+      <DiscordDirectory {accountId} bind:users bind:channels disabled={busy} {rawIds} />
+    {/key}
+  {:else}
+    {@render rawIds()}
+  {/if}
   <Checkbox name="messenger-direct" label="Receive direct messages" bind:checked={directMessages} disabled={busy} />
   <Checkbox
     name="messenger-mentions"
@@ -155,6 +194,8 @@
   {#if error}<Alert tone="error">{error}</Alert>{/if}
   <div class="flex flex-wrap justify-end gap-2">
     <Button disabled={busy} onclick={oncancel}>Cancel</Button>
-    <Button variant="primary" loading={busy} onclick={save}>Save route</Button>
+    <Button data-guide={provider === "slack" ? "route-save" : undefined} variant="primary" loading={busy} onclick={save}
+      >Save route</Button
+    >
   </div>
 </div>

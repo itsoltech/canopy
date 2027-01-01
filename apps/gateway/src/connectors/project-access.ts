@@ -27,17 +27,18 @@ export function projectConnectorAccess(
     noProject?: boolean | Statement.Fragment;
   },
 ) {
-  const project = canonicalGrant(sql, owner, sql`COALESCE(ci.global_id,CAST(p.id AS TEXT))`);
+  // Project inventories pass an outer p.id. Keep that reference correlated inside the grant check.
+  const project = canonicalGrant(sql, owner, sql`COALESCE(ci.global_id,CAST(target.id AS TEXT))`);
   const grant = canonicalGrant(sql, owner, sql`CAST(g.project_id AS TEXT)`);
 
   return sql`EXISTS (
-    SELECT 1 FROM projects p
-    LEFT JOIN config_items ci ON ci.owner_user_id=p.owner_user_id AND ci.kind='project'
-      AND ci.local_id=CAST(p.id AS TEXT) AND ci.unsupported=''
-    WHERE p.id=${projectId} AND p.owner_user_id=${owner}
-      AND p.archived_at IS NULL AND NOT p.config_deleted
-      AND ((p.kind='scratch' AND ${account.noProject ?? false}) OR
-        (p.kind='project' AND (${account.allProjects} OR EXISTS (
+    SELECT 1 FROM projects target
+    LEFT JOIN config_items ci ON ci.owner_user_id=target.owner_user_id AND ci.kind='project'
+      AND ci.local_id=CAST(target.id AS TEXT) AND ci.unsupported=''
+    WHERE target.id=${projectId} AND target.owner_user_id=${owner}
+      AND target.archived_at IS NULL AND NOT target.config_deleted
+      AND ((target.kind='scratch' AND ${account.noProject ?? false}) OR
+        (target.kind='project' AND (${account.allProjects} OR EXISTS (
           SELECT 1 FROM connector_project_grants g
           WHERE g.account_id=${account.id} AND ${grant}=${project}
         ))))

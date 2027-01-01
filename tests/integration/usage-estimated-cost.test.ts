@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { CommandResultSchema, Provider, ThreadEventSchema, UsageSchema, UsageScope } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Ingest } from "@canopy/gateway/store";
 import { accountGeneration } from "../../apps/gateway/src/usage/generation.ts";
 import { SqlClient } from "effect/sql";
@@ -29,7 +28,7 @@ async function running(gw: TestGateway) {
     () =>
       gw.runtime.runPromise(
         SqlClient.SqlClient.use(
-          (sql) => sql<{ id: string; status: string }>`SELECT id,status FROM turns WHERE thread_id=${thread.id}::uuid`,
+          (sql) => sql<{ id: string; status: string }>`SELECT id,status FROM turns WHERE thread_id=${thread.id}`,
         ),
       ),
     (rows) => rows[0]?.status === "running",
@@ -38,7 +37,7 @@ async function running(gw: TestGateway) {
   return { threadId: thread.id, turnId: turns[0]!.id };
 }
 
-describe.skipIf(!dockerAvailable)("estimated API-equivalent accounting", () => {
+describe("estimated API-equivalent accounting", () => {
   test("aggregate effective amounts select independent overlapping prices per counter", async () => {
     const gw = await startTestGateway();
 
@@ -108,7 +107,7 @@ describe.skipIf(!dockerAvailable)("estimated API-equivalent accounting", () => {
       const target = await running(gw);
       // Leave the stored turn unknown: a later observation must relocate its entire contribution.
       await gw.runtime.runPromise(
-        SqlClient.SqlClient.use((sql) => sql`UPDATE turns SET service_tier='' WHERE id=${target.turnId}::uuid`),
+        SqlClient.SqlClient.use((sql) => sql`UPDATE turns SET service_tier='' WHERE id=${target.turnId}`),
       );
       let seq = 0n;
 
@@ -197,7 +196,7 @@ describe.skipIf(!dockerAvailable)("estimated API-equivalent accounting", () => {
           (sql) =>
             sql<{
               pricing_version: string;
-            }>`SELECT pricing_version FROM usage_counters WHERE owner_user_id=${gw.userId}::uuid`,
+            }>`SELECT pricing_version FROM usage_counters WHERE owner_user_id=${gw.userId}`,
         ),
       );
 
@@ -207,7 +206,7 @@ describe.skipIf(!dockerAvailable)("estimated API-equivalent accounting", () => {
       expect(empty.totals?.estimatedCostUsd).toBe(0);
 
       const storage = {
-        pg: gw.pg,
+        db: gw.db,
         secretsKey: gw.secretsKey,
         workerId: gw.workerId,
         workerCredential: gw.workerCredential,

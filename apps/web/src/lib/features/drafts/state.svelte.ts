@@ -16,7 +16,7 @@ import { toWire } from "#lib/features/quotes/quote.ts";
 import { HttpError } from "#lib/shared/http.ts";
 import { restorePending, persistPending, type PendingMessage } from "./pending-message.ts";
 import { recoverDraft } from "./recovery.ts";
-import { restoreLocalFiles } from "./local-files.ts";
+import { persistLocalFiles, restoreLocalFiles } from "./local-files.ts";
 import {
   draftChoices,
   draftContentJson,
@@ -36,7 +36,10 @@ export class WebComposerDraft {
   error = $state("");
   moved = $state("");
   pending = $state.raw<PendingMessage>();
-  pendingSend = $derived(this.pending?.message);
+  // A derived created here keeps the first composer's component context for the lifetime of the draft.
+  get pendingSend() {
+    return this.pending?.message;
+  }
   pendingForm = $state("");
   preparing = $state(false);
   reconciling = $state(false);
@@ -195,14 +198,7 @@ export class WebComposerDraft {
       pendingForm: this.pendingForm,
       clearSandboxProfile: this.#clearSandboxProfile,
       draft: { ...draft, content: this.content() },
-      files: this.files.attached.map((file) => ({
-        key: file.key,
-        name: file.name,
-        size: BigInt(file.size),
-        kind: file.image ? "image" : file.video ? "video" : "file",
-        attachment: file.attachment,
-        contextScope: file.contextScope ?? "",
-      })),
+      files: persistLocalFiles(this.files.attached),
     });
     this.local.put(this.#entry);
 

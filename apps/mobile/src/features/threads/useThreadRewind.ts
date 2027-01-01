@@ -5,6 +5,7 @@ import type { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 import type { MessageDraft } from "../composer/useMessageDraft";
 import type { MobileComposerState } from "../drafts/store";
+import { showAside, usePlayful } from "../playful/mode";
 import { rewindDraft } from "./rewind-draft";
 import type { ThreadComposerBridge } from "./ThreadComposerDock";
 
@@ -30,6 +31,7 @@ function useRewindSession(
   onReady: () => void,
 ) {
   const { client } = useSession();
+  const mode = usePlayful();
   const [selected, setSelected] = useState<ui.Turn>();
   const [preview, setPreview] = useState<ui.ThreadRewindPreview>();
   const [error, setError] = useState("");
@@ -124,6 +126,12 @@ function useRewindSession(
       pending.current = undefined;
       setCanRetry(false);
       setSelected(undefined);
+
+      if (intent.action === "rewind" && result.status === "completed")
+        showAside(id, "rewind", mode.rewound(result.rewindId));
+
+      if (intent.action === "restore" && result.status === "restored" && intent.rewindId === result.rewindId)
+        showAside(id, "restore", mode.restored(result.rewindId));
     } catch (cause) {
       if (!signal.aborted)
         setError(cause instanceof Error ? cause.message : "Could not reach the agent. Retry to check the result.");

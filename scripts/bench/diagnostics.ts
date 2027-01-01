@@ -1,3 +1,8 @@
+import { Database } from "bun:sqlite";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
 import { randomBytes } from "node:crypto";
 import { createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
@@ -10,22 +15,17 @@ import { diagnosticsLoad, type DiagnosticsPhase } from "./diagnostics-load.ts";
 import { diagnosticsContention } from "./diagnostics-contention.ts";
 import { monitorHost, waitForSystemJobs } from "./diagnostics-host.ts";
 import { diagnosticsStorage, diagnosticsWrites } from "./diagnostics-storage.ts";
-import { startBenchPostgres, postgresIoDelta } from "./diagnostics-postgres.ts";
 import { assertSameScope, swapDisabledStage } from "./diagnostics-scope.ts";
 import { fixtureIdentity } from "./diagnostics-fixture.ts";
 import { clientTransport, benchClients } from "./diagnostics-clients.ts";
 import { selectedPhases } from "./diagnostics-phases.ts";
 
-/** Isolated PostgreSQL and alternating AB/BA pairs; host noise invalidates the entire pair. */
+/** Isolated SQLite databases and alternating AB/BA pairs; host noise invalidates the entire pair. */
 const forbidden = new Set([17443, 5180, 8444, 17444, 17445, 3000, 7443, 7432, 4443, 7444, 5291, 8081]);
-const pgPort = Number(process.env["CANOPY_BENCH_PG_PORT"] ?? 18191);
 const gatewayPort = Number(process.env["CANOPY_BENCH_GATEWAY_PORT"] ?? 18192);
 
-if (
-  [pgPort, gatewayPort].some((port) => !Number.isInteger(port) || port < 1024 || port > 65535 || forbidden.has(port)) ||
-  pgPort === gatewayPort
-)
-  throw new Error("Choose distinct unused non-reserved benchmark ports");
+if (!Number.isInteger(gatewayPort) || gatewayPort < 1024 || gatewayPort > 65535 || forbidden.has(gatewayPort))
+  throw new Error("Choose an unused non-reserved benchmark port");
 
 const idleMs = Number(process.env["CANOPY_BENCH_IDLE_MS"] ?? 600_000);
 const loadMs = Number(process.env["CANOPY_BENCH_LOAD_MS"] ?? 120_000);
@@ -44,7 +44,6 @@ if (
 )
   throw new Error(`Contention phases need at least ${minimumContentionMs / 1000} seconds`);
 
-const password = randomBytes(24).toString("hex");
 const token = randomBytes(32).toString("hex");
 const key = randomBytes(32).toString("base64");
 let active: Awaited<ReturnType<typeof diagnosticsProcess>> | undefined;
@@ -83,22 +82,19 @@ async function command(args: string[], env = process.env) {
   return output;
 }
 
-async function pgCounters() {
-  return postgres.counters();
-}
-
-async function checkpoint(database: string) {
+function checkpoint(database: string) {
   if (process.env["CANOPY_BENCH_CHECKPOINT"] !== "1") return;
-  await postgres.query(database, "CHECKPOINT");
+  using db = new Database(database, { readwrite: true });
+  db.exec("PRAGMA busy_timeout=5000");
+
+  if (db.query<{ busy: number }, []>("PRAGMA wal_checkpoint(FULL)").get()?.busy)
+    throw new Error("Could not checkpoint the benchmark database");
 }
 
 async function measuredGateway(env: Record<string, string | undefined>, series: number, on: boolean) {
-  const before = await pgCounters();
   const started = performance.now();
   const gateway = await diagnosticsProcess(env);
   const startupMs = performance.now() - started;
-  const after = await pgCounters();
-  const io = postgresIoDelta(before, after);
   console.info(
     JSON.stringify({
       phase: "startup",
@@ -106,9 +102,6 @@ async function measuredGateway(env: Record<string, string | undefined>, series: 
       attempt,
       on,
       startupMs,
-      pgCpuMicros: after.cpuMicros - before.cpuMicros,
-      ioBytes: io.bytes,
-      ioDeviceBytes: io.devices,
       ...(await gateway.run("sample")),
     }),
   );
@@ -160,7 +153,6 @@ async function recordAffinity(gateway: number, worker: number, pair: number, on:
       on,
       gateway: (await command(["taskset", "-pc", String(gateway)])).trim(),
       worker: (await command(["taskset", "-pc", String(worker)])).trim(),
-      postgres: (await postgres.affinity()).trim(),
     }),
   );
 }
@@ -172,12 +164,12 @@ async function resourceHeap(phase: string, on: boolean, series: number) {
 
 async function run(on: boolean, index: number) {
   assertRunning();
-  const database = `diagnostics_${index}_${Number(on)}_${attempt}`;
-  await postgres.query("postgres", `CREATE DATABASE ${database}`);
+  const database = join(directory, `diagnostics_${index}_${Number(on)}_${attempt}.sqlite`);
+  await bootstrapSqlite({ sqlitePath: database });
 
   const env = {
     ...process.env,
-    CANOPY_DATABASE_URL: `postgres://postgres:${password}@127.0.0.1:${pgPort}/${database}`,
+    CANOPY_SQLITE_PATH: database,
     CANOPY_SECRETS_KEY: key,
     CANOPY_UI_SERVICE_TOKEN: token,
     CANOPY_PORT: String(gatewayPort),
@@ -186,15 +178,10 @@ async function run(on: boolean, index: number) {
 
   const seed = await seedBenchmark(env);
 
-  // Dev has no diagnostic persistence table. This lock is inert on dev and only
-  // preserves the timeline of the compatibility-watch allocation control.
-  if (process.env["CANOPY_BENCH_SOURCE_ROOT"])
-    await postgres.query(database, "CREATE TABLE diagnostics_state (id integer)");
-
   if (process.env["CANOPY_BENCH_HISTORY"] === "1" && !process.env["CANOPY_BENCH_SOURCE_ROOT"])
     console.info(JSON.stringify({ history: await seedDiagnosticsHistory(env) }));
-  await fixtureIdentity(postgres, database, index + 1, attempt, on, env.CANOPY_BENCH_DIAGNOSTICS === "1");
-  await checkpoint(database);
+  fixtureIdentity(database, index + 1, attempt, on, env.CANOPY_BENCH_DIAGNOSTICS === "1");
+  checkpoint(database);
   active = await measuredGateway(env, index + 1, on);
   worker = await startSeededWorker(env, gatewayPort, seed);
 
@@ -233,7 +220,7 @@ async function run(on: boolean, index: number) {
 
     const {
       latencies,
-      measurement: { beforePg, before, finishContention },
+      measurement: { before, finishContention },
       ...workload
     } = await diagnosticsLoad(
       api,
@@ -251,14 +238,12 @@ async function run(on: boolean, index: number) {
     );
 
     const contention = await finishContention?.();
-    await checkpoint(database);
+    checkpoint(database);
 
     const after = await active.run("end");
     const workerStats = await worker.run("end");
-    const afterPg = await pgCounters();
     latencies.sort((a, b) => a - b);
     const hours = after.elapsedMs / 3_600_000;
-    const io = postgresIoDelta(beforePg, afterPg, hours);
     console.info(
       JSON.stringify({
         series: index + 1,
@@ -278,12 +263,7 @@ async function run(on: boolean, index: number) {
         }),
         worker: { ...workerStats, cpuPercent: workerStats.cpuMicros / workerStats.elapsedMs / 10 },
         cpuPercent: after.cpuMicros / after.elapsedMs / 10,
-        pgCpuPercent: (afterPg.cpuMicros - beforePg.cpuMicros) / after.elapsedMs / 10,
-        ioBytesPerHour: io.bytes,
-        ioDeviceBytesPerHour: io.devices,
-        walBytesPerHour: (after.walBytes - before.walBytes) / hours,
         persistedBytesPerHour: (after.rollupBytes - before.rollupBytes) / hours,
-        writesPerHour: (after.writes - before.writes) / hours,
         rpcP95Ms: latencies[Math.max(0, Math.ceil(latencies.length * 0.95) - 1)] ?? null,
         calls: latencies.length,
         ...workload,
@@ -338,8 +318,7 @@ async function beginPhase(
   api: ReturnType<typeof benchmarkApi>,
   thread: string,
 ) {
-  await checkpoint(database);
-  const beforePg = await pgCounters();
+  checkpoint(database);
   const before = await active!.run("begin", phase);
 
   if (phase === "slow_reader" && forensicCheckpoint()) await active!.run("heap", "watches_open");
@@ -350,9 +329,9 @@ async function beginPhase(
   }
 
   await worker!.run("begin", phase);
-  const finishContention = await diagnosticsContention(postgres, database, phase, api, thread, forensicCheckpoint());
+  const finishContention = diagnosticsContention(database, phase, api, thread, forensicCheckpoint());
 
-  return { beforePg, before, finishContention };
+  return { before, finishContention };
 }
 
 function forensicCheckpoint() {
@@ -376,7 +355,7 @@ async function forensicHeap(phase: string) {
   await active?.run("heap");
 }
 
-const postgres = await startBenchPostgres(pgPort, password);
+const directory = await mkdtemp(join(tmpdir(), "canopy-diagnostics-"));
 
 try {
   console.info(
@@ -386,7 +365,7 @@ try {
   if (process.env["CANOPY_BENCH_MEMBER"]) {
     const index = Number(process.env["CANOPY_BENCH_PAIR"]) - 1;
     attempt = Number(process.env["CANOPY_BENCH_ATTEMPT"]);
-    host = await monitorHost(index + 1, attempt, postgres.scope);
+    host = await monitorHost(index + 1, attempt);
     let completed = false;
 
     try {
@@ -416,7 +395,7 @@ try {
 
       for (attempt = 1; attempt <= 3; attempt++) {
         await waitForSystemJobs(shutdown.signal);
-        host = await monitorHost(index + 1, attempt, postgres.scope);
+        host = await monitorHost(index + 1, attempt);
         let completed = false;
 
         try {
@@ -451,6 +430,6 @@ try {
   try {
     await closeProcesses();
   } finally {
-    await postgres.close();
+    await rm(directory, { force: true, recursive: true });
   }
 }

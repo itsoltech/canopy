@@ -3,7 +3,6 @@ import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { computerLink as link, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { linkedComputers } from "./support/computers.ts";
@@ -19,7 +18,7 @@ const rejectedCode = (promise: Promise<object>) =>
     (error) => ConnectError.from(error).code,
   );
 
-describe.skipIf(!dockerAvailable)("owner diagnostics over real gRPC and one relay", () => {
+describe("owner diagnostics over real gRPC and one relay", () => {
   const storageDirectory = tempDir("canopy-linked-diagnostics-storage-");
   let a: TestGateway;
   let b: TestGateway;
@@ -56,6 +55,7 @@ describe.skipIf(!dockerAvailable)("owner diagnostics over real gRPC and one rela
     c = await startTestGateway({
       role: "desktop",
       diagnostics: true,
+      worker: { hello: { capabilities: ["diagnostics_v1", "worker_diagnostics_v1"] } },
       diagnosticsStorage: { roots: () => [{ path: storageDirectory, category: "data" }] },
     });
 
@@ -128,6 +128,16 @@ describe.skipIf(!dockerAvailable)("owner diagnostics over real gRPC and one rela
     expect(toJsonString(ui.ComputerDiagnosticsSchema, snapshot)).not.toContain("private-prompt-and-path");
     const denied = createClient(ui.GatewayService, createGrpcTransport({ baseUrl: a.grpcUrl }));
     expect(await rejectedCode(denied.getDiagnostics({}))).toBe(Code.Unauthenticated);
+    const migration = createClient(ui.DesktopMigrationService, createGrpcTransport({ baseUrl: a.grpcUrl }));
+    expect(await rejectedCode(migration.getDesktopMigrationRoutes({ workerId: a.workerId }))).toBe(
+      Code.Unauthenticated,
+    );
+
+    const desktop = rpcSnapshot(a.core.diagnostics.collector, 15).calls.find(
+      (call) => call.method === "canopy.ui.v1.DesktopMigrationService/GetDesktopMigrationRoutes",
+    );
+
+    expect(desktop?.codes[Code.Unauthenticated]).toBe(1n);
   });
 
   test("validates pages and windows, deduplicates worker batches and separates RTT from heartbeat", async () => {
@@ -201,6 +211,29 @@ describe.skipIf(!dockerAvailable)("owner diagnostics over real gRPC and one rela
     }
 
     expect(denied).toBe(true);
+
+    const resources = async () =>
+      (await a.api.getDiagnostics({ workerResourcesOnly: true })).computers.find((row) => row.computerId === target());
+
+    c.worker.link.send({
+      case: "diagnostics",
+      value: create(ui.WorkerLinkDiagnosticsSchema, {
+        session: crypto.randomUUID(),
+        sequence: 1n,
+        startMs: BigInt(Date.now()),
+        endMs: BigInt(Date.now()),
+        rtt: {},
+        jitter: {},
+        workerMeasuresSupported: true,
+        hostResources: { cpuPercent: 37 },
+      }),
+    });
+    await ready(async () =>
+      (await c.api.getComputerDiagnostics({})).links.some(
+        (row) => row.targetId === c.workerId && row.hostResources?.cpuPercent === 37,
+      ),
+    );
+    expect(await resources()).toBeUndefined();
     await c.api.setDiagnosticsGrant({ originComputerId: nodes[0]!.hello().nodeId, enabled: true });
     const received: ui.ComputerDiagnostics[] = [];
 
@@ -228,6 +261,7 @@ describe.skipIf(!dockerAvailable)("owner diagnostics over real gRPC and one rela
     await ready(async () =>
       (await diagnostics()).computers.some((computer) => computer.computerId === target() && computer.sampledAtMs > 0n),
     );
+    expect((await resources())?.links.find((row) => row.targetId === c.workerId)?.hostResources?.cpuPercent).toBe(37);
     await c.api.setDiagnosticsGrant({ originComputerId: nodes[0]!.hello().nodeId, enabled: false });
     await ready(
       () =>
@@ -235,6 +269,7 @@ describe.skipIf(!dockerAvailable)("owner diagnostics over real gRPC and one rela
           (entry) => entry.value.computerId === target() && entry.value.sampledAtMs > 0n,
         ),
     );
+    expect(await resources()).toBeUndefined();
     expect((await a.api.getComputerDiagnostics({ computerId: target() })).calls).toEqual([]);
   });
 

@@ -7,16 +7,22 @@
     /** "spinner" while it is on its way. */
     readonly icon: IconName | "spinner";
     readonly tone?: "neutral" | "amber";
+    readonly answer?: boolean;
   }
 </script>
 
 <script lang="ts">
   import MessageMarkdown from "#lib/features/messages/MessageMarkdown.svelte";
+  import { messageRanges, type MessageShortcut } from "@canopy/client-state/message-ranges";
+  import SentShortcut from "#lib/features/playful/SentShortcut.svelte";
   import type { Snippet } from "svelte";
   import { MentionKind, type UserMessage, type ui } from "@canopy/contracts";
   import { hasPlatformNote } from "@canopy/domain";
   import AttachmentChip from "#lib/features/attachments/AttachmentChip.svelte";
   import MessageAttachments from "#lib/features/attachments/MessageAttachments.svelte";
+  import FileAvailability from "#lib/features/attachments/FileAvailability.svelte";
+  import MessageModel from "./MessageModel.svelte";
+  import { messageModels } from "./message-models.ts";
   import MessageQuotes from "#lib/features/quotes/MessageQuotes.svelte";
   import CitationChip from "#lib/features/quotes/CitationChip.svelte";
   import { withoutPlatformNote } from "#lib/features/mentions/editor.ts";
@@ -28,6 +34,7 @@
   import AgentSenderLabel from "../AgentSenderLabel.svelte";
   import CompactAgentMessage from "./CompactAgentMessage.svelte";
   import ReceivedAgentMessage from "./ReceivedAgentMessage.svelte";
+  import { useThreadDirectory } from "../../thread-directory.ts";
 
   /**
    * A message you (or another agent, over the agent bus) wrote: the input of a turn, or one steered into
@@ -39,16 +46,20 @@
    */
   let {
     message,
+    shortcuts,
     note,
     pending = false,
+    itemId = "",
     files = [],
     quotes = [],
     details,
     sender,
   }: {
     message: Pick<UserMessage, "text" | "authorAgentId" | "attachments"> & { mentions?: UserMessage["mentions"] };
+    shortcuts?: readonly MessageShortcut[] | undefined;
     note?: MessageNote | undefined;
     pending?: boolean;
+    itemId?: string;
     files?: readonly ui.Attachment[];
     quotes?: readonly ui.Quote[];
     details?: Snippet | undefined;
@@ -56,6 +67,7 @@
   } = $props();
 
   const fromAgent = $derived(Boolean(message.authorAgentId || sender));
+  const directory = useThreadDirectory();
 
   // With mentions the chips render; the platform's note in front (threads, files) is the agent's, not shown here.
   const shown = $derived(
@@ -69,27 +81,15 @@
     new Set((shown?.mentions ?? []).flatMap((m) => (m.kind === MentionKind.ATTACHMENT ? [m.name] : []))),
   );
 
-  const loose = $derived(files.filter((f) => !placed.has(f.id)));
+  const models = messageModels();
+  const attachedModels = $derived(pending || fromAgent ? [] : models.attachments(files));
+  const loose = $derived(files.filter((f) => !placed.has(f.id) && !attachedModels.includes(f)));
   const looseQuotes = $derived(quotes.filter((q) => q.start === undefined));
 
-  const inline = $derived(
-    [
-      ...(shown?.mentions ?? []).map((mention) => ({
-        start: mention.start,
-        end: mention.end,
-        mention,
-        quote: undefined,
-      })),
-      ...quotes.flatMap((quote) =>
-        quote.start !== undefined && quote.end !== undefined
-          ? [{ start: quote.start, end: quote.end, quote, mention: undefined }]
-          : [],
-      ),
-    ].sort((a, b) => a.start - b.start),
-  );
+  const inline = $derived(messageRanges(body, { mentions: shown?.mentions ?? [], quotes }, shortcuts));
 </script>
 
-{#if fromAgent && note}
+{#if fromAgent && note && !note.answer}
   <CompactAgentMessage
     {sender}
     threadId={message.authorAgentId}
@@ -106,24 +106,25 @@
   <div class="flex flex-col items-end gap-1">
     {#if fromAgent || note}
       <p
+        role={pending ? "status" : undefined}
         class={[
           "flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-1 text-sm/5 sm:text-xs/5",
           note?.tone === "amber"
             ? "text-amber-700 dark:text-amber-400"
-            : fromAgent
+            : fromAgent || note?.answer
               ? "text-violet-700 dark:text-violet-400"
               : "text-zinc-500 dark:text-zinc-400",
         ]}
       >
         <!-- A steer's note changes as it travels (sending, accepted, delivered): each state swaps in. -->
         {#key note?.text}
-          <span class="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1" in:swap>
-            {#if sender}
+          <span class="flex max-w-full min-w-0 items-center justify-end gap-1" in:swap>
+            {#if fromAgent && note?.answer}
               <AgentSenderLabel
-                verb="Message from"
-                threadId={sender.threadId}
+                verb={note.text}
+                threadId={sender?.threadId || message.authorAgentId}
                 {sender}
-                leading={sender.botId ? undefined : noteIcon}
+                leading={sender?.botId ? undefined : noteIcon}
               />
             {:else}
               {@render noteIcon()}
@@ -147,8 +148,15 @@
       </ReceivedAgentMessage>
     {:else if message.text.trim() || details || quotes.length > 0}
       <div
+        data-quote-kind={pending || directory.readOnly || !directory.currentId ? undefined : "text_selection"}
+        data-quote-author="You"
+        data-quote-item={itemId}
+        data-quote-thread={directory.currentId}
         class={[
-          "relative max-w-[min(85%,42rem)] rounded-2xl rounded-br-md bg-zinc-100 theme-message-padding text-base/6 break-words text-zinc-950 sm:text-sm/6 dark:bg-white/10 dark:text-white",
+          "relative max-w-[min(85%,42rem)] rounded-2xl rounded-br-md theme-message-padding text-base/6 break-words sm:text-sm/6",
+          note?.answer
+            ? "bg-violet-50 text-violet-950 ring-1 ring-violet-600/10 ring-inset dark:bg-violet-400/10 dark:text-violet-50 dark:ring-violet-400/20"
+            : "bg-zinc-100 text-zinc-950 dark:bg-white/10 dark:text-white",
           pending && "opacity-70",
         ]}
       >
@@ -156,6 +164,16 @@
       </div>
     {/if}
     {@render attachmentCount()}
+    {#if !pending && !fromAgent}
+      {#each models.paths(shown?.mentions) as path (path)}
+        <MessageModel {path} {itemId} />
+      {/each}
+      {#each attachedModels as attachment (attachment.id)}
+        <FileAvailability entityId={attachment.id} name={attachment.name} class="w-full max-w-[42rem]">
+          <MessageModel path={attachment.name} {attachment} />
+        </FileAvailability>
+      {/each}
+    {/if}
   </div>
 {/if}
 
@@ -176,7 +194,7 @@
       {pending}
       inBubble
       breaks
-      elements={inline.length ? { ranges: inline, render: chip } : undefined}
+      elements={inline.length ? { ranges: inline, render: inlineElement } : undefined}
       class="text-inherit dark:text-inherit [&_.mention-chip]:mx-px"
     />
   {/if}
@@ -186,17 +204,23 @@
 {#snippet noteIcon()}
   {#if note?.icon === "spinner"}<Spinner class="size-3.5 shrink-0" />{:else}<Icon
       name={note?.icon ?? "sparkles"}
+      tone={note?.answer ? "inherit" : "muted"}
       class="size-3.5 shrink-0"
     />{/if}
 {/snippet}
 
-{#snippet chip(index: number)}
+{#snippet inlineElement(index: number)}
   {@const element = inline[index]}
-  {@const mention = element?.mention}
-  {#if element?.quote}<CitationChip
-      quote={element.quote}
-    />{:else if mention?.kind === MentionKind.ATTACHMENT}<AttachmentChip
-      {mention}
-      file={files.find((f) => f.id === mention.name)}
-    />{:else if mention}<MentionChip {mention} />{/if}
+  {#if element && "kind" in element}
+    <SentShortcut text={body} shortcut={element} />
+  {:else if element?.quote}
+    <CitationChip quote={element.quote} />
+  {:else if element?.mention}
+    {@const mention = element.mention}
+    {#if mention.kind === MentionKind.ATTACHMENT}
+      <AttachmentChip {mention} file={files.find((f) => f.id === mention.name)} />
+    {:else}
+      <MentionChip {mention} />
+    {/if}
+  {/if}
 {/snippet}

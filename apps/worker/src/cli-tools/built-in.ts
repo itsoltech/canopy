@@ -1,11 +1,21 @@
 import { join } from "node:path";
-import type { InstallCli } from "@canopy/contracts";
+import { CliInstallMethod, type InstallCli } from "@canopy/contracts";
 import { reachedUpdateVersion } from "@canopy/domain/release/remote-update-state";
-import { CLIS, cliOf, discoverCli, type CliName, type CliProbe, type DiscoveredCli } from "./discovery.ts";
+import { processGovernor } from "@canopy/process-governor";
+import {
+  CLIS,
+  cliOf,
+  deviceCliProbe,
+  discoverCli,
+  type CliName,
+  type CliProbe,
+  type DiscoveredCli,
+} from "./discovery.ts";
 import { runInstall } from "./installer.ts";
 import { shellEnvReady } from "./shell-env.ts";
 import { planRecipe, type RecipeTools } from "./recipes.ts";
 import { installResource } from "./install-resource.ts";
+import { omarchySearchPath, sameOmarchyInstall } from "./omarchy.ts";
 
 import { CliRefused, type InstallAction, type ToolEntry } from "./install-action.ts";
 
@@ -31,10 +41,57 @@ export class BuiltInClis {
     };
   }
 
-  async #discover(spec: (typeof CLIS)[number]): Promise<DiscoveredCli> {
+  async #discover(spec: (typeof CLIS)[number], probe = this.options.probe): Promise<DiscoveredCli> {
     await shellEnvReady();
 
-    return discoverCli(spec, this.options.configured()[spec.name], this.options.probe);
+    return discoverCli(spec, this.options.configured()[spec.name], probe);
+  }
+
+  async #activateOmarchy(before: DiscoveredCli, version: string) {
+    const { probe } = this.options;
+    const change = await omarchySearchPath(before, probe);
+
+    if (change && probe.setPath) {
+      const env = { ...probe.env, PATH: change.next };
+
+      const staged = deviceCliProbe({
+        platform: probe.platform,
+        home: probe.home,
+        docker: probe.docker,
+        env: () => env,
+      });
+
+      const after = await this.#discover(before.spec, staged);
+
+      if (
+        probe.env?.["PATH"] === change.path &&
+        sameOmarchyInstall(before, after) &&
+        (version === "latest" || after.version === version)
+      ) {
+        probe.setPath(change.next);
+
+        return after;
+      }
+    }
+
+    return this.#discover(before.spec);
+  }
+
+  /** Another install can hold the shared manager until after the selected launcher has changed. */
+  async #checkLauncher(before: DiscoveredCli) {
+    if (!before.omarchyTarget && !(this.options.probe.platform === "win32" && before.method === CliInstallMethod.BUN))
+      return;
+    processGovernor.invalidate();
+    const current = await this.#discover(before.spec);
+
+    if (
+      current.path !== before.path ||
+      current.method !== before.method ||
+      current.version !== before.version ||
+      current.omarchyTarget !== before.omarchyTarget ||
+      (before.omarchyTarget && !sameOmarchyInstall(before, current))
+    )
+      throw new Error(`The ${before.spec.label} installation changed. Check for updates again.`);
   }
 
   #entry(cli: DiscoveredCli): ToolEntry {
@@ -101,13 +158,16 @@ export class BuiltInClis {
       previousVersion: before.version,
       resource: installResource(before, recipe),
       run: async (onLines) => {
+        await this.#checkLauncher(before);
+
         const outcome = await runInstall({
           before,
           target: command.version,
           recipe,
           tools: this.#tools(),
           workDir: join(this.options.dataDir, "cli-install"),
-          rediscover: () => this.#discover(spec),
+          rediscover: (activate) =>
+            activate && before.omarchyTarget ? this.#activateOmarchy(before, command.version) : this.#discover(spec),
           onLines,
           ...(this.options.env && { env: this.options.env }),
           ...(this.options.timeoutMs && { timeoutMs: this.options.timeoutMs }),

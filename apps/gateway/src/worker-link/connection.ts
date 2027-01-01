@@ -19,16 +19,23 @@ import {
   type WorkerMessage,
   type NetworkRouteStatus,
   type ThreadFilesUpdate,
-  type AgentPreviewEvent,
+  type CodexVoiceEvent,
 } from "@canopy/contracts";
 import type { AsyncChannel } from "@canopy/transport";
+import type { StorageCursor } from "../store/worker-storage.ts";
 import { gatewayMessage, type GatewayPayloadInit } from "./messages.ts";
 import { turnNotRunning, workerIngress } from "./ingress.ts";
-import { enqueueAuthorizedResult, enqueueGuardedFrame, type GuardedToolResult } from "./authorized-result.ts";
+import {
+  enqueueVaultLogin,
+  enqueueAuthorizedResult,
+  enqueueGuardedFrame,
+  type GuardedToolResult,
+} from "./authorized-result.ts";
 import type { RpcObservation } from "../diagnostics/collector.ts";
 import { LogPullClient } from "../diagnostics/log-pull.ts";
 import { TraceWorkerClient } from "../diagnostics/trace-worker.ts";
 import { harnessCommandProblem } from "./harness-commands.ts";
+import { PreviewWatches } from "./preview-watches.ts";
 import { WorkerConfigurationCompatibility } from "./configuration-compatibility.ts";
 
 const MAX_BATCH_EVENTS = 32;
@@ -40,10 +47,10 @@ function batchableDelta(event: ThreadEvent) {
   return delta?.field === ItemDeltaField.TEXT || delta?.field === ItemDeltaField.OUTPUT ? delta : undefined;
 }
 
-type KindInit = NonNullable<MessageInitShape<typeof CommandSchema>["kind"]>;
-
 /** One command variant, e.g. `{ case: "unloadThread", value: { threadId } }`. */
-export type CommandInit = Exclude<KindInit, { case: undefined }>;
+export type CommandInit = Exclude<NonNullable<MessageInitShape<typeof CommandSchema>["kind"]>, { case: undefined }>;
+
+type AdmittedKind = "runBotTurn" | "generateText" | "readGitPrContext" | "startTurn" | "runAgentTool";
 
 interface PendingCommand {
   promise: Promise<CommandResult>;
@@ -65,13 +72,15 @@ export class WorkerConnection {
   readonly hello: Hello;
   readonly threadLifecycle = new Map<string, boolean>();
   readonly fileWatches = new Map<string, (update?: ThreadFilesUpdate) => void>();
-  readonly previewWatches = new Map<string, (event?: AgentPreviewEvent) => void>();
+  readonly voiceWatches = new Map<string, (event?: CodexVoiceEvent) => void>();
+  readonly previewWatches: PreviewWatches;
   registrationEpoch: bigint | undefined;
   projectSecretLeasesReady = false;
   threadLifecycleRevision = 0;
-  readonly storageCleaned = new Set<string>();
-  /** Scopes the worker deferred (unresolved config/import root); excluded for one offer round to avoid LIMIT starvation. */
-  readonly storageCleanupDeferred = new Set<string>();
+  storageCursor: StorageCursor = { recent: [] };
+  /** Scope key to thread ID. Only unoffered profiles and unconfirmed work survive the current batch. */
+  readonly storageCleanupReady = new Map<string, string>();
+  readonly storageCleanupDeferred = new Map<string, string>();
   storageCleanupPending: { requestId: string; keys: Map<string, string>; sentAt: number } | undefined;
   networkRouteStatus: NetworkRouteStatus | undefined;
   memoryPressure: boolean;
@@ -104,6 +113,7 @@ export class WorkerConnection {
   ) {
     this.workerId = workerId;
     this.hello = hello;
+    this.previewWatches = new PreviewWatches(hello.capabilities);
     this.#configuration = new WorkerConfigurationCompatibility(hello.capabilities);
     this.networkRouteStatus = hello.networkRouteStatus;
     this.memoryPressure = hello.memoryPressure ?? false;
@@ -112,6 +122,7 @@ export class WorkerConnection {
       this.send({ case: "diagnosticsLogCommand", value: command }),
     );
     this.#outbound = outbound;
+    this.sendVaultLogin = enqueueVaultLogin.bind(null, outbound, this.#lifetime.signal);
     this.messages = this.#inbound;
     this.closed = new Promise((resolve) => (this.#markClosed = resolve));
   }
@@ -144,6 +155,8 @@ export class WorkerConnection {
   }
 
   send(payload: GatewayPayloadInit): void {
+    if (payload.case === "agentPreview" && this.previewWatches.route(payload.value)) return;
+
     if (payload.case === "eventAck" && payload.value.threadId)
       this.finishedIngest(payload.value.threadId, BigInt(payload.value.ackSeq ?? 0));
 
@@ -162,6 +175,7 @@ export class WorkerConnection {
   }
 
   readonly #lifetime = new AbortController();
+  readonly sendVaultLogin;
 
   sendAuthorizedResult(callId: string, signal: AbortSignal | undefined, result: GuardedToolResult) {
     return enqueueAuthorizedResult(
@@ -208,14 +222,16 @@ export class WorkerConnection {
   }
 
   sendAdmittedCommand(
-    command: Extract<CommandInit, { case: "runBotTurn" | "generateText" | "readGitPrContext" | "startTurn" }>,
+    command: Extract<CommandInit, { case: AdmittedKind }>,
     timeout: number,
     id: string,
     admit: () => Promise<void>,
+    signal?: AbortSignal,
   ) {
     assertWorkerRpcAllowed(command.case);
+    const lifetime = signal ? AbortSignal.any([this.#lifetime.signal, signal]) : this.#lifetime.signal;
 
-    return this.#dispatchCommand(command, timeout, id, undefined, undefined, this.#lifetime.signal, admit);
+    return this.#dispatchCommand(command, timeout, id, undefined, undefined, lifetime, admit);
   }
 
   /** Publish generation under module admission. Its acknowledgement can only be awaited after commit. */
@@ -396,11 +412,13 @@ export class WorkerConnection {
       });
     }
 
-    if (message.payload.case === "agentPreview") {
-      this.previewWatches.get(message.payload.value.previewId)?.(message.payload.value);
+    if (message.payload.case === "codexVoice") {
+      this.voiceWatches.get(message.payload.value.sessionId)?.(message.payload.value);
 
       return;
     }
+
+    if (message.payload.case === "agentPreview") return this.previewWatches.inline(message.payload.value);
 
     if (message.payload.case === "threadFilesUpdate") {
       this.fileWatches.get(message.payload.value.subscriptionId)?.(message.payload.value);
@@ -486,8 +504,10 @@ export class WorkerConnection {
     for (const close of this.fileWatches.values()) close();
     this.fileWatches.clear();
 
-    for (const close of this.previewWatches.values()) close();
-    this.previewWatches.clear();
+    this.previewWatches.close();
+
+    for (const close of this.voiceWatches.values()) close();
+    this.voiceWatches.clear();
     this.#markClosed();
   }
 }

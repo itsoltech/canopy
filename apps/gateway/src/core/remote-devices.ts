@@ -105,6 +105,17 @@ class RemoteDevices {
     }
   }
 
+  // A thread subscription must not wait for a worker status RPC. The image watch
+  // separately confirms the device on the worker before starting capture.
+  async allowsPreviewActivity(threadId: string, leaseId: string, workerId: string) {
+    const lease = this.#leases.get(threadId);
+
+    if (lease?.state !== "active" || lease.leaseId !== leaseId || lease.host.workerId !== workerId) return false;
+    await this.#leases.authorize(lease);
+
+    return true;
+  }
+
   async preview(threadId: string) {
     const lease = this.#leases.get(threadId);
 

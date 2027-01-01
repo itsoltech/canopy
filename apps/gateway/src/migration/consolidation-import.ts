@@ -2,7 +2,6 @@ import { Cause, Effect, Exit, Schema } from "effect";
 import { sqliteReviewSnapshot } from "./consolidation-sqlite-review.ts";
 import { sqliteStatus } from "@canopy/db/sqlite-bootstrap";
 import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
-import { isSqlite } from "../store/storage-sql.ts";
 import { SqlClient } from "effect/sql";
 import {
   checkProjectedSchema,
@@ -14,12 +13,11 @@ import {
   type SelectedTable,
 } from "@canopy/consolidation/catalog";
 import { checkTableReferences, mergeConsolidation, validateApproval } from "./consolidation-merge.ts";
-import {
-  persistConsolidationRoutes,
-  rewriteStagedReferences,
-  stageReferenceRoutes,
-} from "./consolidation-references.ts";
-import { inspectIdentity, stageConsolidation, verifyProjectionIdentity } from "./consolidation-stage.ts";
+import { rewriteSqliteReferences } from "./consolidation-sqlite-references.ts";
+import { persistSqliteRoutes, stageSqliteRoutes } from "./consolidation-sqlite-routes.ts";
+import { stageSqliteConsolidation } from "./consolidation-sqlite-stage.ts";
+import { resumeSqliteAdmission } from "./consolidation-sqlite-write.ts";
+import { inspectIdentity, verifyProjectionIdentity } from "./consolidation-identity.ts";
 import {
   consolidationApprovalDigest,
   consolidationContext,
@@ -33,7 +31,7 @@ import {
   type ConsolidationReceipt,
   type ConsolidationReview,
 } from "@canopy/consolidation/types";
-import { restoreHistoricalAdmission, writeConsolidation } from "./consolidation-write.ts";
+import { writeConsolidation } from "./consolidation-write.ts";
 import { DatabaseMigrationError } from "@canopy/db/migration-source";
 
 export { consolidationSecretId } from "@canopy/consolidation/types";
@@ -101,7 +99,7 @@ export function importConsolidation(
                     : consolidationError("The consolidation approval is invalid."),
               });
 
-              const changes = yield* writeConsolidation(
+              const admission = yield* writeConsolidation(
                 target,
                 input,
                 tables,
@@ -111,8 +109,8 @@ export function importConsolidation(
                 approvedSecrets,
               );
 
-              yield* persistConsolidationRoutes(target, input, targetIdentity.node_id, targetIdentity.name);
-              yield* restoreHistoricalAdmission(target, changes);
+              yield* persistSqliteRoutes(target, input, targetIdentity.node_id, targetIdentity.name);
+              yield* resumeSqliteAdmission(target, admission);
               yield* saveReceipt(target, input, review, approval, tables);
 
               return {
@@ -142,10 +140,6 @@ export function readConsolidationReceipt(input: RecoveryInput): Promise<Consolid
 
 function prepareConsolidation(input: ConsolidationInput, target: Database, source: Database, apply: boolean) {
   return Effect.gen(function* () {
-    if (isSqlite(target) !== isSqlite(source))
-      return yield* Effect.fail(consolidationError("Use a source projection from the same database engine."));
-
-    if (!isSqlite(source)) yield* source`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
     const { selected: tables } = yield* consolidationCatalog(target);
     yield* checkProjectedSchema(source, tables);
     yield* verifyProjectionIdentity(source, input, apply);
@@ -157,10 +151,10 @@ function prepareConsolidation(input: ConsolidationInput, target: Database, sourc
         consolidationError("The staged source cannot share the target's linked computer identity."),
       );
 
-    const { counts, blockers } = yield* stageConsolidation(source, target, input, tables);
+    const { counts, blockers } = yield* stageSqliteConsolidation(source, target, input, tables);
     const merged = yield* mergeConsolidation(target, input, tables, counts);
-    const routes = yield* stageReferenceRoutes(target, input, targetIdentity.node_id);
-    const references = yield* rewriteStagedReferences(target, input);
+    const routes = yield* stageSqliteRoutes(target, input, targetIdentity.node_id);
+    const references = yield* rewriteSqliteReferences(target, input);
     const structural = yield* checkTableReferences(target, tables, counts);
     const portability = yield* checkPortability(target, input);
 
@@ -213,7 +207,7 @@ function withStagedSource<A, E>(
     const source = yield* SqlClient.SqlClient;
 
     return yield* source.withTransaction(use(prepareConsolidation(input, target, source, apply)));
-  }).pipe(Effect.provide(databaseLayer(input.sourceDatabaseUrl, "canopy-consolidation-source")));
+  }).pipe(Effect.provide(databaseLayer(input.sourceDatabaseUrl)));
 }
 
 async function runTarget<A, E>(
@@ -222,32 +216,16 @@ async function runTarget<A, E>(
   exclusive = false,
 ): Promise<A> {
   const file = sqliteDatabaseFile(input.targetDatabaseUrl);
-  using _lease = file && exclusive ? acquireSqliteLifecycle(file) : undefined;
+  using _lease = exclusive ? acquireSqliteLifecycle(file) : undefined;
 
-  if (file && sqliteStatus(file) !== "ready") throw consolidationError("The target gateway database is missing.");
+  if (sqliteStatus(file) !== "ready") throw consolidationError("The target gateway database is missing.");
 
   const outcome = await Effect.runPromiseExit(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      if (isSqlite(sql) && !exclusive) return yield* sqliteReviewSnapshot(sql, run(sql));
-
-      return yield* sql.withTransaction(
-        Effect.gen(function* () {
-          if (isSqlite(sql)) return yield* run(sql);
-
-          if (!exclusive) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`;
-          yield* sql`SET LOCAL lock_timeout='5s'`;
-
-          if (exclusive) {
-            yield* sql`SET LOCAL synchronous_commit='on'`;
-            yield* sql`SELECT pg_advisory_xact_lock(hashtextextended('canopy.gateway_relocation.operator',0))`;
-          }
-
-          return yield* run(sql);
-        }),
-      );
-    }).pipe(Effect.provide(databaseLayer(input.targetDatabaseUrl, "canopy-consolidation-target"))),
+      return yield* exclusive ? sql.withTransaction(run(sql)) : sqliteReviewSnapshot(sql, run(sql));
+    }).pipe(Effect.provide(databaseLayer(input.targetDatabaseUrl))),
   );
 
   if (Exit.isSuccess(outcome)) return outcome.value;
@@ -263,25 +241,10 @@ async function runTarget<A, E>(
 
 function targetOffline(sql: Database, operationId: string) {
   return Effect.gen(function* () {
-    if (isSqlite(sql)) {
-      const [fence] =
-        yield* sql`SELECT 1 FROM gateway_relocation_fence WHERE singleton AND state='drained' AND operation_id=${operationId}`;
+    const [fence] =
+      yield* sql`SELECT 1 FROM gateway_relocation_fence WHERE singleton AND state='drained' AND operation_id=${operationId}`;
 
-      if (fence) return;
-
-      return yield* Effect.fail(
-        consolidationError("The target gateway must be stopped with the matching drained fence and no other sessions."),
-      );
-    }
-
-    const [state] = yield* sql<{ quiet: boolean; fenced: boolean }>`SELECT NOT EXISTS (
-      SELECT FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()
-    ) AND NOT EXISTS (SELECT FROM pg_prepared_xacts WHERE database=current_database())
-      AND pg_try_advisory_xact_lock(hashtextextended('canopy.gateway_relocation.runtime',0)) AS quiet,
-      EXISTS (SELECT FROM public.gateway_relocation_fence WHERE singleton AND state='drained'
-        AND operation_id=${operationId}::uuid) AS fenced`;
-
-    if (!state?.quiet || !state.fenced)
+    if (!fence)
       return yield* Effect.fail(
         consolidationError("The target gateway must be stopped with the matching drained fence and no other sessions."),
       );
@@ -341,7 +304,7 @@ function saveReceipt(
 
       yield* sql.unsafe(
         `INSERT INTO gateway_consolidation_ids(operation_id,kind,source_id,target_id)
-        SELECT $1,$2,${isSqlite(sql) ? "json_extract(__source_key,'$[0]')" : "(__source_key::jsonb->>0)::uuid"},id FROM ${staged(name, sql)}`,
+        SELECT $1,$2,json_extract(__source_key,'$[0]'),id FROM ${staged(name, sql)}`,
         [input.operationId, idKind],
       );
     }
@@ -352,8 +315,8 @@ function checkPortability(sql: Database, input: ConsolidationInput) {
   return sql<ConsolidationBlocker>`
     SELECT 'blobs' AS "table", s.sha256 AS key,'attachment_content_unavailable' AS reason FROM cc_blobs s
       LEFT JOIN blobs d USING(sha256)
-      WHERE (s.data IS NULL OR ${isSqlite(sql) ? sql`canopy_sha256(s.data)` : sql`encode(sha256(s.data),'hex')`}<>s.sha256 OR ${isSqlite(sql) ? sql`length(s.data)` : sql`octet_length(s.data)`}<>s.size_bytes)
-        OR (d.sha256 IS NOT NULL AND (d.data IS NULL OR ${isSqlite(sql) ? sql`canopy_sha256(d.data)` : sql`encode(sha256(d.data),'hex')`}<>d.sha256 OR d.size_bytes<>s.size_bytes))
+      WHERE (s.data IS NULL OR canopy_sha256(s.data)<>s.sha256 OR length(s.data)<>s.size_bytes)
+        OR (d.sha256 IS NOT NULL AND (d.data IS NULL OR canopy_sha256(d.data)<>d.sha256 OR d.size_bytes<>s.size_bytes))
     UNION ALL SELECT 'workers',CAST(s.id AS TEXT),'target_worker_credential_collision' FROM cc_workers s
       JOIN workers d USING(credential_hash) WHERE d.id<>s.id
     UNION ALL SELECT 'import_runs',CAST(s.id AS TEXT),'active_work' FROM cc_import_runs s WHERE s.status IN ('running','paused')

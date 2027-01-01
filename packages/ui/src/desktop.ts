@@ -1,4 +1,5 @@
 /** Optional, capability-limited Electron bridge. No filesystem, secrets or generic IPC. */
+import type { DeckCommand, DeckReply } from "./stream-deck.ts";
 import type { ProviderKey } from "./providers.ts";
 import type { ThemeAccent, ThemeName } from "./themes.ts";
 import type { DesktopHtmlMount, DesktopHtmlCommand, DesktopHtmlEvent } from "./desktop-html.ts";
@@ -171,12 +172,11 @@ export interface DesktopStatus {
   worker: "offline" | "connecting" | "online";
   /** Enrolled worker running on this desktop, independent of its connection status. */
   workerId?: string | undefined;
+  /** The remote gateway has confirmed this app's control stream with the worker credential. */
+  workerConfirmed?: boolean;
   clis: { claude: boolean; codex: boolean; grok: boolean; agy: boolean };
   error?: string | undefined;
   needsPairing?: boolean | undefined;
-  database?:
-    | { phase: "downloading" | "verifying" | "installing" | "ready"; message: string; progress?: number }
-    | undefined;
   webUrl?: string;
   gatewayUrl?: string | undefined;
   workerGatewayUrl?: string | undefined;
@@ -270,10 +270,13 @@ export interface DesktopBridge {
     setEnabled(enabled: boolean): Promise<boolean>;
   };
   gatewayMigration?: import("./desktop-migration.ts").DesktopMigrationBridge;
+  /** Floats the conversation currently shown in the main window. */
+  openConversationWindow?(path: string): Promise<void>;
   /** Opens only the calling thread's automation preview on the current BFF. */
   openPreviewWindow?(path: string): Promise<void>;
   /** Progress from Electron for file links downloaded from this window's BFF. */
   onFileDownload?(listener: (event: DesktopFileDownload) => void): () => void;
+  cancelFileDownload?(id: string): void;
   /** Opens untrusted HTML in a separate, network-denied session. Never runs in the app renderer. */
   openAgentHtml?(specJson: string, title: string): Promise<void>;
   /** Prepares a one-use guest for a webview in the calling application window. */
@@ -283,6 +286,11 @@ export interface DesktopBridge {
   onAgentHtml?(listener: (event: DesktopHtmlEvent) => void): () => void;
   /** Read-only family enumeration; main validates the application origin and main frame. */
   listFonts?(): Promise<string[]>;
+  /** Open a copy of the original 3MF project in a locally installed slicer. */
+  slicers?: {
+    list(): Promise<Array<{ id: string; name: string }>>;
+    open(id: string, filename: string, bytes: Uint8Array): Promise<void>;
+  };
   history?: {
     generation?(): Promise<string>;
     read(key: string): Promise<{ generation: string; bytes?: Uint8Array }>;
@@ -304,6 +312,7 @@ export interface DesktopBridge {
   }): Promise<boolean>;
   /** Sets the app icon's notification count. Zero clears it. */
   setNotificationBadge?: (count: number) => Promise<void>;
+  onStreamDeck?(listener: (command: DeckCommand) => Promise<DeckReply>): () => void;
   /** Replaces the desktop activity list with statuses and internal routes only. */
   setActivityNotch?: (items: readonly ActivityNotchItem[]) => Promise<void>;
   /** This computer's overlay placement. Dragging the overlay changes it too, and main reports each change. */
@@ -390,5 +399,9 @@ export interface DesktopConnectorOAuth {
 declare global {
   interface Window {
     canopyDesktop?: DesktopBridge;
+    canopyConversation?: {
+      openInMain(): void;
+      passClicksThrough?(enabled: boolean): void;
+    };
   }
 }

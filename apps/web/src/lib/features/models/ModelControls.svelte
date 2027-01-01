@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
-  import { permissionLabel, permissionLook, type PermissionModeKey } from "#lib/features/threads/labels.ts";
+  import { permissionLabel, permissionLook, type PermissionDisplayMode } from "#lib/features/threads/labels.ts";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import { effectiveEffort, type ModelOption } from "./catalog.ts";
   import EffortPicker from "./EffortPicker.svelte";
@@ -31,6 +31,7 @@
     adaptive = false,
     disabled = false,
     unified = false,
+    advanced,
     permissions,
     permissionMode,
     after,
@@ -60,8 +61,10 @@
     disabled?: boolean;
     /** Put the model, effort, speed and permissions in one composer panel. */
     unified?: boolean;
+    /** A separate disclosure for effort and speed, outside the model picker. */
+    advanced?: Snippet<[Snippet]> | undefined;
     permissions?: Snippet | undefined;
-    permissionMode?: PermissionModeKey | undefined;
+    permissionMode?: PermissionDisplayMode | undefined;
     /** More pills in the same container (such as the advisor), so they collapse with these. */
     after?: Snippet;
     class?: ClassValue;
@@ -76,8 +79,17 @@
       (option.serviceTiers.length > 0 || (option.provider !== "ACP" && (serviceTier || inheritedServiceTier))),
   );
 
-  // Reserve room for the icon-only controls before the composer toolbar wraps.
-  const minimum = $derived(after && speedVisible ? "min-w-36" : after || speedVisible ? "min-w-28" : "min-w-21");
+  // Keep the model name beside the inline pickers before the toolbar wraps.
+  const minimum = $derived.by(() => {
+    if (unified) return after ? "min-w-21 pointer-coarse:min-w-24" : "min-w-0";
+
+    return after && speedVisible
+      ? "min-w-[min(100%,12rem)]"
+      : after || speedVisible
+        ? "min-w-[min(100%,10rem)]"
+        : "min-w-[min(100%,8rem)]";
+  });
+
   const effortId = $derived(effort ?? (option && effectiveEffort(option, inherited)));
   const effortLabel = $derived(option?.efforts.find((level) => level.id === effortId)?.label);
 
@@ -99,7 +111,7 @@
 <div
   class={[
     "flex items-center gap-1",
-    adaptive ? ["@container/model-controls", unified ? "min-w-0" : minimum] : "min-w-0",
+    advanced ? "min-w-[min(100%,8rem)]" : adaptive ? ["@container/model-controls", minimum] : "min-w-0",
     className,
   ]}
 >
@@ -112,19 +124,19 @@
           bind:open={modelOpen}
           options={listed}
           value={option?.key}
-          effort={unified ? effortLabel : undefined}
+          effort={unified && !advanced ? effortLabel : undefined}
           {unified}
-          extra={unified ? turnControls : undefined}
+          extra={unified && !advanced ? turnControls : undefined}
           summary={unified && permissionMode ? permissionSummary : undefined}
           summaryLabel={unified && permissionMode ? `Permissions: ${permissionLabel(permissionMode)}` : undefined}
-          closeOnSelect={!unified}
+          closeOnSelect={!unified || Boolean(advanced)}
           catalog={workerId ? models.of(workerId) : undefined}
           {allowCustom}
           {preferFavorites}
           {adaptive}
           notice={workerId ? models.errors.get(workerId) : undefined}
           refreshing={workerId ? models.refreshing.has(workerId) : false}
-          onrefresh={workerId ? () => void models.refresh(workerId) : undefined}
+          onrefresh={workerId ? (target) => void models.refresh(workerId, target) : undefined}
           onselect={select}
           class="max-w-full"
         />
@@ -151,6 +163,7 @@
   </fieldset>
   {#if after}<span class={["flex min-w-0 shrink items-center", adaptive && "max-w-[40%]"]}>{@render after()}</span>{/if}
 </div>
+{@render advanced?.(turnControls)}
 
 {#snippet permissionSummary()}
   {#if permissionMode}
@@ -169,9 +182,10 @@
     <div
       class={[
         "flex min-w-0 items-center justify-between gap-2 px-2.5 py-1.5",
-        option?.efforts.length && "border-t border-divider",
+        option?.efforts.length && !advanced && "border-t border-divider",
       ]}
     >
+      {#if advanced}<span class="text-sm/5 font-medium text-ink">Execution speed</span>{/if}
       <div class="min-w-0">
         {#if speedVisible && option}
           <SpeedPicker bind:value={serviceTier} {option} inherited={inheritedServiceTier} compact />

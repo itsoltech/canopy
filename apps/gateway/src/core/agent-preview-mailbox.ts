@@ -3,13 +3,28 @@ import type { AgentPreviewEvent } from "@canopy/contracts";
 /** One newest frame and metadata, plus an intervening target change a slow consumer still needs to see. */
 export class AgentPreviewMailbox {
   #pending: AgentPreviewEvent[] = [];
+  #blocked: AgentPreviewEvent | undefined;
   #frameTarget = "";
   #wake: (() => void) | undefined;
   #closed = false;
   #cause: Error | undefined;
 
+  get blockedReturnPending() {
+    return this.#blocked !== undefined;
+  }
+
   push(event: AgentPreviewEvent): bigint | undefined {
     if (this.#closed) return;
+
+    // Keep the response separate so tab changes and frame replacement cannot swallow it.
+    // The gateway admits another return only after the stream has read this one.
+    if (event.state === "return-blocked") {
+      this.#blocked = event;
+      this.#notify();
+
+      return;
+    }
+
     let discarded: bigint | undefined;
 
     if (event.state === "frame") {
@@ -52,7 +67,8 @@ export class AgentPreviewMailbox {
         return;
       }
 
-      const value = this.#pending.shift();
+      const value = this.#blocked ?? this.#pending.shift();
+      this.#blocked = undefined;
 
       if (value) return value;
 
@@ -64,6 +80,7 @@ export class AgentPreviewMailbox {
     if (this.#closed) return;
     this.#closed = true;
     this.#cause = cause;
+    this.#blocked = undefined;
     this.#pending.length = 0;
     this.#notify();
   }

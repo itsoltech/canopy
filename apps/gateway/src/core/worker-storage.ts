@@ -18,29 +18,35 @@ export async function offerWorkerStorage(core: GatewayCore, connection: WorkerCo
   if (pending && Date.now() - pending.sentAt < 30_000) return;
 
   if (pending) {
-    for (const key of pending.keys.values()) connection.storageCleanupDeferred.add(key);
+    for (const [id, key] of pending.keys) connection.storageCleanupDeferred.set(key, id);
     connection.storageCleanupPending = undefined;
   }
 
   const options = core[coreState].options;
 
-  const scopes = await runDatabase(
+  const { scopes, cursor, remaining, attempted, exhausted } = await runDatabase(
     options.runtime,
-    purgedWorkerStorage(
-      options.userId,
-      connection.workerId,
-      [...connection.storageCleaned],
-      [...connection.storageCleanupDeferred],
-      connection.hello.capabilities.includes(ANTIGRAVITY_ACP_CAPABILITY),
-      connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY),
-      connection.hello.capabilities.includes(ACP_THREADS_CAPABILITY),
-    ),
+    purgedWorkerStorage(options.userId, connection.workerId, {
+      cursor: connection.storageCursor,
+      ready: connection.storageCleanupReady,
+      supportsAntigravity: connection.hello.capabilities.includes(ANTIGRAVITY_ACP_CAPABILITY),
+      supportsSwitch: connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY),
+      supportsAcp: connection.hello.capabilities.includes(ACP_THREADS_CAPABILITY),
+    }),
   );
 
+  connection.storageCursor = cursor;
+
+  for (const key of attempted) connection.storageCleanupReady.delete(key);
+
+  for (const [key, id] of remaining) connection.storageCleanupReady.set(key, id);
+
   if (!scopes.length) {
-    // A deferred batch gets one round out of the way for later candidates. If it is the only work left, retry it on
-    // the next heartbeat after configuration/import ownership may have changed.
-    connection.storageCleanupDeferred.clear();
+    // Let later candidates run before retrying unresolved configuration or import roots.
+    if (exhausted) {
+      for (const [key, id] of connection.storageCleanupDeferred) connection.storageCleanupReady.set(key, id);
+      connection.storageCleanupDeferred.clear();
+    }
 
     return;
   }
@@ -62,10 +68,8 @@ export function completeWorkerStorage(connection: WorkerConnection, reply: Threa
   const completed = new Set(reply.completedThreadIds);
 
   for (const [id, key] of pending.keys) {
-    if (completed.has(id)) {
-      connection.storageCleaned.add(key);
-      connection.storageCleanupDeferred.delete(key);
-    } else connection.storageCleanupDeferred.add(key);
+    if (completed.has(id)) connection.storageCleanupDeferred.delete(key);
+    else connection.storageCleanupDeferred.set(key, id);
   }
 
   connection.storageCleanupPending = undefined;

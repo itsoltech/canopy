@@ -36,46 +36,58 @@ export async function seedBotChatHistory(gateway: TestGateway) {
     })
   ).thread!.id;
 
-  await query("INSERT INTO bot_started_threads(thread_id,bot_id) VALUES($1::uuid,$2::uuid)", [thread, bot]);
-  await query(
-    `INSERT INTO interaction_requests(id,thread_id,kind,tool_name,request,status,routed_to,answered_by,answered_at,created_at)
-    SELECT gen_random_uuid(),$1::uuid,'permission','Bash','{"command":"git status --short"}'::jsonb,
-      'allowed','human',$2::uuid,now()-interval '1 hour',now()-interval '2 hours'+n*interval '1 second'
-    FROM generate_series(1,105) n`,
-    [thread, gateway.userId],
-  );
-  await query(
-    `INSERT INTO bot_turns(id,bot_id,client_request_id,input,status)
-    SELECT gen_random_uuid(),$1::uuid,'history-'||n,'Question '||n,'completed' FROM generate_series(1,60) n`,
-    [bot],
-  );
-  await query(
-    `INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text,created_at)
-    SELECT gen_random_uuid(),bot_id,id,'answer',
-      CASE WHEN n%2=0 THEN bot_id::text ELSE 'user' END,
-      CASE WHEN n%2=0 THEN 'user' ELSE bot_id::text END,'Message '||n,
-      now()-interval '30 minutes'+n*interval '1 second'
-    FROM (SELECT *,substring(client_request_id FROM 9)::int AS n FROM bot_turns WHERE bot_id=$1::uuid) t
-    ORDER BY n`,
-    [bot],
-  );
+  await query("INSERT INTO bot_started_threads(thread_id,bot_id) VALUES($1,$2)", [thread, bot]);
+
+  for (let n = 1; n <= 105; n++) {
+    await query(
+      `INSERT INTO interaction_requests(id,thread_id,kind,tool_name,request,status,routed_to,answered_by,answered_at,created_at)
+      VALUES($1,$2,'permission','Bash','{"command":"git status --short"}','allowed','human',$3,
+        strftime('%Y-%m-%dT%H:%M:%f000Z','now','-1 hour'),
+        strftime('%Y-%m-%dT%H:%M:%f000Z','now', $4 || ' seconds'))`,
+      [crypto.randomUUID(), thread, gateway.userId, -7200 + n],
+    );
+  }
+
+  for (let n = 1; n <= 60; n++) {
+    const turnId = crypto.randomUUID();
+    await query(`INSERT INTO bot_turns(id,bot_id,client_request_id,input,status) VALUES($1,$2,$3,$4,'completed')`, [
+      turnId,
+      bot,
+      `history-${n}`,
+      `Question ${n}`,
+    ]);
+    await query(
+      `INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text,created_at)
+      VALUES($1,$2,$3,'answer',$4,$5,$6,strftime('%Y-%m-%dT%H:%M:%f000Z','now', $7 || ' seconds'))`,
+      [
+        crypto.randomUUID(),
+        bot,
+        turnId,
+        n % 2 === 0 ? bot : "user",
+        n % 2 === 0 ? "user" : bot,
+        `Message ${n}`,
+        -1800 + n,
+      ],
+    );
+  }
+
   const routine = crypto.randomUUID();
   const turn = crypto.randomUUID();
   await query(
     `INSERT INTO bot_routines(id,bot_id,title,instructions,cron,schedule_text,hops,next_run_at,last_outcome)
-    VALUES($1::uuid,$2::uuid,'Morning brief','Send a brief','30 8 * * 1-5','At 08:30',1,
-      now()+interval '1 day','Sent you a message')`,
+    VALUES($1,$2,'Morning brief','Send a brief','30 8 * * 1-5','At 08:30',1,
+      strftime('%Y-%m-%dT%H:%M:%f000Z','now','+1 day'),'Sent you a message')`,
     [routine, bot],
   );
   await query(
     `INSERT INTO bot_turns(id,bot_id,client_request_id,input,status,routine_id,routine_title)
-    VALUES($1::uuid,$2::uuid,'morning-brief','Check lessons','completed',$3::uuid,'Morning brief')`,
+    VALUES($1,$2,'morning-brief','Check lessons','completed',$3,'Morning brief')`,
     [turn, bot, routine],
   );
   await query(
     `INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text)
-    VALUES(gen_random_uuid(),$1::uuid,$2::uuid,'user:brief',$1,'user','Morning brief: lessons are ready')`,
-    [bot, turn],
+    VALUES($1,$2,$3,'user:brief',$2,'user','Morning brief: lessons are ready')`,
+    [crypto.randomUUID(), bot, turn],
   );
 
   return { bot, thread };

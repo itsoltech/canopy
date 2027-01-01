@@ -4,8 +4,10 @@ import type { SkillArtifact, ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 import { Button, Field, Notice } from "../../ui/components";
 import { PickerSheet, SelectField, type PickerOption } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { useColors, useTypography } from "../../ui/theme";
 import { SkillInstallerConsole } from "./SkillInstallerConsole";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 import { SkillInstallerSession, type SkillInstallerState } from "./skill-installer-session";
 
 type InstallerView = { session: SkillInstallerSession; name: string; state: SkillInstallerState };
@@ -79,6 +81,14 @@ export function SkillInstaller({
 
   return (
     <View style={layout.stack}>
+      <DiscoveryHint
+        stage={2}
+        text={
+          available.length
+            ? "Check the installer command and computer. You can also import a folder or ZIP."
+            : "Choose Import from folder or ZIP to review the files without running a command."
+        }
+      />
       <Field
         label="Installer command"
         placeholder="Paste the publisher’s command"
@@ -225,22 +235,26 @@ function InstallerChoice({
   disabled?: boolean;
   onChange: (value: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<boolean>();
+  const anchor = usePickerAnchor();
 
   return (
     <>
       <SelectField
+        ref={anchor}
         label={label}
         value={options.find((item) => item.value === value)?.label ?? placeholder}
-        expanded={open}
+        expanded={!!open}
         disabled={disabled}
         onPress={() => setOpen(true)}
       />
-      {open && (
+      {open !== undefined && (
         <PickerSheet
+          anchor={anchor}
           title={label}
           visible={open}
           onClose={() => setOpen(false)}
+          onDismiss={() => setOpen((visible) => visible || undefined)}
           value={value ?? ""}
           sections={[{ options }]}
           onSelect={onChange}

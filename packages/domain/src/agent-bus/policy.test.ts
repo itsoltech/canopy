@@ -192,14 +192,24 @@ describe("communication: the tree, and any thread of the same owner like a human
     expect(reason({ tool: "interrupt_thread", args: { thread_id: "z" } }, facts(root))).toContain("not found");
   });
 
-  test("control and waiting stay inside the tree: other trees of the same owner are not descendants", () => {
-    expect(reason({ tool: "wait_threads", args: { thread_ids: ["a", "x"] } }, facts(root))).toContain(
-      "not found in your thread tree",
-    );
-    expect(reason({ tool: "interrupt_thread", args: { thread_id: "x" } }, facts(root))).toContain("not found");
+  test("a direct independent start allows waiting but grants no control over the other tree", () => {
+    const targets = new Map(all);
+    targets.set(x.id, { ...x, startedByThreadId: root.id });
+    targets.set(z.id, { ...z, startedByThreadId: root.id });
+    const starter = facts(root, { targets });
+    const wait = (...ids: string[]): AgentBusCall => ({ tool: "wait_threads", args: { thread_ids: ids } });
+
+    expect(reason(wait("a", "x"), starter)).toBe("allowed");
+    expect(reason(wait("a", "x"), facts(root))).toContain("not found in your thread tree");
+    expect(reason(wait("x"), facts(a, { targets }))).toContain("not found");
+    expect(reason(wait("x", "y"), starter)).toContain("not found");
+    expect(reason(wait("x", "z"), starter)).toBe("thread z not found");
+    expect(reason(wait("root"), starter)).toContain("itself");
+    expect(reason({ tool: "interrupt_thread", args: { thread_id: "x" } }, starter)).toContain("not found");
+    expect(reason({ tool: "close_thread", args: { thread_id: "x" } }, starter)).toContain("not found");
     expect(reason({ tool: "close_thread", args: { thread_id: "y" } }, facts(root))).toContain("not found");
     expect(
-      reason({ tool: "schedule_wakeup", args: { prompt: "p", delay_seconds: 600, thread_id: "x" } }, facts(root)),
+      reason({ tool: "schedule_wakeup", args: { prompt: "p", delay_seconds: 600, thread_id: "x" } }, starter),
     ).toContain("not found");
     const foreign = { id: "i1", threadId: "y", kind: "permission", routedTo: "parent", status: "pending" } as const;
     expect(

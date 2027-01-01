@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
@@ -13,7 +12,7 @@ import { nodePinnedTransport } from "./support/phone.ts";
 
 const transport = nodePinnedTransport();
 
-describe.skipIf(!dockerAvailable)("silent dismissal of pushes read on another device", () => {
+describe("silent dismissal of pushes read on another device", () => {
   let gw: TestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
@@ -53,8 +52,12 @@ describe.skipIf(!dockerAvailable)("silent dismissal of pushes read on another de
 
   /** Moves a phone's throttle into the past instead of waiting it out. */
   async function clearThrottle() {
-    await query("UPDATE mobile_push_subscriptions SET last_dismissal_at = now() - interval '1 minute'");
-    await query("UPDATE mobile_push_outbox SET dismiss_at = now() WHERE dismiss_at IS NOT NULL");
+    await query(
+      "UPDATE mobile_push_subscriptions SET last_dismissal_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute')",
+    );
+    await query(
+      "UPDATE mobile_push_outbox SET dismiss_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE dismiss_at IS NOT NULL",
+    );
   }
 
   async function dismissalsAfter(run: () => Promise<void>) {
@@ -128,15 +131,16 @@ describe.skipIf(!dockerAvailable)("silent dismissal of pushes read on another de
       const requestId = crypto.randomUUID();
       const request = JSON.stringify({ questions: [{ id: "q", question: "Proceed?", options: [] }] });
       await query(
-        `INSERT INTO interaction_requests(id, thread_id, kind, request, routed_to)
-          VALUES ($1::uuid, $2::uuid, 'question', $3::jsonb, 'human')`,
+        `INSERT INTO interaction_requests(id, thread_id, turn_id, kind, request, routed_to)
+          SELECT $1, thread_id, id, 'question', $3, 'human' FROM turns
+          WHERE thread_id = $2 AND client_request_id = 'push-1'`,
         [requestId, threadId, request],
       );
       const { approvalId } = await seedBotPushes(gw);
       await gw.core.mobilePush.dispatch();
 
       const rows = await query<{ id: string; event_kind: string }>(
-        "SELECT id, event_kind FROM mobile_push_outbox WHERE device_id = $1::uuid AND ticket_id IS NOT NULL",
+        "SELECT id, event_kind FROM mobile_push_outbox WHERE device_id = $1 AND ticket_id IS NOT NULL",
         [ios.deviceId],
       );
 
@@ -144,12 +148,14 @@ describe.skipIf(!dockerAvailable)("silent dismissal of pushes read on another de
       expect(rows.map((row) => row.event_kind).toSorted()).toEqual(["approval", "interaction", "message", "turn"]);
 
       const sent = await dismissalsAfter(async () => {
-        await query("UPDATE interaction_requests SET status = 'expired', answered_at = now() WHERE id = $1::uuid", [
-          requestId,
-        ]);
-        await query("UPDATE bot_approvals SET status = 'expired', answered_at = now() WHERE id = $1::uuid", [
-          approvalId,
-        ]);
+        await query(
+          "UPDATE interaction_requests SET status = 'expired', answered_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1",
+          [requestId],
+        );
+        await query(
+          "UPDATE bot_approvals SET status = 'expired', answered_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1",
+          [approvalId],
+        );
         await clearThrottle();
       });
 
@@ -172,9 +178,9 @@ describe.skipIf(!dockerAvailable)("silent dismissal of pushes read on another de
 
       const state = async () =>
         (
-          await query<{ dismissed: boolean; due: boolean }>(
+          await query<{ dismissed: number; due: number }>(
             `SELECT dismissed_at IS NOT NULL AS dismissed, dismiss_at IS NOT NULL AS due
-              FROM mobile_push_outbox WHERE id = $1::uuid`,
+              FROM mobile_push_outbox WHERE id = $1`,
             [id],
           )
         )[0];
@@ -185,12 +191,12 @@ describe.skipIf(!dockerAvailable)("silent dismissal of pushes read on another de
       });
 
       expect(unread).toEqual([]);
-      expect(await state()).toEqual({ dismissed: false, due: false });
+      expect(await state()).toEqual({ dismissed: 0, due: 0 });
 
       input.state.dismissStatus = 404;
       expect(await dismissalsAfter(() => readThread(threadId))).toEqual([]);
       input.state.dismissStatus = 204;
-      expect(await state()).toEqual({ dismissed: true, due: false });
+      expect(await state()).toEqual({ dismissed: 1, due: 0 });
       expect(await dismissalsAfter(() => readThread(threadId))).toEqual([]);
     } finally {
       input.state.dismissStatus = 204;

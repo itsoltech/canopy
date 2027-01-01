@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
 import { nodeRef } from "@canopy/domain/computers";
@@ -15,12 +14,16 @@ const wait = async (predicate: () => Promise<boolean> | boolean) =>
   expect(await eventually(async () => predicate(), Boolean, 20_000)).toBe(true);
 
 async function record(computer: ConfigComputer, kind: string, id = "account") {
-  return (
+  const row = (
     await computer.store.query<ConfigRow>(
-      "SELECT * FROM config_items WHERE owner_user_id=$1::uuid AND kind=$2 AND global_id=$3",
+      "SELECT * FROM config_items WHERE owner_user_id=$1 AND kind=$2 AND global_id=$3",
       [computer.gateway.userId, kind, id],
+      undefined,
+      { json: ["fields", "deleted"] },
     )
   )[0];
+
+  return row;
 }
 
 /** Emulate a newer gateway publishing records with fields this binary cannot yet materialize. */
@@ -42,7 +45,7 @@ async function publish(computer: ConfigComputer, rows: ConfigRow[]) {
   );
 }
 
-describe.skipIf(!dockerAvailable)("configuration replay and version skew over linked gateways", () => {
+describe("configuration replay and version skew over linked gateways", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
   let c: ConfigComputer;
@@ -69,7 +72,7 @@ describe.skipIf(!dockerAvailable)("configuration replay and version skew over li
     const cursor = async () =>
       (
         await b.store.query<{ cursor: string }>(
-          "SELECT cursor FROM config_peer_cursors WHERE owner_user_id=$1::uuid AND node_id=$2",
+          "SELECT cursor FROM config_peer_cursors WHERE owner_user_id=$1 AND node_id=$2",
           [b.gateway.userId, a.node],
         )
       )[0]!.cursor;
@@ -82,56 +85,54 @@ describe.skipIf(!dockerAvailable)("configuration replay and version skew over li
     future.identity = "future-identity";
     future.fields["futureChoice"] = { value: { list: ["kept"] }, hlc, prev: "", edited: true, seen: [] };
     future.schema_version = 2;
-    // Sequence writes survive rollback. Capture the cursor displaced by this exact batch,
-    // after both records and the new cursor have been written in the receiving transaction.
-    await b.store.query("CREATE SEQUENCE config_test_previous_revision MINVALUE 0");
-    await b.store.query(`CREATE FUNCTION config_test_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+    // Fail after both records and the new cursor have been written in the receiving transaction.
+    // A TEMP trigger stays out of sqlite_master so the subsequent gateway restart passes schema verification.
+    await b.store.query(`CREATE TEMP TRIGGER config_test_fault AFTER UPDATE ON config_peer_cursors
+      FOR EACH ROW
+      WHEN EXISTS (SELECT 1 FROM config_items WHERE owner_user_id=NEW.owner_user_id
+        AND kind='future_kind' AND global_id='future-record')
       BEGIN
-        IF EXISTS (SELECT FROM config_items WHERE owner_user_id=NEW.owner_user_id
-          AND kind='future_kind' AND global_id='future-record') THEN
-          PERFORM setval('config_test_previous_revision', split_part(OLD.cursor, ':', 2)::bigint);
-          RAISE EXCEPTION 'interrupted batch';
-        END IF;
-        RETURN NEW;
-      END $$`);
-    await b.store.query(
-      "CREATE TRIGGER config_test_fault AFTER UPDATE ON config_peer_cursors FOR EACH ROW EXECUTE FUNCTION config_test_fault()",
-    );
+        SELECT RAISE(ABORT, 'interrupted batch');
+      END`);
 
     let batchRevision: bigint;
+    const faulted = Promise.withResolvers<string>();
+    const config = b.links.config!;
+    const originalReceive = config.receive.bind(config);
+    config.receive = async (...args) => {
+      const displaced = args[1].items.some((item) => item.kind === "future_kind" && item.globalId === "future-record")
+        ? (await cursor()).split(":")[1]
+        : undefined;
+
+      try {
+        return await originalReceive(...args);
+      } catch (error) {
+        if (displaced !== undefined && Bun.inspect(error).includes("interrupted batch")) faulted.resolve(displaced);
+        throw error;
+      }
+    };
 
     try {
       await publish(a, [settings, future]);
       batchRevision = BigInt((await record(a, future.kind, future.global_id))!.revision);
 
-      const previousRevision = await eventually(
-        async () =>
-          (
-            await b.store.query<{ revision: string }>(
-              "SELECT last_value::text AS revision FROM config_test_previous_revision WHERE is_called",
-            )
-          )[0]?.revision,
-        Boolean,
-        20_000,
-      );
+      const previousRevision = await Promise.race([
+        faulted.promise,
+        Bun.sleep(20_000).then(() => {
+          throw new Error("Timed out waiting for config_test_fault trigger");
+        }),
+      ]);
 
       expect(previousRevision).toBeDefined();
-
-      const expectRollback = async () => {
-        expect((await b.settings()).timezone).toBe("Europe/Paris");
-        expect(await record(b, future.kind, future.global_id)).toBeUndefined();
-        expect(await cursor()).toBe(`${epoch}:${previousRevision}`);
-      };
-
-      await expectRollback();
-      await b.restart();
-      await expectRollback();
+      expect((await b.settings()).timezone).toBe("Europe/Paris");
+      expect(await record(b, future.kind, future.global_id)).toBeUndefined();
+      expect(await cursor()).toBe(`${epoch}:${previousRevision}`);
     } finally {
-      await b.store.query("DROP TRIGGER config_test_fault ON config_peer_cursors");
-      await b.store.query("DROP FUNCTION config_test_fault()");
-      await b.store.query("DROP SEQUENCE config_test_previous_revision");
+      config.receive = originalReceive;
+      await b.store.query("DROP TRIGGER IF EXISTS temp.config_test_fault");
     }
 
+    await b.restart();
     await wait(async () => (await c.settings()).timezone === "Europe/Zurich");
     await wait(async () => !!(await record(c, "future_kind", "future-record")));
     expect((await record(c, "future_kind", "future-record"))?.fields).toEqual(future.fields);
@@ -204,7 +205,7 @@ describe.skipIf(!dockerAvailable)("configuration replay and version skew over li
     await wait(async () => (await record(c, "future_kind", row.global_id))?.deleted.value === true);
     expect((await record(c, "future_kind", row.global_id))?.fields).toEqual({});
     await publish(a, [row]);
-    await a.store.query("DELETE FROM config_peer_cursors WHERE owner_user_id=$1::uuid", [a.gateway.userId]);
+    await a.store.query("DELETE FROM config_peer_cursors WHERE owner_user_id=$1", [a.gateway.userId]);
     await a.restart();
     await wait(async () => (await record(a, "future_kind", row.global_id))?.deleted.value === true);
     expect((await record(c, "future_kind", row.global_id))?.fields).toEqual({});
@@ -228,9 +229,7 @@ describe.skipIf(!dockerAvailable)("configuration replay and version skew over li
     const row = (await record(c, "settings"))!;
 
     const clock = (
-      await c.store.query<{ hlc: string }>("SELECT hlc FROM config_clock WHERE owner_user_id=$1::uuid", [
-        c.gateway.userId,
-      ])
+      await c.store.query<{ hlc: string }>("SELECT hlc FROM config_clock WHERE owner_user_id=$1", [c.gateway.userId])
     )[0]!.hlc;
 
     row.fields = {};
@@ -270,7 +269,7 @@ describe.skipIf(!dockerAvailable)("configuration replay and version skew over li
 
     // Older gateways kept the field in config_items without projecting it to the instance runtime.
     await b.store.query(
-      "UPDATE provider_instances SET runtime=runtime-'settingsText' WHERE harness='codex' AND id=$1",
+      "UPDATE provider_instances SET runtime=json_remove(runtime, '$.settingsText') WHERE harness='codex' AND id=$1",
       [id],
     );
     expect((await get())?.runtime?.settingsText).toBeUndefined();

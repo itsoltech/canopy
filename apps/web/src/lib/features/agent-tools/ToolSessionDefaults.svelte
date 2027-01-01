@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import { AgentTool, AgentToolSessionDefaultsSchema } from "@canopy/contracts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
+  import { patchAgentToolDefaults } from "#lib/features/settings/user-settings-sections.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import BrowserDefaultsFields from "./BrowserDefaultsFields.svelte";
   import DesktopDefaultsFields from "./DesktopDefaultsFields.svelte";
@@ -18,7 +19,12 @@
   let result = $state("");
   let error = $state("");
   const dirty = $derived(!equals(AgentToolSessionDefaultsSchema, draft, baseline));
-  const empty = $derived(equals(AgentToolSessionDefaultsSchema, draft, sessionDefaults(undefined, tool)));
+
+  const empty = $derived(
+    draft.desktop
+      ? !draft.desktop.app
+      : equals(AgentToolSessionDefaultsSchema, draft, sessionDefaults(undefined, tool)),
+  );
 
   $effect(() => {
     const next = saved;
@@ -28,11 +34,8 @@
       if (!equals(AgentToolSessionDefaultsSchema, baseline, next)) {
         if (equals(AgentToolSessionDefaultsSchema, draft, baseline)) {
           draft = clone(AgentToolSessionDefaultsSchema, next);
-        } else if (draft.desktop && baseline.desktop && next.desktop) {
-          if (draft.desktop.app === baseline.desktop.app) draft.desktop.app = next.desktop.app;
-
-          if (draft.desktop.allowPhysicalInput === baseline.desktop.allowPhysicalInput)
-            draft.desktop.allowPhysicalInput = next.desktop.allowPhysicalInput;
+        } else if (draft.desktop || draft.browser) {
+          draft = patchAgentToolDefaults(next, draft, baseline);
         }
 
         baseline = next;
@@ -41,7 +44,8 @@
   });
 
   function reset() {
-    draft = sessionDefaults(undefined, tool);
+    if (draft.desktop) draft.desktop.app = "";
+    else draft = sessionDefaults(undefined, tool);
     error = "";
     result = "";
   }

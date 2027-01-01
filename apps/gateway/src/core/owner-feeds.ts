@@ -17,7 +17,7 @@ import {
 } from "../store/owner-feeds.ts";
 import { delegatedThreadCounts, type DelegatedThreadCounts } from "./bot-delegated-threads.ts";
 import { executingBotIds, listBotSummaries } from "./bot-execution.ts";
-import { habitReviewSuggestions } from "../memory/reflection-review.ts";
+import { memoryReviewFingerprint } from "../memory/reflection-review.ts";
 
 /** Domains an overview stream of this gateway pushes completely (`OverviewUpdate.feeds`). */
 export const OWNER_FEEDS = ["bots", "connectors", "proxies", "updates"] as const;
@@ -57,11 +57,17 @@ export class OwnerFeeds {
   #habitReviews: string | undefined;
   #habitReviewsDueAt = 0;
   #updates: ReturnType<typeof setTimeout> | undefined;
+  #checks = 0;
 
   constructor(
     private readonly core: GatewayCore,
     private readonly intervalMs = FEED_CHECK_MS,
   ) {}
+
+  /** Completed feed check cycles (used to await baseline/idle checks deterministically). */
+  get checks(): number {
+    return this.#checks;
+  }
 
   /** A subscriber started; returns its release. The feed runs while at least one watches. */
   attach(watchMemoryHabits: boolean): () => void {
@@ -140,6 +146,7 @@ export class OwnerFeeds {
     this.#running = this.#check().catch(coreBackgroundFailure(this.core, "Could not refresh owner overview feeds"));
     await this.#running;
     this.#running = undefined;
+    this.#checks++;
 
     if (!this.#watchers) return;
     const again = this.#again;
@@ -204,12 +211,7 @@ export class OwnerFeeds {
     this.#habitReviewsDueAt = now + HABIT_REVIEW_CHECK_MS;
     const { runtime, userId } = this.core[coreState].options;
 
-    const suggestions = await runDatabase(runtime, habitReviewSuggestions(userId));
-
-    const reviews = suggestions
-      .map(({ id, revision }) => `${id}:${revision}`)
-      .sort()
-      .join(",");
+    const reviews = await runDatabase(runtime, memoryReviewFingerprint(userId));
 
     if (!this.#habitWatchers || this.#habitReviews === reviews) return;
     this.#habitReviews = reviews;

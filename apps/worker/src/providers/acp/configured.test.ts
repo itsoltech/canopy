@@ -14,9 +14,13 @@ import {
 import { tempDir } from "@canopy/testing";
 import { ConfiguredAcpThreads } from "./configured.ts";
 
-function withPeer(file: string, args: string[] = []) {
+function withPeer(file: string | URL, args: string[] = []) {
   const cwd = tempDir("canopy-acp-thread-");
-  const peer = fileURLToPath(new URL(`fixtures/${file}`, import.meta.resolve("@canopy/acp")));
+
+  const peer = fileURLToPath(
+    file instanceof URL ? file : new URL(`fixtures/${file}`, import.meta.resolve("@canopy/acp")),
+  );
+
   const events: ThreadEvent[] = [];
 
   const threads = new ConfiguredAcpThreads({
@@ -44,6 +48,56 @@ function withPeer(file: string, args: string[] = []) {
 
   return { threads, spec, events };
 }
+
+test("configured ACP keeps restored Plan restrictions and invalidates shell approval on a live mode change", async () => {
+  const { threads, spec, events } = withPeer(new URL("./fixtures/shell-session.ts", import.meta.url));
+  const shell = { ...spec, enableAgentBus: true, enableThreadShell: true, enableSshShell: true };
+  const calls: [string, string, boolean | undefined][] = [];
+  const input = create(UserInputSchema, { text: "Check shell permissions" });
+  let previous: (() => boolean) | undefined;
+
+  threads.options.callTool = async (call, _signal, _admitted, current) => {
+    calls.push([call.turnId, call.toolName, current?.()]);
+
+    if (call.toolName === "ssh_shell" && call.turnId === "previous") previous = current;
+
+    if (call.toolName === "thread_shell" && call.turnId === "active") {
+      calls.push(["previous", "after restore", previous?.()]);
+      await threads.steer(call.threadId, call.turnId, "switch", create(UserInputSchema, { text: "Enter Plan mode" }));
+      calls.push([call.turnId, "after approval", current?.()]);
+    }
+
+    return create(AgentToolResultSchema, { content: "fixture result" });
+  };
+
+  try {
+    for (const turn of ["plan", "previous", "active"]) {
+      await threads.startTurn({ ...shell, providerThreadId: turn }, turn, input);
+      await threads.unload(spec.threadId);
+    }
+
+    expect(calls).toEqual([
+      ["plan", "list_threads", undefined],
+      ["previous", "thread_shell", true],
+      ["previous", "ssh_shell", true],
+      ["previous", "list_threads", undefined],
+      ["active", "thread_shell", true],
+      ["previous", "after restore", false],
+      ["active", "after approval", false],
+      ["active", "list_threads", undefined],
+    ]);
+
+    expect(
+      events.flatMap(({ body }) =>
+        body.case === "itemCompleted" && body.value.item?.content.case === "agentMessage"
+          ? [body.value.item.content.value.text]
+          : [],
+      ),
+    ).toEqual(["[true,true,false]", "[false,false,false]", "[false,true,false]"]);
+  } finally {
+    await threads.close();
+  }
+});
 
 test("the worker projects a cleared v2 message and structured diff from a live stdio peer", async () => {
   const { threads, spec, events } = withPeer("v2-agent.ts");

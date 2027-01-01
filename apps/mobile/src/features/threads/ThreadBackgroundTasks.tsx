@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { ItemStatus, type ui } from "@canopy/contracts";
-import { backgroundStopLabel, backgroundTitle } from "@canopy/domain/background-tasks";
+import { backgroundStopLabel, backgroundTitle, threadTaskItems } from "@canopy/domain/background-tasks";
 import { useColors } from "../../ui/theme";
 import { TextViewer } from "../viewers/TextViewer";
 import { QuoteItem } from "../quotes/QuoteAction";
@@ -19,13 +19,11 @@ export function ThreadBackgroundTasks({
   disabled: boolean;
   onOpen?: () => void;
 }) {
-  const tasks = snapshot.items
-    .filter((entry) => !entry.inherited && entry.item?.content.case === "backgroundTask")
-    .sort(
-      (a, b) =>
-        Number(b.item?.status === ItemStatus.IN_PROGRESS) - Number(a.item?.status === ItemStatus.IN_PROGRESS) ||
-        (a.firstSeq === b.firstSeq ? 0 : a.firstSeq > b.firstSeq ? -1 : 1),
-    );
+  const tasks = threadTaskItems(snapshot).sort(
+    (a, b) =>
+      Number(b.item?.status === ItemStatus.IN_PROGRESS) - Number(a.item?.status === ItemStatus.IN_PROGRESS) ||
+      (a.firstSeq === b.firstSeq ? 0 : a.firstSeq > b.firstSeq ? -1 : 1),
+  );
 
   if (!tasks.length) return null;
 

@@ -1,9 +1,11 @@
 <script lang="ts">
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { workerStatus } from "#lib/features/overview/workers.ts";
   import { onMount } from "svelte";
   import { timestampDate } from "@bufbuild/protobuf/wkt";
   import { formatTime } from "#lib/shared/format.ts";
   import WorkerRow from "#lib/features/workers/WorkerRow.svelte";
+  import WorkerPools from "#lib/features/workers/pools/WorkerPools.svelte";
   import AddWorkerWizard from "#lib/features/workers/AddWorkerWizard.svelte";
   import { WorkerSetup } from "#lib/features/workers/worker-setup.svelte.ts";
   import { workerEnvironment } from "#lib/features/workers/worker-environment.svelte.ts";
@@ -118,6 +120,13 @@
   label="Worker settings"
   topics={[
     { id: "workers", label: "Registered workers", content: workers },
+    {
+      id: "pools",
+      label: "Worker pools",
+      keywords:
+        "on demand policy idle budget standby add test Docker Boat AWS EC2 Hetzner Daytona E2B Kubernetes Proxmox",
+      content: pools,
+    },
     { id: "connections", label: remote ? "Gateway connections" : "Connections", content: connections },
     {
       id: "agent-clis",
@@ -190,6 +199,10 @@
   {/if}
 {/snippet}
 
+{#snippet pools()}
+  {#key capabilities?.clientPreferencesScope}<WorkerPools {network} />{/key}
+{/snippet}
+
 {#snippet connections()}
   <NetworkAccessSummary
     {network}
@@ -227,7 +240,9 @@
       {#each records.workers as worker (worker.id)}
         <SettingsRow
           title={worker.name}
-          description={records.readOnly(worker.id) || worker.hostname}
+          description={[workerStatus(worker), records.readOnly(worker.id) || worker.hostname]
+            .filter(Boolean)
+            .join(" · ")}
           href={`/settings/workers/${encodeURIComponent(worker.id)}#topic-agent-clis`}
         />
       {/each}

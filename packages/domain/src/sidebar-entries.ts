@@ -1,17 +1,18 @@
 import { ui } from "@canopy/contracts";
 import type { ProjectChoice } from "./projects.ts";
 import { isCalm, needsYou, treeActivity, unseenResult } from "./thread-activity.ts";
-import { projectSidebarEntries, type SidebarGrouping } from "./sidebar-groups.ts";
+import { automaticSidebarEntries, projectSidebarEntries, type SidebarGrouping } from "./sidebar-groups.ts";
 
 export interface SidebarEntry {
   key: string;
   thread?: ui.Thread;
   heading?: string;
   working?: boolean;
+  automatic?: boolean;
   groupedProject?: boolean;
   depth?: 1 | 2;
   projectId?: string | undefined;
-  groupKind?: "project" | "worktree";
+  groupKind?: "project" | "worktree" | "bot" | "thread" | "schedule" | "other";
   groupTitle?: string;
   groupWorkspaceId?: string | undefined;
   groupWorktreeId?: string | undefined;
@@ -24,7 +25,12 @@ const needsAttention = (thread: ui.Thread) =>
 
 /** Sections are disjoint. User input and visible results keep the whole tree out of Working. */
 export function sidebarEntries(
-  filtered: { roots: ui.Thread[]; sides: Map<string, ui.Thread[]>; pins: Set<string> },
+  filtered: {
+    roots: ui.Thread[];
+    sides: Map<string, ui.Thread[]>;
+    pins: Set<string>;
+    byId: ReadonlyMap<string, ui.Thread>;
+  },
   settings: ui.SidebarSettings,
   projects: readonly ProjectChoice[],
   workingOpen: boolean,
@@ -32,8 +38,26 @@ export function sidebarEntries(
 ): SidebarEntry[] {
   const entries: SidebarEntry[] = [];
   const tree = (t: ui.Thread) => [t, ...(filtered.sides.get(t.id) ?? []).filter((c) => c.status !== "archived")];
-  const pinned = filtered.roots.filter((t) => filtered.pins.has(t.id));
-  const rest = filtered.roots.filter((t) => !filtered.pins.has(t.id));
+  const pinned: ui.Thread[] = [];
+  const automatic: ui.Thread[] = [];
+  const rest: ui.Thread[] = [];
+  const threadsOnly = grouping.automaticSection === "threads";
+
+  for (const thread of filtered.roots) {
+    if (filtered.pins.has(thread.id)) pinned.push(thread);
+    else if (
+      grouping.automaticSection &&
+      !thread.detachedFromSource &&
+      (threadsOnly ? thread.startedByThreadId : thread.startedAutomatically || thread.scheduleId) &&
+      !tree(thread).some(
+        (t) =>
+          needsYou(t) ||
+          (threadsOnly && !t.spawnedByAgent && (t.unseenResult === "failed" || t.unseenResult === "interrupted")),
+      )
+    )
+      automatic.push(thread);
+    else rest.push(thread);
+  }
 
   const working = settings.workingSection
     ? rest.filter((t) => tree(t).some(isCalm) && !tree(t).some(needsAttention))
@@ -90,6 +114,13 @@ export function sidebarEntries(
     entries.push({ key: "heading:working", heading: `Working (${working.length})`, working: true });
 
     if (workingOpen) for (const thread of working) entries.push({ key: thread.id, thread });
+  }
+
+  if (automatic.length) {
+    const title = threadsOnly ? "Started by threads" : "Not started by you";
+    entries.push({ key: "heading:automatic", heading: `${title} (${automatic.length})`, automatic: true });
+
+    if (grouping.automaticOpen !== false) entries.push(...automaticSidebarEntries(automatic, filtered.byId, grouping));
   }
 
   return entries;

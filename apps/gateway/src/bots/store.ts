@@ -1,5 +1,6 @@
+import { batchStore } from "./store-batch.ts";
 import { currentOwnerAccess, lostContext, markOwnerContext } from "../messengers/run-context-grant.ts";
-import { operationRecoveryText } from "./store-operations.ts";
+import { operationRecovery } from "./store-operations.ts";
 import { uuidSet } from "./storage.ts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
@@ -14,10 +15,15 @@ import { botConfig } from "./store-config.ts";
 import { botQueue } from "./store-queue.ts";
 import { botMethods, botSelfUpdate } from "./store-bots.ts";
 import { botConversation, botMcp } from "./store-conversation.ts";
+import { personalVault } from "./store-vault.ts";
+import { receiptPlan } from "./store-receipts.ts";
+import { botConnectorSetup } from "./store-connectors.ts";
+import { botVoiceStore } from "./store-voice.ts";
 import { botApprovals, botTurns } from "./store-turns.ts";
 import { botDeliveries, botWakeups } from "./store-wakeups.ts";
 import { botHarnessStore } from "./store-harness.ts";
 import { botRules } from "./store-rules.ts";
+import { listDelegatedThreads } from "./store-delegation.ts";
 import { botThreadApprovals } from "./thread-approvals.ts";
 import { botExchange } from "./store-exchange.ts";
 import { botDrafts } from "./drafts.ts";
@@ -71,8 +77,8 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal
     memoryAccess: (owner: string, turn: import("./types.ts").BotTurn) => botMemoryAccess(sql, owner, turn),
     slackTurnContext: (owner: string, turn: import("./types.ts").BotTurn, includeBackground = true) =>
       slackTurnContext(sql, owner, turn, includeBackground),
-    operationRecoveryText: (owner: string, turn: import("./types.ts").BotTurn) =>
-      operationRecoveryText(sql, owner, turn),
+    operationRecovery: (owner: string, turn: BotTurn, projection: "history" | "login") =>
+      operationRecovery(sql, owner, turn, projection),
     conversationContext: (turn: import("./types.ts").BotTurn) => conversationContext(sql, turn),
     originEnabled: core.originEnabled,
     checkThreadFileRecipient: (owner: string, source: CallSource) => checkThreadFileRecipient(sql, owner, source),
@@ -88,7 +94,7 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal
       WHERE b.owner_user_id=${owner} AND t.id IN (${uuidSet(sql, ids)}) AND t.status='interrupted'`.pipe(
         Effect.map((rows) => new Set(rows.map((t) => t.id))),
       ),
-    poll: (owner: string, now: Date) => botPoll(sql, owner, now),
+    poll: (owner: string, now: Date, canClaim?: boolean) => botPoll(sql, owner, now, canClaim),
     executions: (owner: string) => botExecutions(sql, owner),
     handoffContext: access.handoffs.context,
     handoffFallback: access.handoffs.fallback,
@@ -112,7 +118,13 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal
     ...botExchange(sql, core),
     ...botDrafts(sql, core),
     ...botMcp(sql, core),
+    ...botConnectorSetup(sql, core),
+    ...batchStore(sql, core),
+    ...personalVault(sql, core, key),
+    receiptPlan: (owner: string, turn: BotTurn, call: StoredCall, outcome?: string) =>
+      receiptPlan(sql, core, owner, turn, call, outcome),
     ...turns,
+    ...botVoiceStore(sql, core),
     ...botApprovals(sql, core),
     ...botParked(sql, core),
     refreshBotHistory: (turn: import("./types.ts").BotTurn) => refreshBotHistory(sql, access, turn),
@@ -135,6 +147,7 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal
           Effect.andThen(flushTriggerBatches(sql, core, user, now)),
         ),
     ...botRules(sql, core),
+    listDelegatedThreads: (owner: string, botId: string) => listDelegatedThreads(sql, owner, botId),
     ...botThreadApprovals(sql),
     ...botWakeups(sql, core),
     ...botDeliveries(sql, core),

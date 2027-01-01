@@ -566,17 +566,17 @@ test("restart deletes lease files, recovers outcomes, and keeps private transcri
       }),
     };
 
-    expect(host.applySecretDelivery(link, login)).toMatchObject({ applied: true, file: "" });
+    expect(await host.applySecretDelivery(link, login)).toMatchObject({ applied: true, file: "" });
     expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretHistory(threadId, nativeSession)))).toBe(true);
     expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretFileHistory(threadId, nativeSession)))).toBe(
       false,
     );
 
     projectTool.ready();
-    const receipt = host.applySecretDelivery(link, delivery);
+    const receipt = await host.applySecretDelivery(link, delivery);
     expect(receipt.applied).toBe(true);
     receiptFile = receipt.file;
-    expect(host.applySecretDelivery(link, login)).toMatchObject({ applied: true, file: "" });
+    expect(await host.applySecretDelivery(link, login)).toMatchObject({ applied: true, file: "" });
     expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretFileHistory(threadId, nativeSession)))).toBe(
       true,
     );
@@ -730,5 +730,38 @@ test("restart deletes lease files, recovers outcomes, and keeps private transcri
   } finally {
     await restarted.close();
     await second.dispose();
+  }
+});
+
+test("an in-memory profile masks individual fields during the turn without creating a secret file", () => {
+  const { dataDir, delivery, threadId, turnId } = setup();
+  const files = new ThreadSecretFiles(dataDir);
+  const guard = projectSecretGuard(threadId);
+  const values = { company: "Company " + crypto.randomUUID(), address: "Test / " + crypto.randomUUID() };
+
+  const profile = {
+    ...delivery,
+    login: false,
+    memoryOnly: true,
+    value: JSON.stringify({ name: crypto.randomUUID(), origin: "https://forms.example", operation: "billing", values }),
+  };
+
+  try {
+    files.beginProjectTurn(threadId, turnId);
+    guard.ready();
+    expect(files.apply({ ...profile, login: true }).rejected).toBe(true);
+    expect(files.apply(profile)).toMatchObject({ applied: true, file: "", rejected: false });
+    expect(existsSync(join(files.root, threadId, profile.requestId))).toBe(false);
+    expect(files.readProjectLogin(threadId, turnId, profile.requestId) === profile.value).toBe(true);
+
+    for (const field of Object.values(values)) {
+      for (const variant of [field, encodeURIComponent(field), Buffer.from(field).toString("base64")])
+        expect(guard.redact(variant) === "[REDACTED]").toBe(true);
+    }
+
+    files.finishProjectTurn(threadId, turnId);
+    expect(files.readProjectLogin(threadId, turnId, profile.requestId) === undefined).toBe(true);
+  } finally {
+    files.close();
   }
 });

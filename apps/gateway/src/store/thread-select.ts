@@ -1,4 +1,5 @@
 import type { SqlClient } from "effect/sql";
+import { DETACHED_FROM_SOURCE, STARTED_BY_THREAD } from "./thread-starts.ts";
 import { botStartedTurn } from "./bot-started-turn.ts";
 import { isSqlite } from "./storage-sql.ts";
 import { DISPATCHED, PENDING_PROVIDER_SWITCH } from "./turn-select.ts";
@@ -25,13 +26,13 @@ const PG_LIST_SETTINGS = `(t.list_settings || jsonb_strip_nulls(jsonb_build_obje
     'sandboxProfile', t.settings->'sandboxProfile', 'agentRole', t.settings->'agentRole')) ||
     CASE WHEN t.settings ? 'advisor' THEN jsonb_build_object('advisor', t.settings->'advisor') ELSE '{}'::jsonb END) AS settings`;
 
-const SQLITE_LIST_SETTINGS = `CASE WHEN json_type(t.settings,'$.advisor') IS NULL THEN
+const SQLITE_LIST_SETTINGS = `t.policy_paused_turn_id,CASE WHEN json_type(t.settings,'$.advisor') IS NULL THEN
   json_patch(t.list_settings,json_object('sandboxProfile',t.settings->'sandboxProfile','agentRole',t.settings->'agentRole'))
   ELSE json_set(json_patch(t.list_settings,json_object('sandboxProfile',t.settings->'sandboxProfile','agentRole',t.settings->'agentRole')),
     '$.advisor',t.settings->'advisor') END AS settings`;
 
 const SQLITE_THREAD_TASKS = `(SELECT json_object('item', json(m.content), 'later',json((
-  SELECT json_group_array(u.status) FROM turns o JOIN turns u ON u.thread_id=o.thread_id AND u.ordinal>o.ordinal
+  SELECT json_group_array(CASE WHEN u.id=t.policy_paused_turn_id THEN 'running' ELSE u.status END) FROM turns o JOIN turns u ON u.thread_id=o.thread_id AND u.ordinal>o.ordinal
   WHERE o.id=m.turn_id AND u.rewind_id IS NULL)))
   FROM thread_items m WHERE m.thread_id=t.id AND m.parent_item_id IS NULL AND m.turn_id IS NOT NULL AND (
     m.type='todo_list' OR m.type='plan' OR (m.type='agent_bus_call' AND m.content->'agentBusCall'->>'toolName'='update_tasks')
@@ -43,6 +44,22 @@ const SQLITE_THREAD_TASKS = `(SELECT json_object('item', json(m.content), 'later
   ORDER BY m.first_seq DESC LIMIT 1) AS task_list`;
 
 export const STARTED_BY_BOT = "EXISTS (SELECT 1 FROM bot_started_threads s WHERE s.thread_id = t.id)";
+
+// Older independent starts have origin=user. Check creation records, never later messages or watches.
+function automaticStart(sqlite: boolean) {
+  const marker = sqlite
+    ? "json_extract(t.settings,'$.startedAutomatically')"
+    : "(t.settings->>'startedAutomatically')::boolean";
+
+  return `coalesce(${marker},
+    ${STARTED_BY_BOT}
+    OR (t.creation_request_id LIKE 'agent:%' AND EXISTS (
+      SELECT 1 FROM turns first_turn WHERE first_turn.thread_id=t.id AND first_turn.ordinal=1
+        AND first_turn.trigger IN ('agent_bus','linked_agent')))
+    OR (t.creation_request_id LIKE 'room:%' AND t.memory_audience LIKE 'room:%')
+    ${sqlite ? "OR EXISTS (SELECT 1 FROM automation_threads a WHERE a.thread_id=t.id AND a.owner_user_id=t.owner_user_id)" : ""},
+    false)`;
+}
 
 // An asynchronous question needs the user only once the agent has stopped working.
 export const BLOCKING_THREAD_INTERACTION =
@@ -64,6 +81,12 @@ function header(sqlite: boolean, metadata: boolean, composer: string) {
   return `
           SELECT ${metadata ? LIST_COLUMNS + "," + (sqlite ? SQLITE_LIST_SETTINGS : PG_LIST_SETTINGS) : `t.*, ${STARTED_BY_BOT} AS started_by_bot, ${PROJECT_SECRETS_CONFIGURED} AS project_secrets_configured`}, ${sqlite ? "CAST(t.last_seq AS TEXT) AS last_seq, CAST(t.pull_request_revision AS TEXT) AS pull_request_revision, CAST(t.title_revision AS TEXT) AS title_revision," : ""}
                  ${sqlite ? "t.archived_at" : `to_char(t.archived_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`} AS archived_at_key,
+                 ${automaticStart(sqlite)} AS started_automatically,
+                 ${DETACHED_FROM_SOURCE} AS detached_from_source,
+                 ${sqlite ? "research.run_id AS autoresearch_id, research.role AS autoresearch_role," : ""}
+                 ${STARTED_BY_THREAD} AS started_by_thread_id,
+                 (SELECT b.id FROM bot_started_threads s JOIN bots b ON b.id=s.bot_id
+                   WHERE s.thread_id=t.id AND b.owner_user_id=t.owner_user_id AND b.deleted_at IS NULL) AS started_by_bot_id,
                  ${composer} AS last_user_turn_choices,
                  (SELECT p.kind FROM projects p WHERE p.id = t.project_id) AS project_kind,
                  EXISTS (SELECT 1 FROM workers w WHERE w.id=t.worker_id AND w.revoked_at IS NULL AND w.archived_at IS NULL
@@ -101,7 +124,7 @@ function header(sqlite: boolean, metadata: boolean, composer: string) {
                          'message', (SELECT ${prefix("m.content->'agentMessage'->>'text'", NOTICE_SOURCE)} FROM thread_items m
                                       WHERE m.thread_id = t.id AND m.turn_id = u.id AND m.type = 'agent_message' ORDER BY m.first_seq DESC LIMIT 1))
                     FROM turns u
-                   WHERE u.thread_id = t.id AND u.status IN ('completed', 'failed', 'interrupted')
+                   WHERE ${sqlite ? "research.run_id IS NULL AND " : ""}u.thread_id = t.id AND u.status IN ('completed', 'failed', 'interrupted')
                      AND u.last_seq > coalesce((SELECT r.seen_seq FROM thread_reads r WHERE r.user_id = t.owner_user_id AND r.thread_id = t.id), 0)
                    ORDER BY u.last_seq DESC LIMIT 1) AS unseen_turn,
                  (SELECT ${object}('id', q.id, 'count', count(*) FILTER (WHERE NOT q.bot_started) OVER (),
@@ -130,7 +153,7 @@ function header(sqlite: boolean, metadata: boolean, composer: string) {
                     FROM thread_imports ti WHERE ti.thread_id = t.id) AS imported
             FROM threads t ${
               sqlite
-                ? ""
+                ? "LEFT JOIN autoresearch_threads research ON research.owner_user_id=t.owner_user_id AND research.thread_id=t.id"
                 : `CROSS JOIN LATERAL (
               SELECT count(*) FILTER (WHERE ${BLOCKING_THREAD_INTERACTION}) AS pending_interactions,
                      count(*) > 0 AS has_pending_requests

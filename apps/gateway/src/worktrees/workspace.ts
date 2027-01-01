@@ -231,7 +231,7 @@ export async function listGitRefs(host: WorktreeHost, request: ui.ListGitRefsReq
         knownPaths: worktrees.map((row) => row.path),
       },
     },
-    REFS_TIMEOUT_MS,
+    host.refsTimeoutMs ?? REFS_TIMEOUT_MS,
   );
 
   if (!result.gitRefs) throw new UnavailableError("the worker did not list the refs");

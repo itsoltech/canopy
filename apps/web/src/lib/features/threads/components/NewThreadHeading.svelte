@@ -9,19 +9,17 @@
   import { motionPreferences } from "#lib/shared/ui/motion-preferences.svelte.ts";
 
   let {
-    hasProject,
     suggestion,
     onuse,
     class: className,
   }: {
-    hasProject: boolean;
     suggestion?: ui.GetNewThreadSuggestionResponse | undefined;
     onuse: (issue: ui.IssueSearchMatch) => void;
     class?: ClassValue;
   } = $props();
 
   const issue = $derived(suggestion?.issue);
-  const fallback = $derived(hasProject ? "What should we work on?" : "Create a project first");
+  const fallback = "What should we work on?";
   const title = $derived(issue?.title ?? fallback);
 
   /** Transitions Pro smoky dissolve, scaled to type: the blur builds before the old text fades out. */

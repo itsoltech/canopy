@@ -1,5 +1,5 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
-import { ItemStatus, type BackgroundTask } from "@canopy/contracts";
+import { ItemStatus, type BackgroundTask, type ui } from "@canopy/contracts";
 import { backgroundStopLabel } from "@canopy/domain/background-tasks";
 import type { TimelineEntry } from "./thread-state.svelte.ts";
 
@@ -8,8 +8,28 @@ export type BackgroundEntry = TimelineEntry & {
 };
 
 /** All of this thread's background work, including items first reported between turns. */
-export function backgroundTasks(entries: readonly TimelineEntry[]): BackgroundEntry[] {
-  return entries
+export function backgroundTasks(
+  entries: readonly TimelineEntry[],
+  supplemental: readonly ui.TimelineItem[],
+): BackgroundEntry[] {
+  const extra: TimelineEntry[] = supplemental.flatMap(({ item, turnId, firstSeq, completedAt, contentRef }) =>
+    item
+      ? [
+          {
+            id: item.itemId,
+            item,
+            turnId,
+            firstSeq,
+            contentRef,
+            completedAt: completedAt && timestampMs(completedAt),
+            inherited: false,
+            fromThreadId: "",
+          },
+        ]
+      : [],
+  );
+
+  return (extra.length ? entries.concat(extra) : entries)
     .filter((entry): entry is BackgroundEntry => !entry.inherited && entry.item.content.case === "backgroundTask")
     .sort(
       (a, b) =>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { automationAccess } from "../automation-access.ts";
   import { bots } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
   import { timestampDate } from "@bufbuild/protobuf/wkt";
@@ -25,6 +26,10 @@
   let loading = $state(true);
   let busy = $state("");
   let error = $state("");
+
+  const listedRules = $derived(
+    selectedRule ? rules.toSorted((a, b) => Number(b.id === selectedRule) - Number(a.id === selectedRule)) : rules,
+  );
 
   $effect(() => {
     const id = botId;
@@ -65,12 +70,13 @@
   {#if showHeading}<h3 class="text-base font-medium sm:text-sm">Allowed actions</h3>{/if}
   {#if loading}<p role="status" class="text-sm text-zinc-500 dark:text-zinc-400">Loading allowed actions…</p>
   {:else if rules.length}
-    <ul role="list" class="divide-y divide-zinc-950/10 dark:divide-white/10">
-      {#each rules as rule (rule.id)}
+    <ul role="list" class="@container divide-y divide-zinc-950/10 dark:divide-white/10">
+      {#each listedRules as rule (rule.id)}
         <li
           id="approval-rule-{rule.id}"
           class={[
             "flex min-w-0 items-start gap-3 py-3 first:pt-0 last:pb-0",
+            automationAccess(rule) && "@max-[24rem]:flex-col",
             selectedRule === rule.id && "rounded-lg bg-emerald-500/5 p-3 ring-1 ring-emerald-500/20",
           ]}
         >

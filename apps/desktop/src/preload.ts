@@ -1,3 +1,4 @@
+import type { DeckCommand } from "@canopy/ui/stream-deck";
 import { contextBridge, ipcRenderer } from "electron";
 import { appIdentity, type AppChannel } from "@canopy/domain/release/identity";
 import type {
@@ -60,14 +61,20 @@ const bridge: DesktopBridge = {
     recover: () => ipcRenderer.invoke("canopy:migration-recover"),
     abort: () => ipcRenderer.invoke("canopy:migration-abort"),
   },
+  openConversationWindow: (path) => ipcRenderer.invoke("canopy:open-conversation-window", path),
   openPreviewWindow: (path) => ipcRenderer.invoke("canopy:open-preview-window", path),
   onFileDownload: (listener) => subscribe<DesktopFileDownload>("canopy:file-download", listener),
+  cancelFileDownload: (id) => ipcRenderer.send("canopy:cancel-file-download", id),
   openAgentHtml: (specJson, title) => ipcRenderer.invoke("canopy:agent-html-open", specJson, title),
   mountAgentHtml: (input) => ipcRenderer.invoke("canopy:agent-html-mount", input),
   commandAgentHtml: (id, command) => ipcRenderer.invoke("canopy:agent-html-command", id, command),
   stopAgentHtml: (id) => ipcRenderer.invoke("canopy:agent-html-stop", id),
   onAgentHtml: (listener) => subscribe<DesktopHtmlEvent>("canopy:agent-html-event", listener),
   listFonts: () => ipcRenderer.invoke("canopy:fonts"),
+  slicers: {
+    list: () => ipcRenderer.invoke("canopy:slicers-list"),
+    open: (id, filename, bytes) => ipcRenderer.invoke("canopy:slicers-open", id, filename, bytes),
+  },
   history: {
     generation: () => ipcRenderer.invoke("canopy:history-generation"),
     read: (key) => ipcRenderer.invoke("canopy:history-read", key),
@@ -81,6 +88,22 @@ const bridge: DesktopBridge = {
   showNotification: (notice) => ipcRenderer.invoke("canopy:notification", notice),
   setNotificationBadge: (count) => ipcRenderer.invoke("canopy:notification-badge", count),
   ...((process.platform === "darwin" || process.platform === "win32") && {
+    onStreamDeck: (listener) => {
+      const receive = (event: Electron.IpcRendererEvent, command: DeckCommand) => {
+        const port = event.ports[0];
+
+        if (!port) return;
+        void Promise.resolve()
+          .then(() => listener(command))
+          .then((value) => port.postMessage(value))
+          .catch(() => port.postMessage(null))
+          .finally(() => port.close());
+      };
+
+      ipcRenderer.on("canopy:stream-deck", receive);
+
+      return () => ipcRenderer.removeListener("canopy:stream-deck", receive);
+    },
     setActivityNotch: (items) => ipcRenderer.invoke("canopy:activity-notch", items),
     activityNotchPlacement: () => ipcRenderer.invoke("canopy:activity-notch-placement"),
     setActivityNotchPlacement: (placement) => ipcRenderer.invoke("canopy:set-activity-notch-placement", placement),

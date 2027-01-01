@@ -20,6 +20,8 @@
     id,
     entry,
     active,
+    position,
+    total,
     onchoose,
     onpoint,
     class: className,
@@ -27,6 +29,8 @@
     id: string;
     entry: PaletteEntry;
     active: boolean;
+    position?: number | undefined;
+    total?: number | undefined;
     onchoose: (event: MouseEvent) => void;
     onpoint: () => void;
     class?: ClassValue;
@@ -95,6 +99,8 @@
     {id}
     href={command.href}
     role="option"
+    aria-posinset={position}
+    aria-setsize={total}
     tabindex="-1"
     aria-selected={active}
     data-active={active || undefined}
@@ -110,6 +116,8 @@
   <div
     {id}
     role="option"
+    aria-posinset={position}
+    aria-setsize={total}
     tabindex="-1"
     aria-selected={active}
     aria-disabled={command.disabled || undefined}

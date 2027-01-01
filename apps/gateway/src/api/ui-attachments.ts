@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { type GatewayCore } from "../core/core.ts";
 import { getThreadVisual } from "../core/visual-publication.ts";
+import { GatewayStore } from "../store/store.ts";
 import { coreState } from "../core/core-context.ts";
 import { artifactBatches, localThreadArtifacts } from "../store/thread-artifacts.ts";
 import { PLAIN } from "./routed-context.ts";
@@ -24,6 +25,7 @@ export function attachmentsHandlers(
   | "searchIssues"
   | "getNewThreadSuggestion"
   | "searchFiles"
+  | "searchProjectMessages"
   | "searchThreads"
 > {
   return {
@@ -67,6 +69,18 @@ export function attachmentsHandlers(
           moduleStreamSignal(core, "getNewThreadSuggestion", context.signal),
         ),
       ),
+
+    searchProjectMessages: (request, context) =>
+      guard(() => {
+        const owner = actorUserId(core, context);
+
+        return core[coreState].actions.run(
+          GatewayStore.use((store) => store.searchProjectMessages(owner, request)),
+          {
+            signal: context.signal,
+          },
+        );
+      }),
 
     searchThreads: (request) => guard(() => core.searchThreads(request)),
   };

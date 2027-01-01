@@ -1,5 +1,76 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-29, kod źródłowy). Dodano narzędzia [watchdogów procesów](#watchdogi-procesów)
+(`create_watchdog`, `list_watchdogs`, `cancel_watchdog`) do natychmiastowego wybudzania wątku po zmianie
+stdout lub zakończeniu zadania w tle, komendy workera albo procesu PID. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-29, kod źródłowy). [Odłączenie wątku](threads.md#odłączanie-wątku)
+wyłącza wspólną archiwizację i zachowuje uprawnienia zleceniodawcy.
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-29, kod źródłowy). Gdy odpowiedź właściciela na
+[pytanie asynchroniczne](#pytania-platformy-ask_user-i-get_answers) rozpoczyna nową turę,
+gateway uwzględnia model wybrany w kompozytorze. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-28, kod źródłowy). Agent może wskazać wersję, klatkę lub zakres klatek
+w [podglądzie Creative](./creative.md) przez [`show_timeline`](#oś-czasu-show_timeline).
+Żądanie można otworzyć w webie, Desktopie i [na telefonie](mobile.md#oś-czasu-creative).
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-26, kod źródłowy). Prośby o zgodę na [operację SSH](execution.md#stała-sesja-ssh)
+trafiają wyłącznie do właściciela, także w wątku bocznym.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-23, kod źródłowy). W webie i Desktopie podpis odpowiedzi subagenta
+pokazuje nazwę modelu z listy wyboru i poziom rozumowania zapisany dla danej tury.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). Agent może przez `wait_threads` poczekać na
+[samodzielny wątek](#uruchamianie-samodzielnych-wątków), który sam uruchomił na
+tym samym gatewayu, także na innym workerze. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Automatyczne [powiadomienia o konfliktach i wynikach CI](#checki-ci)
+trafiają do głównego agenta bez uruchamiania jego subagentów.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Archiwizacja wątku źródłowego przez właściciela
+obejmuje także [samodzielne wątki](#uruchamianie-samodzielnych-wątków) na innych
+workerach tego samego gatewaya. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-17, kod źródłowy). Gateway przekazuje [źródło odpowiedzi](ui-api.md#pytania-nad-kompozytorem)
+również przy dostarczeniu jej do trwającej tury. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). `switch_worktree` działa w wątkach Codexa, Claude, Groka, Antigravity i konfigurowalnych agentów ACP. Gdy zadanie właściciela jednoznacznie dotyczy innego projektu, agent może [zmienić projekt własnego wątku](worktrees.md#zmiana-projektu-przez-agenta). W prywatnym wątku `list_agents` podaje też `current_worker_id` i `current_workspace_id`. Agent wybiera `workspace_id` na tym samym workerze i przekazuje go do `switch_worktree` razem z `continuation` oraz `branch` albo `path`. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Właściciel może dołączać pliki do odpowiedzi na `ask_user` i cytować fragmenty rozmowy.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Instrukcja dla wątku uruchomionego przez bota zaleca trwałe pytania z `wait=false`. Właściciel może [zatrzymać zadanie zlecone przez bota](#zatrzymanie-zadania-zleconego-przez-bota) w prywatnej rozmowie, również podczas przekazania przeglądarki. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). Wątki na workerach jednego gatewaya mogą
+[przekazywać pliki](#pliki-między-wątkami) przez `send_message` z limitami
+załączników ustawionymi przez właściciela. Agent może też
+pobrać cały tekst długiej wiadomości stronami w `read_thread`.
+Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). `ask_user` obsługuje [przekazanie przeglądarki właścicielowi](#przekazanie-przeglądarki-właścicielowi) i wznowienie pracy po jawnym oddaniu kontroli. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-14, kod źródłowy). Worker czeka na publikację początku tury Codexa przed przekazaniem wywołań szyny przez narzędzia dynamiczne i lokalny MCP. [Adapter Codexa](codex-adapter.md) potrafi odtworzyć brakujący początek po potwierdzeniu wejścia. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-13, kod źródłowy). `start_thread.pool_id` pozwala zlecić [etap planu na tymczasowym workerze](#etap-planu-na-tymczasowym-workerze). Właściciel określa dostęp agentów, źródło projektu, gałęzie SSH i limity kosztów w polityce puli. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
+Status (2026-12-14, kod źródłowy). Gdy pytanie wątku bocznego zostanie rozstrzygnięte
+lub wygaśnie przed wysłaniem powiadomienia do workera rodzica, gateway wycofuje
+powiadomienie z kolejki (`cancelled`, `withdrawn = consumed`). Oś czasu rodzica
+pomija ten wpis. Bieżąca tura rodzica trwa dalej, a wynik pozostaje w historii wątku bocznego.
+
+Status (2026-12-13, kod źródłowy). Podczas [pauzy po odrzuceniu prośby](execution.md#pauza-po-odrzuceniu-prośby)
+raporty subagentów czekają na nową wiadomość właściciela i nie budzą rodzica.
+
+Status gałęzi rozwojowej (2026-12-12). [`show_model`](#podgląd-modelu-3d-show_model) zapisuje w wątku ustawienia widoku 3D, animacji i plan pomiarów. Web i Desktop mogą śledzić te zmiany podczas pracy agenta. Dostępność w kanałach wynika z [promocji wydań](release.md).
+
+Status (2026-12-12, kod źródłowy). Worker udostępnia narzędzia do [odczytu nagrań](#odczyt-nagrań) i opcję oryginalnego rozmiaru w `view_image`. W Codexie narzędzia nagrań są dostępne również po wznowieniu starszej sesji.
+
 Status (2026-12-03, kod źródłowy). Worker przekazuje `spawn_thread` z Codexa po zapisaniu zdarzenia rozpoczęcia tej samej tury i przekazaniu go do publikacji. Dotyczy to także tur rozpoczętych przez Codexa.
 
 Status (2026-12-03, kod źródłowy). Gateway przygotowuje worktree dla lokalnego i połączonego `start_thread` oraz połączonego `spawn_thread` poza transakcją bazy. Przed zapisem ponownie sprawdza uprawnienia wywołującego lub powiązanie komputerów. Wątek, pierwsza tura, wynik wywołania i polecenie uruchomienia zapisują się razem. Gdy zapis się nie powiedzie, gateway zleca usunięcie nieużywanego checkoutu, o ile nie ma w nim zmian.
@@ -133,7 +204,7 @@ dostępność nightly/beta/stable według
 
 Grok CLI ma ten sam zestaw narzędzi przez lokalny HTTP MCP przekazany w ACP `session/new` / `session/load`. Gateway nadal wykonuje i autoryzuje wywołania; instancję wybiera się jako `grok/<id>`, także w `spawn_thread` z Claude/Codex i w przeciwnym kierunku. [Adapter i ograniczenia](grok-adapter.md).
 
-Szyna działa dla Codexa i Claude; Claude korzysta z serwera MCP w procesie workera
+Agenci ACP korzystają z lokalnego mostu MCP workera. Claude korzysta z serwera MCP w procesie workera
 ([claude-adapter.md](claude-adapter.md#szyna-agentów)):
 
 [Connectors](connectors.md) współdzielą transport `AgentToolCall/AgentToolResult`.
@@ -247,7 +318,7 @@ Jedna definicja w Effect Schema (`AGENT_BUS_TOOLS`). Z niej powstaje JSON Schema
 | `list_agents` | ✓ | ✓ | dostępne projekty, workspace’y i workery oraz instancje dostawców z modelami i wysiłkami; opcjonalne filtry `project` i `worker` |
 | `spawn_thread` | ✓ | | subagent = nowy wątek boczny: `title`, `prompt`, `role?`, `instructions?`, `provider?`, `model?`, `effort?`, `fork?`, `notify?`, `interactions?` (`parent` domyślnie, `human`), `workspace_mode?` i `base_ref?`; zwraca od razu `thread_id`, `turn_id` i ustawienia dziecka (`provider`, `model`, `effort`, `permission_mode`) |
 | `start_thread` | ✓ | | samodzielny wątek z pierwszą turą w wybranym projekcie i na wybranym workerze. [Argumenty i raport](#uruchamianie-samodzielnych-wątków) |
-| `send_message` | ✓ | ✓ | wiadomość do wątku z drzewa albo dowolnego wątku właściciela: `delivery` `queue`/`steer`, `notify?` |
+| `send_message` | ✓ | ✓ | wiadomość do wątku z drzewa albo dowolnego wątku właściciela: `delivery` `queue`/`steer`, `notify?`, [`files?`](#pliki-między-wątkami) |
 | `message_delegating_bot` | tylko w wątku bota | tylko w wątku bota | Wiadomość do bota, który uruchomił wątek, z opcjonalnymi `attachment_paths` w tej samej instancji gatewaya. Automatyczny wynik obserwowanej tury przesyła tekst. |
 | `wait_threads` | ✓ | ✓ | czekanie na wątki (`any`/`all`, ≤ 300 s, ponawialne); zwraca status i wynik ostatniej tury każdego, wcześniej także pytania lub skierowane do wywołującego wiadomości (`messages`) |
 | `read_provider_history` | ✓ | ✓ | Własny wątek do punktu przełączenia. Filtry `query`, `turn_id`, `item_id`, limit tekstu `max_text_bytes` i stronicowanie przez `next_cursor`. Wyszukiwanie przegląda ograniczoną liczbę wpisów na stronę. Pusta strona z kursorem oznacza, że wyszukiwanie można kontynuować. Każdy odczyt ponownie sprawdza widoczność po cofnięciu. Oczekujące raporty i wiadomości pozostają w kolejce. |
@@ -257,12 +328,15 @@ Jedna definicja w Effect Schema (`AGENT_BUS_TOOLS`). Z niej powstaje JSON Schema
 | `ask_user` / `get_answers` | ✓ | ✓ | trwały zestaw 1–4 pytań do człowieka albo rodzica; `wait: true` czeka, `false` pozwala pracować dalej; odczyt odpowiedzi tylko we własnym wątku |
 | `list_project_secrets` | ✓ | ✓ | nazwy zapisanych sekretów dostępnych w projekcie bieżącego wątku |
 | `update_tasks` | ✓ | ✓ | lista zadań wątku: `tasks` (≤ 50, `title`, `status` `pending`/`in_progress`/`completed`) zastępuje poprzednią; pusta lista ją czyści ([lista zadań](#lista-zadań-update_tasks)) |
+| `show_model` | ✓ | ✓ | [Podgląd modelu 3D](#podgląd-modelu-3d-show_model) z tego wątku. Agent może zmieniać ustawienie kamery, sterować animacją i wskazywać wymiary do sprawdzenia. |
+| `show_timeline` | ✓ | ✓ | [Oś czasu](#oś-czasu-show_timeline) podglądu Creative we własnym wątku. |
 | `request_secret` | ✓ | ✓ | `project_secret` wskazuje nazwę zapisaną w projekcie. Ręczna prośba do człowieka przyjmuje `label`, `description` oraz opcjonalne `placeholder`, `name`. Oczekiwanie można odnowić przez `request_id`. Po potwierdzeniu wynik zawiera ścieżkę pliku i termin ważności ([sekrety](secrets.md)) |
 | `schedule_wakeup` | ✓ | ✓ | jednorazowo później (`delay_seconds` albo `at`, do 7 dni) |
 | `schedule_recurring` | ✓ | ✓ | cron (min. 5 min), wymagane `until` (do 30 dni) albo `max_runs` |
 | `list_schedules` / `cancel_schedule` | ✓ | ✓ | własne harmonogramy i harmonogramy potomków |
 | `list_background_tasks` / `get_background_task` | ✓ | ✓ | zadania w tle wątku: status, powód słowami, kod wyjścia, czasy, ogon outputu |
 | `stop_background_task` | ✓ | ✓ | zatrzymanie zadania w tle (jak Stop użytkownika) |
+| `create_watchdog` / `list_watchdogs` / `cancel_watchdog` | ✓ | ✓ | watchdog procesu (`task_id`, `command` albo `pid`) wybudzający wątek po `exit`, `stdout_match` lub `stdout_change` |
 | `link_pull_request` | ✓ | ✓ | jawne podlinkowanie PR z repozytorium workspace’u lub zapisanego kontekstu Git wątku, jako awaryjny krok po `gh pr create`; nie zmienia GitHub |
 | `watch_pr_checks` / `list_pr_watches` / `cancel_pr_watch` | ✓ | ✓ | obserwacja checków CI PR podlinkowanego do wątku, z notatką przy porażce lub końcu |
 | `render_visual` | ✓ | ✓ | interaktywny visual w **swoim** wątku: drzewo komponentów kitu Canopy, walidowane i zapisywane wersjami przez gateway; kontrolki działają lokalnie i nie kontaktują agenta ([agent-visuals.md](agent-visuals.md#8-implementacja-visuals)) |
@@ -283,6 +357,10 @@ Narzędzia do sprawdzania własnej pracy w tle ([execution.md](execution.md#4-za
 - `stop_reason = stopped_by_user` oznacza Stop użytkownika albo agenta.
 - Codex: wątki utworzone przed tą zmianą nie mają tych narzędzi (zestaw jest ustalany przy `thread/start`); notatki dostają mimo to.
 
+### Watchdogi procesów
+
+Narzędzia `create_watchdog`, `list_watchdogs` i `cancel_watchdog` (definicje: `packages/domain/src/agent-bus/watchdogs.ts`, stan: `process_watchdogs` i `process_watchdog_notes` w SQLite v44, wykonanie: `apps/gateway/src/core/process-watchdogs.ts` oraz `apps/worker/src/runtime/process-watchdogs.ts`) pozwalają agentowi reagować od razu na zdarzenia procesu bez zgadywania czasu w `schedule_wakeup`. Szczegóły wykonania, uprawnień i UI: [execution.md](execution.md#watchdogi-procesów).
+
 ### Lista zadań (update_tasks)
 
 Agent zapisuje kroki uzgodnionej pracy i odznacza je w trakcie. Definicja: `packages/domain/src/agent-bus/tasks.ts`
@@ -302,6 +380,7 @@ każdego zadania od razu po wykonaniu.
 - **Kiedy panel jest widoczny** (`shownTaskList`): lista z najnowszej tury, a niedokończona także
   podczas kolejnych tur w toku. Znika, gdy zacznie się nowa tura po skończonej liście albo gdy
   późniejsza tura zakończy się bez aktualizacji niedokończonej listy. Tury w kolejce i anulowane się nie liczą.
+  Tura, która właśnie wstrzymuje kolejkę po odmowie dostawcy, zachowuje niedokończoną listę.
 - **Web/desktop** (`features/threads/tasks`): panel w stosie nad kompozytorem, między celem a subagentami.
   Zwinięty pokazuje pierścień postępu, bieżące zadanie (albo „All tasks done”) i „3 of 7 done”;
   rozwinięty całą listę, przewiniętą do bieżącego zadania. Znacznik zadania (`t-task-mark` w `motion.css`)
@@ -318,10 +397,92 @@ każdego zadania od razu po wykonaniu.
 - Codex: wątki utworzone przed tą zmianą nie mają `update_tasks` (zestaw narzędzi jest ustalany przy `thread/start`),
   ale ich natywne `update_plan` trafia do tego samego panelu.
 
+### Podgląd modelu 3D (show_model)
+
+Agent może wywoływać `show_model` wielokrotnie w jednej turze i w kolejnych turach.
+Wymagana jest tylko dokładna ścieżka `path` do pliku STL, OBJ, 3MF, GLB, glTF lub FBX w katalogu
+roboczym własnego wątku. Musi zaczynać się od `./`, np. `./części/tuleja A.stl`.
+Spacje zapisuje się dosłownie. Gateway sprawdza składnię ścieżki, format i parametry
+według [wspólnej definicji](../packages/domain/src/agent-bus/model.ts).
+Odrzuca też nieznane pola, w tym identyfikator innego wątku.
+
+Wynik `{"updated":true}` potwierdza zapis żądania. Szyna nie otwiera pliku ani
+nie sprawdza, czy plik istnieje i czy ktoś ogląda model. Nie zwraca też pomiarów.
+Worker przekazuje argumenty i wynik w zwykłym elemencie transkryptu `agentBusCall`.
+Gdy użytkownik włączy **Follow agent** w bocznym panelu 3D, klient odczytuje
+[plik wątku](workspace.md#modele-3d) osobno. Zmiana kamery dla tego samego pliku
+korzysta z wczytanej geometrii. Po zapisaniu nowej wersji agent może zlecić
+ponowny odczyt przez `refresh: true`.
+
+- `mode` wybiera bryłę (`solid`), siatkę (`wire`) lub dla STL, OBJ i 3MF rzut prostokątny (`cad`).
+  Dla CAD służą rzuty `top` (domyślny), `bottom`, `front`, `back`, `left` i `right`.
+  Dla bryły i siatki `view` przyjmuje też `iso` (kamera od strony `(3.6, -5, 3.2)`).
+  Oś +Z wskazuje górę. Kąt `azimuth` (od −360° do 360°) liczymy od −Y ku +X,
+  a `elevation` wynosi od −90° do 90°. `zoom` ma zakres 0,25–10,
+  `lighting` przełącza oświetlenie, a `caption` mieści do 160 znaków.
+- `mode: "material"` pokazuje materiały OBJ i 3MF oraz jest domyślnym widokiem
+  scen GLB, glTF i FBX. W scenach `rig` włącza szkielet, a `mode: "weights"`
+  pokazuje wagi wpływu kości. `studio` steruje odbiciami, `shadows` cieniami,
+  a `intensity` mocą światła od 0,1 do 3.
+- `select` wskazuje pierwszy węzeł lub kość o dokładnie tej nazwie. Pusty ciąg
+  usuwa zaznaczenie. `focus: true` kadruje wybór, a `isolate` przełącza izolację.
+  `hidden` zastępuje listę ukrytych nazw (do 64). Pusta lista przywraca ukryte części.
+- `animation` zmienia wyłącznie podane ustawienia. `clip` wybiera klip po nazwie,
+  `time` to czas w sekundach, `playing` uruchamia albo zatrzymuje ruch, `speed`
+  to mnożnik prędkości (0,1–4), a `loop` przełącza powtarzanie. Nowy klip
+  zaczyna się od zera, o ile agent nie poda czasu. Przykładowe kolejne wywołania
+  uruchamiają gest, obracają kamerę bez przewijania i zatrzymują gest, żeby pokazać wpływ wybranej kości.
+
+  ```jsonl
+  {"path":"./robot.glb","animation":{"clip":"Wave","playing":true,"speed":0.5}}
+  {"path":"./robot.glb","azimuth":25,"elevation":10,"shadows":true}
+  {"path":"./robot.glb","rig":true,"mode":"weights","select":"Elbow_L","animation":{"playing":false,"time":1.1}}
+  ```
+
+- `unit` określa jednostkę STL lub OBJ (`mm` domyślnie, `cm` albo `in`).
+  Dla 3MF obowiązuje jednostka z modelu. `expected` podaje oczekiwane wymiary
+  całego modelu wzdłuż wybranych osi `x`, `y`, `z`. Bezwzględna tolerancja
+  `tolerance` jest nieujemna i domyślnie wynosi 0,1 jednostki modelu.
+- `checks` zawiera do 6 pomiarów. Każdy podaje nazwę `label` (do 48 znaków),
+  oś `axis` (`x`, `y` lub `z`), współrzędne punktu `x`, `y`, `z` w układzie modelu
+  i oczekiwaną długość `expected`. Podgląd mierzy odległość między najbliższymi
+  przecięciami siatki po obu stronach punktu wzdłuż wybranej osi. Punkt w środku
+  otworu pozwala sprawdzić jego szerokość, a punkt wewnątrz ścianki jej grubość.
+  Pierwszy pomiar widoczny w danym rzucie trafia na rysunek.
+- Przy tej samej ścieżce panel zachowuje pominięte pola `expected`, `checks`,
+  `tolerance` i `unit`. Nowe `expected` zastępuje cały zestaw osi, a nowe `checks`
+  całą listę pomiarów. Puste `{}` i `[]` odpowiednio je czyszczą.
+
+`modelViewOf` z `@canopy/domain/model-view` ponownie sprawdza argumenty i odczytuje
+tylko zakończone powodzeniem wywołania `show_model` na głównym poziomie transkryptu
+z wynikiem `updated: true`. Boty nie dostają narzędzia. W Codexie obowiązuje
+[katalog ustalony przy starcie wątku](#9-udostępnienie-narzędzi-dostawcom).
+[Schemat SQLite v18](../packages/db/src/sqlite-schema/v18-show-model.sql)
+dopuszcza nazwę narzędzia w `agent_bus_calls` dla nowych i aktualizowanych baz.
+
+### Oś czasu (show_timeline)
+
+Agent najpierw przygotowuje [podgląd Creative](./creative.md) poleceniem `creative-preview`
+w powłoce workera. W `show_timeline` podaje dokładną ścieżkę `path` do manifestu
+w katalogu roboczym własnego wątku, np. `./out/main.creative.json`. Pozostałe pola są opcjonalne.
+
+- `frame` wskazuje klatkę liczoną od zera w całej kompozycji, również przy podglądzie fragmentu.
+- `end` wymaga `frame` i musi być od niego większe. Zakres `frame: 120, end: 150` obejmuje klatki 120–149.
+- `revision` wskazuje wersję przez 32 znaki z zakresu `0–9` i `a–f`. Bez tego pola klient otwiera bieżącą wersję manifestu.
+
+Gateway [sprawdza argumenty](../packages/domain/src/agent-bus/timeline.ts) i odrzuca nieznane
+pola, w tym `thread_id`. Po archiwizacji wątku odrzuca każde wywołanie `show_timeline`.
+Wynik `{"updated":true}` potwierdza tylko zapis żądania. Szyna nie uruchamia kodu ani nie
+otwiera plików. Boty nie dostają narzędzia. W Codexie obowiązuje
+[katalog z chwili utworzenia wątku](#9-udostępnienie-narzędzi-dostawcom).
+
 ### Checki CI
 
 Po dodaniu powiązania z PR gateway automatycznie wysyła notatki o konflikcie z bazą i zbiorczym
-wyniku checków do agenta. Właściciel ustawia **Notify agent about pull requests** globalnie i per projekt
+wyniku checków do agenta. Wątek główny i jego subagenci z `spawn_thread` współdzielą
+jedną automatyczną obserwację PR-a. Tylko główny agent dostaje notatkę i może przekazać
+zadanie subagentowi przez `send_message`. Wyniki jawnego `watch_pr_checks` wracają do
+wywołującego. Właściciel ustawia **Notify agent about pull requests** globalnie i per projekt
 ([github.md §10](github.md#10-powiązania-z-istniejącymi-funkcjami)). Agent może użyć `watch_pr_checks`, gdy
 potrzebuje własnego filtra lub bieżącego odczytu. Definicje: `packages/domain/src/agent-bus/pr-checks.ts`, ocena checków
 i treść notatki: `packages/domain/src/pr-check-watch.ts`, wykonanie: `apps/gateway/src/github/pr-check-{watches,tools}.ts`,
@@ -332,8 +493,10 @@ tabele `pr_check_watches` i `pr_check_notes` (migracje `0148` i `0216`).
   jest potwierdzany po co najmniej 30 s, żeby checki zdążyły się zarejestrować. Jeśli PR zdążył się scalić,
   pełny końcowy odczyt checków wystarcza. Notatka zawiera liczniki i do pięciu nieudanych checków wraz
   z identyfikatorami przebiegów. Zapisany wynik zapobiega ponownym powiadomieniom po restarcie. Jawny
-  watch tego samego PR ma pierwszeństwo. Obserwacja kończy się po scaleniu, zamknięciu, odlinkowaniu
-  lub archiwizacji wątku. Starsze powiązanie może zacząć obserwację po ponownym wykryciu lub podlinkowaniu PR.
+  watch tego samego PR ma pierwszeństwo. Obserwacja kończy się po scaleniu, zamknięciu, odlinkowaniu,
+  archiwizacji wątku albo gdy jedynym dowodem powiązania pozostaje niejednoznaczne wykrycie z gałęzi
+  poza dedykowanym worktree. Ręczne podlinkowanie lub `link_pull_request` potwierdza takie powiązanie
+  i wznawia obserwację.
 
 | Narzędzie | Argumenty | Wynik |
 |---|---|---|
@@ -568,9 +731,74 @@ commita bazowego i checkoutu bez hooków oraz filtrów. `read_only` pozwala uży
 
 Pierwsza tura zachowuje pochodzenie, licznik `hops` i powiązanie z wywołaniem.
 Narzędzie zwraca ID wątku, tury i miejsca uruchomienia. Domyślnie początkowa tura
-wysyła raport zwrotny. Agent może też sprawdzić stan przez `get_thread` i kontynuować
-pracę przez `send_message`. Ponowne dostarczenie tego samego wywołania odczytuje
+wysyła raport zwrotny. Agent może kontynuować pracę przez `send_message`.
+Ponowne dostarczenie tego samego wywołania odczytuje
 zapisany wynik. `spawn_thread` obsługuje delegację w drzewie i fork historii.
+
+Gdy agent ma inne zadania, wykonuje je do czasu otrzymania raportu. Gdy potrzebuje
+wyniku, może poczekać przez `wait_threads` (domyślnie 120 s, maksymalnie 300 s)
+i ponowić oczekiwanie po upływie limitu. Działa to także przy `notify: false`
+i w kolejnych turach samodzielnego wątku. Instrukcje workera zalecają używać
+`get_thread`, `read_thread` i `list_threads` do konkretnych odczytów i diagnozy.
+
+Powiązanie pierwszej tury z zakończonym wywołaniem `start_thread` służy do grupowania
+według źródła, [wspólnej archiwizacji](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków)
+i sprawdzenia, czy wywołujący może czekać na wynik. Gateway sprawdza właściciela,
+grupę odbiorców, ID wątku i ID tury docelowej. Czekać może bezpośredni zleceniodawca,
+również po [odłączeniu wątku](threads.md#odłączanie-wątku) przez właściciela.
+Samo wysłanie wiadomości do innego drzewa nie daje tej możliwości. Na osobnym
+połączonym komputerze powiązanie służy wyłącznie do pokazania źródła.
+
+#### Etap planu na tymczasowym workerze
+
+`list_agents({})` zwraca w `worker_pools` pule dostępne dla bieżącej tury i projektu.
+Właściciel włącza [pulę](worker-pools.md) i automatyzację (`allowAutomation`),
+dopuszcza projekt oraz zezwala na zlecenia agentów (`automation.allowAgents`).
+Pule bez sekcji `automation` zachowują dotychczasowe zasady dla agentów i kopiują
+wyłącznie zatwierdzone pliki. Ustawienie zgód botów nie wpływa na agentów.
+Gateway nie pyta o osobną zgodę na każde zlecenie agenta.
+
+Wpis zawiera ID, nazwę, dostawcę, instancję, źródło (`source`), listę gałęzi
+(`branches`), tryb zgód botów (`bot_approval`), stawkę godzinową i czas życia.
+`max_task_usd` obejmuje szacowany koszt dzierżawy wraz ze wznowieniami.
+`monthly_usd` to wspólny budżet puli. Zero oznacza brak danego limitu.
+Dla płatnej puli z jawną zgodą na zlecenia agentów limit zadania musi pokryć
+pełny czas pracy. Każde wznowienie wymaga zapasu na kolejny pełny okres.
+Agent nie dostaje identyfikatora zgody, adresu repozytorium ani listy dzierżaw.
+
+Przykład dla puli o ID `build`. Użytkownik zleca sprawdzenie ostatniego commita.
+Agent zapisuje etap planu przez `update_tasks`, wywołuje
+`start_thread({ pool_id: "build", title: "Check the build", prompt: "Run the build and report any failures." })`
+i odbiera raport pierwszej tury. Sam wpis na liście zadań niczego nie uruchamia.
+Na samodzielny wątek w puli zleceniodawca może też poczekać przez `wait_threads`.
+Lokalny `spawn_thread` zachowuje wspólnego workera i workspace z rodzicem.
+
+Gateway przyjmuje wywołanie z prywatnego wątku głównego w zwykłym katalogu
+projektu na stałym workerze. Wymaga uprawnień do zapisu, aktywnej tury
+z bezpośrednią wiadomością właściciela albo pobudki tego samego wątku z
+`schedule_wakeup` lub `schedule_recurring` ustawionej podczas takiej tury.
+Edycja harmonogramu odbiera to uprawnienie. Harmonogramy z UI i od botów
+mają wspólne oznaczenie autora, więc nie dają tego uprawnienia. Gateway wyklucza
+też wątki zlecone przez boty, zdalnych rodziców, osobne worktree, profile
+sandboxa i tury z dołączonymi wiadomościami innych agentów. Zlecenia nie przechodzą
+przez połączone komputery. Wątek na tymczasowym workerze nie może zamówić kolejnego.
+
+Przy `pool_id` pomiń pozostałe parametry miejsca, modelu i uprawnień, w tym
+`base_ref` i `permission_mode`. Profil pochodzi z puli. Gateway stosuje
+ograniczenia uprawnień wątku źródłowego i workera docelowego.
+
+- `source: "copy"` kopiuje pliki z `HEAD` bieżącego checkoutu.
+- `source: "ssh"` korzysta z [zapisanej konfiguracji SSH projektu](worker-pool-transfer.md#klonowanie-gałęzi-przez-ssh).
+  Tylko w tym trybie można dodać np. `git_branch: "release/next"`.
+  Nazwa musi dokładnie odpowiadać jednej z dozwolonych gałęzi. Po pominięciu
+  parametru gateway sprawdza, czy na liście jest gałąź zapisana w projekcie.
+
+W obu trybach lokalne zmiany i pliki nieśledzone zostają u źródła. Gateway
+sprawdza uprawnienia przed przygotowaniem źródła i ponownie przy zapisie
+zlecenia z ID wywołania. Na workera czeka poza transakcją. Przy tworzeniu
+wątku ponownie sprawdza pochodzenie tury, zgodę i dzierżawę. Odmowa lub upływ
+czasu nie przenosi zadania na innego workera. W planie uwzględnij sposób
+odebrania zmian, np. poprawkę w raporcie. Raport nie scala zmian z katalogiem źródłowym.
 
 ### Wiadomości między dowolnymi wątkami
 
@@ -578,30 +806,72 @@ Agent może napisać do **dowolnego wątku tego samego właściciela**, jak czł
 
 - `send_message`, `get_thread`, `read_thread`: cel = dowolny wątek właściciela (nie tylko drzewo). Wątki innych właścicieli są nieodróżnialne od nieistniejących (`thread <id> not found`).
 - Znalezienie celu: `list_threads` z `scope: "all"` (wszystkie niezarchiwizowane wątki właściciela, najnowsza aktywność najpierw; `query` dopasowuje tytuł rozmyto jak `SearchThreads`, `limit` do 50; każdy z `project`, `worker`, `provider`), albo wątek wspomniany przez użytkownika (`#`).
-- `wait_threads` i **sterowanie** (`interrupt_thread`, `close_thread`, `answer_interaction`, harmonogramy innych) bez zmian: tylko drzewo / potomkowie.
+- Poza drzewem `wait_threads` obejmuje tylko wątki, które wywołujący sam uruchomił za pomocą `start_thread` na tym samym gatewayu. **Sterowanie** (`interrupt_thread`, `close_thread`, `answer_interaction`, harmonogramy innych) pozostaje ograniczone do potomków.
 - **Przeskoki** działają między drzewami: tura celu ma `hops` wywołującego + 1, odpowiedź (`notify`, domyślnie włączone) + 1 dalej; limit zatrzymuje dwa agenty piszące do siebie w kółko.
 - Wiadomość zawiera czas wysłania UTC, np. `[canopy] Message from the thread "<tytuł>" (thread_id: …), sent at 2026-11-07T10:15:00.000Z:`. Jeśli czekała podczas pracy odbiorcy, notatka dodaje `queued while your previous turn was running`; dotyczy to też fallbacku steera. Czas bezwzględny pozostaje prawdziwy niezależnie od długości kolejki i restartu. Poza drzewem pozostaje dopisek `an agent outside your thread tree; your final message of this turn is reported back to it` (część o odpowiedzi tylko z `notify`).
 - Worker mówi tylko za swoje wątki: wywołanie szyny z `thread_id` wątku innego workera jest odrzucane (`thread … not found`), bo wiadomość może teraz dotrzeć na inny worker.
 
-**Oznaczenie nadawcy** (UI): tura od agenta (`source_kind` `task` / `message` / `report`) i steer agenta mają `sender` (`AgentSender`: wątek nadawcy, tytuł, dostawca, instancja, model tury, która wysłała, projekt, worker; widok `turn_sources` z migracji `0023` i zapytanie steerów). Pierwsze zadanie lub wiadomość otwierająca wątek od agenta albo bota oraz steer mają osobny link do nadawcy i rozwijany podgląd pierwszej linii, także dla krótkiej treści. Po rozwinięciu widać pełną wiadomość w Markdown, załączniki i dostępne metadane nadawcy. W kolejnych turach od agenta linia nadawcy stoi nad dymkiem, który zwija się, gdy tekst zajmuje więcej niż jedną linię. W web/desktop Enter lub Spacja przełącza rozwinięcie, stan zapamiętuje wiersz wirtualnej listy, a wyszukiwanie w przeglądarce może odsłonić dopasowanie przez `beforematch`.
+**Oznaczenie nadawcy** (UI): tura od agenta (`source_kind` `task` / `message` / `report`) i steer agenta mają `sender` (`AgentSender`: wątek nadawcy, tytuł, dostawca, instancja, model i poziom rozumowania tury nadawcy, projekt, worker; widok `turn_sources` z migracji `0023` i zapytanie steerów). Pierwsze zadanie lub wiadomość otwierająca wątek od agenta albo bota oraz steer mają osobny link do nadawcy i rozwijany podgląd pierwszej linii, także dla krótkiej treści. Po rozwinięciu widać pełną wiadomość w Markdown, załączniki i dostępne metadane nadawcy. Dla raportu ustawienia pochodzą z tury, której wynik otrzymał rodzic. Web i Desktop odczytują nazwę modelu z katalogu workera i profilu nadawcy tak jak w selektorze modelu. Jeśli tura nie podaje poziomu rozumowania, podpis go pomija. W kolejnych turach od agenta linia nadawcy stoi nad dymkiem, który zwija się, gdy tekst zajmuje więcej niż jedną linię. W web/desktop Enter lub Spacja przełącza rozwinięcie, stan zapamiętuje wiersz wirtualnej listy, a wyszukiwanie w przeglądarce może odsłonić dopasowanie przez `beforematch`.
 
 **Karta wysłanej wiadomości** (oś czasu nadawcy, `MessageDeliveryCard`): wątek docelowy (tytuł, projekt i worker, gdy inne), dostarczenie (`Queued as its next turn` / `Steered into its running turn`) i żywy status tury docelowej. Dane: `ThreadSnapshot.bus_deliveries` i `ThreadUpdate.bus_delivery` (`BusDelivery`: `call_id`, wątek i tura docelowa, `delivery`, `status`; `steering`, dopóki steer nie wszedł). Gateway publikuje je wątkowi nadawcy przy każdej zmianie tury z `agent_call_id` i każdego steera agenta.
 
 Na żywo: `tests/integration/platform-subagents.live.test.ts` — Codex (`gpt-6.1-sol`) i Claude na prośbę „użyj subagenta” wołają `spawn_thread`, dziecko jest wątkiem bocznym widocznym w UI API, jego wynik wraca do rodzica; brak natywnych narzędzi subagentów.
 
+#### Pliki między wątkami
+
+Agent zapisuje wynik w swoim katalogu roboczym i podaje ścieżki w kolejności
+odbioru. Tak wygląda wywołanie `send_message` z patchem i raportem.
+
+```json
+{
+  "thread_id": "018ef040-c102-7429-9602-836ffaeecc47",
+  "prompt": "Apply the patch and verify the results against the report.",
+  "files": ["changes.patch", "results.json"]
+}
+```
+
+Pliki mogą trafić na innego workera tego samego gatewaya. Gateway sprawdza
+właściciela i zakres rozmowy przed eksportem oraz przy zapisie. Wysyłka do bota
+lub do wątku na innym gatewayu kończy się odmową całej wiadomości.
+Bot zlecający ma własną ścieżkę `message_delegating_bot.attachment_paths`.
+
+Worker eksportuje tylko wskazane zwykłe pliki z katalogu roboczego wątku.
+Przy każdym wysłaniu gateway odczytuje [limity załączników właściciela](ui-api.md#załączniki).
+Domyślnie można wysłać 10 plików po maksymalnie 40 MiB, łącznie do 100 MiB
+na wiadomość. Suma obejmuje rozmiary po normalizacji. Pliki nie zużywają
+budżetu publikacji obrazów i filmów w turze. Starszy worker nadawcy
+[obsługuje eksport do 20 MiB na plik](protocol.md#trwałe-odpowiedzi-obrazami).
+
+Gateway sprawdza SHA-256 i stosuje zasady zwykłych załączników, w tym odrzucanie programów
+i normalizację zdjęć. W jednej transakcji zapisuje komplet załączników,
+powiązanie z turą lub steerem i wynik z `attachment_count`. Ponowienie tego
+samego wywołania zwraca zapisany wynik. Worker odbiorcy pobiera pliki przed
+przekazaniem wiadomości dostawcy. W tekście agent dostaje ścieżki na swojej
+maszynie. Treść patcha nie zajmuje miejsca w wiadomości.
+
+Tylko worker może dostarczyć wiadomość z plikami. Odczyt tekstu przez
+`get_thread`, `read_thread` lub `wait_threads` oraz raport o identycznej treści
+nie wycofują takiej wiadomości. Gdy steer nie wejdzie do tury, załączniki
+przechodzą z wiadomością do kolejki.
+
 ### Asynchroniczność
 
+Podczas [pauzy po odmowie dostawcy](execution.md#pauza-po-odrzuceniu-prośby)
+gateway zapisuje raport w kolejce `agent_bus`. Właściciel może go przeczytać
+przed wznowieniem. Raport dołączony do nowej wiadomości właściciela nie uruchamia
+dodatkowej tury.
+
 - `send_message` bez `delivery`: do rodzica/przodka lub potomka z trwającą turą — steer; do bezczynnego celu, rodzeństwa lub innego drzewa — kolejka. Jawne `delivery: "queue"` zachowuje kolejkę; jawne `"steer"` próbuje wejść do aktywnej tury niezależnie od relacji. Odmowa albo koniec tury zachowuje istniejący fallback kolejki. Doprecyzowanie nie jest tracone, jeśli nie zdąży wejść do tury.
-- Gdy lokalny odbiorca jest w `wait_threads` na nadawcę, wiadomość wraca przez wynik oczekiwania, bez dodatkowego steera. Do czasu odbioru jest trwałą turą oczekującą za trwającą turą rodzica. Przerwane lub wygasłe oczekiwanie pozostawia ją w kolejce do zwykłego dostarczenia. Oczekiwanie na dziecko połączonego komputera odpytuje jego podsumowanie i nie odbiera wiadomości tą ścieżką ([połączone komputery](linked-computers.md)).
+- Gdy lokalny odbiorca jest w `wait_threads` na nadawcę, wiadomość bez plików wraca przez wynik oczekiwania, bez dodatkowego steera. Do czasu odbioru jest trwałą turą oczekującą za trwającą turą rodzica. Przerwane lub wygasłe oczekiwanie pozostawia ją w kolejce do zwykłego dostarczenia. Oczekiwanie na dziecko połączonego komputera odpytuje jego podsumowanie i nie odbiera wiadomości tą ścieżką ([połączone komputery](linked-computers.md)).
 - Raport zakończenia także pozostaje `pending`, gdy rodzic ma aktywne oczekiwanie na ten wątek. Oczekiwanie odbiera go przez podsumowanie; po wygaśnięciu lub przerwaniu oczekiwania zwykłe dostarczenie wznawia `sweep`.
 - `spawn_thread` i `send_message` nie blokują. Wynik przychodzi jako **powiadomienie** (`notify`, domyślnie włączone): po zakończeniu wskazanej tury docelowej gateway wstrzykuje raport do trwającej tury wywołującego jako steer platformy z oznaczeniem nadawcy (wątku docelowego). Korzysta ze ścieżki `SteerTurn` i fallbacku notatek platformy opisanej w [execution.md](execution.md#pobudka-agent-dowiaduje-się-o-każdym-końcu-zadania). Bez trwającej tury albo gdy steer nie wejdzie (odmowa dostawcy, tura skończyła się wcześniej), powstaje tura `trigger = agent_bus`. Raport zawiera status i ostatnią wiadomość **tej tury docelowej**, a nie późniejszej tury tego wątku. Przeskoki pozostają takie same: `hops` wywołania + 1 (zarówno steer, jak i jego fallback).
-- `wait_threads` jest dla orkiestracji synchronicznej i jest **ograniczone w czasie oraz ponawialne**. Claude SDK ma twardy limit czasu wywołania narzędzia MCP, a limit narzędzi dynamicznych Codexa nie jest udokumentowany. Zwraca wcześniej, gdy wątek czeka na odpowiedź rodzica albo wysłał do wywołującego wiadomość. `messages` zawiera `call_id`, `thread_id` nadawcy, jego `turn_id`, `text` i `sent_at`; `done` nadal mówi o zakończeniu pracy według `any`/`all`, więc sam komunikat może dać `done: false`. Reguła wiadomości działa dla każdego oczekiwanego wątku drzewa, również rodzeństwa.
+- `wait_threads` pozwala czekać na wynik przez ograniczony czas i ponowić oczekiwanie. Może zwrócić wynik wcześniej, gdy wątek czeka na odpowiedź rodzica albo wysłał do wywołującego wiadomość tekstową bez plików. `messages` zawiera `call_id`, `thread_id` nadawcy, jego `turn_id`, `text` i `sent_at`. Pole `done` nadal mówi o zakończeniu pracy według `any`/`all`, więc sam komunikat może dać `done: false`. Reguła wiadomości działa przy lokalnym oczekiwaniu zarówno w drzewie, jak i dla samodzielnych wątków uruchomionych przez wywołującego.
 
 #### Kiedy wynik został już odebrany
 
 Zapis pomyślnego wywołania odczytu zużywa niedostarczone powiadomienia **tego samego wywołującego i dokładnie odczytanej tury docelowej**. Samo sprawdzenie aktywnego wątku nie wystarcza. Stany końcowe to `completed`, `interrupted`, `failed`, `cancelled`.
 
-1. `get_thread`: zwrócone `last_turn.turn_id` wskazuje zakończoną turę, a `last_message` zawiera jej wynik (skrót do 4000 znaków; pusty tekst, gdy tura nie miała wiadomości). Nowa tura w toku nie zmienia przypisania wyniku do `last_turn`. Status powiadomienia: `consumed_by_read`.
+1. `get_thread`: zwrócone `last_turn.turn_id` wskazuje zakończoną turę, a `last_message` zawiera jej wynik (skrót do 4000 znaków; pusty tekst, gdy tura nie miała wiadomości). Przy skróceniu wyniku agent przekazuje `last_message_cursor` do `read_thread` jako `message_cursor` z tym samym `thread_id`. Nowa tura w toku nie zmienia przypisania wyniku do `last_turn`. Status powiadomienia: `consumed_by_read`.
 2. `wait_threads`: ta sama reguła dla każdego faktycznie zwróconego podsumowania, także przy `any`, timeout lub `done: false`. Nie zużywa raportu aktywnej tury tylko dlatego, że wątek czeka na rodzica. Status: `consumed_by_wait`.
 3. `read_thread`, oba widoki (`messages`, `items`): zwrócona strona musi zawierać ostatni item `agent_message` zakończonej tury docelowej, czyli jej wynik lub jego skrót. Strona ze starszą wiadomością, samymi narzędziami, z zakresem `after_seq` za wynikiem lub pustym zakresem nie wystarcza. Tury bez wiadomości można odebrać przez podsumowanie. Status: `consumed_by_read`.
 4. `interrupt_thread` i `close_thread`: zanim gateway przerwie cel, wygasza oczekujące raporty wywołującego o tym celu jako `superseded`, także gdy cel jeszcze działa. `list_threads` ani odczyt przez UI nie zużywa raportów.
@@ -617,7 +887,7 @@ Migracja `0095_bus_message_consumption` dodaje niezależne `agent_bus_calls.mess
 1. `wait_threads` zwraca i zużywa oczekujące wiadomości adresowane do wywołującego od faktycznie oczekiwanych wątków: `consumed_by_wait`.
 2. `get_thread` zwraca takie wiadomości od wskazanego wątku w `messages` obok podsumowania, także gdy nadawca jeszcze pracuje: `consumed_by_read`. Sam status bez zwróconej treści niczego nie zużywa.
 3. `read_thread` zwraca w `messages` tylko wiadomości pokryte stroną: itemem wywołania `send_message` (`items`) albo wiadomością agenta tej samej tury o dokładnie tej treści (`messages`/`items`). Pusta lub wcześniejsza strona niczego nie zużywa. Pełna treść w `messages` usuwa niejednoznaczność skróconego itemu.
-4. Zużycie dotyczy komunikacji w drzewie. `list_threads` i odczyty UI niczego nie zużywają. Odczyt jest kierunkowy: tylko adresat może odebrać wiadomość wysłaną do niego.
+4. Poza drzewem tylko `wait_threads` odbiera w ten sposób wiadomości od samodzielnego wątku uruchomionego przez adresata. `get_thread` i `read_thread` zachowują tam kolejkę wiadomości. `list_threads` i odczyty UI niczego nie zużywają. Tylko adresat może odebrać wiadomość wysłaną do niego.
 
 Snapshot odczytu, anulowanie nierozpoczętej tury lub steera i zapis wyniku narzędzia są jedną transakcją pod blokadą wiersza odbiorcy. Dostarczenie, tworzenie outboxa steera i fallback używają tej samej blokady. Tura z `StartTurn` już w outboxie oraz steer z potwierdzonym itemem `user_message` pozostają w historii. Spóźnione potwierdzenie lub odmowa wycofanego steera nie odtwarza kolejki. Zapisany wynik narzędzia przeżywa restart i jest zwracany przy ponowieniu `call_id`.
 
@@ -627,9 +897,13 @@ Snapshot odczytu, anulowanie nierozpoczętej tury lub steera i zapis wyniku narz
 
 Osobna definicja `packages/domain/src/agent-bus/questions.ts` jest źródłem schematów i opisów obu harnessów (Claude `mcp__canopy__ask_user`, Codex dynamiczne `ask_user`). `questions` zawiera 1–4 pytania: unikalne `id`, krótki `header` (do 32 znaków), `question`, `kind` (`single_choice`, `multiple_choice`, `text`), opcjonalne `options` (1–9, `label` i opcjonalne `description`) oraz `recommended` (etykieta jednej opcji). Rekomendacja nie zaznacza opcji za użytkownika. Własny tekst jest dozwolony przy każdym rodzaju pytania.
 
-`ask_user({questions, wait: false})` od razu zwraca `question_set_id` i `status: pending`. `get_answers({question_set_id, wait?})` odczytuje stan. Odpowiedź zawiera `status: answered | dismissed` i uporządkowaną listę `answers`; każdy element ma `id` i jedną z postaci:
+Gdy pracę zleca bot, opis narzędzia zaleca `wait=false` także dla pytań
+koniecznych do dalszej pracy. Wątek może wtedy zakończyć turę i pozostawić
+pytanie otwarte na czas odpowiedzi właściciela oraz osobnego zatwierdzenia
+jej przekazania. Przed ponowieniem pytania wątek ma sprawdzić `get_answers`.
+Nie należy tworzyć drugiej prośby, gdy pierwsza nadal czeka na odpowiedź.
 
-Tura albo steer z odpowiedzią ma w osi czasu własne źródło `answer` (widok `turn_sources`, migracja 0042): „Your answer”, „Answer from ‹wątek›” (rodzic) albo „Answer from ‹bot›” — gdy odpowiedział bot narzędziem `answer_interaction` w imieniu użytkownika (`interaction_requests.answered_by_bot_id`, `Turn.bot_id`). Wcześniej taka tura wyglądała jak wiadomość od samego pytającego wątku.
+`ask_user({questions, wait: false})` od razu zwraca `question_set_id` i `status: pending`. `get_answers({question_set_id, wait?})` odczytuje stan. Odpowiedź zawiera `status: answered | dismissed` i uporządkowaną listę `answers`; każdy element ma `id` i jedną z postaci:
 
 ```json
 {"id":"auth","kind":"choice","labels":["OAuth"]}
@@ -638,6 +912,17 @@ Tura albo steer z odpowiedzią ma w osi czasu własne źródło `answer` (widok 
 ```
 
 To trzy osobne przykłady elementów tablicy. `dismissed` oznacza odrzucenie całego zestawu (`answers: []`); „Skip all” daje jawne `skipped` dla każdego pytania. Gateway waliduje kompletność, etykiety, jedno/wiele zaznaczeń i brak duplikatów. Rodzic używa `answer_interaction` z `answer_json: "{\"answers\":[...]}"`; użytkownik może odpowiedzieć zamiast niego. Odpowiadający, treść i pominięcia zostają w `interaction_prompt`.
+
+Odpowiedź ma źródło `answer` w `Turn.source_kind` (widok `turn_sources`) lub `Steer.source_kind`
+(powiązanie przez `interaction_requests.question_call_id`). Oś czasu podpisuje ją
+„Your answer”, „Answer from ‹wątek›” (rodzic) lub „Answer from ‹bot›”.
+Gdy bot odpowiedział w imieniu użytkownika, gateway przekazuje jego identyfikator
+z `interaction_requests.answered_by_bot_id` w `Turn.bot_id` lub `Steer.sender.bot_id`.
+
+W odpowiedzi typu `text` klient rozwija cytaty i numeruje pliki w kolejności wysyłanych kroków.
+`ask_user` i `get_answers` zwracają z odpowiedziami zawierającymi pliki także `attachment_note`
+ze ścieżkami dostępnymi na workerze. Asynchroniczny steer i wejście kolejnej tury zachowują
+te same pliki. Szczegóły opisuje [protokół](protocol.md#pliki-w-odpowiedziach-na-pytania).
 
 **Synchronicznie:** `wait: true` trzyma wywołanie najwyżej 120 s (wartość bez zmian).
 Nieodpowiedziany zestaw wygasa po tym limicie, anulowaniu wywołania lub końcu
@@ -650,9 +935,53 @@ Pytania opcjonalne (`wait: false`) pozostają aktywne po zakończeniu tury.
 
 **Asynchronicznie:** zapis odpowiedzi tworzy trwały outbox. Gdy trwa tura, gateway zapisuje `turn_steers` i komendę workera w jednej transakcji. Odmowa lub upuszczenie steera uruchamia istniejący fallback kolejki. Gdy tury już nie ma, odpowiedź zaczyna nową turę `agent_bus`. W obu przypadkach `hops` = `hops` tury pytającej + 1; odpowiedź człowieka nie zeruje tego łańcucha.
 
+Przy zapisie odpowiedzi właściciela na `ask_user(wait: false)` lub
+`request_user_input_async` gateway zapamiętuje wybór z kompozytora oraz ustawienia
+ostatniej rozpoczętej tury modelu w tym wątku. Pomija wycofane tury, import i polecenia
+powłoki. Wiadomość czekająca w kolejce nie liczy się jako uruchomiona tura.
+Przy starcie nowej tury gateway sprawdza kolejno oba wybory dla aktywnego dostawcy
+i profilu. Jeśli żaden nie pasuje, stosuje ustawienia wątku. Ta sama reguła obowiązuje
+po odmowie lub upuszczeniu steera. Steer przyjęty przez działającą turę zachowuje jej model.
+
 Migracja **0025** rozszerza `interaction_requests` o powiązanie z wywołaniem szyny, tryb oczekiwania i stan dostarczenia (`pending`, `consumed`, `delivered`, `cancelled`). Ponowione `call_id` dołącza do tego samego zestawu. Zapis odpowiedzi i rekordu osi czasu jest atomowy. Po przerwaniu/awarii tury synchronicznej również odpowiedź oznaczona jako `consumed` zostaje dostarczona w nowej turze: transport wyniku nie ma osobnego potwierdzenia, więc w tym wąskim wyścigu dopuszczamy powtórne dostarczenie zamiast utraty. Po poprawnym zakończeniu tury nie ma powtórzenia.
 
 Weryfikacja: `questions.test.ts` domeny i UI, `tests/integration/ask-user.test.ts` (sync/async, skip, dismiss, replay, restart, fallback i rodzic), `ask-user.live.test.ts` (sync i async ze steerem w tej samej turze dla Codexa i Claude). Sekrety live pochodzą wyłącznie ze środowiska testów.
+
+#### Przekazanie przeglądarki właścicielowi
+
+Gdy właściciel musi osobiście wykonać krok na otwartej stronie, agent używa `ask_user` z jednym pytaniem. Pole `question` opisuje cel w jednym wierszu do 240 znaków, bez danych prywatnych.
+
+```json
+{
+  "browser_handoff": true,
+  "wait": false,
+  "questions": [{
+    "id": "browser",
+    "header": "Browser",
+    "kind": "single_choice",
+    "question": "Sign in to the booking site and close the sign-in form.",
+    "options": [{"label": "Return control"}]
+  }]
+}
+```
+
+W wątku może czekać jedna taka prośba. Ponowienie tego samego wywołania zachowuje kartę i jej identyfikator. Zawsze trafia ona do człowieka, również w wątku bocznym z trasą `parent`. Bot, rodzic i reguły automatyczne nie mogą jej rozstrzygnąć. Właściciel może ją anulować przez `AnswerInteraction`. Wpisanie odpowiedzi, wybranie opcji ani pominięcie pytania nie oddaje kontroli.
+
+Agent zostawia przeglądarkę właścicielowi i może dokończyć niezależne kroki. Przejęcie wymaga potwierdzenia workera z identyfikatorem tej interakcji. Blokada dotyczy narzędzi Canopy Browser. Powłoka pozostaje dostępna, dlatego właściciel powinien korzystać wyłącznie z zaufanego workera. Po oddaniu kontroli agent znów widzi stronę. Najpierw należy zakończyć lub wyczyścić prywatne formularze.
+
+Po przejęciu zamknięcie podglądu, rozłączenie i anulowanie pytania pozostawiają blokadę. Można wrócić przez aktywną kartę lub przejąć przeglądarkę ręcznie w podglądzie wątku. Ręczne oddanie kontroli (`manual`) nie rozstrzyga pytania. Tylko potwierdzony przez workera zwrot z karty (`state=closed`, `browserReturned=true` i zgodny `browserHandoffId`) pozwala gatewayowi zapisać odpowiedź i dostarczyć ją przez trwałą kolejkę odpowiedzi asynchronicznych.
+
+Wznowienie zawiera identyfikatory pytania i tury, pierwotny cel oraz informację, czy właściciel oddał kontrolę. Po anulowaniu agent nie zakłada, że ma dostęp do przeglądarki. Po powrocie sprawdza aktualne polecenia i stan usługi. Sam zwrot nie potwierdza płatności ani nie upoważnia do ponowienia operacji. Po wykonaniu delegowanego zadania wątek przekazuje wynik zlecającemu botowi przez `message_delegating_bot`, jeśli narzędzie jest dostępne.
+
+### Zatrzymanie zadania zleconego przez bota
+
+Właściciel może wycofać zlecenie w prywatnej rozmowie z botem. Po poleceniu „Anuluj subskrypcję” wiadomość „Jednak nie anuluj” oznacza zatrzymanie tego zadania. To samo zdanie przy innym zleceniu nie wystarcza do przerwania pracy. Samo nadejście nowej wiadomości niczego nie zatrzymuje.
+
+Bot wywołuje `cancel_delegation(thread_id, turn_id)` z parą identyfikatorów z wyniku `start_thread` lub z kolejnego `send_message` z dostarczeniem `queue` w wątku utworzonym przez tego bota. W prywatnym odczycie `read_bot_operation` turę wątku wskazuje `target_turn_id`, a `turn_id` oznacza turę bota. Gateway sprawdza dowód zlecenia, właściciela, bota, dostęp do projektu i pochodzenie wejść. Po oddaniu przeglądarki może zatrzymać turę odpowiedzi powiązaną z konkretną kartą. Kolejna niezależna tura w tym wątku pozostaje poza zleceniem.
+
+Jednoznaczne, bezpośrednie polecenie zatrzymania nie wymaga ponownego potwierdzenia w trybach `safe`, `full_auto` i `full_access`. Przy kilku zadaniach bot powinien ustalić, które przerwać. Tryb `always` zachowuje kartę decyzji. Gateway ponownie sprawdza bieżące uprawnienia przy wykonaniu.
+
+Gateway zamyka oczekujące prośby tej tury bez wysyłania odpowiedzi wznawiającej pracę. Wycofuje niedostarczone odpowiedzi, wyłącza kartę przekazania w rozmowie i odrzuca dalsze wywołania narzędzi tej tury. Wynik `cancelled` oznacza zamknięcie oczekującego zadania bez potrzeby przerywania pracy na workerze. Wynik `interrupt_requested` potwierdza zapis polecenia `interruptTurn` dla konkretnej tury. Dopiero zdarzenie workera potwierdza zakończenie pracy. Zatrzymanie nie cofa wykonanych operacji i nie zwalnia przejętej przeglądarki. Właściciel może oddać kontrolę ręcznie w podglądzie wątku.
 
 ## 4. Interakcje w wątkach bocznych
 
@@ -677,6 +1006,11 @@ Gdy dostawca w wątku bocznym prosi o zgodę albo zadaje pytanie ([execution.md]
 | `parent` | wątków tworzonych przez agenta (`spawn_thread`) | agent wątku głównego przez `answer_interaction`; użytkownik może odpowiedzieć zamiast niego |
 | `human` | wątków tworzonych przez użytkownika | użytkownik w UI |
 
+- Dla `PERMISSION` o nazwie `ssh_shell` gateway zawsze ustawia `human`.
+  Właściciel odpowiada w wątku lub w kolejce **Decisions** w aplikacji
+  połączonej z domowym gatewayem wątku. Decyzja dotyczy jednej operacji.
+  Zmiana trybu uprawnień tury nie zatwierdza otwartej prośby.
+  Po ponownym połączeniu workera gateway nie odtwarza zgody na SSH.
 - Przy `parent` gateway powiadamia rodzica: kończy jego `wait_threads` albo zaczyna w nim turę `trigger = interaction` (z `hops` tury, która zapytała, + 1).
 - Odtworzenie odpowiedzi dostawcy wymaga zgodnego identyfikatora wątku i przypisania
   uwierzytelnionego workera, także po kolizji przy równoległym zapisie.
@@ -755,7 +1089,7 @@ bez blokady harmonogramu i bez zajętego połączenia SQL. Zatwierdzenie sprawdz
 wersję, właściciela i termin lease, wystąpienie, współbieżność oraz dostępność wybranego
 workspace'u. Pauza lub edycja podczas przygotowania uniemożliwia zapis starego wystąpienia.
 Niewykorzystany worktree pozostaje w trwałym rejestrze i podlega zwykłemu cleanupowi;
-utworzenie katalogu na workerze nie jest częścią transakcji PostgreSQL.
+utworzenie katalogu na workerze nie jest częścią transakcji bazy.
 Historia UI pokazuje pięć ostatnich wystąpień, w tym pominięcia; pełna historia pozostaje w bazie.
 
 ### Edycja harmonogramu przez użytkownika
@@ -791,7 +1125,7 @@ pozostaje jego pierwotnym kluczem, a nie nowym czasem wykonania.
 
 Czysta funkcja `authorizeBusCall` (`packages/domain`), wywoływana przez gateway w tej samej transakcji co zapis.
 
-- **Czekać** (`wait_threads`) można na każdy inny wątek drzewa: dzieci, rodzica, rodzeństwo.
+- **Czekać** (`wait_threads`) można na każdy inny wątek drzewa (dzieci, rodzica, rodzeństwo) oraz na [samodzielne wątki uruchomione bezpośrednio przez wywołującego](#uruchamianie-samodzielnych-wątków) na tym samym gatewayu.
 - **Pisać i czytać** (`send_message`, `get_thread`, `read_thread`) można do każdego wątku tego samego właściciela, także spoza drzewa ([Wiadomości między dowolnymi wątkami](#wiadomości-między-dowolnymi-wątkami)). Wątki innych właścicieli są nieodróżnialne od nieistniejących.
 - **Sterowanie** (przerwanie, zamknięcie, odpowiadanie na interakcje, harmonogramy innych) tylko nad potomkami.
 - **Limity** (domyślne, konfigurowalne): 8 wątków bocznych na wątek główny, 16 aktywnych wątków w drzewie, 10 harmonogramów na wątek, 256 przeskoków.
@@ -822,7 +1156,7 @@ sequenceDiagram
     participant A as Wątek główny (model)
     participant WA as Worker
     participant GW as Gateway
-    participant DB as PostgreSQL
+    participant DB as SQLite
     participant B as Wątek boczny B
 
     A->>WA: tool spawn_thread(title, prompt, agent)
@@ -881,7 +1215,7 @@ Regresje wiadomości: `tests/integration/agent-bus-messages.test.ts` — przerwa
 - **Codex:** `thread/start { dynamicTools }` ze specyfikacji `agentBusToolSpecs(agentBusToolsFor(depth))`. Pole jest eksperymentalne; plan B to lokalny serwer MCP.
   - `thread/resume` i `thread/fork` nie przyjmują `dynamicTools`. Codex trzyma narzędzia z wątkiem: działają po wznowieniu w nowym procesie i w forkach (sprawdzone na żywo).
   - Skutek: wątek boczny utworzony forkiem wątku głównego widzi też narzędzia orkiestratora (`spawn_thread` itd.). Gateway i tak odrzuca je według poziomu wywołującego (`authorizeBusCall`).
-  - `spawn_thread` czeka na zapis i publikację `turn_started` dla identyfikatora tury podanego przez Codexa. Gateway sprawdza następnie, czy wywołanie nadal dotyczy bieżącej tury.
+  - Wywołania szyny, w tym `list_threads`, `spawn_thread` i `start_thread`, czekają na zapis i publikację `turn_started` swojej tury. Jeśli worker nie potwierdzi początku tury w ciągu 10 sekund, zwraca błąd narzędzia. Gateway nadal sprawdza, czy wywołanie dotyczy bieżącej tury.
   - Prywatny MCP `canopy_connectors` udostępnia konektory kont oraz `message_delegating_bot` we wątkach uruchomionych przez bota. Zmiana katalogu wchodzi na granicy tur przez unsubscribe/resume z historią. Szczegóły w [connectors.md](connectors.md#ograniczenia-sesji-harnessów).
 - **Grok ACP:** prywatny, uwierzytelniony serwer MCP workera udostępnia ten sam schemat `show_images` co pozostałe harnessy.
 - `ThreadSpec.instructions` odróżnia oglądanie przez model od publikowania dla użytkownika i zaleca reprezentatywne obrazy przed usunięciem źródeł. Stary wątek Codexa z utrwalonym katalogiem bez `show_images` wymaga nowego wątku; agent ma jawnie powiedzieć o braku narzędzia. Fork i samo resume nie odświeżają katalogu.
@@ -903,8 +1237,28 @@ białych znaków; `Quote message` otwiera komentarz do cytatu. Na mobile te akcj
 są dostępne po przytrzymaniu wiadomości, także gdy jest zwinięta.
 
 Regresja `tests/integration/agent-bus-whitespace.test.ts` obejmuje oba adaptery,
-wiadomość dziecka do rodzica (kolejka i steer), zapis PostgreSQL, dostarczenie przez
+wiadomość dziecka do rodzica (kolejka i steer), zapis w bazie, dostarczenie przez
 gRPC oraz odtworzenie tekstu z delt przez klienta z koalescencją i serializacją JSON.
+
+### Odczyt nagrań
+
+Narzędzia korzystają z lokalnego FFmpeg i ffprobe na workerze. Ścieżka `path`
+podlega tym samym ograniczeniom co w `view_image`. Worker sprawdza zwykły plik
+do 128 MiB i na czas odczytu zapisuje jego kopię w prywatnym katalogu tymczasowym.
+Dekoder akceptuje lokalne kontenery z dozwolonej listy, bez list odtwarzania i adresów sieciowych.
+Worker wykonuje najwyżej dwa odczyty równocześnie, z limitem 20 s na każdy proces.
+[Uprawnienia botów](bots-harness.md#obsługa-nagrań) ograniczają źródła do załączników bieżącej wiadomości.
+
+- `media_info` odczytuje czas trwania, wymiary, średni klatkaż oraz kodeki pierwszej ścieżki obrazu i dźwięku, jeśli są dostępne.
+- `listen_audio` zwraca fragment audio lub dźwięku z filmu w WAV mono 16 kHz. Domyślnie czyta do 60 s od początku.
+- `view_video` zwraca klatki JPEG ze znacznikami czasu i, gdy model przyjmuje audio,
+  również dźwięk. `audio: false` pomija ścieżkę dźwiękową. Domyślnie analizuje do 15 s przy 2 klatkach na sekundę.
+  Parametr `fps` dopuszcza 0,1–30 klatek na sekundę, `maxEdge` 128–2000 px (domyślnie 768).
+  Na odczyt przypada do 32 klatek i 4 MiB danych obrazu. Przy przekroczeniu budżetu można skrócić odcinek lub zmniejszyć rozdzielczość.
+
+W obu narzędziach `start` i `end` podaje się w sekundach od początku nagrania.
+Jeden odcinek może trwać do 60 s. Kolejne wywołania pozwalają obejrzeć inny fragment lub sprawdzić ruch z większą dokładnością.
+[Adapter Codexa](codex-adapter.md#załączniki-i-obrazy) udostępnia te trzy narzędzia przez prywatny MCP wątku, również przy wznowieniu i forku. Dostęp do nagrań działa niezależnie od włączenia szyny agentów.
 
 ### view_image
 
@@ -913,7 +1267,8 @@ Narzędzie platformy, które worker wykonuje sam (nie jest wywołaniem szyny, ni
 - **Claude:** `mcp__canopy__view_image` w tym samym serwerze MCP co szyna, w `allowedTools` (każdy tryb uprawnień).
 - **Codex:** narzędzie dynamiczne w przestrzeni nazw `canopy` (`view_image`), bo Codex ma wbudowane narzędzie o tej nazwie. Jak szyna: tylko w `thread/start`, więc wątki utworzone przed tą zmianą go nie mają (mają natywne `view_image` Codexa). Na żywo model wywołał je przez tryb kodu (`tools.view_image(...)`).
 - Argument `path`: ścieżka absolutna albo względna do `cwd` wątku. Ścieżka jest rozwiązywana (`realpath`, także dowiązania) i musi leżeć w `cwd` wątku albo w jego katalogu załączników; plik najwyżej 50 MB.
-- Wynik: obraz (Claude: treść MCP `image`; Codex: `inputImage` z adresem `data:`) i linijka z wymiarami. Obraz jest obrócony według EXIF, bez metadanych, zmniejszony do 2000 px dłuższego boku i do ~3,75 MB (PNG dla przezroczystości, inaczej JPEG; mniejsze rozmiary, aż się zmieści), więc działa dla każdego modelu niezależnie od jego limitów. Czyta PNG, JPEG, GIF (pierwsza klatka), WebP, AVIF, TIFF i HEIC. Gdy libvips odczyta nagłówek HEIC, ale brakuje mu dekodera HEVC, worker dekoduje zdjęcie do pikseli dołączonym modułem WebAssembly. Działa to także dla starszych załączników zapisanych jako plik.
+- Wynik: obraz (Claude: treść MCP `image`; Codex: `inputImage` z adresem `data:`) i linijka z wymiarami. Obraz jest obrócony według EXIF, bez metadanych, domyślnie zmniejszony do 2000 px dłuższego boku i do ~3,75 MB (PNG dla przezroczystości, inaczej JPEG; mniejsze rozmiary, aż się zmieści), więc działa dla każdego modelu niezależnie od jego limitów. Czyta PNG, JPEG, GIF (pierwsza klatka), WebP, AVIF, TIFF i HEIC. Gdy libvips odczyta nagłówek HEIC, ale brakuje mu dekodera HEVC, worker dekoduje zdjęcie do pikseli dołączonym modułem WebAssembly. Działa to także dla starszych załączników zapisanych jako plik.
+- Przy `original: true` worker próbuje zachować oryginalne wymiary. Gdy obraz przekracza limit bajtów, zmniejsza go i podaje wynikowe wymiary.
 - Błąd (poza katalogami, brak pliku, nie obraz) wraca do modelu jako błąd narzędzia z powodem.
 - Na osi czasu: item `image` (`source = view_image`, `path`, `width`/`height` tego, co zobaczył model, `original_width`/`original_height`, przy błędzie `detail`) z podglądem (`Image.blob`) — dokładnie bajty, które dostał model.
 
@@ -934,3 +1289,39 @@ Ustalone (2026-11-01):
 Otwarte:
 
 1. Domyślne wartości limitów (patrz sekcja 6).
+
+## 11. Pełny tekst długich wiadomości w `read_thread`
+
+Status (2026-12-15, kod źródłowy). Agent może ponownie odczytać wiadomości użytkownika
+i własne odpowiedzi przez `read_thread({})` lub z identyfikatorem swojego wątku.
+We własnym wątku działa tylko widok `messages`. Widok `items` i pozostałe ograniczenia
+adresowania własnego wątku pozostają bez zmian. Do odczytu innego wątku właściciela
+potrzebny jest jego `thread_id`, razem z sufiksem komputera, jeśli występuje.
+
+1. Zwykła strona zawiera podglądy do 8000 jednostek UTF-16 na pole tekstowe.
+   Łączny budżet wpisów w `entries` to 64 KiB. Kolejną stronę pobiera się przez
+   `after_seq` równe zwróconemu `nextSeq`, aż do pustej strony. Numery przekraczające
+   zakres bezpiecznych liczb całkowitych JavaScript są tekstem dziesiętnym.
+   Należy je przekazać bez konwersji na liczbę. Jeśli metadane
+   pojedynczego wpisu nie mieszczą się na stronie, gateway oznacza go
+   `metadata_omitted` i zachowuje podgląd tekstu wiadomości.
+2. Jeśli `userMessage.text` lub `agentMessage.text` jest skrócony, wpis zawiera
+   `truncated: true`, `message_cursor` i instrukcję `read_more`. Kursor wskazuje
+   **początek** pełnego tekstu. Z podsumowania wątku można też użyć
+   `last_message_cursor`, gdy `last_message` przekracza limit podglądu 4000 jednostek.
+3. Wywołaj `read_thread({thread_id, message_cursor})`. Dla własnego wątku możesz
+   pominąć `thread_id`. Pomiń `view`, `limit` i `after_seq`. Każdy wynik zawiera
+   `text` (do 8192 bajtów UTF-8, bez rozcinania punktów kodowych) oraz `next_cursor`.
+   Przekazuj `next_cursor` jako `message_cursor` aż do wartości `null`. Połącz pola
+   `text` bez podglądu, separatorów i usuwania białych znaków.
+
+Kursor wskazuje konkretną wersję wpisu również po restarcie gatewaya. Gateway ponownie
+sprawdza uprawnienia i widoczność tury przy każdym odczycie strony tekstu, także przy
+ponowieniu tego samego `call_id`. Po zmianie wpisu w trakcie generowania pobierz
+świeży podgląd i zacznij od nowego kursora. Cofnięcie tury ukrywa jej wiadomości.
+Dla połączonego komputera odczyt wykonuje gateway wątku, który musi obsługiwać kursory.
+Odczyt własnego wątku i pobieranie stron tekstu nie zużywają wiadomości ani raportów.
+Zwykły odczyt innego wątku uwzględnia tylko wpisy zwrócone na danej stronie.
+Na pełne wiadomości oczekujące w `messages` gateway przeznacza osobno 640 KiB.
+Jeśli część się nie zmieściła, `messages_pending` podaje ich liczbę. Pozostają
+w kolejce i można je odebrać przez ponowny odczyt tego samego zakresu.

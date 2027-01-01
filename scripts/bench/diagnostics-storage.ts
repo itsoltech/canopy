@@ -15,13 +15,13 @@ export async function diagnosticsStorage(env: Record<string, string | undefined>
     return await store.query<{
       resolution: number;
       rows: number;
-      payload_bytes: string;
+      payload_bytes: number;
       min_bytes: number;
       max_bytes: number;
     }>(
-      `SELECT resolution,count(*)::int AS rows,sum(octet_length(payload))::text AS payload_bytes,
-        min(octet_length(payload))::int AS min_bytes,max(octet_length(payload))::int AS max_bytes
-       FROM diagnostics_rollups WHERE owner_user_id=$1::uuid AND computer_id=$2 GROUP BY resolution ORDER BY resolution`,
+      `SELECT resolution,count(*) AS rows,sum(octet_length(payload)) AS payload_bytes,
+        min(octet_length(payload)) AS min_bytes,max(octet_length(payload)) AS max_bytes
+       FROM diagnostics_rollups WHERE owner_user_id=$1 AND computer_id=$2 GROUP BY resolution ORDER BY resolution`,
       [owner, "local"],
     );
   } finally {
@@ -32,20 +32,18 @@ export async function diagnosticsStorage(env: Record<string, string | undefined>
 async function auditWrites(store: DiagnosticsStore) {
   // Only the disposable DB, after all sampled processes close. Trigger overhead is never timed.
   await store.query("CREATE TABLE diagnostics_write_audit(label text PRIMARY KEY, changes int NOT NULL)");
-  await store.query(`CREATE FUNCTION diagnostics_count_write() RETURNS trigger LANGUAGE plpgsql AS $$
-    DECLARE write_label text;
-    BEGIN
-      IF NEW.computer_id <> 'write-accounting' THEN RETURN NEW; END IF;
-      IF TG_TABLE_NAME='diagnostics_rollups' THEN write_label := 'rollup_' || NEW.resolution::text;
-      ELSE write_label := 'state'; END IF;
-      INSERT INTO diagnostics_write_audit VALUES(write_label,1)
-        ON CONFLICT(label) DO UPDATE SET changes=diagnostics_write_audit.changes+1;
-      RETURN NEW;
-    END $$`);
 
-  for (const table of ["diagnostics_state", "diagnostics_rollups"])
-    await store.query(`CREATE TRIGGER diagnostics_count_write AFTER INSERT OR UPDATE ON ${table}
-      FOR EACH ROW EXECUTE FUNCTION diagnostics_count_write()`);
+  for (const table of ["diagnostics_state", "diagnostics_rollups"]) {
+    const label = table === "diagnostics_rollups" ? "'rollup_' || NEW.resolution" : "'state'";
+
+    for (const action of ["INSERT", "UPDATE"])
+      await store.query(`CREATE TRIGGER count_${table}_${action} AFTER ${action} ON ${table}
+        WHEN NEW.computer_id='write-accounting'
+        BEGIN
+          INSERT INTO diagnostics_write_audit VALUES(${label},1)
+          ON CONFLICT(label) DO UPDATE SET changes=changes+1;
+        END`);
+  }
 }
 
 /** Sixty actual SQL batches representing sixty minutes; timestamps deliberately exercise late-hour replacement. */
@@ -89,9 +87,9 @@ export async function diagnosticsWrites(env: Record<string, string | undefined>)
       "SELECT label,changes FROM diagnostics_write_audit ORDER BY label",
     );
 
-    const rows = await store.query<{ resolution: number; rows: number; payload_bytes: string }>(
-      `SELECT resolution,count(*)::int AS rows,sum(octet_length(payload))::text AS payload_bytes
-       FROM diagnostics_rollups WHERE owner_user_id=$1::uuid AND computer_id=$2 GROUP BY resolution ORDER BY resolution`,
+    const rows = await store.query<{ resolution: number; rows: number; payload_bytes: number }>(
+      `SELECT resolution,count(*) AS rows,sum(octet_length(payload)) AS payload_bytes
+       FROM diagnostics_rollups WHERE owner_user_id=$1 AND computer_id=$2 GROUP BY resolution ORDER BY resolution`,
       [owner, "write-accounting"],
     );
 

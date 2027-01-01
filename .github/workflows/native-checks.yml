@@ -9,6 +9,9 @@ on:
       check-ios-simulator:
         type: boolean
         default: false
+      full-codex-matrix:
+        type: boolean
+        default: true
 
 env:
   BUN_VERSION: 1.4.5
@@ -112,27 +115,46 @@ jobs:
         env:
           CANOPY_LIVE: "1"
         run: bun test ./apps/worker/src/agent-tools/desktop-pointer-macos.test.ts
-      - name: Tailscale CLI detection on the native filesystem
-        run: bun test ./tests/integration/tailscale-desktop-detection.test.ts
-      - name: Remote Desktop worker recovers from losing its saved route on Windows
+      - name: Native filesystem and device tests
+        run: >-
+          bun test
+          ./tests/integration/tailscale-desktop-detection.test.ts
+          ./tests/integration/device-skill-inventory.test.ts
+          ./tests/integration/device-artifacts.test.ts
+          ./tests/integration/device-artifact-ipa.test.ts
+      - name: Codex home, login and secret admission tests
+        run: >-
+          bun test
+          ./apps/worker/src/providers/codex/project-secret-admission.test.ts
+          ./apps/worker/src/providers/codex/home.test.ts
+          ./apps/worker/src/bots/codex-login.test.ts
+      - name: macOS OAuth egress and directory entry tests
+        if: runner.os == 'macOS'
+        run: >-
+          bun test
+          ./tests/integration/connector-oauth-egress.test.ts
+          ./tests/integration/thread-directory-race.test.ts
+      - name: Windows desktop input refuses unsigned helpers
         if: matrix.target == 'windows-x64'
-        run: bun test ./apps/desktop/test/remote-worker-route.integration.test.ts
+        shell: pwsh
+        run: |
+          $out = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'canopy-input')
+          bun apps/desktop/scripts/build.ts --build-windows-input $out.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Windows input build failed' }
+          $check = Start-Process -FilePath (Join-Path $out.FullName 'CanopyDesktopInput.exe') -ArgumentList 'verify' -PassThru -Wait
+          if ($check.ExitCode -ne 3) { throw 'Expected an unsigned helper to reject its signature' }
+      - name: Check the OS inherited by the Codex installer on Windows
+        if: matrix.target == 'windows-x64'
+        run: bun test ./apps/desktop/test/process-recovery.test.ts -t 'the Codex Windows installer receives the OS inherited by Desktop'
       - name: Resolve the installed Canopy bundle name and artwork (${{ matrix.target }})
         if: runner.os == 'macOS'
         shell: bash
         env:
           PACKAGING_TARGET: ${{ matrix.target }}
         run: bun test ./apps/desktop/test/packaging.test.ts -t "^macOS packaging signs the ${PACKAGING_TARGET#darwin-} adapters"
-      - name: OAuth address fallback on macOS
-        if: runner.os == 'macOS'
-        run: bun test ./tests/integration/connector-oauth-egress.test.ts
-      - name: Inventory and archive device skills on the native filesystem
-        run: bun test ./tests/integration/device-skill-inventory.test.ts
       - name: Import linked skills and skill directories on macOS
         if: runner.os == 'macOS'
         run: bun test ./apps/worker/src/import/library.test.ts -t "a filtered scan reads linked shared skills|linked dotfiles skills"
-      - name: Transfer Device builds and captures through native filesystem handles
-        run: bun test ./tests/integration/device-artifacts.test.ts ./tests/integration/device-artifact-ipa.test.ts
       - name: Test a shared iOS simulator through two WorkerLinks
         if: inputs.check-ios-simulator && matrix.target == 'darwin-arm64'
         timeout-minutes: 15
@@ -140,33 +162,31 @@ jobs:
         env:
           CANOPY_LIVE: "1"
           CANOPY_LIVE_REMOTE_IOS: "1"
-        run: |
-          if brew list --versions postgresql@18 >/dev/null; then
-            pg=postgresql@18
-          else
-            pg=postgresql@17
-            brew list --versions "$pg" >/dev/null || brew install "$pg"
-          fi
-          export PATH="$(brew --prefix "$pg")/bin:$PATH"
-          bun test ./tests/integration/remote-device-ios.live.test.ts
-      - name: Read verified directory entries on macOS
-        if: runner.os == 'macOS'
-        run: bun test ./tests/integration/thread-directory-race.test.ts
+        run: bun test ./tests/integration/remote-device-ios.live.test.ts
+      - name: Check the Windows desktop gateway size
+        if: matrix.target == 'windows-x64'
+        shell: bash
+        run: CANOPY_VERSION="$(bun scripts/version.ts --field version)" bun apps/desktop/scripts/build.ts --check-gateway
       - name: Reject missing or replaced desktop sidebar icons on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./apps/desktop/test/packaging.test.ts -t 'packaging preserves the built sidebar icon'
-      - name: Windows CLI launcher argument round-trip
+      - name: Windows process, secret storage, shell and worktree tests
         if: matrix.target == 'windows-x64'
-        run: bun test ./packages/process-governor/src/windows-command.test.ts
-      - name: Protect Windows thread secret files on NTFS
+        run: >-
+          bun test
+          ./packages/process-governor/src/windows-command.test.ts
+          ./packages/process-governor/src/windows-memory-pressure.test.ts
+          ./apps/worker/src/runtime/windows-thread-secret-storage.test.ts
+          ./apps/worker/src/runtime/windows-shell-job.test.ts
+          ./apps/worker/src/git/failed-worktree-cleanup.test.ts
+          ./tests/integration/worktree-creation-failure.test.ts
+      - name: Windows desktop route and Codex profile tests
         if: matrix.target == 'windows-x64'
-        run: bun test ./apps/worker/src/runtime/windows-thread-secret-storage.test.ts
-      - name: Read system memory counters on Windows
-        if: matrix.target == 'windows-x64'
-        run: bun test ./packages/process-governor/src/windows-memory-pressure.test.ts
-      - name: Limit and clean up Windows shell process trees
-        if: matrix.target == 'windows-x64'
-        run: bun test ./apps/worker/src/runtime/windows-shell-job.test.ts
+        run: >-
+          bun test
+          ./apps/desktop/test/remote-worker-route.integration.test.ts
+          ./tests/integration/codex-bot-profile-login.test.ts
+          ./apps/worker/src/bots/codex-sqlite-home.test.ts
       - name: Interrupt a SQLite worker read and release its WAL on Windows
         if: matrix.target == 'windows-x64'
         run: |
@@ -176,12 +196,6 @@ jobs:
         run: >-
           bun test ./apps/worker/src/acp-registry/registry.test.ts
           -t "raw distributions|ZIP extraction|project-scoped npm install"
-      - name: Codex profile login and isolated bot turns on Windows
-        if: matrix.target == 'windows-x64'
-        run: bun test ./tests/integration/codex-bot-profile-login.test.ts ./apps/worker/src/bots/codex-sqlite-home.test.ts
-      - name: Codex project secret protection admission on Windows
-        if: matrix.target == 'windows-x64'
-        run: bun test ./apps/worker/src/providers/codex/project-secret-admission.test.ts -t 'Codex on Windows'
       - name: Project secret refusal without output protection on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./apps/worker/src/runtime/project-secret-leases.test.ts -t "project secret refusal without output protection"
@@ -202,6 +216,14 @@ jobs:
         run: >-
           bun test ./apps/worker/src/providers/generate-text.test.ts
           -t 'Codex text generation reports safe failure stages'
+      - uses: actions/cache@v4
+        if: matrix.target == 'windows-x64'
+        with:
+          path: ${{ runner.temp }}/codex-tarball-cache
+          key: codex-tarballs-${{ runner.os }}-${{ runner.arch }}-${{ inputs.full-codex-matrix && '0.164.0-0.172.0-0.174.0-0.177.4-0.178.0' || '0.178.0' }}
+          restore-keys: |
+            codex-tarballs-${{ runner.os }}-${{ runner.arch }}-0.164.0-0.172.0-0.174.0-0.177.4-0.178.0
+            codex-tarballs-${{ runner.os }}-${{ runner.arch }}-
       - name: Codex profile login and project secret files with the released Windows CLI
         if: matrix.target == 'windows-x64'
         shell: pwsh
@@ -209,23 +231,36 @@ jobs:
           CANOPY_LIVE_CODEX_PROFILE_AUTH: "1"
           CANOPY_LIVE_CODEX_EXPECT_WINDOWS: "1"
           CANOPY_TEST_REQUIRE_CODEX: "1"
+          FULL_CODEX_MATRIX: ${{ inputs.full-codex-matrix }}
         run: |
           $ProgressPreference = 'SilentlyContinue'
           $checksums = [ordered]@{
             '0.164.0' = 'urWPhwh9YavuoAPIkmVYKBTtd5OtGVL4Ki0Fb28dhK/Mz6Pt4LSy+gbRrZFz5+RXrw9ubvXuXDCcd8beYcWhDg=='
             '0.172.0' = '48pULjlTwpBZ/TfbOnpnmloHaTQAYELbaiKHEX7qmrtLFIcnPigaNN3omyetPdAuvrRXrmNFRlKfvQme19ZmRA=='
             '0.174.0' = 'mtEih+wFTZwiWqY+zpuf7PIknEDUUAob5s3Cr5uRu4YeNYUZr9kJrNEZGLmYLs23gUj4Xu4kja1MpKiEr7DlEQ=='
+            '0.177.4' = 'DYswDG//5F6E1/a5g16ymZV5lx5/zdhiY0tIMGqj2mYOD2/LO3/ymubqjP/HFdMfYv3Lx30mYrz8Fx/YscL+dg=='
+            '0.178.0' = '/U9I4O4fMDw6NHxvFhgtWnE0LVnQHIOz/dE8ktVFCH/K6dE/3AeDTa2/02KJ9/Itle7zxIyTjYepypJJmLnzAg=='
           }
+          $versions = if ($env:FULL_CODEX_MATRIX -eq 'true') { @($checksums.Keys) } else { @('0.178.0') }
+          $cacheDir = Join-Path $env:RUNNER_TEMP 'codex-tarball-cache'
+          New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
           $failed = $false
-          foreach ($version in $checksums.Keys) {
+          foreach ($version in $versions) {
             $directory = Join-Path $env:RUNNER_TEMP "codex-profile-auth-$version"
             New-Item -ItemType Directory -Path $directory | Out-Null
-            $archive = Join-Path $directory 'codex.tgz'
-            $url = "https://registry.npmjs.org/@openai/codex/-/codex-${version}-win32-x64.tgz"
-            Invoke-WebRequest -Uri $url -OutFile $archive
+            $archive = Join-Path $cacheDir "codex-${version}-win32-x64.tgz"
+            if (-not (Test-Path -LiteralPath $archive)) {
+              $url = "https://registry.npmjs.org/@openai/codex/-/codex-${version}-win32-x64.tgz"
+              $tmpArchive = "$archive.tmp"
+              Invoke-WebRequest -Uri $url -OutFile $tmpArchive
+              Move-Item -LiteralPath $tmpArchive -Destination $archive -Force
+            }
             $sha512 = (Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash
             $integrity = [Convert]::ToBase64String([Convert]::FromHexString($sha512))
-            if ($integrity -cne $checksums[$version]) { throw "Unexpected Codex $version archive checksum" }
+            if ($integrity -cne $checksums[$version]) {
+              Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+              throw "Unexpected Codex $version archive checksum"
+            }
             tar -xzf $archive -C $directory
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             $env:CANOPY_LIVE_CODEX_BIN = Join-Path $directory 'package/vendor/x86_64-pc-windows-msvc/bin/codex.exe'
@@ -237,13 +272,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { $failed = $true }
           }
           if ($failed) { exit 1 }
-      - name: Codex device login recovery
-        run: bun test ./apps/worker/src/providers/codex/home.test.ts ./apps/worker/src/bots/codex-login.test.ts
       - name: Default Codex CLI home after upgrade
         run: bun test ./apps/worker/src/config/user-configuration.test.ts -t "built-in Codex device login"
-      - name: Windows worktree checkout and cleanup
-        if: matrix.target == 'windows-x64'
-        run: bun test ./apps/worker/src/git/failed-worktree-cleanup.test.ts ./tests/integration/worktree-creation-failure.test.ts
       - name: Wait for the binary build in this PR run
         if: inputs.check-binaries
         timeout-minutes: 5

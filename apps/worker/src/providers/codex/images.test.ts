@@ -148,7 +148,8 @@ test("code-mode rollout images persist before raw compaction, retain all outputs
     case: "toolCall",
     value: {
       inputJson: JSON.stringify({ code: "image(result)" }),
-      output: "before\n\n[input_image]\n[input_image]\nafter\n\nnext image\n[input_image]\nfinished\n",
+      output:
+        "before\n\n[input_image]\n[input_image]\n[input_audio]\n[input_audio]\nafter\n\nnext image\n[input_image]\nfinished\n",
       images: [
         { sha256, mimeType: "image/png", sizeBytes: BigInt(data.length) },
         { sha256: secondSha256, mimeType: "image/png", sizeBytes: BigInt(secondData.length) },

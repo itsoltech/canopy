@@ -1,3 +1,9 @@
+import { useWindowDimensions } from "react-native";
+import { Provider, type bots } from "@canopy/contracts";
+import { useOverview } from "../../state/overview";
+import { VoiceBar } from "../voice/VoiceBar";
+import { VoiceButton } from "../voice/VoiceButton";
+import { canChooseVoice, useVoiceCall, type VoiceSession } from "../voice/useVoiceCall";
 import { ComposerBox } from "../threads/ComposerBox";
 import type { useBotMessage } from "./useBotMessage";
 import { AttachButton, AttachmentChips } from "../attachments/Attachments";
@@ -5,7 +11,7 @@ import { PasteTarget } from "../attachments/FileIntake";
 import { Button, IconButton, Notice } from "../../ui/components";
 
 export function BotComposer({
-  name,
+  bot,
   message,
   compact,
   disabled,
@@ -14,7 +20,7 @@ export function BotComposer({
   onExpand,
   onStop,
 }: {
-  name: string;
+  bot?: bots.Bot;
   message: ReturnType<typeof useBotMessage>;
   compact: boolean;
   disabled: boolean;
@@ -24,25 +30,49 @@ export function BotComposer({
   onStop: () => void;
 }) {
   const { draft, quotes, busy } = message;
+  const { width } = useWindowDimensions();
+  const name = bot?.configuration?.name;
+  const config = bot?.configuration;
+  const enabled = config?.provider === Provider.CODEX && !bot?.archived;
+  const voice = useVoiceCall("bot", enabled ? bot?.id : undefined);
+
+  const voiceButton = (retry = false) =>
+    enabled && !voice.active && !running ? (
+      <BotVoiceButton
+        config={config}
+        session={voice}
+        retry={retry}
+        disabled={disabled || busy || stopping || !message.loaded}
+      />
+    ) : null;
 
   return (
     <>
-      {message.error && <Button title="Load saved draft" variant="ghost" size="sm" onPress={message.reloadDraft} />}
-      <AttachmentChips files={draft.files.files} onRemove={draft.remove} />
+      {message.draftAction ? (
+        <Button
+          title={message.draftAction}
+          variant="ghost"
+          size="sm"
+          disabled={disabled || busy || Boolean(draft.files.blocker)}
+          onPress={message.reloadDraft}
+        />
+      ) : null}
+      <VoiceBar session={voice} retry={voiceButton(true)} />
+      {!busy && <AttachmentChips files={draft.files.files} onRemove={draft.remove} />}
       {draft.files.blocker ? <Notice>{draft.files.blocker}</Notice> : null}
       <PasteTarget draft={draft.files} disabled={disabled || busy || !message.loaded}>
         <ComposerBox
           compact={compact}
           inline
           onExpand={onExpand}
-          placeholder={name ? `Message ${name}` : ""}
-          text={draft.value.text}
-          onChange={draft.setText}
-          badges={draft.badges}
-          files={quotes.length + draft.files.files.length}
+          placeholder={width >= 480 && name && name.length <= 24 ? `Message ${name}` : "Message"}
+          text={busy ? "" : draft.value.text}
+          onChange={message.changeText}
+          badges={busy ? { ...draft.badges, mentions: [], quotes: [] } : draft.badges}
+          files={busy ? 0 : quotes.length + draft.files.files.length}
           attachment={<AttachButton draft={draft.files} disabled={disabled || busy || !message.loaded} hitSlop={6} />}
           beforeSend={
-            running && (
+            running && !voice.active ? (
               <IconButton
                 icon="stop"
                 label="Stop reply"
@@ -52,6 +82,8 @@ export function BotComposer({
                 busy={stopping}
                 onPress={onStop}
               />
+            ) : (
+              voiceButton()
             )
           }
           canSend={!draft.files.blocker && message.loaded}
@@ -63,5 +95,28 @@ export function BotComposer({
         />
       </PasteTarget>
     </>
+  );
+}
+
+function BotVoiceButton({
+  config,
+  session,
+  retry,
+  disabled,
+}: {
+  config: bots.BotConfiguration;
+  session: VoiceSession;
+  retry: boolean;
+  disabled: boolean;
+}) {
+  const worker = useOverview().workers.find((entry) => entry.id === config.workerId);
+
+  return (
+    <VoiceButton
+      retry={retry}
+      selectable={canChooseVoice(worker, config.providerInstance)}
+      disabled={disabled || !session.ready || worker?.online === false}
+      start={session.start}
+    />
   );
 }

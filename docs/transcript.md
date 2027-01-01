@@ -1,5 +1,29 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2026-12-28, kod źródłowy). W webie, Desktopie i aplikacji mobilnej **Open timeline** otwiera
+[podgląd Creative](./creative.md) z wpisu w transkrypcie. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-27, kod źródłowy). [Zapis po stronie gateway](#5-zapis-po-stronie-gateway)
+zachowuje pozycje wyróżnionych skrótów, ich instrukcje i oryginalny tekst użytkownika także wtedy, gdy dostawca odsyła
+[wskazówkę Playful mode](ui-api.md#wskazówki-dla-agenta). Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Oś czasu pokazuje [stan kompaktowania kontekstu](#bieżące-okno-kontekstu)
+i podaje liczbę tokenów dopiero po zakończeniu operacji. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-14, kod źródłowy). Gdy po wysłaniu polecenia brakuje zdarzenia
+startu, gateway [rozpoznaje pracę agenta](#5-zapis-po-stronie-gateway) i zmienia
+stan tury z „Starting” na „Working”.
+
+Status (2026-12-13, kod źródłowy). SQLite od wersji schematu 22 współdzieli identyczne obrazy w obrębie wątku i kompresuje surowy JSON dostawcy. Pełny JSON zwraca widok `thread_event_sources`. [Kompresja i odtwarzanie](database-retention.md#kompresja-w-sqlite)
+
+Status (2026-12-12, kod źródłowy). [Wyszukiwanie w projekcie](threads.md#wyszukiwanie-wiadomości-w-projekcie)
+korzysta z treści rozmów zapisanych przed wdrożeniem i po nim.
+
+Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie **Preview 3D**
+otwiera model STL, OBJ, 3MF, GLB, glTF lub FBX bezpośrednio pod wiadomością w wątku.
+Panel 3D może śledzić kamerę, animację i plan wymiarów agenta między turami.
+[Obsługa modeli 3D](workspace.md#modele-3d)
+
 Status (2026-12-04, kod źródłowy). Adaptery Codexa, Claude i ACP rozpoznają kod
 wyjścia polecenia jako wynik uruchomionego procesu. Szczegóły widoku opisuje
 [oś rozmowy](timeline-folding.md).
@@ -143,7 +167,13 @@ Odczyt transkryptu Claude przy odzyskiwaniu tury i imporcie rozpoznaje ten sam n
 
 ### Bieżące okno kontekstu
 
-Wpis „Context compacted” zachowuje własne pomiary `pre_tokens` i `post_tokens`.
+Gdy dostawca zgłasza początek kompaktowania, wpis `context_compaction` ze statusem
+`IN_PROGRESS` pokazuje „Compacting context…” bez liczb. O zakończeniu decyduje
+stan wpisu, nawet jeśli pomiar po operacji nie dotarł. Błąd lub przerwanie
+ma osobną etykietę. Jeśli tura kończy się z nadal otwartym wpisem, klienci
+pokazują przerwanie i zatrzymują wskaźnik.
+
+Zakończony wpis „Context compacted” zachowuje własne pomiary `pre_tokens` i `post_tokens`.
 Pokazuje zajętość kontekstu w chwili kompaktowania. Każde pole jest opcjonalne:
 przy jednym pomiarze etykieta wskazuje, czy pochodzi sprzed, czy po kompaktowaniu.
 Starsze wpisy bez pomiarów zachowują dotychczasową etykietę. Późniejsze raporty
@@ -223,6 +253,34 @@ W jednej transakcji per paczka zdarzeń wątku:
 5. aktualizacja `threads.last_seq`, `turns` (status, `first_seq` / `last_seq`, `provider_turn_ref`),
 6. po commicie: `EventAck(journal_seq)` do workera i `NOTIFY` dla subskrybentów UI.
 
+Wskazówkę dla agenta gateway zapisuje osobno w `input.playfulHint` tury
+lub wiadomości dopisanej w jej trakcie. W tym samym obiekcie JSON pole
+`input.playfulShortcuts` przechowuje rodzaj skrótu, przypisaną mu instrukcję oraz początek
+i koniec wyróżnienia w jednostkach UTF-16 oryginalnej wiadomości, bez notatek platformy.
+Pole `hint` uwzględnia pozostałe skróty w wiadomości, więc podgląd w historii
+zachowuje treść instrukcji także po zmianie reguł.
+Gateway zapisuje pierwsze trzy trafienia i pierwsze wystąpienie każdego
+pozostałego skrótu. Przy edycji w kolejce wylicza je ponownie.
+
+Przed zapisem zdarzenia z kopią
+wiadomości użytkownika gateway sprawdza identyfikator tury lub wiadomości
+i usuwa z wyświetlanej treści tylko pasujący dopisek. Surowe dane dostawcy
+zachowują treść, którą dostawca rzeczywiście otrzymał.
+
+Jeżeli tura nadal ma stan `queued`, a worker zgłosił już pracę agenta, gateway
+może odtworzyć brakujący `turn_started`. Sprawdza, czy dostarczył temu workerowi
+`StartTurn` dla tej samej tury w tym wątku, czy wolno przyjąć start oraz czy
+w wątku nie działa inna tura. Wystarczy `item_started` lub `item_completed`
+wiadomości agenta, rozumowania, polecenia, zmiany pliku, wyszukiwania,
+wywołania narzędzia lub agenta. Samo potwierdzenie komendy, echo wiadomości
+użytkownika, błąd harnessu i kompakcja kontekstu nie wystarczą.
+
+Gateway zapisuje odtworzony start tuż przed wpisem pracy w tej samej transakcji.
+Zdarzenie ma `origin = gateway`, własny `seq` i odwołanie do zdarzenia workera
+w `raw.recovered_from`. Zachowuje kursor dziennika workera. Spóźniony
+`turn_started` może uzupełnić identyfikator tury dostawcy, zachowując czas
+początku i pierwszą sekwencję tury.
+
 Sąsiadujące `item_delta` tego samego itemu, pola i tury pozostają osobnymi wierszami
 dziennika, ale w jednej transakcji reduktor ładuje projekcję raz i zapisuje ją raz.
 Granica przed innym itemem, zdarzeniem kończącym lub zmianą tury opróżnia partię.
@@ -262,7 +320,7 @@ powiększa `raw_json`. Niepoprawne, niekanoniczne base64, zewnętrzne URL-e,
 nieobsługiwane typy, obrazy ponad limit oraz błąd dekodowania lub zapisu pozostawiają
 obraz inline. Kilka wyników tej samej komórki zachowuje pełny dotychczasowy tekst
 i zebrane referencje obrazów. Oryginalny rollout harnessu pozostaje bez zmian;
-optymalizacja obejmuje nowe zdarzenia, bez przepisywania zapisanej historii.
+transformacja workera obejmuje nowe zdarzenia. Gateway SQLite osobno przetwarza także zachowaną historię.
 
 Worker sprząta pliki cache starsze niż siedem dni po odtworzeniu stanu przy starcie
 i potem co godzinę, również bez połączenia z gatewayem. Nowe i ponownie używane
@@ -277,13 +335,30 @@ plik współdzielony pozostaje na dysku, dopóki potrzebuje go inne zdarzenie.
 `shell_input_prepared` zapisuje stan `running`, potem jeden końcowy `completed`, `failed`
 albo `interrupted`. Gateway w tej samej transakcji aktualizuje JSONB wejścia tury i steera
 po `shell_input_id`, również tury powstałej po odrzuceniu steera. Końcowy wynik jest niezmienny;
-powtórzone zdarzenia nie nadpisują go. Nie potrzeba migracji PostgreSQL.
+powtórzone zdarzenia nie nadpisują go. Nie potrzeba zmiany schematu.
 
 Wejście zachowuje komendę, cwd, kod wyjścia, ograniczony wynik i dokładny tekst dostarczony
 harnessowi. Inne urządzenia, przeładowanie strony i replay po reconnect pokazują te same dane.
 UI renderuje je jako komendę z akcentem rose, plakietką kodu i zwiniętym outputem, zamiast
 zwykłej wiadomości `!…`. Pełny tekst wejścia można rozwinąć. Nieudany albo przerwany wynik
 nie jest dostarczany agentowi. Limity i restart opisuje [protocol.md](protocol.md#komendy-powłoki-właściciela).
+
+### Wyszukiwanie wypowiedzi
+
+Gateway czyta tekst wejścia tury właściciela, w tym zaimportowane rozmowy,
+dostarczone wiadomości właściciela dołączone do tury, jawne wiadomości od innych
+wątków oraz tekst odpowiedzi agenta z głównej osi. Dla wejścia z rozszerzonym
+promptem używa pola wiadomości. Pomija echo tego samego wejścia, kolejkę, wycofane
+tury, prywatne logi dostawcy, rozumowanie, wywołania i wyniki narzędzi, polecenia
+powłoki oraz załączniki. Wątki przeniesione na ten gateway mają starszą część
+rozmowy w `computer_moved_threads.history`. Czytnik protobuf wybiera z niej
+wypowiedzi po położeniu pól i dekoduje po jednym elemencie.
+
+Dla forka granica każdej części historii pochodzi z numeracji zdarzeń jej źródła.
+Rewind ukrywa wycofane wiadomości w źródle. Starszy fork nadal może wyświetlać
+tę samą wiadomość, jeśli należała do jego historii w chwili rozgałęzienia.
+Przy przejściu z wyników klient czeka na aktualny stan wątku i nie rozwija
+wycofanej części rozmowy.
 
 ## 6. Frontend
 
@@ -297,6 +372,34 @@ układ i pozycję przewijania rozmowy. Akcja działa tak samo jak w
 [rozmowach z botami](bots.md#7-ui-czatu). Pojawia się po zakończeniu
 strumieniowania, jeśli tabela lub kod zyskają co najmniej 2 rem szerokości.
 Dostępność przycisku zmienia się wraz z dostępnym miejscem w oknie.
+
+**Open timeline** pojawia się przy udanym wywołaniu [`show_timeline`](agent-bus.md#oś-czasu-show_timeline).
+`timelineViewOf` ponownie sprawdza argumenty i przyjmuje tylko zakończone bez błędu
+wpisy `agentBusCall` na głównym poziomie transkryptu z wynikiem `updated: true`.
+Samo przewijanie historii nie pobiera plików ani nie włącza odtwarzania.
+Po włączeniu **Follow agent** panel stosuje ostatnie żądanie i śledzi kolejne.
+Pomija wpisy odziedziczone i wycofane tury.
+
+**Preview 3D** pojawia się pod gotową wiadomością agenta lub użytkownika.
+Widok korzysta z lokalnych odnośników rozpoznanych przez Markdown, również
+ze ścieżek w kodzie w tekście. Powtórzenie tej samej ścieżki w wiadomości
+daje jeden podgląd. Adresy internetowe i bloki kodu nie dodają podglądów.
+Wiadomości użytkownika obsługują też wzmianki `@` o plikach i załączone modele.
+Przewijanie historii nie uruchamia pobierania modeli. Rozwinięcie kolejnego
+podglądu zamyka poprzedni. Przejście do karty pliku, zwinięcie podglądu
+lub usunięcie wiersza z widoku kończy odczyt i zwalnia zasoby graficzne.
+Ręczne otwarcie podglądu, wybór kości i sterowanie animacją nie tworzą
+wpisów w transkrypcie. Załączony model korzysta tylko z osadzonych zasobów.
+
+Udane wywołanie [`show_model`](agent-bus.md#podgląd-modelu-3d-show_model)
+pojawi się wśród czynności agenta z możliwością obejrzenia modelu w rozmowie
+lub w panelu bocznym. Podgląd korzysta z ustawień dostępnych w chwili tego
+wywołania i z aktualnego pliku. Zakończone wywołania własnego wątku poza
+cofniętymi turami wyznaczają ostatni widok w nagłówku. Otwarty panel z włączonym
+**Follow agent** przyjmuje nowe polecenia według kolejności wpisów. Ponowne
+odebranie wpisu lub doczytanie starszej historii nie uruchamia odczytu pliku.
+Panel odtwarza stan z historii przy otwarciu widoku. W działającej scenie
+stosuje tylko nowe polecenia, więc np. obrót kamery nie cofa klipu.
 
 W web/desktop podczas oczekiwania na pierwszy snapshot widać szkielet rozmowy
 lub ekran przygotowania wątku. Dwusekundowy limit odtwarzania pozycji zaczyna
@@ -334,10 +437,11 @@ i niesparowane surogaty przez U+FFFD. Nie usuwa spacji Unicode ani zakończeń l
   (w tym diffów) wartością `null` i ścieżką w `raw_payload_refs`. Od migracji
   `0185` ścieżka może też wskazywać ciąg, który koduje obiekt lub tablicę JSON
   w zmapowanym wyniku lub wejściu narzędzia albo w ogólnym itemie dostawcy.
-  PostgreSQL sprawdza dokładną reprezentację JSONB przed zapisem referencji,
+  Przed zapisem referencji gateway sprawdza dokładną reprezentację JSON,
   w tym precyzję i skalę liczb. `thread_event_raw(raw,payload,raw_payload_refs)`
   odtwarza pełny JSON dostawcy z zachowaniem metadanych i nieznanych pól.
-- Zdarzenia z obrazami, notice i bez mapowania zachowują pełny `raw`. Wiersze po
+- Ten etap pomija zdarzenia z obrazami, notice i bez mapowania. W SQLite widok
+  `thread_event_sources` odtwarza również JSON po kompresji i deduplikacji obrazów. Wiersze po
   purge nie są kompaktowane; kursor `thread_transcript_compaction` omija już
   sprawdzone stare wiersze i nie pozwala, by nieredukowalny obraz blokował późniejszy
   tekst.

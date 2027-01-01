@@ -1,5 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Keyboard, View } from "react-native";
+import { modelFormat } from "@canopy/domain/thread-files";
+import { FileModel } from "../models3d/FileModel";
+import { FileTimelineAction } from "../creative/TimelineActions";
 import { observeWorkspaceFile } from "@canopy/domain/workspace-changes";
 import { Button } from "../../ui/Button";
 import { Segmented } from "../../ui/Segmented";
@@ -7,13 +10,13 @@ import type { Workspace, WorkspaceTab } from "@canopy/domain/workspace";
 import type { WorkspaceFile as FileDocument } from "@canopy/domain/workspace-file";
 import { fileName } from "@canopy/domain/file-references";
 import { useContentPadding } from "../../ui/ScreenFrame";
+import { useFileTransfer } from "../files/useFileTransfer";
 import { FileActions } from "../files/FileActions";
 import { FileConfirmation, type FileConfirmationKind } from "../files/FileConfirmation";
 import { FilePreview } from "../files/FilePreview";
 import { FileLookup } from "../files/FileLookup";
 import { workspaceFileState } from "./file-state";
 import { WorkspaceReader } from "./WorkspaceReader";
-import { GoToLine } from "./GoToLine";
 import { WorkspaceText } from "./WorkspaceText";
 import { isMarkdownFile, WorkspaceMarkdown } from "./WorkspaceMarkdown";
 import { useAppActive } from "../../ui/active";
@@ -45,11 +48,32 @@ function useFileAvailability(document: FileDocument, removed: boolean) {
         ? "This worktree was removed. Continue in a new worktree to edit files."
         : worker?.nodeId
           ? "Files on another computer are read only."
-          : worker && !worker.online
+          : worker?.online === false
             ? "This computer is offline. Reconnect it to edit files."
             : "",
     );
   }, [document, worker?.nodeId, worker?.online, thread?.worktree?.removedAt, removed]);
+}
+
+function useFileModel(document: FileDocument, name: string) {
+  const position = document.positionRevision;
+  const [modelAt, setModelAt] = useState(!document.dirty && !document.position ? 0 : undefined);
+
+  if (!document.file || !modelFormat(name)) return { displaying: false };
+  const displaying = document.file.binary || modelAt === position;
+
+  const toggle = document.file.binary ? null : (
+    <Button
+      size="sm"
+      title={displaying ? "View source" : "Preview 3D"}
+      onPress={() => {
+        Keyboard.dismiss();
+        setModelAt(displaying ? undefined : position);
+      }}
+    />
+  );
+
+  return { displaying, toggle };
 }
 
 export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps) {
@@ -59,7 +83,6 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
   const active = useAppActive();
   const padding = useContentPadding(0);
   const [confirmation, setConfirmation] = useState<FileConfirmationKind>();
-  const [go, setGo] = useState(false);
   const [mode, setMode] = useState<FileMode>("edit");
   const watchPath = document.file?.relativePath;
   useEffect(
@@ -76,13 +99,13 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
   }, [document, active]);
 
   const viewer = workspaceFileState(view, tab, setConfirmation);
+  const transfer = useFileTransfer(document.file, document.target);
   const name = fileName(document.path);
+  const { displaying, toggle } = useFileModel(document, name);
   const markdown = isMarkdownFile(name);
   const rendered = viewer.editable && markdown && mode === "rendered";
 
-  useEffect(() => {
-    if (!document.editable && !markdown) setMode("edit");
-  }, [document.editable, markdown]);
+  if (!document.editable && !markdown && mode !== "edit") setMode("edit");
 
   function changeMode(next: FileMode) {
     if (next !== "edit") Keyboard.dismiss();
@@ -90,16 +113,21 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
   }
 
   const actions = (
-    <View style={{ gap: 8 }}>
+    <>
       <FileActions
         viewer={viewer}
-        saveDisabled={document.changedOnDisk}
-        onDiscard={() => (document.dirty ? setConfirmation("discard") : document.discard())}
-        onDelete={() => setConfirmation("delete")}
+        path={document.path}
+        changedOnDisk={document.changedOnDisk}
+        transferring={transfer.busy}
+        onDownload={transfer.download}
+        onConfirm={setConfirmation}
+        onKeep={tab.preview ? () => view.keep(tab.id) : undefined}
       />
-      {markdown && viewer.editable ? (
-        <Segmented options={FILE_MODES} value={mode} onChange={changeMode} />
-      ) : document.editable ? (
+      {toggle}
+      {!removed && document.target.threadId === view.threadId && <FileTimelineAction document={document} />}
+      {!displaying && markdown && viewer.editable ? (
+        <Segmented wrap options={FILE_MODES} value={mode} onChange={changeMode} />
+      ) : !displaying && document.editable ? (
         <Button
           size="sm"
           title={mode === "source" ? "Keep editing" : "Preview changes"}
@@ -107,16 +135,19 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
           onPress={() => changeMode(mode === "source" ? "edit" : "source")}
         />
       ) : null}
-    </View>
+    </>
   );
 
-  const textView = document.file && !document.file.binary && !viewer.editable;
+  const textView = !displaying && document.file && !document.file.binary && !viewer.editable;
 
-  const preview = rendered ? (
-    <WorkspaceMarkdown text={viewer.draft} document={document} />
-  ) : mode === "source" && (document.editable || (markdown && viewer.editable)) ? (
-    <WorkspaceText document={document} draft={viewer.draft} />
-  ) : undefined;
+  const preview =
+    displaying && document.file ? (
+      <FileModel document={document} file={document.file} />
+    ) : rendered ? (
+      <WorkspaceMarkdown text={viewer.draft} document={document} />
+    ) : mode === "source" && (document.editable || (markdown && viewer.editable)) ? (
+      <WorkspaceText document={document} draft={viewer.draft} />
+    ) : undefined;
 
   return (
     <View style={{ flex: 1, ...padding }}>
@@ -131,24 +162,11 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
         }}
       >
         {textView ? (
-          <WorkspaceReader
-            tab={tab}
-            name={name}
-            actions={actions}
-            onKeep={() => view.keep(tab.id)}
-            onLocate={() => setGo(true)}
-          />
+          <WorkspaceReader transfer={transfer} tab={tab} name={name} actions={actions} />
         ) : !document.file && document.lookup && !document.loading ? (
           <FileLookup file={document.lookup} name={name} onSelect={(path) => void document.load(path)} />
         ) : (
-          <FilePreview
-            viewer={viewer}
-            name={name}
-            detail={document.lookup?.relativePath || document.path}
-            actions={actions}
-            preview={preview}
-            onDiscard={() => setConfirmation("discard")}
-          />
+          <FilePreview transfer={transfer} viewer={viewer} name={name} actions={actions} preview={preview} />
         )}
       </WorkspaceConflict>
       <FileConfirmation
@@ -173,7 +191,6 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
           }
         }}
       />
-      <GoToLine document={document} visible={go} onClose={() => setGo(false)} />
     </View>
   );
 }

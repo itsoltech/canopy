@@ -61,6 +61,7 @@ describe("native Windows CLI updates", () => {
   const local = `${home}/AppData/Local`;
   const launcher = `${local}/Programs/OpenAI/Codex/bin/codex.exe`;
   const release = `${home}/.codex/packages/standalone/releases/0.169.0-x86_64-pc-windows-msvc/bin/codex.exe`;
+  const flatRelease = `${home}/.codex/packages/standalone/releases/0.169.0-aarch64-pc-windows-msvc/codex.exe`;
   const claudePath = `${home}/.local/bin/claude.exe`;
 
   const probeFor = (path: string, resolvedPath: string, line: string): CliProbe => ({
@@ -86,8 +87,12 @@ describe("native Windows CLI updates", () => {
     });
   });
 
-  test("updates the Codex standalone launcher to the requested release", async () => {
-    const probe = probeFor(launcher, release, "codex-cli 0.169.0");
+  test.each([
+    ["package", release],
+    ["package with a custom directory name", release.replace("0.169.0-x86_64-pc-windows-msvc", "custom")],
+    ["platform archive", flatRelease],
+  ] as const)("updates the Codex standalone launcher from a %s to the requested release", async (_, resolved) => {
+    const probe = probeFor(launcher, resolved, "codex-cli 0.169.0");
     const found = await discoverCli(codex, undefined, probe);
 
     expect(found).toMatchObject({ method: CliInstallMethod.NATIVE, version: "0.169.0" });
@@ -103,6 +108,8 @@ describe("native Windows CLI updates", () => {
     for (const [path, resolved] of [
       [launcher, launcher],
       [release, release],
+      [flatRelease, flatRelease],
+      [launcher, flatRelease.replace("aarch64-pc-windows-msvc", "backup")],
     ] as const) {
       const probe = probeFor(path, resolved, "codex-cli 0.169.0");
       const found = await discoverCli(codex, undefined, probe);

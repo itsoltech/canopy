@@ -22,7 +22,7 @@ export async function conversationFiles(core: GatewayCore, turn: BotTurn, ids?: 
           new Invalid("A file is unavailable in this conversation. Use list_attachments to choose files."),
         );
       const selected = ids.map((id) => byId.get(id)!);
-      const limits = yield* Effect.promise(() => core.attachmentLimits);
+      const limits = yield* Effect.promise(() => core.publicationLimits);
 
       if (
         ids.length > limits.maxFiles ||

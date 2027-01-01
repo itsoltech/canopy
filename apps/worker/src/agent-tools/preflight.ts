@@ -3,6 +3,7 @@ import { Match } from "effect";
 import { AgentTool } from "@canopy/contracts";
 import { ProcessTimeoutError, runProcess } from "@canopy/process-governor";
 import { installEnv, redactLine } from "../cli-tools/installer.ts";
+import { systemChrome } from "./browser-launch.ts";
 import { toolArgv, toolEnvironment, type ToolEnv } from "./paths.ts";
 import type { AgentToolSpec } from "./specs.ts";
 import { agentToolScopeArgs, type AgentToolScope } from "./scope.ts";
@@ -10,7 +11,9 @@ import { agentToolScopeArgs, type AgentToolScope } from "./scope.ts";
 export interface ToolReadiness {
   readonly ready: boolean;
   readonly detail: string;
-  readonly needsMacDesktopPermissions?: boolean;
+  readonly browserExecutable?: string;
+  readonly macPermissionPane?: "Privacy_Accessibility" | "Privacy_ScreenCapture";
+  readonly needsDevice?: boolean;
 }
 
 const permission = z.object({ state: z.enum(["granted", "not_required", "denied", "unknown"]) });
@@ -33,11 +36,26 @@ const deviceDoctor = z.object({
   success: z.literal(true),
   data: z.object({
     status: z.enum(["pass", "warn", "fail", "info"]),
-    checks: z.array(z.object({ id: z.string(), status: z.string(), summary: z.string() })),
+    checks: z.array(
+      z.object({
+        id: z.string(),
+        status: z.string(),
+        summary: z.string(),
+        evidence: z.json().optional(),
+      }),
+    ),
   }),
 });
 
-function desktopReady(stdout: string, platform: NodeJS.Platform): ToolReadiness {
+// A failed device check can also mean an inventory error. Only a completed, empty scan permits activation.
+const emptyInventory = z.object({
+  available: z.literal(0),
+  booted: z.literal(0),
+  failures: z.array(z.never()).optional(),
+  code: z.never().optional(),
+});
+
+function desktopReady(stdout: string, platform: NodeJS.Platform, sourceEnv: ToolEnv): ToolReadiness {
   const status = desktopStatus.safeParse(JSON.parse(stdout));
 
   if (!status.success) return { ready: false, detail: "Desktop status did not confirm an accessibility session" };
@@ -67,12 +85,17 @@ function desktopReady(stdout: string, platform: NodeJS.Platform): ToolReadiness 
       .filter(Boolean)
       .join(" and ");
 
-    if (missing)
+    if (missing) {
+      const instructions = sourceEnv["CANOPY_DESKTOP_APP_PATH"]
+        ? "If Canopy is missing, drag it from Finder into the list."
+        : "Add the app that started the worker if it’s missing from the list.";
+
       return {
         ready: false,
-        detail: `Allow ${missing} in System Settings on the Mac running this worker. Then select Check tools.`,
-        needsMacDesktopPermissions: true,
+        detail: `Allow ${missing} in System Settings on the Mac running this worker. ${instructions} Then select Check tools.`,
+        macPermissionPane: accessibility ? "Privacy_ScreenCapture" : "Privacy_Accessibility",
       };
+    }
   }
 
   if (!accessibility)
@@ -103,12 +126,25 @@ function deviceReady(stdout: string): ToolReadiness {
   const doctor = deviceDoctor.safeParse(JSON.parse(stdout));
 
   if (!doctor.success) return { ready: false, detail: "Device doctor returned an unsupported response" };
-  const failure = doctor.data.data.checks.find((check) => check.status === "fail");
-  const device = doctor.data.data.checks.some((check) => check.id === "device" && check.status === "pass");
+  const { checks, status } = doctor.data.data;
+  const failures = checks.filter((check) => check.status === "fail");
+  const failure = failures.find((check) => check.id !== "device") ?? failures[0];
 
-  if (failure) return { ready: false, detail: failure.summary };
+  if (failure) {
+    const needsDevice =
+      status === "fail" &&
+      failure.id === "device" &&
+      emptyInventory.safeParse(failure.evidence).success &&
+      checks.every(
+        (check) => check === failure || (check.id !== "device" && ["pass", "warn", "info"].includes(check.status)),
+      );
 
-  if (doctor.data.data.status === "fail" || !device)
+    return { ready: false, detail: failure.summary, needsDevice };
+  }
+
+  const device = checks.some((check) => check.id === "device" && check.status === "pass");
+
+  if (status === "fail" || !device)
     return { ready: false, detail: "No usable device was confirmed; run agent-device doctor" };
 
   return { ready: true, detail: "ready" };
@@ -121,6 +157,34 @@ export async function preflightAgentTool(
   sourceEnv: ToolEnv,
   platform: NodeJS.Platform,
   scope: AgentToolScope = {},
+  signal?: AbortSignal,
+): Promise<ToolReadiness> {
+  const chrome = spec.tool === AgentTool.BROWSER && systemChrome(sourceEnv, platform);
+
+  if (chrome) {
+    const preferred = await checkRuntime(
+      spec,
+      path,
+      { ...sourceEnv, AGENT_BROWSER_EXECUTABLE_PATH: chrome },
+      platform,
+      scope,
+      signal,
+    );
+
+    if (preferred.ready) return { ...preferred, browserExecutable: chrome };
+
+    if (signal?.aborted) return preferred;
+  }
+
+  return checkRuntime(spec, path, sourceEnv, platform, scope, signal);
+}
+
+async function checkRuntime(
+  spec: AgentToolSpec,
+  path: string,
+  sourceEnv: ToolEnv,
+  platform: NodeJS.Platform,
+  scope: AgentToolScope,
   signal?: AbortSignal,
 ): Promise<ToolReadiness> {
   const args =
@@ -146,7 +210,7 @@ export async function preflightAgentTool(
 
     const readiness =
       spec.tool === AgentTool.DESKTOP
-        ? desktopReady(result.stdout, platform)
+        ? desktopReady(result.stdout, platform, sourceEnv)
         : spec.tool === AgentTool.BROWSER
           ? browserReady(result.stdout)
           : deviceReady(result.stdout);
@@ -155,7 +219,8 @@ export async function preflightAgentTool(
       ready: result.code === 0 && readiness.ready,
       detail:
         result.code !== 0 && readiness.ready ? `${spec.label} preflight failed` : redactLine(readiness.detail, secrets),
-      ...(result.code === 0 && readiness.needsMacDesktopPermissions && { needsMacDesktopPermissions: true }),
+      ...(result.code === 0 && readiness.macPermissionPane && { macPermissionPane: readiness.macPermissionPane }),
+      ...((result.code === 0 || result.code === 1) && readiness.needsDevice && { needsDevice: true }),
     };
   } catch (error) {
     return {

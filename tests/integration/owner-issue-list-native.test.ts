@@ -8,6 +8,7 @@ import { connectGitHub } from "./support/github-pr.ts";
 import { projectPrRepository, prWorkspace } from "./support/github-project-prs.ts";
 import { readFixture } from "./support/github-read.ts";
 import { installationRepositories, issueBrowseGraph, type GraphRepository } from "./support/github-issue-graph.ts";
+import { eventually } from "./support/scripted-worker.ts";
 import { issueTime } from "./support/owner-issues.ts";
 
 function row(repository: string, number: number) {
@@ -292,20 +293,26 @@ test("lost access to one repository evicts the cached generation even when a sib
   }
 }, 30_000);
 
-test("a cold source is reported as refreshing, then served fresh and stale from one refresh", async () => {
+test("a cold source restores both SQLite pages after coordinator restart and shares one refresh", async () => {
   let release = () => {};
   let gate = Promise.resolve();
+  let refreshing = false;
+  let continuing = false;
   const issues = Array.from({ length: 60 }, (_, i) => ({ number: i + 1 }));
   const graph = issueBrowseGraph(() => canopy(issues));
 
   const fixture = readFixture(async (query, variables) => {
-    if (query.includes("CanopyIssueBrowse")) await gate;
+    if (query.includes("CanopyIssueBrowse")) {
+      if (refreshing && "after0" in variables) continuing = true;
+
+      if (!refreshing || continuing) await gate;
+    }
 
     return graph.handler(query, variables);
   });
 
   const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
-  const list = createOwnerIssueList(gw.core, { foregroundMs: 200 });
+  let list = createOwnerIssueList(gw.core, { foregroundMs: 200 });
 
   try {
     const account = await connectGitHub(gw, fixture);
@@ -346,12 +353,41 @@ test("a cold source is reported as refreshing, then served fresh and stale from 
     expect(cachedAt).toEqual(fresh.sources[0]?.status?.verifiedAt);
     expect(graph.requests).toHaveLength(2);
 
-    fixture.advance(31_000);
+    await list.dispose();
+    list = createOwnerIssueList(gw.core, { foregroundMs: 0 });
+    refreshing = true;
+    fixture.advance(300_001);
+    ({ promise: gate, resolve: release } = Promise.withResolvers<void>());
     const stale = await read({ sourceId: account, limit: 100 });
     expect(stale.items).toHaveLength(60);
     expect(stale.sources[0]?.status).toMatchObject({ stale: true, refreshing: true, cachedAt });
-    const renewed = await settled({ sourceId: account }, (page) => !page.sources[0]?.status?.stale);
+    expect(await eventually(async () => continuing, Boolean)).toBe(true);
+    const during = await read({ sourceId: account, limit: 100 });
+    expect(during.items).toEqual(fresh.items);
+    expect(during.sources[0]?.status).toMatchObject({ stale: true, refreshing: true, cachedAt });
+    release();
+
+    const renewed = await settled({ sourceId: account, limit: 100 }, (page) => {
+      const status = page.sources[0]?.status;
+
+      return status?.state === "ready" && !status.refreshing && !status.stale;
+    });
+
+    expect(renewed.items).toEqual(fresh.items);
     expect(renewed.sources[0]?.status?.cachedAt?.seconds).toBeGreaterThan(cachedAt!.seconds);
+    expect(graph.requests).toHaveLength(4);
+
+    // Enough budget for an interactive read, but the background refresh must leave it untouched.
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE github_api_budgets SET remaining=100,limit_count=1000 WHERE resource='graphql'`,
+      ),
+    );
+    fixture.advance(31_000);
+    const limited = await settled({ sourceId: account, limit: 100 }, (page) => !page.sources[0]?.status?.refreshing);
+    expect(limited.items).toEqual(fresh.items);
+    expect(limited.sources[0]?.status?.diagnostics.map((note) => note.reason)).toEqual(["rate_limited"]);
+    expect(limited.sources[0]?.status?.diagnostics[0]?.retryAt).toBeDefined();
     expect(graph.requests).toHaveLength(4);
   } finally {
     release();
@@ -361,7 +397,7 @@ test("a cold source is reported as refreshing, then served fresh and stale from 
   }
 }, 30_000);
 
-test("a deadline on a later page keeps the rows already read", async () => {
+test("an in-flight continuation exposes verified SQLite rows and a deadline keeps them", async () => {
   const hold = Promise.withResolvers<void>();
   const graph = issueBrowseGraph(() => canopy(Array.from({ length: 60 }, (_, i) => ({ number: i + 1 }))));
 
@@ -372,12 +408,22 @@ test("a deadline on a later page keeps the rows already read", async () => {
   });
 
   const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
-  const list = createOwnerIssueList(gw.core, { collectionMs: 1_000 });
+  const list = createOwnerIssueList(gw.core, { foregroundMs: 250, collectionMs: 1_000 });
 
   try {
     const account = await connectGitHub(gw, fixture);
     const request = create(connectors.ListIssuesRequestSchema, { sourceId: account, limit: 100 });
-    const page = await list.list(gw.core.github.accounts.owner, async () => "", request, AbortSignal.timeout(10_000));
+    const read = () => list.list(gw.core.github.accounts.owner, async () => "", request, AbortSignal.timeout(10_000));
+    let page = await read();
+    expect(page.items).toHaveLength(50);
+    expect(page.sources[0]?.status).toMatchObject({ state: "partial", refreshing: true });
+
+    for (let attempt = 0; attempt < 50 && page.sources[0]?.status?.refreshing; attempt++) {
+      await Bun.sleep(40);
+      page = await read();
+    }
+
+    expect(page.sources[0]?.status?.refreshing).toBe(false);
     expect(page.items).toHaveLength(50);
     const status = page.sources[0]?.status;
     expect(status?.state).toBe("partial");

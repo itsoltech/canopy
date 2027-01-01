@@ -4,32 +4,13 @@ import { memoryImportTables } from "./memory-tables.ts";
 export interface ImportTable {
   name: string;
   filter: string;
-  sqliteFilter?: string;
   secret?: string;
-  sinceMigration?: number;
   // Merge scopes are resolved against the selected target owner before rebasing its ID.
   matchAfterRebase?: boolean;
   merge?: { owner: string; match: string; update: readonly string[] };
   sequence?: "id" | "seq";
   idKind?: string;
 }
-
-export const SLACK_CONTEXT_MIGRATION = 220;
-
-/** Parked bot cards: approvals and continuation turns gain columns. */
-export const BOT_PARKED_MIGRATION = 228;
-
-export const BOT_SKILLS_MIGRATION = 232;
-export const GITHUB_AGENT_ACCESS_MIGRATION = 233;
-
-/** Event triggers: routines gain trigger columns and the scopes table. */
-export const BOT_TRIGGERS_MIGRATION = 229;
-
-/** Conversations record direct messages and the outbox records sent message IDs; both copy as plain values. */
-export const MESSENGER_PROVIDERS_MIGRATION = 224;
-
-/** Adds threads.transfer_pending_id: null whenever consolidation runs (an unfinished transfer blocks it). */
-export const THREAD_TRANSFERS_MIGRATION = 227;
 
 const owned = "s.owner_user_id=$1";
 
@@ -231,7 +212,6 @@ const repoData: ImportTable[] = [
   {
     name: "project_agent_roles",
     filter: project(),
-    sinceMigration: 241,
     matchAfterRebase: true,
     merge: {
       owner: "EXISTS (SELECT 1 FROM projects p WHERE p.id=d.project_id AND p.owner_user_id=$2)",
@@ -241,7 +221,6 @@ const repoData: ImportTable[] = [
   },
   {
     name: "project_agent_role_legacy_sources",
-    sinceMigration: 241,
     filter: `EXISTS (SELECT 1 FROM project_workspaces w JOIN projects p ON p.id=w.project_id
       JOIN workers h ON h.id=w.worker_id AND h.owner_user_id=p.owner_user_id
       WHERE w.id=s.workspace_id AND p.owner_user_id=$1 AND (s.worktree_id IS NULL OR EXISTS (
@@ -283,17 +262,16 @@ const ownedBlob = `EXISTS (SELECT 1 FROM attachments a
   OR EXISTS (SELECT 1 FROM thread_blobs tb JOIN threads t ON t.id=tb.thread_id
     WHERE tb.sha256=s.sha256 AND t.owner_user_id=$1 AND t.moved_to IS NULL)`;
 
-export const importTables: readonly ImportTable[] = [
+export const sqliteImportTables: readonly ImportTable[] = [
   ...rootTables,
   ...repoData,
   ...threadData.map((name) => ({ name, filter: thread() })),
   ...botData.map((name) => ({ name, filter: bot() })),
-  { name: "bot_skills", filter: bot(), sinceMigration: BOT_SKILLS_MIGRATION },
+  { name: "bot_skills", filter: bot() },
   {
     name: "bot_trigger_scopes",
     filter: `${owned} AND EXISTS (SELECT 1 FROM bot_routines r JOIN bots b ON b.id=r.bot_id
       WHERE r.id=s.trigger_id AND b.owner_user_id=$1 AND b.moved_to IS NULL)`,
-    sinceMigration: BOT_TRIGGERS_MIGRATION,
   },
   { name: "thread_reads", filter: `s.user_id=$1 AND ${thread()}` },
   { name: "thread_visuals", filter: `${owned} AND ${thread()}` },
@@ -301,9 +279,8 @@ export const importTables: readonly ImportTable[] = [
     name: "goal_provider_usage",
     filter: `EXISTS(SELECT 1 FROM goals g JOIN threads t ON t.id=g.thread_id
     WHERE g.id=s.goal_id AND t.owner_user_id=$1 AND t.moved_to IS NULL)`,
-    sinceMigration: 236,
   },
-  { name: "thread_provider_switches", filter: thread(), sinceMigration: 236 },
+  { name: "thread_provider_switches", filter: thread() },
   { name: "thread_rewinds", filter: `${owned} AND ${thread()}` },
   {
     name: "thread_rewind_turns",
@@ -356,13 +333,10 @@ export const importTables: readonly ImportTable[] = [
   ...["slack_channel_contexts", "slack_channel_context_messages", "slack_channel_topics"].map((name) => ({
     name,
     filter: botChannel(),
-    sinceMigration: SLACK_CONTEXT_MIGRATION,
   })),
   {
     name: "telegram_channel_history",
-    sinceMigration: 245,
-    filter: telegramHistory("s.channel_id=ANY(r.channel_ids) AND s.author_id=ANY(r.user_ids)"),
-    sqliteFilter: telegramHistory(
+    filter: telegramHistory(
       "s.channel_id IN (SELECT value FROM json_each(r.channel_ids)) AND s.author_id IN (SELECT value FROM json_each(r.user_ids))",
     ),
   },
@@ -385,15 +359,11 @@ export const importTables: readonly ImportTable[] = [
     "instruction_documents",
     "instruction_document_versions",
   ].map((name) => ({ name, filter: owned })),
-];
-
-export const sqliteImportTables: readonly ImportTable[] = [
-  ...importTables,
   { name: "bot_history_resets", filter: `${bot()} AND s.lease_until IS NULL` },
 ];
 
 export const coveredTables = new Set([
-  ...importTables.map((table) => table.name),
+  ...sqliteImportTables.map((table) => table.name),
   ...localOnlyTables,
   ...archiveOnlyTables,
   "gateway_consolidation_receipts",

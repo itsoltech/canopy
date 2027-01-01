@@ -1,3 +1,4 @@
+import { SSH_SHELL } from "../store/ssh-permission.ts";
 import {
   botTime,
   jsonRows,
@@ -17,6 +18,7 @@ import { uuid } from "./store-views.ts";
 import { storedBotProjectIds } from "./project-scope.ts";
 import { triggerProjectVisible } from "./trigger-scopes.ts";
 import { privateWatchSource } from "./private-thread-report.ts";
+import { browserQuestion } from "./browser-handoff-receipt.ts";
 
 export const BATCH_KEEP = 50;
 
@@ -235,6 +237,15 @@ function matchEvent(sql: SqlClient.SqlClient, owner: string, event: EventRow, li
   return Effect.gen(function* () {
     const waiting: EventRow["candidates"] = [];
 
+    // Even a project-wide subscription must not route owner-only requests to a bot.
+    if (
+      event.event === "thread.needs_input" &&
+      (yield* sql`SELECT 1 FROM interaction_requests q WHERE q.id=${event.occurrence} AND (
+        (${browserQuestion(sql)}) OR (q.kind='permission' AND q.tool_name=${SSH_SHELL})
+      )`).length
+    )
+      return waiting;
+
     for (const trigger of live) {
       const recorded = event.candidates.find((c) => c.id === trigger.id);
 
@@ -293,7 +304,7 @@ export function matchTriggerEvents(sql: SqlClient.SqlClient, owner: string, now:
       // Only the current generation: an older writer may commit after the delete above.
       const events = yield* sql<EventRow>`SELECT * FROM bot_trigger_events e WHERE owner_user_id = ${owner}
           AND generation = ${generation} AND ${triggerEventReady(sql)}
-        ORDER BY created_at, id LIMIT 100 ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}`.pipe(
+        ORDER BY created_at, ${isSqlite(sql) ? sql`e.rowid` : sql`id`} LIMIT 100 ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}`.pipe(
         jsonRows(sql, "context", "facts", "candidates"),
       );
 

@@ -1,4 +1,4 @@
-import { isSqlite, uuidSet, databaseNow } from "./storage-sql.ts";
+import { isSqlite, uuidSet, databaseNow, rowLock } from "./storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";
 import { acpAssignments } from "./acp-instances.ts";
 import { harnessName } from "@canopy/domain/harnesses";
@@ -11,7 +11,7 @@ import { queryMethods } from "../diagnostics/query-context.ts";
 
 /**
  * Model catalogs of the workers (docs/ui-api.md, docs/protocol.md#modele-effort-i-steer): the last report
- * of each worker (ModelCatalog after a config, or ListModels), replaced as a whole.
+ * of each worker, with explicit instance refreshes merged into the matching configuration.
  */
 
 interface Row {
@@ -31,6 +31,11 @@ export class ModelStore extends Context.Service<
       configVersion: bigint;
       profiles: readonly ProfileModels[];
     }): Effect.Effect<ui.WorkerModels, SqlError.SqlError>;
+    saveProfile(
+      workerId: string,
+      configVersion: bigint,
+      profile: ProfileModels,
+    ): Effect.Effect<boolean, SqlError.SqlError>;
     /** Accessible catalogs: omitted IDs select all owned/shared workers; explicit empty IDs select none. */
     catalogs(owner: string, workerIds?: readonly string[]): Effect.Effect<ui.WorkerModels[], SqlError.SqlError>;
   }
@@ -52,15 +57,44 @@ export class ModelStore extends Context.Service<
           updatedAt: timestampFromDate(new Date(row.updated_at)),
         });
 
-      const store = ModelStore.of({
-        save: ({ workerId, configVersion, profiles }) =>
-          sql<Row>`
+      const save = (workerId: string, configVersion: bigint, profiles: readonly ProfileModels[]) =>
+        sql<Row>`
             INSERT INTO worker_model_catalogs (worker_id, config_version, profiles)
             VALUES (${workerId}, ${configVersion}, ${JSON.stringify(profiles.map((p) => toJson(ProfileModelsSchema, p)))})
             ON CONFLICT (worker_id) DO UPDATE SET config_version = EXCLUDED.config_version, profiles = EXCLUDED.profiles, updated_at = ${databaseNow(sql)}
             RETURNING *, CAST(config_version AS TEXT) AS config_version`.pipe(
-            Effect.map(jsonRows(sql, "profiles")),
-            Effect.map((rows) => toUi(rows[0]!)),
+          Effect.map(jsonRows(sql, "profiles")),
+          Effect.map((rows) => toUi(rows[0]!)),
+        );
+
+      const store = ModelStore.of({
+        save: ({ workerId, configVersion, profiles }) => save(workerId, configVersion, profiles),
+        saveProfile: (workerId, configVersion, profile) =>
+          sql.withTransaction(
+            Effect.gen(function* () {
+              // The first refresh can arrive before the first full report. Concurrent refreshes share this row.
+              yield* sql`INSERT INTO worker_model_catalogs(worker_id, config_version, profiles)
+              VALUES (${workerId}, ${configVersion}, '[]') ON CONFLICT(worker_id) DO NOTHING`;
+
+              const rows = yield* sql<Row>`SELECT *, CAST(config_version AS TEXT) AS config_version
+              FROM worker_model_catalogs WHERE worker_id=${workerId} ${rowLock(sql)}`.pipe(
+                Effect.map(jsonRows(sql, "profiles")),
+              );
+
+              const catalog = toUi(rows[0]!);
+
+              if (catalog.configVersion !== configVersion) return false;
+
+              const index = catalog.profiles.findIndex(
+                (p) => p.provider === profile.provider && (p.profileId || "native") === (profile.profileId || "native"),
+              );
+
+              if (index < 0) catalog.profiles.push(profile);
+              else catalog.profiles[index] = profile;
+              yield* save(workerId, configVersion, catalog.profiles);
+
+              return true;
+            }),
           ),
 
         catalogs: (owner, workerIds) => {

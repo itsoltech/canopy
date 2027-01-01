@@ -76,6 +76,7 @@ export function knownDirectories(ctx: LocationContext, command: string): string[
       ...opt(env(ctx, "VOLTA_HOME"), "bin"),
       ...opt(env(ctx, "LOCALAPPDATA"), "Volta", "bin"),
       join(home, "scoop", "shims"),
+      ...opt(env(ctx, "BUN_INSTALL_BIN")),
       ...opt(env(ctx, "BUN_INSTALL"), "bin"),
       join(home, ".bun", "bin"),
       ...opt(env(ctx, "PNPM_HOME")),

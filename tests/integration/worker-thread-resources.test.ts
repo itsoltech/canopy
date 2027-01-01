@@ -89,6 +89,10 @@ test.skipIf(process.platform === "win32")(
       const remaining = await runtime.runPromise(Journal.use((j) => j.openShellInputs()));
       expect(remaining.map((run) => run.threadId)).toEqual([healthyId]);
       expect(host.runningTurns().map((turn) => turn.threadId)).toEqual([healthyId]);
+      const { cwds, threadProviders, threadInstances } = host.storage.ctx.state;
+      expect([...cwds.keys()]).toEqual([healthyId]);
+      expect([...threadProviders.keys()]).toEqual([healthyId]);
+      expect([...threadInstances.keys()]).toEqual([healthyId]);
 
       host.applyThreadLifecycle(create(ThreadLifecycleSchema, { openedThreadIds: [threadId] }));
 

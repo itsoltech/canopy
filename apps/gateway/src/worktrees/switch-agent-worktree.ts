@@ -1,10 +1,11 @@
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import type { AgentBusArgs } from "@canopy/domain";
-import { THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
+import { queueWorktreeContinuation, usesAcp } from "../store/worktree-session.ts";
+import { THREAD_PROVIDER_SWITCH_CAPABILITY, THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { callerMode, insertCall, queueTurn, thread } from "../store/agent-bus-queries.ts";
+import { callerMode, insertCall, thread } from "../store/agent-bus-queries.ts";
 import { AgentBusStore, type CallSource, type ThreadRow } from "../store/index.ts";
 import { isAbsolutePath, normalizePath, pathStyle } from "../store/paths.ts";
 import { lockThreadWorktreeSource, switchThreadWorktree } from "../store/thread-worktree-switch.ts";
@@ -42,17 +43,34 @@ async function checkoutRoot(
 }
 
 async function switchTarget(host: WorktreeHost, source: CallSource, caller: ThreadRow, args: SwitchArgs) {
-  const { project, workspace, worker } = await ownWorkspace(host, caller.workspace_id ?? "");
+  const { project, workspace, worker } = await ownWorkspace(host, args.workspace_id ?? caller.workspace_id ?? "");
 
-  if (project.id !== caller.project_id || project.kind !== "project" || workspace.workerId !== caller.worker_id)
+  if (
+    (args.workspace_id ? project.id === caller.project_id : project.id !== caller.project_id) ||
+    project.kind !== "project" ||
+    workspace.workerId !== caller.worker_id
+  )
     throw new BusRefusal("Choose a worktree in this thread's project workspace.");
+
+  const placement = {
+    workspaceRoot: workspace.rootPath,
+    projectId: project.id,
+    project: project.name,
+    workspaceId: workspace.id,
+  };
 
   const discovered = await discoverWorkspace(host, workspace, true);
 
   if (!discovered?.isRepo || discovered.worktreesDetail)
     throw new BusRefusal("The worker could not verify the worktrees of this workspace.");
 
-  const currentRoot = await checkoutRoot(host, workspace.workerId, caller.cwd ?? "");
+  const currentRoot = await checkoutRoot(
+    host,
+    workspace.workerId,
+    args.workspace_id ? workspace.rootPath : (caller.cwd ?? ""),
+    Boolean(args.workspace_id),
+  );
+
   const current = discovered.worktrees.find((tree) => tree.path === currentRoot);
 
   if (!current || current.unavailableReason || !current.headCommit)
@@ -73,7 +91,7 @@ async function switchTarget(host: WorktreeHost, source: CallSource, caller: Thre
         expectedRoot: workspace.rootPath,
       });
 
-      return { workspaceRoot: workspace.rootPath, id: row.id, branch: row.branch, detachedCommit: "" };
+      return { ...placement, cwd: row.path, id: row.id, branch: row.branch, detachedCommit: "" };
     } catch (error) {
       const reason = createWorktreeRefusal(error);
 
@@ -107,7 +125,7 @@ async function switchTarget(host: WorktreeHost, source: CallSource, caller: Thre
   if (live.path === discovered.repoRoot) {
     await verifyDestination(workspace.rootPath);
 
-    return { workspaceRoot: workspace.rootPath, id: null, ...head };
+    return { ...placement, cwd: workspace.rootPath, id: null, ...head };
   }
 
   const rows = await storeRun(host, (s) =>
@@ -129,7 +147,7 @@ async function switchTarget(host: WorktreeHost, source: CallSource, caller: Thre
     rows.find((tree) => tree.id === selected.id),
   );
 
-  return { workspaceRoot: workspace.rootPath, id: row.id, ...head };
+  return { ...placement, cwd: row.path, id: row.id, ...head };
 }
 
 export async function switchAgentWorktree(
@@ -145,14 +163,22 @@ export async function switchAgentWorktree(
   if (!workerId || !caller.cwd || !source.turnId || caller.owner_user_id !== userId)
     throw new BusRefusal("Only the running thread can switch its worktree.");
 
-  if (!host.connection(workerId)?.hello.capabilities.includes(THREAD_WORKTREE_SWITCH_CAPABILITY))
+  const capabilities = host.connection(workerId)?.hello.capabilities;
+
+  if (
+    !capabilities?.includes(THREAD_WORKTREE_SWITCH_CAPABILITY) ||
+    (usesAcp(caller.provider) && !capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY))
+  )
     throw new BusRefusal("Update and reconnect this worker to switch worktrees.");
+
+  const turnId = source.turnId;
 
   const input = {
     owner: userId,
     workerId,
     threadId: caller.id,
-    turnId: source.turnId,
+    turnId,
+    ...(args.workspace_id && { projectWorkspaceId: args.workspace_id }),
     expectedCwd: caller.cwd,
     expectedWorktreeId: caller.worktree_id ?? null,
   };
@@ -173,6 +199,38 @@ export async function switchAgentWorktree(
   await actions.transaction(() => actions.run(lockThreadWorktreeSource(input)));
   const target = await switchTarget(host, source, caller, args);
 
+  if (args.workspace_id) {
+    if (target.cwd === caller.cwd)
+      throw new BusRefusal("Choose a different working directory for the destination project.");
+
+    // Keep the running harness and every project-scoped tool on the source until turnFinished.
+    // Only an immediate switch returns cwd, which asks the worker to rebind its live file watches.
+    const result = {
+      project: target.project,
+      project_id: target.projectId,
+      workspace_id: target.workspaceId,
+      workspace_root: target.workspaceRoot,
+      destination_cwd: target.cwd,
+      worktree_id: target.id ?? "",
+      branch: target.branch,
+      detached_commit: target.detachedCommit,
+      source_cwd: input.expectedCwd,
+      source_worktree_id: input.expectedWorktreeId,
+      note: "End this turn now. When it finishes successfully, Canopy switches projects and resumes your task there.",
+    };
+
+    await actions.transaction(async () => {
+      await actions.run(lockThreadWorktreeSource(input));
+      await actions.run(
+        Effect.flatMap(SqlClient.SqlClient, (sql) =>
+          insertCall(sql, { source, tool: "switch_worktree", args, status: "completed", result, hops }),
+        ),
+      );
+    });
+
+    return result;
+  }
+
   const stored = await actions.transaction(async () => {
     const changed = await actions.run(
       switchThreadWorktree({ ...input, destinationWorktreeId: target.id, expectedWorkspaceRoot: target.workspaceRoot }),
@@ -192,7 +250,7 @@ export async function switchAgentWorktree(
         : "Finish this turn now. The next turn starts in the new working directory.",
     };
 
-    const turn = await actions.run(
+    const continuationId = await actions.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* insertCall(sql, {
@@ -206,7 +264,7 @@ export async function switchAgentWorktree(
 
         if (!args.continuation) return undefined;
 
-        return yield* queueTurn(sql, {
+        return yield* queueWorktreeContinuation(sql, turnId, {
           threadId: caller.id,
           trigger: "agent_bus",
           callId: source.callId,
@@ -220,7 +278,7 @@ export async function switchAgentWorktree(
       }),
     );
 
-    return { result, turnId: turn?.id ?? "", headChanged };
+    return { result, turnId: continuationId ?? "", headChanged };
   });
 
   for (const id of new Set([caller.id, ...stored.headChanged])) {

@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { AnchoredOverlay } from "../../ui/AnchoredOverlay";
 import { AnchoredMorphSurface } from "../../ui/AnchoredMorphSurface";
 import { useAnchoredMenu } from "../../ui/useAnchoredMenu";
+import { usePickerTrigger } from "../../ui/PickerPopover";
 import { Icon } from "../../ui/Icon";
 import { PickerRow, type PickerSection } from "../../ui/Picker";
 import { useColors } from "../../ui/theme";
@@ -15,6 +16,7 @@ export function ThreadHeaderMenu<T extends string>({
 }) {
   const c = useColors();
   const menu = useAnchoredMenu(false);
+  const trigger = usePickerTrigger() ?? menu.trigger;
 
   return (
     <AnchoredOverlay
@@ -22,7 +24,7 @@ export function ThreadHeaderMenu<T extends string>({
       onClose={menu.close}
       label="Thread actions"
       maxHeight={Infinity}
-      triggerRef={menu.returnFocus ? menu.trigger : undefined}
+      triggerRef={menu.returnFocus ? trigger : undefined}
       renderSurface={(props) => (
         <AnchoredMorphSurface
           {...props}
@@ -37,7 +39,7 @@ export function ThreadHeaderMenu<T extends string>({
       )}
       anchor={
         <Pressable
-          ref={menu.trigger}
+          ref={trigger}
           accessibilityRole="button"
           accessibilityLabel="Thread actions"
           accessibilityState={{ expanded: menu.open }}

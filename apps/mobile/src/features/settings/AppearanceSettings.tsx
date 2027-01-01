@@ -1,3 +1,4 @@
+import { playfulPreference } from "@canopy/client-state/playful";
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View, type ViewStyle } from "react-native";
 import { colorSchemePreference, deviceAppearanceDefaults, threadWidthPreference } from "@canopy/domain";
@@ -17,8 +18,13 @@ import { Skeleton, SkeletonScope } from "../../ui/Skeleton";
 import { ResetSetting } from "./ResetSetting";
 import { ContrastSetting } from "./ContrastSetting";
 import { SettingsTopics } from "./SettingsTopics";
+import { useLocalSearchParams } from "expo-router";
+import { navigationViewDefaults } from "@canopy/client-state/device-view";
+import { NavigationSettings, useNavigationChange } from "../explore/NavigationSettings";
 
 export function AppearanceSettings() {
+  const { topic } = useLocalSearchParams<{ topic?: string }>();
+  const change = useNavigationChange();
   const device = useDevicePreferences();
   const { appearance } = device;
 
@@ -40,12 +46,15 @@ export function AppearanceSettings() {
           onPress={() => {
             appearance.reset();
             device.reset(appearanceDeviceKeys);
+            change(navigationViewDefaults);
           }}
         />
       </View>
       <SettingsTopics
+        defaultTopic={topic}
         topics={[
           { id: "themes", label: "Themes", content: <ThemeSettings /> },
+          { id: "navigation", label: "Navigation", content: <NavigationSettings /> },
           { id: "interface", label: "Interface", content: <InterfaceSettings /> },
           { id: "typography", label: "Typography", content: <TypographySettings /> },
         ]}
@@ -79,6 +88,15 @@ function InterfaceSettings() {
   return (
     <SettingsGroup title={threadWidthPreference.group}>
       <ContrastSetting />
+      <DeviceChoiceRow
+        preference="playfulMode"
+        title={playfulPreference.title}
+        description={playfulPreference.description}
+        options={[
+          { value: "on", label: "On" },
+          { value: "off", label: "Off" },
+        ]}
+      />
       <DeviceChoiceRow
         preference="effortDisplay"
         title="Effort display"

@@ -1,10 +1,9 @@
 import { expect, test } from "bun:test";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { join } from "node:path";
-import { dockerAvailable } from "@canopy/db/testing";
 import { LogExporter, Logs, registeredLogs, verifiedLogChunks } from "@canopy/logs";
 import { tempDir } from "@canopy/testing";
-import { startTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 const root = tempDir("canopy-connector-oauth-start-");
 const privateMarker = "fixture-provider-rejected-private-registration";
@@ -50,92 +49,88 @@ function failedProvider(scenario: () => (typeof failures)[number]["name"]) {
   });
 }
 
-test.skipIf(!dockerAvailable)(
-  "failed OAuth starts export the stage and registration status without provider data",
-  async () => {
-    const logs = new Logs(join(root, "logs"));
-    let scenario: (typeof failures)[number]["name"] = "discovery";
-    const provider = failedProvider(() => scenario);
-    const origin = provider.url.origin;
-    let gateway: Awaited<ReturnType<typeof startTestGateway>> | undefined;
+test("failed OAuth starts export the stage and registration status without provider data", async () => {
+  const logs = new Logs(join(root, "logs"));
+  let scenario: (typeof failures)[number]["name"] = "discovery";
+  const provider = failedProvider(() => scenario);
+  const origin = provider.url.origin;
+  let gateway: Awaited<ReturnType<typeof startScriptedSqliteTestGateway>> | undefined;
 
-    try {
-      gateway = await startTestGateway({ log: (message) => logs.write("gateway", message) });
+  try {
+    gateway = await startScriptedSqliteTestGateway({ log: (message) => logs.write("gateway", message) });
 
-      const { account } = await gateway.api.saveConnectorAccount({
-        connectorType: "custom",
-        name: "OAuth diagnostics",
-        url: `${origin}/mcp`,
-        authKind: "oauth",
-      });
+    const { account } = await gateway.api.saveConnectorAccount({
+      connectorType: "custom",
+      name: "OAuth diagnostics",
+      url: `${origin}/mcp`,
+      authKind: "oauth",
+    });
 
-      const request = {
-        accountId: account!.id,
-        redirectUri: "http://127.0.0.1:19112/api/connectors/oauth/callback",
-        browserBinding: "r".repeat(43),
-        desktop: true,
-      };
+    const request = {
+      accountId: account!.id,
+      redirectUri: "http://127.0.0.1:19112/api/connectors/oauth/callback",
+      browserBinding: "r".repeat(43),
+      desktop: true,
+    };
 
-      for (const failure of failures) {
-        scenario = failure.name;
+    for (const failure of failures) {
+      scenario = failure.name;
 
-        const error = await gateway.api.beginConnectorOAuth(request, { timeoutMs: 5_000 }).then(
-          () => undefined,
-          (cause) => ConnectError.from(cause),
-        );
-
-        expect(error?.code).toBe(Code.InvalidArgument);
-        expect(error?.rawMessage).toBe(
-          failure.stage === "discovery"
-            ? "Could not start OAuth. Check the server metadata."
-            : "Could not start OAuth. Check the OAuth client registration.",
-        );
-      }
-
-      await provider.stop(true);
-
-      const network = await gateway.api.beginConnectorOAuth(request, { timeoutMs: 5_000 }).then(
+      const error = await gateway.api.beginConnectorOAuth(request, { timeoutMs: 5_000 }).then(
         () => undefined,
         (cause) => ConnectError.from(cause),
       );
 
-      expect(network?.code).toBe(Code.InvalidArgument);
-      expect(network?.rawMessage).toBe("Could not reach the OAuth server. Check your network connection.");
-      const raw = await Bun.file(join(logs.directory, "gateway.log")).text();
-
-      expect(raw).toContain("oauth start failed stage discovery status 0 network ECONNREFUSED");
-      expect(raw).not.toContain(privateMarker);
-      expect(raw).not.toContain(origin);
-
-      const exporter = new LogExporter(registeredLogs(logs.directory, ["gateway"]));
-
-      const [source] = await exporter.export(
-        join(root, "spool"),
-        { hours: 1, legacy: false, bytes: 4096 },
-        AbortSignal.timeout(5_000),
+      expect(error?.code).toBe(Code.InvalidArgument);
+      expect(error?.rawMessage).toBe(
+        failure.stage === "discovery"
+          ? "Could not start OAuth. Check the server metadata."
+          : "Could not start OAuth. Check the OAuth client registration.",
       );
-
-      const contents = await Bun.file(source!.file).text();
-
-      const chunks = async function* () {
-        yield Buffer.from(contents);
-      };
-
-      const verified: Uint8Array[] = [];
-      let omitted = 0;
-
-      for await (const chunk of verifiedLogChunks(chunks(), "gateway", () => omitted++)) verified.push(chunk);
-      expect(omitted).toBe(0);
-      expect(Buffer.concat(verified).toString()).toBe(contents);
-
-      for (const { stage, status } of failures) expect(contents).toContain(`"stage":"${stage}","status":${status}`);
-      expect(contents).toContain('"stage":"discovery","status":0,"network":"ECONNREFUSED"');
-      expect(contents).not.toContain(privateMarker);
-      expect(contents).not.toContain(origin);
-    } finally {
-      await provider.stop(true);
-      await gateway?.close();
     }
-  },
-  60_000,
-);
+
+    await provider.stop(true);
+
+    const network = await gateway.api.beginConnectorOAuth(request, { timeoutMs: 5_000 }).then(
+      () => undefined,
+      (cause) => ConnectError.from(cause),
+    );
+
+    expect(network?.code).toBe(Code.InvalidArgument);
+    expect(network?.rawMessage).toBe("Could not reach the OAuth server. Check your network connection.");
+    const raw = await Bun.file(join(logs.directory, "gateway.log")).text();
+
+    expect(raw).toContain("oauth start failed stage discovery status 0 network ECONNREFUSED");
+    expect(raw).not.toContain(privateMarker);
+    expect(raw).not.toContain(origin);
+
+    const exporter = new LogExporter(registeredLogs(logs.directory, ["gateway"]));
+
+    const [source] = await exporter.export(
+      join(root, "spool"),
+      { hours: 1, legacy: false, bytes: 4096 },
+      AbortSignal.timeout(5_000),
+    );
+
+    const contents = await Bun.file(source!.file).text();
+
+    const chunks = async function* () {
+      yield Buffer.from(contents);
+    };
+
+    const verified: Uint8Array[] = [];
+    let omitted = 0;
+
+    for await (const chunk of verifiedLogChunks(chunks(), "gateway", () => omitted++)) verified.push(chunk);
+    expect(omitted).toBe(0);
+    expect(Buffer.concat(verified).toString()).toBe(contents);
+
+    for (const { stage, status } of failures) expect(contents).toContain(`"stage":"${stage}","status":${status}`);
+    expect(contents).toContain('"stage":"discovery","status":0,"network":"ECONNREFUSED"');
+    expect(contents).not.toContain(privateMarker);
+    expect(contents).not.toContain(origin);
+  } finally {
+    await provider.stop(true);
+    await gateway?.close();
+  }
+}, 60_000);

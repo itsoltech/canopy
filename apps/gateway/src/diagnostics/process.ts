@@ -2,7 +2,6 @@ import { processGovernor, type ProcessObserver } from "@canopy/process-governor"
 import { governorMetric } from "@canopy/domain/diagnostics";
 import type { RpcCollector } from "./collector.ts";
 import { databaseMonitor, type PoolGauges } from "./database.ts";
-import { Effect } from "effect";
 import type { DiagnosticsDatabaseRuntime } from "./ports.ts";
 
 /** The singleton governor must not retain a runtime, operation or admission callback. */
@@ -19,7 +18,6 @@ export class ProcessDiagnostics {
   #cpu = process.cpuUsage();
   #sampled = performance.now();
   #expected = 0;
-  #statsBusy = false;
 
   constructor(
     readonly collector: RpcCollector,
@@ -78,18 +76,6 @@ export class ProcessDiagnostics {
         this.#samplePool(db.sqlite.reader, 46, weight);
         this.#samplePool(db.sqlite.writer, 49, weight);
         this.#samplePool(db.sqlite.worker, 53, weight);
-      }
-
-      if (db.stats && !this.#statsBusy) {
-        this.#statsBusy = true;
-        void Effect.runPromise(db.stats)
-          .then((stats) => {
-            db.capacity = stats.max;
-          })
-          .catch(() => {})
-          .finally(() => {
-            this.#statsBusy = false;
-          });
       }
     }
 

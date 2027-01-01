@@ -1,3 +1,4 @@
+import { saveDisplayNames } from "./display-names.ts";
 import { routeView } from "./store-routes.ts";
 import { invalidateChannelSources } from "./channel-context-invalidation.ts";
 import { arrayValues, rowLock, textArray, readStrings } from "./sql.ts";
@@ -209,8 +210,12 @@ export function messengerIngest(sql: SqlClient.SqlClient, accounts: MessengerAcc
         // Only references in the account provider's shape are stored; downloads check them again.
         const fileIds = (source.fileIds ?? []).filter((id) => reference.test(id));
 
+        // Only Telegram includes the author's name in the bot's input. Other names are for the owner.
+        const { authorName, ...message } = source;
+
         const event = {
-          ...source,
+          ...message,
+          ...(provider === "telegram" && authorName && { authorName }),
           ...(source.fileIds && { fileIds }),
           text: provider === "telegram" && !source.direct ? storageText(source.text) : source.text,
         };
@@ -254,6 +259,9 @@ export function messengerIngest(sql: SqlClient.SqlClient, accounts: MessengerAcc
 
           outcomes.add(outcome);
         }
+
+        if (outcomes.has("buffered") || outcomes.has("message_updated") || outcomes.has("route_not_triggered"))
+          yield* saveDisplayNames(sql, owner, source);
 
         return [...outcomes];
       }),

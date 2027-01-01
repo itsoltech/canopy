@@ -25,8 +25,13 @@ export function githubManageUrl(i: { account_type: string; login: string; instal
   );
 }
 
+export const CATALOGUE_TTL_MS = 900_000;
+
 export function catalogueFresh(row: AccountRow, now: number) {
-  return row.auth_kind === "pat" || (!!row.catalog_verified_at && +new Date(row.catalog_verified_at) > now - 900_000);
+  return (
+    row.auth_kind === "pat" ||
+    (!!row.catalog_verified_at && +new Date(row.catalog_verified_at) > now - CATALOGUE_TTL_MS)
+  );
 }
 
 export class GitHubCatalogue {
@@ -37,7 +42,7 @@ export class GitHubCatalogue {
   constructor(
     readonly access: GitHubAccess,
     readonly client: GitHubClient,
-    readonly changed: () => Promise<void> = async () => {},
+    readonly changed: (account: string) => Promise<void> = async () => {},
   ) {}
   async stop() {
     this.#stopped = true;
@@ -176,7 +181,7 @@ export class GitHubCatalogue {
 
     if (saved.changed) {
       this.client.memory.clear(`${this.access.owner}:${id}:`);
-      await this.changed();
+      await this.changed(id);
     }
   }
   async #read(id: string, path: string, signal: AbortSignal) {

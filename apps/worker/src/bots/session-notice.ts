@@ -1,6 +1,17 @@
 import { NoticeLevel } from "@canopy/contracts";
 import type { BotHarnessContext } from "./types.ts";
 
+/** Only a verified login may rebuild a deliberately retired cache. A failed provider resume still stops. */
+export function missingVaultSession(ctx: BotHarnessContext, resumedId: string | undefined) {
+  const session = ctx.input.sharedSession;
+
+  if (session?.browserReport && !ctx.input.tools.length) return false;
+
+  if (ctx.session.rebuildLogin && !resumedId && !ctx.session.id) return false;
+
+  return !!session?.withheldTools.length && (!resumedId || resumedId !== ctx.session.id);
+}
+
 /** Record only the decision confirmed by the provider. A rejected resume RPC is not a resumed session. */
 export function recordBotSession(
   ctx: BotHarnessContext,

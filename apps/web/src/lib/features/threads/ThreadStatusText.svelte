@@ -7,7 +7,7 @@
   import Spinner from "#lib/shared/ui/Spinner.svelte";
   import { swap } from "#lib/shared/ui/motion.ts";
   import { activityOf, asksAgent, needsYou, unseenResult } from "./activity.ts";
-  import { workingLabel } from "@canopy/domain/thread-activity";
+  import { pendingTurnLabel, workingLabel } from "@canopy/domain/thread-activity";
   import { workingColors } from "@canopy/ui/thread-row";
 
   /**
@@ -26,7 +26,7 @@
       : asksAgent(thread)
         ? "asks"
         : thread.turnStarting
-          ? "creating"
+          ? "queued"
           : thread.status === "running" || thread.status === "creating"
             ? thread.status
             : (unseenResult(thread) ?? thread.status),
@@ -52,7 +52,7 @@
         </span>
       {:else if thread.status === "creating" || thread.turnStarting}
         <span class="flex items-center gap-1 text-(--working-light) dark:text-(--working-dark)"
-          >{#if icons}<Spinner class="size-3.5" />{/if}Starting</span
+          >{#if icons}<Spinner class="size-3.5" />{/if}{pendingTurnLabel(thread.status)}</span
         >
       {:else if thread.status === "running"}
         <span

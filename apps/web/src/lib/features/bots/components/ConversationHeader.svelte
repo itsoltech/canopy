@@ -22,6 +22,7 @@
     actions,
     state = "idle",
     event,
+    compact = false,
     titlebar = true,
     class: className,
   }: {
@@ -32,6 +33,7 @@
     syncing?: boolean;
     state?: MascotState;
     event?: unknown;
+    compact?: boolean;
     titlebar?: boolean;
     class?: ClassValue;
   } = $props();
@@ -69,6 +71,8 @@
 {#if direct}
   <ChatProfileHeader
     {title}
+    compact={compact && Boolean(conversation.bots[0])}
+    {subtitle}
     {titlebar}
     {actions}
     class={className}

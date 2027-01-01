@@ -117,6 +117,10 @@ export class SettingsState {
     return this.user.general ?? create(ui.GeneralSettingsSchema);
   }
 
+  get tipsEnabled(): boolean {
+    return this.loaded && this.user.general?.tipsAndExamples === true;
+  }
+
   updateGeneral(change: Partial<Omit<ui.GeneralSettings, "$typeName">>): Promise<void> {
     return this.#writeUser("general", (current) => ({ ...current, ...change }));
   }
@@ -137,12 +141,12 @@ export class SettingsState {
     change: AgentToolSessionDefaults,
     baseline: AgentToolSessionDefaults,
   ): Promise<boolean> {
-    const enablingInput = change.desktop?.allowPhysicalInput === true && baseline.desktop?.allowPhysicalInput !== true;
+    const openingWindow = change.browser?.showWindow === true && baseline.browser?.showWindow !== true;
 
     const patch = (current: AgentToolSessionDefaults) => patchAgentToolDefaults(current, change, baseline);
 
-    // A conflict can include a revocation. Enabling physical input requires a fresh Save in that case.
-    await this.#writeUser("agentToolDefaults", patch, enablingInput);
+    // A conflict can include a revocation. Opening a window requires a fresh Save in that case.
+    await this.#writeUser("agentToolDefaults", patch, openingWindow);
     const saved = this.#server.user.agentToolDefaults ?? create(AgentToolSessionDefaultsSchema);
 
     return equals(AgentToolSessionDefaultsSchema, saved, patch(saved));
@@ -403,7 +407,7 @@ export class SettingsState {
     const current = () => this.user[section] ?? blank();
     const confirmed = () => this.#server.user[section] ?? blank();
     const show = (next: ui.UserSettings[S] & {}) => (this.user = { ...this.user, [section]: next });
-    // Show new shell policies and physical input opt-ins after the gateway confirms them.
+    // Show new shell policies and browser window opt-ins after the gateway confirms them.
     const optimistic = section !== "sandboxProfiles" && !failOnConflict;
 
     if (optimistic) show(patch(current()));

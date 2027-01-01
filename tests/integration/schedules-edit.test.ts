@@ -3,13 +3,12 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AgentBusStore, GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("schedule editing with a scripted worker", () => {
+describe("schedule editing with a scripted worker", () => {
   let gw: TestGateway;
   let project: ui.Project;
   let workspace: ui.Workspace;
@@ -231,11 +230,12 @@ describe.skipIf(!dockerAvailable)("schedule editing with a scripted worker", () 
         recentRuns: [{ number: 1, scheduledFor: s.nextRunAt }],
       });
 
-      const turns = await query<{ input: { message: string } }>("SELECT input FROM turns WHERE schedule_id = $1", [
-        s.id,
-      ]);
+      const turns = await query<{ message: string }>(
+        "SELECT input->>'message' AS message FROM turns WHERE schedule_id = $1",
+        [s.id],
+      );
 
-      expect(turns).toEqual([{ input: expect.objectContaining({ message: "Leased occurrence edited" }) }]);
+      expect(turns).toEqual([{ message: "Leased occurrence edited" }]);
     }
   });
 

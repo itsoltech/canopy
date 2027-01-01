@@ -95,8 +95,14 @@ await import(${JSON.stringify(server)});
     const result = automationMcp(
       {
         localMcpServers: (...args) => tools.localMcpServers(...args),
-        callTool: async () => {
+        callTool: async (_call, _signal, admitted) => {
           appendFileSync(log, JSON.stringify({ kind: denied ? "denied" : "authorized" }) + "\n");
+
+          if (!denied)
+            admitted?.(
+              () => {},
+              () => !denied,
+            );
 
           return create(AgentToolResultSchema, { isError: denied });
         },

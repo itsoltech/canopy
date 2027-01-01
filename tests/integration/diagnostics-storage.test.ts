@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, fromBinary, toBinary, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
@@ -12,7 +11,7 @@ import { gatewayStorageOptions } from "../../apps/gateway/src/diagnostics/storag
 import { diagnosticReport } from "../../apps/gateway/src/diagnostics/report.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("Canopy storage through authenticated diagnostics", () => {
+describe("Canopy storage through authenticated diagnostics", () => {
   const directory = tempDir("canopy-diagnostics-storage-");
   let gateway: TestGateway;
   const session = crypto.randomUUID();
@@ -63,24 +62,28 @@ describe.skipIf(!dockerAvailable)("Canopy storage through authenticated diagnost
     });
     const store = new DiagnosticsStore(gateway.runtime, gateway.userId, "local");
     const id = crypto.randomUUID();
-    await store.query(
-      "INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1::uuid,$2::uuid,'Storage','storage')",
-      [id, gateway.userId],
-    );
-    await store.query(
-      "INSERT INTO project_workspaces(id,project_id,worker_id,root_path) VALUES($1::uuid,$2::uuid,$3::uuid,$4)",
-      [crypto.randomUUID(), id, gateway.workerId, project],
-    );
+    await store.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1,$2,'Storage','storage')", [
+      id,
+      gateway.userId,
+    ]);
+    await store.query("INSERT INTO project_workspaces(id,project_id,worker_id,root_path) VALUES($1,$2,$3,$4)", [
+      crypto.randomUUID(),
+      id,
+      gateway.workerId,
+      project,
+    ]);
     const foreignId = crypto.randomUUID();
 
-    await store.query(
-      "INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1::uuid,$2::uuid,'Windows','windows')",
-      [foreignId, gateway.userId],
-    );
-    await store.query(
-      "INSERT INTO project_workspaces(id,project_id,worker_id,root_path) VALUES($1::uuid,$2::uuid,$3::uuid,$4)",
-      [crypto.randomUUID(), foreignId, gateway.workerId, String.raw`C:\private-project`],
-    );
+    await store.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1,$2,'Windows','windows')", [
+      foreignId,
+      gateway.userId,
+    ]);
+    await store.query("INSERT INTO project_workspaces(id,project_id,worker_id,root_path) VALUES($1,$2,$3,$4)", [
+      crypto.randomUUID(),
+      foreignId,
+      gateway.workerId,
+      String.raw`C:\private-project`,
+    ]);
     await gateway.core.diagnostics.start();
     await eventually(async () => gateway.core.diagnostics.persistence?.ready, Boolean);
   }, 60_000);
@@ -132,14 +135,16 @@ describe.skipIf(!dockerAvailable)("Canopy storage through authenticated diagnost
       const store = new DiagnosticsStore(blocked.runtime, blocked.userId, "local");
       const id = crypto.randomUUID();
 
-      await store.query(
-        "INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1::uuid,$2::uuid,'Relative','relative')",
-        [id, blocked.userId],
-      );
-      await store.query(
-        "INSERT INTO project_workspaces(id,project_id,worker_id,root_path) VALUES($1::uuid,$2::uuid,$3::uuid,$4)",
-        [crypto.randomUUID(), id, blocked.workerId, path],
-      );
+      await store.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1,$2,'Relative','relative')", [
+        id,
+        blocked.userId,
+      ]);
+      await store.query("INSERT INTO project_workspaces(id,project_id,worker_id,root_path) VALUES($1,$2,$3,$4)", [
+        crypto.randomUUID(),
+        id,
+        blocked.workerId,
+        path,
+      ]);
 
       const value = await eventually(
         () => blocked.api.getComputerDiagnostics({}),
@@ -220,12 +225,18 @@ describe.skipIf(!dockerAvailable)("Canopy storage through authenticated diagnost
   test("a remote app reports its full desktop through the authenticated worker link", async () => {
     gateway.worker.link.send({
       case: "diagnostics",
-      value: report(7n, create(ui.DiagnosticsStorageSchema, { ...storage(33n), component: "desktop" })),
+      value: report(
+        7n,
+        create(ui.DiagnosticsStorageSchema, { ...storage(33n), component: "desktop", scratchBytes: 123456789n }),
+      ),
     });
     const value = await eventually(workerView, (value) => value?.storage?.component === "desktop");
     expect(value?.storage?.categories[0]?.bytes).toBe(33n);
+    expect(value?.storage?.scratchBytes).toBe(123456789n);
     const view = await gateway.api.getComputerDiagnostics({});
-    expect(diagnosticReport([view], "json").text).toContain('"component": "desktop"');
+    const text = diagnosticReport([view], "json").text;
+    expect(text).toContain('"component": "desktop"');
+    expect(text).toContain('"scratchBytes": "123456789"');
   });
 
   test("counter reset preserves current storage, and desktop counts physical database files once", async () => {
@@ -243,8 +254,7 @@ describe.skipIf(!dockerAvailable)("Canopy storage through authenticated diagnost
     const application = join(directory, "application");
 
     const entries = [
-      [join(desktop, "postgres", "data"), "database", "database"],
-      [join(desktop, "postgres", "versions", "pin"), "runtime", "runtime"],
+      [desktop, "gateway.sqlite", "database"],
       [join(desktop, "logs"), "gateway.log", "log"],
       [join(desktop, "local-worker", "data"), "journal.db", "journal"],
       [join(desktop, "local-worker", "data", "scratch"), "project", "private-project-content"],
@@ -278,7 +288,7 @@ describe.skipIf(!dockerAvailable)("Canopy storage through authenticated diagnost
 
       expect(view.storage?.component).toBe("desktop");
       expect(view.storage?.categories.find((row) => row.category === "database")?.bytes).toBe(8n);
-      expect(view.storage?.categories.find((row) => row.category === "application")?.bytes).toBe(10n);
+      expect(view.storage?.categories.find((row) => row.category === "application")?.bytes).toBe(3n);
       expect(view.storage?.categories.find((row) => row.category === "logs")?.bytes).toBe(3n);
       expect(view.storage?.categories.find((row) => row.category === "data")?.bytes).toBe(7n);
     } finally {
@@ -336,7 +346,7 @@ describe.skipIf(!dockerAvailable)("Canopy storage through authenticated diagnost
     expect(state?.workerStorage[0]?.storage?.sampledAtMs).toBe(latest?.storage?.sampledAtMs);
 
     const persisted = {
-      pg: gateway.pg,
+      db: gateway.db,
       secretsKey: gateway.secretsKey,
       workerId: gateway.workerId,
       workerCredential: gateway.workerCredential,

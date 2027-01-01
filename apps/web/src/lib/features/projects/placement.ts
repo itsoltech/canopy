@@ -7,6 +7,9 @@ import type { ProjectChoice } from "@canopy/domain/projects";
  * lives on). The new-thread composer picks both separately; these are its starting values.
  */
 
+/** Explicit resume only. A plain New thread still follows the owner's configured defaults. */
+export const resumeNewThread = "/threads/new?resume=1";
+
 /** Main threads you started, newest first: what you used last. */
 function recentThreads(threads: Iterable<ui.Thread>): ui.Thread[] {
   const created = (t: ui.Thread) => (t.createdAt ? timestampMs(t.createdAt) : 0);

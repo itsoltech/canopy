@@ -1,4 +1,5 @@
 import { toJson } from "@bufbuild/protobuf";
+import { cliInventory } from "./release/cli-updates.ts";
 import { ui } from "@canopy/contracts";
 
 /** Shared update-check policy and labels. Zero means manual checks only. */
@@ -72,5 +73,5 @@ export const workerUpdateSignature = (worker: ui.Worker) =>
     worker.owned,
     worker.nodeId,
     worker.version,
-    worker.cliTools.map((item) => toJson(ui.WorkerCliToolSchema, item)),
+    cliInventory(worker).map((item) => toJson(ui.WorkerCliToolSchema, item)),
   ]);

@@ -9,6 +9,7 @@ import { type GatewayCore } from "../core/core.ts";
 import { gatewayRpcMethods } from "./gateway-rpc-policy.ts";
 import { routed } from "./routed.ts";
 import { attachmentsHandlers } from "./ui-attachments.ts";
+import { automationHandlers } from "./ui-automations.ts";
 import { botRoomHandlers } from "./ui-bot-rooms.ts";
 import { botChannelHandlers } from "./ui-bot-channels.ts";
 import { botsHandlers, botTriggerHandlers } from "./ui-bots.ts";
@@ -23,6 +24,7 @@ import { queueHandlers } from "./ui-queue.ts";
 import { settingsHandlers } from "./ui-settings.ts";
 import { threadsHandlers } from "./ui-threads.ts";
 import { workersHandlers } from "./ui-workers.ts";
+import { poolHandlers } from "./ui-worker-pools.ts";
 import { agentEnvironmentHandlers } from "./ui-agent-environment.ts";
 import { worktreesHandlers } from "./ui-worktrees.ts";
 import { importsHandlers } from "./ui-imports.ts";
@@ -98,6 +100,7 @@ export function uiHandlers(core: GatewayCore): UiHandlers {
   return withFeedNudges(
     core,
     withLocalServicePolicy({
+      ...automationHandlers(core),
       ...memoryHandlers(core),
       ...reflectionHandlers(core),
       ...usageHandlers(core),
@@ -109,6 +112,7 @@ export function uiHandlers(core: GatewayCore): UiHandlers {
       ...agentEnvironmentHandlers(core),
       ...computersHandlers(core),
       ...workersHandlers(core),
+      ...poolHandlers(core),
       ...threadsHandlers(core),
       createThreadWithProgress: (request, context) => createThreadProgress(core, request, context.signal),
       ...threadPermissionHandlers(core),

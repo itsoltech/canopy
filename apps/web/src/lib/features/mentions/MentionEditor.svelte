@@ -671,7 +671,8 @@
   {/if}
 </div>
 
-<EditorCitations {editor} quotes={activeQuotes} {quoteKey} />
+<!-- A hidden or locked editor cannot insert at the caret. Collect pending citations when editing resumes. -->
+<EditorCitations editor={disabled ? undefined : editor} quotes={activeQuotes} {quoteKey} />
 
 <style>
   /* The backticks around inline code (inline-code.ts `markTicks`). */

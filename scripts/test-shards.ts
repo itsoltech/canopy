@@ -7,13 +7,17 @@ import type { JsonObject, JsonValue } from "@canopy/domain";
 const root = resolve(import.meta.dir, "..");
 export const shardCount = 12;
 
-function testFiles(): string[] {
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root });
+export function isExcludedCiTest(file: string): boolean {
+  return /[._]live[._](test|spec)\.[cm]?[jt]sx?$/.test(file) || file.startsWith("scripts/bench/");
+}
+
+export function testFiles(cwd = root): string[] {
+  const tracked = Bun.spawnSync(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd });
 
   if (tracked.exitCode !== 0) throw new Error("Could not discover test files");
 
   return [...new Set(tracked.stdout.toString().split("\0"))]
-    .filter((file) => /[._](test|spec)\.[cm]?[jt]sx?$/.test(file))
+    .filter((file) => /[._](test|spec)\.[cm]?[jt]sx?$/.test(file) && !isExcludedCiTest(file))
     .sort();
 }
 
@@ -46,8 +50,7 @@ export function checkedShards() {
   return shards;
 }
 
-/** Compare reports from actual runs too, so a missing shard or ignored file cannot turn the gate green. */
-function verifyReports(directory: string): Map<string, number> {
+function readReports(directory: string) {
   const reports = readdirSync(directory).filter((file) => /^timings-\d+\.json$/.test(file));
 
   if (reports.length !== shardCount) throw new Error(`Expected ${shardCount} timing reports, got ${reports.length}`);
@@ -70,32 +73,64 @@ function verifyReports(directory: string): Map<string, number> {
     }
   }
 
+  return { count: reports.length, timings };
+}
+
+/** Compare reports from actual runs too, so a missing shard or ignored file cannot turn the gate green. */
+function verifyReports(directory: string): Map<string, number> {
+  const { count, timings } = readReports(directory);
   const expected = testFiles();
 
   if (timings.size !== expected.length || expected.some((file) => !timings.has(file)))
     throw new Error("Shard reports must contain every test file exactly once");
 
-  console.log(`Verified ${expected.length} test files executed exactly once across ${reports.length} shards`);
+  console.log(`Verified ${expected.length} test files executed exactly once across ${count} shards`);
 
   return timings;
 }
 
 function refreshTimings(directories: string[]) {
   if (directories.length === 0) throw new Error("--refresh-timings requires at least one report directory");
-  const reports = directories.map(verifyReports);
+  const reports = directories.map((directory) => readReports(directory).timings);
+  const expected = testFiles();
+  const expectedSet = new Set(expected);
+  let ignored = 0;
 
-  const files = Object.fromEntries(
-    testFiles().map((file) => {
-      // SAFETY: verifyReports checked every expected path in each report.
-      const samples = reports.map((report) => report.get(file)!).sort((left, right) => left - right);
-      const lower = samples[Math.floor((samples.length - 1) / 2)]!;
-      const upper = samples[Math.floor(samples.length / 2)]!;
+  for (const report of reports) {
+    for (const file of report.keys()) {
+      if (!expectedSet.has(file)) ignored += 1;
+    }
+  }
 
-      return [file, Math.round(lower + (upper - lower) / 2)];
-    }),
-  );
+  const entries: [string, number][] = [];
+  const missing: string[] = [];
 
+  for (const file of expected) {
+    const samples = reports
+      .flatMap((report) => {
+        const duration = report.get(file);
+
+        return duration === undefined ? [] : [duration];
+      })
+      .sort((left, right) => left - right);
+
+    if (samples.length === 0) {
+      missing.push(file);
+      continue;
+    }
+
+    const lower = samples[Math.floor((samples.length - 1) / 2)]!;
+    const upper = samples[Math.floor(samples.length / 2)]!;
+    entries.push([file, Math.round(lower + (upper - lower) / 2)]);
+  }
+
+  const files = Object.fromEntries(entries);
   writeFileSync(resolve(import.meta.dir, "test-timings.json"), `${JSON.stringify({ version: 1, files }, null, 2)}\n`);
+
+  if (ignored > 0) console.log(`Ignored ${ignored} report entries for excluded or removed test files`);
+
+  if (missing.length > 0)
+    console.warn(`Warning: ${missing.length} discovered test files were missing from the timing reports`);
 }
 
 function jsonObject(value: JsonValue | undefined): value is JsonObject {
@@ -119,7 +154,11 @@ if (import.meta.main) {
     verifyReports(directory);
   } else if (selection === "--refresh-timings") {
     refreshTimings(process.argv.slice(3));
-  } else if (selection !== "--check") {
+  } else if (selection === "--check") {
+    const timings = new Map<string, number>(Object.entries(recorded.files));
+    const missing = shards.flatMap((shard) => shard.files).filter((file) => !timings.has(file)).length;
+    console.log(`Missing from test-timings.json: ${missing}`);
+  } else {
     const shard = shards[Number(selection) - 1];
 
     if (!shard || !/^[1-9]\d*$/.test(selection ?? ""))

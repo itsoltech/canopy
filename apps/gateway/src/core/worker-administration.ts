@@ -6,6 +6,7 @@ import { Code, ConnectError, type ConnectRouter } from "@connectrpc/connect";
 import { ui, WorkerEnrollmentService, EnrollResponseSchema, type EnrollRequest } from "@canopy/contracts";
 import { SettingsStore } from "../store/index.ts";
 import {
+  activeDockerHost,
   createEnrollment,
   manageWorker,
   recentEnrollments,
@@ -174,6 +175,12 @@ export class WorkerAdministration {
         credentialHash: credential && digest(credential),
       }),
     );
+
+    if (id === activeDockerHost)
+      throw new ConnectError(
+        "This worker is a Docker host. Cancel pending requests and remove its pool containers before archiving it.",
+        Code.FailedPrecondition,
+      );
 
     if (!id) throw new ConnectError("Active worker not found", Code.NotFound);
 

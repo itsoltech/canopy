@@ -35,14 +35,20 @@ export function visibleChatRows(groups: readonly BotTimelineRow[], open: Readonl
 }
 
 const isEvent = (row: ChatRow): row is EventRow =>
-  (row.kind === "event" && !row.event.themeBuilderPatch && !row.event.pluginProposal) ||
+  (row.kind === "event" &&
+    !row.event.failed &&
+    !row.event.connectorSetupAccountId &&
+    !row.event.vaultRequestId &&
+    !row.event.browserHandoffId &&
+    !row.event.themeBuilderPatch &&
+    !row.event.pluginProposal) ||
   (row.kind === "approval" && row.approval.status === "approved" && Boolean(row.approval.allowedByRule));
 
 /** Keep the same header as a run grows at either end (live updates and older history). */
 export class ChatEventGroups {
   private anchors = new Set<string>();
 
-  layout(rows: readonly ChatRow[]): BotTimelineRow[] {
+  layout(rows: readonly ChatRow[], standalone?: (id: string) => boolean): BotTimelineRow[] {
     const grouped: BotTimelineRow[] = [];
     const anchors = new Set<string>();
     let events: EventRow[] = [];
@@ -63,7 +69,7 @@ export class ChatEventGroups {
     };
 
     for (const row of rows) {
-      if (isEvent(row)) events.push(row);
+      if (isEvent(row) && !standalone?.(row.id)) events.push(row);
       else {
         flush();
         grouped.push(row);

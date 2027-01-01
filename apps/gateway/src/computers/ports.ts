@@ -142,7 +142,7 @@ export interface LinkedAgentsHost {
   readonly bots: Pick<BotsRuntime, "get" | "list" | "exchangeView">;
   readonly worktrees: Pick<WorktreeService, "ownWorkspace">;
 
-  overview(): Promise<ui.GetOverviewResponse>;
+  overview(botAutomation?: boolean): Promise<ui.GetOverviewResponse>;
   getThread(threadId: string): Promise<ui.Thread>;
   listThreads(
     projectId: string,

@@ -3,11 +3,14 @@ import type { ui } from "@canopy/contracts";
 import { Pressable, Text, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { ArchivedThreadsPager, indexChangesArchived } from "@canopy/client-state/archived-threads";
-import { collapsedArchivedThread, isArchivedSidebarThread } from "@canopy/client-state/sidebar-threads";
+import {
+  collapsedArchivedThread,
+  isArchivedSidebarThread,
+  visibleInThreadList,
+} from "@canopy/client-state/sidebar-threads";
 import { useSession } from "../../state/session";
 import { useDevicePreferences } from "../settings/device-preferences";
 import { useOverview } from "../../state/overview";
-import { useVisibleOverviewThreads } from "../../state/overview-threads";
 import { styles, useColors } from "../../ui/theme";
 import { Chevron } from "../../ui/MotionViews";
 import { sidebarRowPadding, useSidebarTypography } from "./sidebar-scale";
@@ -22,7 +25,7 @@ function useArchiveRevision(
   loaded: boolean,
   threads: readonly ui.Thread[],
   epoch: number,
-  linkedReads: Record<string, number>,
+  linkedCount: number,
   live: boolean,
 ) {
   // Status and activity of active threads leave the archive as it is: only changes that reach it fetch pages again.
@@ -43,10 +46,8 @@ function useArchiveRevision(
     mounted: false,
     sawLive: live,
     wasLive: live,
-    linkedCount: Object.keys(linkedReads).length,
+    linkedCount,
   });
-
-  const linkedCount = Object.keys(linkedReads).length;
 
   useEffect(() => {
     const state = stateRef.current;
@@ -77,19 +78,18 @@ function useArchiveRevision(
 export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThreads>) {
   const { client, archivedCache, online, epoch } = useSession();
   const device = useDevicePreferences();
-  const threads = useVisibleOverviewThreads();
-  const { projects, workers, stream, linkedReads, loaded } = useOverview();
-  const { current, activeThreadId, settings, projectName, query } = navigation;
+  const { projects, workers, stream, linkedCount, loaded } = useOverview();
+  const { threads, current, activeThreadId, settings, projectName, query } = navigation;
   const expanded = device.view.archivedThreadsExpanded;
+  const { includeAutoresearch } = device.view;
   const projectsKey = settings.projectIds.join(",");
 
   const [debouncedQuery, setDebouncedQuery] = useState(query);
-  useEffect(() => {
-    if (!query) {
-      setDebouncedQuery("");
 
-      return;
-    }
+  if (!query && debouncedQuery) setDebouncedQuery("");
+
+  useEffect(() => {
+    if (!query) return;
 
     const timer = setTimeout(() => setDebouncedQuery(query), 250);
 
@@ -97,8 +97,8 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
   }, [query]);
 
   const filter = useMemo(
-    () => ({ projectIds: projectsKey ? projectsKey.split(",") : [], query: debouncedQuery }),
-    [projectsKey, debouncedQuery],
+    () => ({ projectIds: projectsKey ? projectsKey.split(",") : [], query: debouncedQuery, includeAutoresearch }),
+    [projectsKey, debouncedQuery, includeAutoresearch],
   );
 
   const [, render] = useState(0);
@@ -124,7 +124,7 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
   );
 
   const live = stream.connection === "live";
-  const revision = useArchiveRevision(loaded, threads, epoch, linkedReads, live);
+  const revision = useArchiveRevision(loaded, threads, epoch, linkedCount, live);
   useEffect(() => {
     void pager.refresh(filter, expanded, String(revision));
   }, [pager, filter, expanded, revision]);
@@ -145,21 +145,38 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
   // describes, so a row and its "Archived · N" change in the same frame.
   const total = saved?.totalCount ?? page.totalCount;
 
-  const roots = useMemo(() => rows.threads.filter(isArchivedSidebarThread), [rows.threads]);
+  const roots = useMemo(
+    () =>
+      rows.threads.filter(
+        (thread) => isArchivedSidebarThread(thread) && visibleInThreadList(thread, includeAutoresearch),
+      ),
+    [rows.threads, includeAutoresearch],
+  );
 
   const sideThreads = useMemo(() => {
     const grouped = new Map<string, typeof threads>();
 
     for (const thread of rows.sideThreads) {
+      if (!visibleInThreadList(thread, includeAutoresearch)) continue;
       const group = grouped.get(thread.parentThreadId) ?? [];
       group.push(thread);
       grouped.set(thread.parentThreadId, group);
     }
 
     return grouped;
-  }, [rows.sideThreads]);
+  }, [rows.sideThreads, includeAutoresearch]);
 
-  const sticky = collapsedArchivedThread(current, expanded, liveMap, settings.projectIds, query, projectName);
+  const sticky = collapsedArchivedThread(
+    current,
+    expanded,
+    liveMap,
+    settings.projectIds,
+    query,
+    projectName,
+    [],
+    includeAutoresearch,
+  );
+
   const metadata = archivedCache?.metadata;
 
   const rowProjects = useMemo(
@@ -198,7 +215,7 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
 
 type ArchivedThreads = ReturnType<typeof useArchivedThreads>;
 
-export function archivedEntries(archive: ArchivedThreads): SidebarListEntry[] {
+export function archivedEntries(archive: Pick<ArchivedThreads, "expanded" | "visible" | "roots">): SidebarListEntry[] {
   if (!archive.expanded || !archive.visible) return [];
 
   return [
@@ -231,12 +248,11 @@ export function SidebarArchiveFooter({ archive, header }: { archive: ArchivedThr
 
 function SidebarCollapsedArchive({ archive, header }: { archive: ArchivedThreads; header: SidebarListHeader }) {
   const space = useSharedValue(0);
-  const { brandHeight, offset } = header;
+  const { brandTravel, offset } = header;
 
-  // Short lists include an extra brand height so the toolbar can dock. Keep the archive above the footer
-  // through that scroll, using only the spare space between it and the preceding threads.
+  // Offset the spare scroll range on short lists without overlapping the preceding threads.
   const position = useAnimatedStyle(() => ({
-    transform: [{ translateY: -Math.min(space.get(), Math.max(0, brandHeight - offset.get())) }],
+    transform: [{ translateY: -Math.min(space.get(), Math.max(0, brandTravel - offset.get())) }],
   }));
 
   return (

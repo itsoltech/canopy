@@ -1,3 +1,4 @@
+import { browserFlags } from "../agent-tools/browser-launch.ts";
 import { AgentTool, type RunAgentTool } from "@canopy/contracts";
 import { runProcess } from "@canopy/process-governor";
 import { z } from "zod";
@@ -160,7 +161,7 @@ export class PreviewRuntime {
   #prefix(args: readonly string[]): string[] {
     const { tool, session, platform, deviceId } = this.scope;
 
-    if (tool === AgentTool.BROWSER) return ["--json", "--session", session, "--headed", "false"];
+    if (tool === AgentTool.BROWSER) return ["--json", "--session", session, ...browserFlags(this.#resolved.env)];
 
     if (tool === AgentTool.DESKTOP)
       return ["--session", session, ...(["list-windows", "screenshot"].includes(args[0] ?? "") ? [] : ["--headed"])];

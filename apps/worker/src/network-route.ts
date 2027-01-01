@@ -57,7 +57,7 @@ export class WorkerNetworkRoute {
     this.#local = options.local;
     this.#endpoint = options.local;
     this.#desktopRoutes =
-      !options.localWorker && installKind() === "desktop"
+      !options.local.fixed_route && !options.localWorker && installKind() === "desktop"
         ? readDesktopWorkerRoutes(process.env["CANOPY_DESKTOP_WORKER_ROUTES"])
         : undefined;
   }
@@ -143,7 +143,7 @@ export class WorkerNetworkRoute {
   failed() {
     const fallback = this.#local.gateway_fallback;
 
-    if (!fallback || this.#endpoint === fallback) return false;
+    if (this.#local.fixed_route || !fallback || this.#endpoint === fallback) return false;
 
     if (
       !trustedGatewayOrigin(
@@ -165,7 +165,7 @@ export class WorkerNetworkRoute {
   }
 
   async offer(routes: NetworkRoutes, link: GatewayLink) {
-    if (this.options.localWorker || this.#busy || this.options.signal.aborted) return;
+    if (this.#local.fixed_route || this.options.localWorker || this.#busy || this.options.signal.aborted) return;
     const key = JSON.stringify(routes);
 
     if (key === this.#lastOffer && Date.now() < this.#retryAt) return;

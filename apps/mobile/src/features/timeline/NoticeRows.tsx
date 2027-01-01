@@ -4,6 +4,7 @@ import { ItemStatus, NoticeLevel, type Notice, type ui } from "@canopy/contracts
 import { checksNoteLine } from "@canopy/client-state/pr-check-display";
 import type { TurnOrigin } from "@canopy/domain/turn-origin";
 import { backgroundHeadline, backgroundOutcome, backgroundTitle } from "@canopy/domain/background-tasks";
+import { watchdogEventSummary, watchdogTitle } from "@canopy/domain/process-watchdog";
 import { noticePresentation } from "@canopy/domain/notice-presentation";
 import type { NoticeState } from "@canopy/domain/turn-notices";
 import { Icon } from "../../ui/Icon";
@@ -141,15 +142,47 @@ export function ChecksNoteRow({ notes }: { notes: readonly ui.PullRequestChecksN
   );
 }
 
-/** A turn whose input is the platform's note (ended background tasks, CI checks): its system lines. */
+export function WatchdogNoteRow({ notes }: { notes: readonly ui.ProcessWatchdogNote[] }) {
+  const c = useColors();
+  const failed = useTone("rose").dot;
+  const matched = useTone("emerald").dot;
+
+  return (
+    <View style={{ gap: 4 }}>
+      {notes.map((note, index) => {
+        const error = note.event === "error" || note.event === "worker_lost";
+        const ok = note.event === "stdout_match" || note.event === "stdout_change";
+
+        return (
+          <View key={`${note.watchdogId}:${index}`} style={{ flexDirection: "row", gap: 8 }}>
+            <View style={{ height: 20, justifyContent: "center" }}>
+              <Icon
+                name={error ? "exclamation-circle" : "eye"}
+                size={14}
+                color={error ? failed : ok ? matched : c.muted}
+              />
+            </View>
+            <Text style={[styles.meta, { flex: 1, color: c.muted }]}>
+              {watchdogEventSummary(note)} ·{" "}
+              <Text style={{ fontFamily: font.medium, color: c.soft }}>{watchdogTitle(note)}</Text>
+              {note.matchedLine ? ` · ${note.matchedLine}` : ""}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** A turn whose input is the platform's note (ended background tasks, CI checks, watchdogs): its system lines. */
 export function PlatformNoteRow({
   origin,
 }: {
-  origin: Extract<TurnOrigin, { kind: "background_task" | "pr_checks" }>;
+  origin: Extract<TurnOrigin, { kind: "background_task" | "pr_checks" | "watchdog" }>;
 }) {
-  return origin.kind === "pr_checks" ? (
-    <ChecksNoteRow notes={origin.notes} />
-  ) : (
-    <BackgroundNoteRow itemIds={origin.itemIds} />
-  );
+  if (origin.kind === "pr_checks") return <ChecksNoteRow notes={origin.notes} />;
+
+  if (origin.kind === "watchdog") return <WatchdogNoteRow notes={origin.notes} />;
+
+  return <BackgroundNoteRow itemIds={origin.itemIds} />;
 }

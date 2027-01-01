@@ -26,3 +26,56 @@ export function policyByMethod(policy: Record<Methods, RpcPolicy>) {
     }),
   );
 }
+
+export type CustomRoutes<P extends Record<string, RpcPolicy>> = {
+  [K in keyof P]: P[K]["routing"] extends "customHome" | "customLocal" ? K : never;
+}[keyof P];
+
+export const poolPolicies = {
+  poolGit: localOnly,
+  getPoolConfiguration: localOnly,
+  savePoolConfiguration: localOnly,
+  savePoolTailscale: localOnly,
+  checkPoolConfiguration: localOnly,
+  deletePoolConfiguration: localOnly,
+  testPoolWorker: localOnly,
+  listWorkerPools: localOnly,
+  saveWorkerPoolPolicy: localOnly,
+  previewPoolWorkspace: localOnly,
+  requestPoolWorker: localOnly,
+  managePoolWorker: localOnly,
+};
+
+export const automationPolicies = {
+  autoresearch: localOnly,
+  listAutomations: localOnly,
+  saveAutomation: localOnly,
+  deleteAutomation: localOnly,
+  runAutomation: localOnly,
+  listAutomationScenarios: localOnly,
+  saveAutomationScenarios: localOnly,
+  listAutomationSamples: localOnly,
+};
+
+export const memoryPolicies = {
+  listMemoryNotes: localOnly,
+  updateMemoryNote: localOnly,
+  deleteMemoryNote: localOnly,
+  getMemoryHabits: localOnly,
+  updateMemoryReflection: localOnly,
+  resolveMemoryHabit: localOnly,
+  resolveMemoryNoteSuggestion: localOnly,
+};
+
+export const importPolicies = {
+  scanImport: localOnly,
+  listImportCandidates: localOnly,
+  startImport: localOnly,
+  listImportRuns: localOnly,
+  getImportRun: localOnly,
+  cancelImportRun: localOnly,
+  resumeImportRun: localOnly,
+  undoImportRun: localOnly,
+  continueImportedThread: localOnly,
+  listImportLibrary: localOnly,
+};

@@ -77,6 +77,7 @@ export interface MessengerEvent {
   authorId: string;
   /** Display name supplied by the provider for this sender. Route authorization only uses authorId. */
   authorName?: string;
+  channelName?: string;
   text: string;
   fileIds?: readonly string[];
   timestamp: string;
@@ -128,6 +129,7 @@ export interface OutboundMessage {
 export interface OutboundResult {
   /** Provider explicitly refused the write, so it is known not to have been sent. */
   refused?: boolean;
+  refusalCode?: string;
   sent: boolean;
   channelId?: string;
   messageId?: string;

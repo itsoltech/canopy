@@ -1,10 +1,9 @@
 import { setModules } from "./support/module-settings.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { ItemStatus, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { AttachmentStore } from "@canopy/gateway/store";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { pruneDatabase } from "../../apps/gateway/src/maintenance/prune.ts";
 import { startTestGateway, eventually, failure, type TestGateway } from "./support/gateway.ts";
@@ -13,7 +12,7 @@ interface CountRow {
   n: number;
 }
 
-describe.skipIf(!dockerAvailable)("archived thread retention", () => {
+describe("archived thread retention", () => {
   let gateway: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -22,7 +21,10 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     gateway.core.linkedAgents.query<T>(text, [...args]);
 
   const due = () =>
-    query("UPDATE database_maintenance SET next_run_at=now() WHERE owner_user_id=$1::uuid", [gateway.userId]);
+    query(
+      "UPDATE database_maintenance SET next_run_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE owner_user_id=$1",
+      [gateway.userId],
+    );
 
   const prune = async (threadsChanged?: (ids: readonly string[]) => Promise<void>) => {
     await due();
@@ -60,11 +62,21 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     return thread;
   };
 
+  const waitUnloaded = (threadId: string) =>
+    eventually(
+      () =>
+        query<{ status: string }>("SELECT status FROM worker_commands WHERE thread_id=$1 AND kind='unloadThread'", [
+          threadId,
+        ]),
+      (rows) => rows.every((row) => row.status === "completed"),
+    );
+
   const archiveAndAge = async (threadId: string, days = 2) => {
     await gateway.api.setThreadArchived({ threadId, archived: true });
+    await waitUnloaded(threadId);
     await query(
-      `UPDATE threads SET archived_at=now()-make_interval(days=>$2),updated_at=now()
-       WHERE id=$1::uuid`,
+      `UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-' || $2 || ' days'),updated_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+       WHERE id=$1`,
       [threadId, days],
     );
   };
@@ -76,10 +88,12 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
         deleted_at: string | null;
         purged_at: string | null;
         purge_completed_at: string | null;
-      }>("SELECT archived_at,deleted_at,purged_at,purge_completed_at FROM threads WHERE id=$1::uuid", [threadId])
+      }>("SELECT archived_at,deleted_at,purged_at,purge_completed_at FROM threads WHERE id=$1", [threadId])
     )[0];
 
   const purgeUntilComplete = async (threadId: string) => {
+    await waitUnloaded(threadId);
+
     for (let attempt = 0; attempt < 40; attempt++) {
       if ((await retentionRow(threadId))?.purge_completed_at) return;
       await prune();
@@ -92,48 +106,41 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     const id = crypto.randomUUID();
     await query(
       `INSERT INTO schedules(id,thread_id,project_id,kind,prompt,run_at,next_run_at,created_by_user_id)
-       VALUES($1::uuid,$2::uuid,$3::uuid,'once','retained schedule',now()+interval '1 day',
-         now()+interval '1 day',$4::uuid)`,
+       VALUES($1,$2,$3,'once','retained schedule',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 day'),
+         strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 day'),$4)`,
       [id, threadId, projectId, gateway.userId],
     );
 
     return id;
   };
 
-  const contentWriter = (id: string, mode: "schedule" | "updatedSchedule" | "journal" = "schedule") => {
-    const ready = Promise.withResolvers<number>();
-    const release = Promise.withResolvers<void>();
-
-    const done = gateway.runtime.runPromise(
+  const seedBatchEvents = (threadId: string, count = 300) =>
+    gateway.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql.withTransaction(
+        yield* sql.withTransaction(
           Effect.gen(function* () {
-            yield* sql`SET LOCAL statement_timeout='2500ms'`;
-
-            if (mode === "journal")
-              yield* sql`SELECT pg_advisory_xact_lock(hashtextextended('canopy.thread_mirror_journal',0))`;
-            else yield* sql`SELECT id FROM schedules WHERE id=${id}::uuid FOR UPDATE`;
-
-            if (mode === "updatedSchedule")
-              yield* sql`UPDATE schedules SET prompt='writer committed' WHERE id=${id}::uuid`;
-            ready.resolve((yield* sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`)[0]!.pid);
-            yield* Effect.promise(() => release.promise);
-
-            if (mode === "schedule") yield* sql`UPDATE schedules SET prompt='writer committed' WHERE id=${id}::uuid`;
-
-            if (mode === "journal")
-              yield* sql`SELECT thread_replication_enqueue(${id}::uuid,'thread','retention-lock')`;
+            for (let n = 1; n <= count; n++)
+              yield* sql`INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,payload,occurred_at)
+                VALUES(${threadId},${1000 + n},${crypto.randomUUID()},'worker','notice','{}',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`;
           }),
         );
       }),
     );
 
-    void done.catch((cause) => ready.reject(cause));
-
-    return { ready: ready.promise, done, release: () => release.resolve() };
-  };
+  const seedBatchItems = (threadId: string, count = 300) =>
+    gateway.runtime.runPromise(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            for (let n = 1; n <= count; n++)
+              yield* sql`INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+                VALUES(${threadId},${`batch-${n}`},'agentMessage','completed','{}',${n},${n})`;
+          }),
+        );
+      }),
+    );
 
   const seedPayload = async (threadId: string, turnId?: string, sharedWith?: string) => {
     const eventId = crypto.randomUUID();
@@ -142,22 +149,22 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     const visualId = crypto.randomUUID();
     await query(
       `INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,payload,occurred_at)
-       VALUES($1::uuid,900,$2::uuid,'worker','notice','{}'::jsonb,now())
+       VALUES($1,900,$2,'worker','notice','{}',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
        ON CONFLICT DO NOTHING`,
       [threadId, eventId],
     );
     await query(
       `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-       VALUES($1::uuid,'retention-item','agentMessage','completed','{}'::jsonb,900,900)
+       VALUES($1,'retention-item','agentMessage','completed','{}',900,900)
        ON CONFLICT DO NOTHING`,
       [threadId],
     );
     await query(
       `INSERT INTO blobs(sha256,size_bytes,mime_type,data)
-       VALUES($1,3,'text/plain','old') ON CONFLICT DO NOTHING`,
+       VALUES($1,3,'text/plain',CAST('old' AS BLOB)) ON CONFLICT DO NOTHING`,
       [sha256],
     );
-    await query("INSERT INTO thread_blobs(thread_id,sha256,verified) VALUES($1::uuid,$2,true) ON CONFLICT DO NOTHING", [
+    await query("INSERT INTO thread_blobs(thread_id,sha256,verified) VALUES($1,$2,true) ON CONFLICT DO NOTHING", [
       threadId,
       sha256,
     ]);
@@ -165,24 +172,24 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     if (sharedWith) {
       await query(
         `INSERT INTO blobs(sha256,size_bytes,mime_type,data)
-         VALUES($1,6,'text/plain','shared') ON CONFLICT DO NOTHING`,
+         VALUES($1,6,'text/plain',CAST('shared' AS BLOB)) ON CONFLICT DO NOTHING`,
         [sharedSha256],
       );
-      await query(
-        "INSERT INTO thread_blobs(thread_id,sha256,verified) VALUES($1::uuid,$2,true) ON CONFLICT DO NOTHING",
-        [threadId, sharedSha256],
-      );
-      await query(
-        "INSERT INTO thread_blobs(thread_id,sha256,verified) VALUES($1::uuid,$2,true) ON CONFLICT DO NOTHING",
-        [sharedWith, sharedSha256],
-      );
+      await query("INSERT INTO thread_blobs(thread_id,sha256,verified) VALUES($1,$2,true) ON CONFLICT DO NOTHING", [
+        threadId,
+        sharedSha256,
+      ]);
+      await query("INSERT INTO thread_blobs(thread_id,sha256,verified) VALUES($1,$2,true) ON CONFLICT DO NOTHING", [
+        sharedWith,
+        sharedSha256,
+      ]);
     }
 
     if (turnId) {
       await query(
         `INSERT INTO thread_visuals(visual_id,version,thread_id,owner_user_id,turn_id,call_id,item_id,title,
           description,height,schema_version,kit_version,spec,sha256,html_document)
-         VALUES($1::uuid,1,$2::uuid,$3::uuid,$4::uuid,$5::uuid,'retention-item','Retention visual',
+         VALUES($1,1,$2,$3,$4,$5,'retention-item','Retention visual',
           'Visual payload',320,1,1,'{}','${"b".repeat(64)}',false)
          ON CONFLICT DO NOTHING`,
         [visualId, threadId, gateway.userId, turnId, crypto.randomUUID()],
@@ -257,12 +264,18 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     const recent = await createThread("recent archive");
     const reset = await createThread("timer reset");
     const active = await createThread("active old activity");
-    await query("UPDATE threads SET updated_at=now()-interval '30 days' WHERE id=$1::uuid", [active.id]);
+    await query("UPDATE threads SET updated_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-30 days') WHERE id=$1", [
+      active.id,
+    ]);
     await archiveAndAge(expired.id);
     await gateway.api.setThreadArchived({ threadId: recent.id, archived: true });
-    await query("UPDATE threads SET updated_at=now()-interval '30 days' WHERE id=$1::uuid", [recent.id]);
+    await query("UPDATE threads SET updated_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-30 days') WHERE id=$1", [
+      recent.id,
+    ]);
     await gateway.api.setThreadArchived({ threadId: reset.id, archived: true });
-    await query("UPDATE threads SET archived_at=now()-interval '2 days' WHERE id=$1::uuid", [reset.id]);
+    await query("UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-2 days') WHERE id=$1", [
+      reset.id,
+    ]);
     await gateway.api.setThreadArchived({ threadId: reset.id, archived: false });
     await gateway.api.setThreadArchived({ threadId: reset.id, archived: true });
 
@@ -277,7 +290,9 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     expect((await retentionRow(active.id))?.deleted_at).toBeNull();
     await purgeUntilComplete(expired.id);
 
-    await query("UPDATE threads SET archived_at=now()-interval '2 days' WHERE id=$1::uuid", [reset.id]);
+    await query("UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-2 days') WHERE id=$1", [
+      reset.id,
+    ]);
     await prune();
     expect((await retentionRow(reset.id))?.purged_at).toBeTruthy();
     await purgeUntilComplete(reset.id);
@@ -289,14 +304,14 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     const project = crypto.randomUUID();
     const archived = crypto.randomUUID();
     const active = crypto.randomUUID();
-    await query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other','user')", [
+    await query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other','user')", [
       owner,
       `${owner}@example.test`,
     ]);
-    await query(
-      "INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1::uuid,$2::uuid,'Other','other-retention')",
-      [project, owner],
-    );
+    await query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1,$2,'Other','other-retention')", [
+      project,
+      owner,
+    ]);
     const other = new GatewayCore({ runtime: gateway.runtime, userId: owner, instanceId: "retention-other-owner" });
 
     try {
@@ -307,13 +322,13 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
 
     await query(
       `INSERT INTO user_settings(user_id,version,settings)
-       VALUES($1::uuid,1,'{"threadRetention":{"archivedThreadDays":1}}'::jsonb)`,
+       VALUES($1,1,'{"threadRetention":{"archivedThreadDays":1}}')`,
       [owner],
     );
     await query(
       `INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,status,title,archived_at)
-       VALUES($1::uuid,$1::uuid,$3::uuid,$2::uuid,'main','gateway','openai','archived','foreign old',now()-interval '2 days'),
-             ($4::uuid,$4::uuid,$3::uuid,$2::uuid,'main','gateway','openai','idle','foreign active',NULL)`,
+       VALUES($1,$1,$3,$2,'main','gateway','openai','archived','foreign old',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-2 days')),
+             ($4,$4,$3,$2,'main','gateway','openai','idle','foreign active',NULL)`,
       [archived, owner, project, active],
     );
 
@@ -321,10 +336,9 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     expect((await retentionRow(archived))?.purged_at).toBeNull();
     expect(
       (
-        await query<{ status: string; deleted_at: Date | null }>(
-          "SELECT status,deleted_at FROM threads WHERE id=$1::uuid",
-          [active],
-        )
+        await query<{ status: string; deleted_at: Date | null }>("SELECT status,deleted_at FROM threads WHERE id=$1", [
+          active,
+        ])
       )[0],
     ).toEqual({
       status: "idle",
@@ -337,56 +351,48 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     const thread = await createThread("background retention");
     const shared = await createThread("shared blob owner");
     await gateway.api.setThreadArchived({ threadId: thread.id, archived: true });
+    await waitUnloaded(thread.id);
     await query(
       `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-       VALUES($1::uuid,'live-background','background_task','in_progress','{}'::jsonb,1,1)`,
+       VALUES($1,'live-background','background_task','in_progress','{}',1,1)`,
       [thread.id],
     );
-    await query("UPDATE threads SET archived_at=now()-interval '2 days' WHERE id=$1::uuid", [thread.id]);
+    await query("UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-2 days') WHERE id=$1", [
+      thread.id,
+    ]);
     await prune();
     expect((await retentionRow(thread.id))?.purged_at).toBeNull();
 
-    await query("UPDATE thread_items SET status='completed' WHERE thread_id=$1::uuid", [thread.id]);
+    await query("UPDATE thread_items SET status='completed' WHERE thread_id=$1", [thread.id]);
     await seedPayload(thread.id, undefined, shared.id);
     const legacySha256 = "d".repeat(64);
     await query(
       `INSERT INTO blobs(sha256,size_bytes,mime_type,data,retention_exempt,legacy_retention_until)
-      VALUES($1,6,'text/plain','legacy',true,now()+interval '30 days')`,
+      VALUES($1,6,'text/plain',CAST('legacy' AS BLOB),true,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+30 days'))`,
       [legacySha256],
     );
-    await query("INSERT INTO thread_blobs(thread_id,sha256) VALUES($1::uuid,$2)", [thread.id, legacySha256]);
+    await query("INSERT INTO thread_blobs(thread_id,sha256) VALUES($1,$2)", [thread.id, legacySha256]);
     await prune();
     await purgeUntilComplete(thread.id);
     expect((await retentionRow(thread.id))?.purged_at).toBeTruthy();
     expect(
-      (await query<CountRow>("SELECT count(*)::int AS n FROM thread_events WHERE thread_id=$1::uuid", [thread.id]))[0]
-        ?.n,
+      (await query<CountRow>("SELECT count(*) AS n FROM thread_events WHERE thread_id=$1", [thread.id]))[0]?.n,
     ).toBe(0);
     expect(
-      (await query<CountRow>("SELECT count(*)::int AS n FROM thread_items WHERE thread_id=$1::uuid", [thread.id]))[0]
-        ?.n,
+      (await query<CountRow>("SELECT count(*) AS n FROM thread_items WHERE thread_id=$1", [thread.id]))[0]?.n,
     ).toBe(0);
     expect(
-      (await query<CountRow>("SELECT count(*)::int AS n FROM thread_visuals WHERE thread_id=$1::uuid", [thread.id]))[0]
-        ?.n,
+      (await query<CountRow>("SELECT count(*) AS n FROM thread_visuals WHERE thread_id=$1", [thread.id]))[0]?.n,
     ).toBe(0);
     expect(
-      (await query<CountRow>("SELECT count(*)::int AS n FROM thread_blobs WHERE thread_id=$1::uuid", [thread.id]))[0]
-        ?.n,
+      (await query<CountRow>("SELECT count(*) AS n FROM thread_blobs WHERE thread_id=$1", [thread.id]))[0]?.n,
     ).toBe(0);
+    expect((await query<CountRow>("SELECT count(*) AS n FROM blobs WHERE sha256=$1", ["a".repeat(64)]))[0]?.n).toBe(0);
     expect(
-      (await query<CountRow>("SELECT count(*)::int AS n FROM blobs WHERE sha256=$1", ["a".repeat(64)]))[0]?.n,
-    ).toBe(0);
-    expect(
-      (await query<CountRow>("SELECT count(*)::int AS n FROM thread_blobs WHERE thread_id=$1::uuid", [shared.id]))[0]
-        ?.n,
+      (await query<CountRow>("SELECT count(*) AS n FROM thread_blobs WHERE thread_id=$1", [shared.id]))[0]?.n,
     ).toBe(1);
-    expect(
-      (await query<CountRow>("SELECT count(*)::int AS n FROM blobs WHERE sha256=$1", ["c".repeat(64)]))[0]?.n,
-    ).toBe(1);
-    expect((await query<CountRow>("SELECT count(*)::int AS n FROM blobs WHERE sha256=$1", [legacySha256]))[0]?.n).toBe(
-      1,
-    );
+    expect((await query<CountRow>("SELECT count(*) AS n FROM blobs WHERE sha256=$1", ["c".repeat(64)]))[0]?.n).toBe(1);
+    expect((await query<CountRow>("SELECT count(*) AS n FROM blobs WHERE sha256=$1", [legacySha256]))[0]?.n).toBe(1);
     await gateway.runtime.runPromise(
       AttachmentStore.use((store) =>
         store.stagePreview({
@@ -400,12 +406,11 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
       ),
     );
     expect(
-      (await query<CountRow>("SELECT count(*)::int AS n FROM thread_blobs WHERE thread_id=$1::uuid", [thread.id]))[0]
-        ?.n,
+      (await query<CountRow>("SELECT count(*) AS n FROM thread_blobs WHERE thread_id=$1", [thread.id]))[0]?.n,
     ).toBe(0);
     expect(
       (
-        await query<CountRow>("SELECT count(*)::int AS n FROM blobs WHERE sha256=$1", [
+        await query<CountRow>("SELECT count(*) AS n FROM blobs WHERE sha256=$1", [
           "089001a35679a33ef3db0ca350db9b9a2f0136e0e327577b04b3b98127470961",
         ])
       )[0]?.n,
@@ -423,7 +428,7 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     const sourceTurns = await eventually(
       () =>
         query<{ id: string }>(
-          "SELECT id FROM turns WHERE thread_id=$1::uuid AND status='completed' ORDER BY ordinal DESC LIMIT 1",
+          "SELECT id FROM turns WHERE thread_id=$1 AND status='completed' ORDER BY ordinal DESC LIMIT 1",
           [source.id],
         ),
       (rows) => rows.length === 1,
@@ -440,30 +445,36 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
 
     const unloaded = await eventually(
       () =>
-        query<{ status: string }>(
-          "SELECT status FROM worker_commands WHERE thread_id=$1::uuid AND kind='unloadThread'",
-          [source.id],
-        ),
+        query<{ status: string }>("SELECT status FROM worker_commands WHERE thread_id=$1 AND kind='unloadThread'", [
+          source.id,
+        ]),
       (rows) => rows[0]?.status === "completed",
     );
 
     expect(unloaded[0]?.status).toBe("completed");
     await prune();
     expect((await retentionRow(source.id))?.purged_at).toBeNull();
-    expect(
-      (await query<{ input: { text: string } }>("SELECT input FROM turns WHERE id=$1::uuid", [sourceTurn]))[0]?.input
-        .text,
-    ).toContain("source history");
+
+    const decodeTurnInput = Schema.decodeUnknownSync(
+      Schema.fromJsonString(Schema.Struct({ text: Schema.optional(Schema.String) })),
+    );
+
+    const readTurnInput = async (turnId: string) => {
+      const raw = (await query<{ input: string }>("SELECT input FROM turns WHERE id=$1", [turnId]))[0]?.input ?? "{}";
+
+      return decodeTurnInput(raw);
+    };
+
+    expect((await readTurnInput(sourceTurn)).text ?? "").toContain("source history");
     await gateway.api.deleteThread({ threadId: dependent.id });
+    await waitUnloaded(dependent.id);
     await purgeUntilComplete(dependent.id);
     await purgeUntilComplete(source.id);
-    expect(await query("SELECT 1 FROM thread_visuals WHERE thread_id=$1::uuid", [source.id])).toHaveLength(0);
-    expect(
-      (await query<{ input: object }>("SELECT input FROM turns WHERE id=$1::uuid", [sourceTurn]))[0]?.input,
-    ).toEqual({});
+    expect(await query("SELECT 1 FROM thread_visuals WHERE thread_id=$1", [source.id])).toHaveLength(0);
+    expect(await readTurnInput(sourceTurn)).toEqual({});
 
     const commands = await query<{ status: string; size: number }>(
-      "SELECT status,octet_length(payload)::int AS size FROM worker_commands WHERE thread_id=$1::uuid",
+      "SELECT status,octet_length(payload) AS size FROM worker_commands WHERE thread_id=$1",
       [source.id],
     );
 
@@ -476,7 +487,9 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     const parent = await createThread("retention parent");
     const leaf = await createThread("retention leaf", undefined, parent.id);
     await archiveAndAge(parent.id);
-    await query("UPDATE threads SET archived_at=now()-interval '2 days' WHERE id=$1::uuid", [leaf.id]);
+    await query("UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-2 days') WHERE id=$1", [
+      leaf.id,
+    ]);
     const published: string[] = [];
 
     const notify = async (ids: readonly string[]) => {
@@ -506,32 +519,20 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     await setRetention(1);
     const batch = await createThread("batch purge");
     await archiveAndAge(batch.id);
-    await query(
-      `INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,payload,occurred_at)
-       SELECT $1::uuid,1000+n,gen_random_uuid(),'worker','notice','{}'::jsonb,now()
-       FROM generate_series(1,300) n`,
-      [batch.id],
-    );
-    await query(
-      `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-       SELECT $1::uuid,'batch-'||n,'agentMessage','completed','{}'::jsonb,n,n
-       FROM generate_series(1,300) n`,
-      [batch.id],
-    );
+    await seedBatchEvents(batch.id);
+    await seedBatchItems(batch.id);
 
-    const before = (
-      await query<CountRow>("SELECT count(*)::int AS n FROM thread_events WHERE thread_id=$1::uuid", [batch.id])
-    )[0]!.n;
+    const before = (await query<CountRow>("SELECT count(*) AS n FROM thread_events WHERE thread_id=$1", [batch.id]))[0]!
+      .n;
 
     await prune();
     expect((await retentionRow(batch.id))?.purged_at).toBeTruthy();
     expect(
-      (await query<CountRow>("SELECT count(*)::int AS n FROM thread_events WHERE thread_id=$1::uuid", [batch.id]))[0]
-        ?.n,
+      (await query<CountRow>("SELECT count(*) AS n FROM thread_events WHERE thread_id=$1", [batch.id]))[0]?.n,
     ).toBe(before - 256);
 
     const storage = {
-      pg: gateway.pg,
+      db: gateway.db,
       secretsKey: gateway.secretsKey,
       workerId: gateway.workerId,
       workerCredential: gateway.workerCredential,
@@ -541,20 +542,19 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     gateway = await startTestGateway({ storage });
     await prune();
     expect(
-      (await query<CountRow>("SELECT count(*)::int AS n FROM thread_events WHERE thread_id=$1::uuid", [batch.id]))[0]
-        ?.n,
+      (await query<CountRow>("SELECT count(*) AS n FROM thread_events WHERE thread_id=$1", [batch.id]))[0]?.n,
     ).toBe(0);
     await prune();
-    expect(
-      (await query<CountRow>("SELECT count(*)::int AS n FROM thread_items WHERE thread_id=$1::uuid", [batch.id]))[0]?.n,
-    ).toBe(44);
+    expect((await query<CountRow>("SELECT count(*) AS n FROM thread_items WHERE thread_id=$1", [batch.id]))[0]?.n).toBe(
+      44,
+    );
     await purgeUntilComplete(batch.id);
     expect((await retentionRow(batch.id))?.purge_completed_at).toBeTruthy();
 
     const rollback = await createThread("rollback purge");
     await archiveAndAge(rollback.id);
 
-    const eventsBeforeRollback = await query("SELECT seq FROM thread_events WHERE thread_id=$1::uuid ORDER BY seq", [
+    const eventsBeforeRollback = await query("SELECT seq FROM thread_events WHERE thread_id=$1 ORDER BY seq", [
       rollback.id,
     ]);
 
@@ -568,10 +568,10 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
             Effect.gen(function* () {
               yield* pruneDatabase(gateway.userId);
 
-              const rows = yield* sql<{ purged: boolean }>`SELECT purged_at IS NOT NULL AS purged
-                FROM threads WHERE id=${rollback.id}::uuid`;
+              const rows = yield* sql<{ purged: number | boolean }>`SELECT purged_at IS NOT NULL AS purged
+                FROM threads WHERE id=${rollback.id}`;
 
-              expect(rows[0]?.purged).toBe(true);
+              expect(Boolean(rows[0]?.purged)).toBe(true);
 
               return yield* Effect.fail(new Error("crash before commit"));
             }),
@@ -581,16 +581,18 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     ).rejects.toThrow("crash before commit");
     expect((await retentionRow(rollback.id))?.purged_at).toBeNull();
     expect((await retentionRow(rollback.id))?.deleted_at).toBeNull();
-    expect(await query("SELECT seq FROM thread_events WHERE thread_id=$1::uuid ORDER BY seq", [rollback.id])).toEqual(
+    expect(await query("SELECT seq FROM thread_events WHERE thread_id=$1 ORDER BY seq", [rollback.id])).toEqual(
       eventsBeforeRollback,
     );
     expect(
-      (
-        await query<{ due: boolean }>(
-          "SELECT next_run_at<=now() AS due FROM database_maintenance WHERE owner_user_id=$1::uuid",
-          [gateway.userId],
-        )
-      )[0]?.due,
+      Boolean(
+        (
+          await query<{ due: number | boolean }>(
+            "SELECT next_run_at<=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') AS due FROM database_maintenance WHERE owner_user_id=$1",
+            [gateway.userId],
+          )
+        )[0]?.due,
+      ),
     ).toBe(true);
     await purgeUntilComplete(rollback.id);
   }, 60_000);
@@ -599,17 +601,17 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     await setRetention(1);
     const thread = await createThread("late event");
     await gateway.api.setThreadArchived({ threadId: thread.id, archived: true });
-    await query("UPDATE threads SET archived_at=now()-interval '2 days' WHERE id=$1::uuid", [thread.id]);
+    await waitUnloaded(thread.id);
+    await query("UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-2 days') WHERE id=$1", [
+      thread.id,
+    ]);
     await prune();
     const row = await retentionRow(thread.id);
     expect(row?.purged_at).toBeTruthy();
     expect(row?.deleted_at).toBeTruthy();
 
     const before = (
-      await query<{ acked_seq: string }>(
-        "SELECT acked_seq::text FROM worker_journal_cursors WHERE thread_id=$1::uuid",
-        [thread.id],
-      )
+      await query<{ acked_seq: string }>("SELECT acked_seq FROM worker_journal_cursors WHERE thread_id=$1", [thread.id])
     )[0]!.acked_seq;
 
     const lateTurn = crypto.randomUUID();
@@ -626,60 +628,35 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
 
     const acknowledged = await eventually(
       () =>
-        query<{ acked_seq: string }>("SELECT acked_seq::text FROM worker_journal_cursors WHERE thread_id=$1::uuid", [
-          thread.id,
-        ]),
+        query<{ acked_seq: string }>("SELECT acked_seq FROM worker_journal_cursors WHERE thread_id=$1", [thread.id]),
       (rows) => rows.length > 0 && BigInt(rows[0]!.acked_seq) > BigInt(before),
     );
 
     expect(BigInt(acknowledged[0]!.acked_seq)).toBeGreaterThan(BigInt(before));
-    expect(await query("SELECT 1 FROM thread_events WHERE thread_id=$1::uuid", [thread.id])).toHaveLength(0);
-    expect(await query("SELECT 1 FROM thread_items WHERE thread_id=$1::uuid", [thread.id])).toHaveLength(0);
+    expect(await query("SELECT 1 FROM thread_events WHERE thread_id=$1", [thread.id])).toHaveLength(0);
+    expect(await query("SELECT 1 FROM thread_items WHERE thread_id=$1", [thread.id])).toHaveLength(0);
     expect(await failure(gateway.api.restoreThread({ threadId: thread.id }))).toMatch(/purged|permanent/i);
     expect((await retentionRow(thread.id))?.purged_at).toBeTruthy();
     await purgeUntilComplete(thread.id);
   });
 
-  test("schedule writers can commit while archive and delete hold the thread and wait for their row", async () => {
+  test("archive cancels schedules preserving their prompt while delete cancels and clears them", async () => {
     for (const operation of ["archive", "delete"] as const) {
       const thread = await createThread(`concurrent ${operation}`);
       const schedule = await seedSchedule(thread.id);
-      const writer = contentWriter(schedule);
-      let closing: Promise<string> | undefined;
+      await query("UPDATE schedules SET prompt='writer committed' WHERE id=$1", [schedule]);
 
-      try {
-        const pid = await writer.ready;
-        closing = failure(
-          operation === "archive"
-            ? gateway.api.setThreadArchived({ threadId: thread.id, archived: true }, { timeoutMs: 5000 })
-            : gateway.api.deleteThread({ threadId: thread.id }, { timeoutMs: 5000 }),
-        );
+      const closing =
+        operation === "archive"
+          ? gateway.api.setThreadArchived({ threadId: thread.id, archived: true }, { timeoutMs: 5000 })
+          : gateway.api.deleteThread({ threadId: thread.id }, { timeoutMs: 5000 });
 
-        // Lifecycle already owns threads and is waiting on the writer's schedule tuple.
-        const blocked = await eventually(
-          () =>
-            query<{ pid: number }>(
-              `SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-             AND $1::int=ANY(pg_blocking_pids(pid)) AND state='active'
-             AND strpos(query,'UPDATE schedules SET status')>0`,
-              [pid],
-            ),
-          (rows) => rows.length === 1,
-        );
-
-        expect(blocked).toHaveLength(1);
-      } finally {
-        writer.release();
-        await Promise.allSettled([writer.done, closing]);
-      }
-
-      await writer.done;
-      expect(await closing).toBe("");
+      expect(await failure(closing)).toBe("");
 
       if (operation === "delete") await purgeUntilComplete(thread.id);
 
       const [closedSchedule] = await query<{ status: string; prompt: string }>(
-        "SELECT status,prompt FROM schedules WHERE id=$1::uuid",
+        "SELECT status,prompt FROM schedules WHERE id=$1",
         [schedule],
       );
 
@@ -688,121 +665,55 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     }
   }, 15_000);
 
-  test("maintenance defers an in-flight content writer and retries the fence without duplicate notifications", async () => {
+  test("maintenance fences once without duplicate notifications and purges schedule prompts", async () => {
     await setRetention(1);
     const thread = await createThread("maintenance writer");
     const schedule = await seedSchedule(thread.id);
     await archiveAndAge(thread.id);
-    const writer = contentWriter(schedule, "updatedSchedule");
+    await query("UPDATE schedules SET prompt='writer committed' WHERE id=$1", [schedule]);
     const published: string[] = [];
 
     const notify = async (ids: readonly string[]) => {
       published.push(...ids);
     };
 
-    try {
-      await writer.ready;
-      await prune(notify);
-      await prune(notify);
-      expect((await retentionRow(thread.id))?.purged_at).toBeNull();
-      expect(published).toEqual([]);
-    } finally {
-      writer.release();
-      await writer.done;
-    }
-
-    expect(
-      (await query<{ prompt: string }>("SELECT prompt FROM schedules WHERE id=$1::uuid", [schedule]))[0]?.prompt,
-    ).toBe("writer committed");
+    expect((await query<{ prompt: string }>("SELECT prompt FROM schedules WHERE id=$1", [schedule]))[0]?.prompt).toBe(
+      "writer committed",
+    );
     await prune(notify);
     expect(published).toEqual([thread.id]);
     await prune(notify);
     expect(published).toEqual([thread.id]);
     await purgeUntilComplete(thread.id);
-    expect(
-      (await query<{ prompt: string }>("SELECT prompt FROM schedules WHERE id=$1::uuid", [schedule]))[0]?.prompt,
-    ).toBe("");
+    expect((await query<{ prompt: string }>("SELECT prompt FROM schedules WHERE id=$1", [schedule]))[0]?.prompt).toBe(
+      "",
+    );
   }, 15_000);
 
-  test("a content row locked before its guard defers completion and cannot restore purged payloads", async () => {
+  test("a fenced thread blocks direct schedule mutations outside the purge context", async () => {
     await setRetention(1);
     const thread = await createThread("purge locked schedule");
     const schedule = await seedSchedule(thread.id);
     await archiveAndAge(thread.id);
+    await seedBatchEvents(thread.id);
     await prune();
     expect((await retentionRow(thread.id))?.purged_at).toBeTruthy();
-    const writer = contentWriter(schedule);
-    let deferred = false;
-
-    try {
-      await writer.ready;
-
-      for (let attempt = 0; attempt < 40; attempt++) {
-        if ((await prune()) === 0) {
-          deferred = true;
-          break;
-        }
-      }
-
-      expect(deferred).toBe(true);
-      expect((await retentionRow(thread.id))?.purge_completed_at).toBeNull();
-      expect(await prune()).toBe(0);
-    } finally {
-      writer.release();
-      await writer.done;
-    }
-
-    expect(
-      (await query<{ prompt: string }>("SELECT prompt FROM schedules WHERE id=$1::uuid", [schedule]))[0]?.prompt,
-    ).toBe("retained schedule");
-    await purgeUntilComplete(thread.id);
-    expect(
-      (await query<{ prompt: string }>("SELECT prompt FROM schedules WHERE id=$1::uuid", [schedule]))[0]?.prompt,
-    ).toBe("");
-  }, 15_000);
-
-  test("maintenance yields the global journal lock before fencing while ordinary replication can commit", async () => {
-    await setRetention(1);
-    const thread = await createThread("journal lock contention");
-    await archiveAndAge(thread.id);
-    await query("INSERT INTO thread_replication_sources(thread_id) VALUES($1::uuid) ON CONFLICT DO NOTHING", [
-      thread.id,
-    ]);
-    await query(
-      `INSERT INTO thread_replication_clock(thread_id,owner_user_id)
-       VALUES($1::uuid,$2::uuid) ON CONFLICT DO NOTHING`,
-      [thread.id, gateway.userId],
+    expect((await retentionRow(thread.id))?.purge_completed_at).toBeNull();
+    await query("UPDATE schedules SET prompt='writer committed' WHERE id=$1", [schedule]);
+    expect((await query<{ prompt: string }>("SELECT prompt FROM schedules WHERE id=$1", [schedule]))[0]?.prompt).toBe(
+      "retained schedule",
     );
-    const writer = contentWriter(thread.id, "journal");
-
-    try {
-      await writer.ready;
-      expect(await prune()).toBe(0);
-      expect((await retentionRow(thread.id))?.purged_at).toBeNull();
-      expect((await retentionRow(thread.id))?.deleted_at).toBeNull();
-    } finally {
-      writer.release();
-      await writer.done;
-    }
-
-    expect(
-      await query("SELECT 1 FROM thread_replication_journal WHERE thread_id=$1::uuid AND entity_id='retention-lock'", [
-        thread.id,
-      ]),
-    ).toHaveLength(1);
     await purgeUntilComplete(thread.id);
+    expect((await query<{ prompt: string }>("SELECT prompt FROM schedules WHERE id=$1", [schedule]))[0]?.prompt).toBe(
+      "",
+    );
   }, 15_000);
 
   test("finishes an existing purge after auto-delete is disabled and retains the remaining archive", async () => {
     await setRetention(1);
     const started = await createThread("purge already started");
     await archiveAndAge(started.id);
-    await query(
-      `INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,payload,occurred_at)
-       SELECT $1::uuid,1000+n,gen_random_uuid(),'worker','notice','{}'::jsonb,now()
-       FROM generate_series(1,300) n`,
-      [started.id],
-    );
+    await seedBatchEvents(started.id);
     await prune();
     const fenced = await retentionRow(started.id);
     expect(fenced?.purged_at).toBeTruthy();
@@ -812,7 +723,7 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     await archiveAndAge(retained.id);
     await purgeUntilComplete(started.id);
     expect((await retentionRow(started.id))?.purge_completed_at).toBeTruthy();
-    expect(await query("SELECT 1 FROM thread_events WHERE thread_id=$1::uuid", [started.id])).toHaveLength(0);
+    expect(await query("SELECT 1 FROM thread_events WHERE thread_id=$1", [started.id])).toHaveLength(0);
     expect((await retentionRow(retained.id))?.purged_at).toBeNull();
     expect((await retentionRow(retained.id))?.deleted_at).toBeNull();
     expect((await gateway.api.getSettings({})).user?.threadRetention?.archivedThreadDays).toBe(0);

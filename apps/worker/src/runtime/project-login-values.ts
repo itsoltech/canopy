@@ -76,3 +76,22 @@ export function loginRedactionValues(value: string): string[] {
 
   return login ? loginSecretValues(login) : [];
 }
+
+const Profile = z.strictObject({
+  name: z.uuid(),
+  origin: z.string().startsWith("https://"),
+  operation: z.enum(["shipping", "billing"]),
+  values: z.record(z.string(), z.string().min(1).max(2048)),
+});
+
+export function profileRedactionValues(value: string): string[] {
+  try {
+    const result = Profile.safeParse(JSON.parse(value));
+
+    if (!result.success) return [];
+
+    return Object.values(result.data.values).flatMap(encodedVariants);
+  } catch {
+    return [];
+  }
+}

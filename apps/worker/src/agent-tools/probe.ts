@@ -7,7 +7,7 @@ import { executablePaths, toolArgv, toolCandidates, toolEnvironment, type ToolEn
 import { preflightAgentTool, type ToolReadiness } from "./preflight.ts";
 import { serializeAgentTool } from "./queue.ts";
 import type { AgentToolScope } from "./scope.ts";
-import { AGENT_TOOL_SPECS, type AgentToolSpec } from "./specs.ts";
+import { AGENT_TOOL_SPECS, agentToolSpec, type AgentToolSpec } from "./specs.ts";
 
 export interface AgentToolProbe {
   readonly platform?: NodeJS.Platform;
@@ -31,8 +31,12 @@ export async function agentToolVersion(
 ): Promise<{ line: string } | { error: string }> {
   const env = toolEnvironment(sourceEnv, platform);
   const { secrets } = installEnv(sourceEnv);
-  // Allow for a cold Windows Desktop executable after installation and Device's Node CLI startup.
-  const slowStartup = spec.tool === AgentTool.DEVICE || (spec.tool === AgentTool.DESKTOP && platform === "win32");
+
+  // Allow for cold Windows executables after installation and Device's Node CLI startup.
+  const slowStartup =
+    spec.tool === AgentTool.DEVICE ||
+    ((spec.tool === AgentTool.DESKTOP || spec.tool === AgentTool.BROWSER) && platform === "win32");
+
   const timeoutMs = slowStartup ? 10_000 : 2_500;
 
   try {
@@ -71,6 +75,7 @@ export interface DiscoveredAgentTool extends ToolReadiness {
   readonly spec: AgentToolSpec;
   readonly path: string;
   readonly version: string;
+  readonly managed: boolean;
   readonly installed: boolean;
   readonly installable: boolean;
 }
@@ -79,14 +84,16 @@ export function discoverAgentTool(
   spec: AgentToolSpec,
   provided: AgentToolProbe = {},
   scope: AgentToolScope = {},
+  mode: "runtime" | "catalog" = "runtime",
 ): Promise<DiscoveredAgentTool> {
-  return serializeAgentTool(`probe:${spec.tool}`, () => discover(spec, provided, scope), 2_500);
+  return serializeAgentTool(`probe:${spec.tool}`, () => discover(spec, provided, scope, mode), 2_500);
 }
 
 async function discover(
   spec: AgentToolSpec,
   provided: AgentToolProbe,
   scope: AgentToolScope,
+  mode: "runtime" | "catalog",
 ): Promise<DiscoveredAgentTool> {
   const env = provided.env ?? process.env;
   const platform = provided.platform ?? process.platform;
@@ -99,14 +106,19 @@ async function discover(
     path: "",
     version: "",
     detail: supported ? "Not installed" : "Unsupported operating system or architecture",
+    managed: false,
     installed: false,
     ready: false,
     installable,
   };
 
-  const signal = AbortSignal.timeout(18_000);
+  // Browser preflight can try both system Chrome and the default runtime (up to two 12s doctor checks
+  // plus version discovery). Give it enough outer budget so cold Windows Chrome checks are not cut short.
+  const discoveryTimeoutMs = spec.tool === AgentTool.BROWSER ? (platform === "win32" ? 35_000 : 28_000) : 18_000;
+  const signal = AbortSignal.timeout(discoveryTimeoutMs);
+  const catalog = mode === "catalog" && spec.tool === AgentTool.DEVICE;
 
-  for (const path of paths.slice(0, 8)) {
+  for (const { path, managed } of paths.slice(0, 8)) {
     if (signal.aborted) break;
 
     if (!existsSync(path)) continue;
@@ -121,13 +133,12 @@ async function discover(
           ? `Install the supported version ${spec.version}${version ? ` (found ${version})` : ""}`
           : "";
 
-    const readiness = detail
-      ? { ready: false, detail }
-      : await preflightAgentTool(spec, path, env, platform, scope, signal);
+    const readiness =
+      detail || catalog ? { ready: false, detail } : await preflightAgentTool(spec, path, env, platform, scope, signal);
 
-    const found = { spec, path, version, ...readiness, installed: true, installable };
+    const found = { spec, path, managed, version, ...readiness, installed: true, installable };
 
-    if (found.ready) return found;
+    if (found.ready || (catalog && !detail)) return found;
 
     if (!best.installed || (version === spec.version && best.version !== spec.version)) best = found;
   }
@@ -136,7 +147,9 @@ async function discover(
 }
 
 export async function discoverAgentTools(provided: AgentToolProbe = {}): Promise<DiscoveredAgentTool[]> {
-  return Promise.all(AGENT_TOOL_SPECS.map((spec) => discoverAgentTool(spec, provided)));
+  return Promise.all(
+    AGENT_TOOL_SPECS.map(({ tool }) => discoverAgentTool(agentToolSpec(tool, provided.dataDir), provided)),
+  );
 }
 
 export function agentToolInfo(found: DiscoveredAgentTool, status?: AgentToolInfo["install"]): AgentToolInfo {
@@ -145,6 +158,8 @@ export function agentToolInfo(found: DiscoveredAgentTool, status?: AgentToolInfo
     packageName: found.spec.packageName,
     path: found.path,
     version: found.version,
+    managed: found.managed,
+    activeVersion: found.spec.version,
     installed: found.installed,
     ready: found.ready && status?.state !== "running",
     installable: found.installable,

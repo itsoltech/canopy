@@ -183,6 +183,11 @@ const windowDurations = new Map([
   ["thirty_day", 43200],
 ]);
 
+export interface UsagePace {
+  readonly expectedLeft: number;
+  readonly difference: number;
+}
+
 /**
  * Compare the latest reported balance with even use until reset, not a forecast of future consumption.
  * Old snapshots may omit the duration of named windows. Unknown periods and expired readings have no pace.
@@ -197,9 +202,12 @@ export function usagePace(window: ProviderUsageWindow, now = Date.now()) {
   const duration = minutes * 60_000;
 
   if (!isUsageResetPlausible(reset, now) || remaining <= 0 || remaining > duration) return undefined;
-  const expectedLeft = (remaining / duration) * 100;
 
-  return { expectedLeft, difference: Math.round(100 - used - expectedLeft) };
+  return paceAtTarget(100 - used, (remaining / duration) * 100);
+}
+
+export function paceAtTarget(left: number, expectedLeft: number): UsagePace {
+  return { expectedLeft, difference: Math.round(left - expectedLeft) };
 }
 
 export function usageReset(window: Pick<ProviderUsageWindow, "resetsAt">, relative = false, now = Date.now()): string {

@@ -85,7 +85,8 @@ export class ProviderRuntimes {
       },
       interact: (request, signal) => ops.interact(request, signal),
       callTool: ops.callTool,
-      viewImage: (threadId, cwd, path) => ops.viewImage(threadId, cwd, path),
+      viewImage: (...args) => ops.viewImage(...args),
+      readMedia: (...args) => ops.readMedia(...args),
       localMcpServers: (tools, threadId, defaults) =>
         state.agentTools.localMcpServers(tools, threadId, defaults, harness !== "acp"),
     };

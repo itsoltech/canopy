@@ -1,6 +1,4 @@
-import { loadJson } from "#lib/shared/load-json.ts";
+import { loadScheduledTasks } from "#lib/features/schedules/load.ts";
 import type { PageLoad } from "./$types";
 
-export const load: PageLoad = async ({ fetch }) => ({
-  schedules: await loadJson(fetch, "/api/schedules?includeFinished=true"),
-});
+export const load = loadScheduledTasks satisfies PageLoad;

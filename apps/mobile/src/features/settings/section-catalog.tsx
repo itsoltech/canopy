@@ -28,7 +28,10 @@ export function useSettingsCatalog() {
 
       const confirmations = threadsEnabled ? "" : " bot confirmations confirm unpin archive";
 
-      return { ...section, keywords: `${section.keywords} privacy analytics telemetry usage ping${confirmations}` };
+      return {
+        ...section,
+        keywords: `${section.keywords} privacy analytics telemetry usage ping codex voice microphone consent${confirmations}`,
+      };
     });
 
   return {

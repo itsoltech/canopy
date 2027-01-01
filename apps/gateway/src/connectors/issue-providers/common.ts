@@ -59,6 +59,10 @@ function line(text: string, limit: number) {
     .toWellFormed();
 }
 
+export function issueLabel(text: string) {
+  return line(text, ISSUE_MENTION_LIMITS.status);
+}
+
 export function issue(
   key: string,
   title: string,
@@ -69,7 +73,7 @@ export function issue(
   const normalizedTitle = line(title, ISSUE_MENTION_LIMITS.title);
 
   if (!normalizedTitle || key.length > ISSUE_MENTION_LIMITS.key || url.href.length > ISSUE_MENTION_LIMITS.url) return;
-  const state = line(status ?? "", ISSUE_MENTION_LIMITS.status);
+  const state = issueLabel(status ?? "");
   const body = (description ?? "").replaceAll("\r\n", "\n").replaceAll("\u0000", "\uFFFD").trim();
 
   return {

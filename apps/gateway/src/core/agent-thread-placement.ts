@@ -12,6 +12,7 @@ import {
   type AgentThreadSelection,
   type PlacementInventory,
 } from "./agent-thread-inventory.ts";
+import { agentTaskPools } from "./agent-task-pool.ts";
 import type { GatewayCore } from "./core.ts";
 
 export type AgentThreadPlacement = { project: ui.Project; workspace: ui.Workspace; worker: ui.Worker };
@@ -209,7 +210,12 @@ export async function agentThreadCatalog(
   const selectedWorker = worker && listedWorkers[0];
   const available = selectedWorker ? await placementAgents(core, selectedWorker) : undefined;
 
+  const pools = !worker && !project ? await agentTaskPools(core, caller) : [];
+
   return {
+    ...(!caller.memory_audience &&
+      caller.worker_id && { current_worker_id: caller.worker_id, current_workspace_id: caller.workspace_id }),
+    ...(pools.length && { worker_pools: pools }),
     projects: groups.map(({ choice, destinations }) => ({
       project_id: choice.projectIds.find((id) => key(id) === key(project ?? "")) ?? choice.id,
       name: choice.name,

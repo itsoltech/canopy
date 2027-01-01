@@ -49,6 +49,9 @@ export const fileHighlightDraft = (method: { name: string }, request: Message): 
 // Project grants and live Device leases currently belong to one gateway.
 // Refuse before encoding, since older peers would silently ignore the new fields.
 export function requireHomeDeviceAccess(request: Message): void {
+  if (isMessage(request, ui.WatchAgentPreviewRequestSchema) && request.browserHandoffId)
+    throw new ConnectError("Take control on the thread’s home gateway.", Code.FailedPrecondition);
+
   if (
     (isMessage(request, ui.SetAgentToolEnabledRequestSchema) &&
       (request.deviceSharing || request.expectedRevision !== undefined)) ||
@@ -304,6 +307,8 @@ export const BOT_METHODS = new Set([
   "UnarchiveBot",
   "DeleteBot",
   "ReadBotExchange",
+  "ListBotDelegatedThreads",
+  "ListBotRoutineRuns",
   "SetBotRoutineEnabled",
   "DeleteBotRoutine",
   "SetBotTriggerEnabled",

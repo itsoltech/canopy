@@ -2,6 +2,7 @@ import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { advisorReportOnlyWhere } from "./advisor-tool-policy.ts";
+import { LOCAL_START_SOURCE } from "./thread-starts.ts";
 
 export interface BusMessage {
   call_id: string;
@@ -24,20 +25,27 @@ export const waitingForMessage = (sql: SqlClient.SqlClient, recipient: string, t
     AND c.tool = 'wait_threads' AND c.status = 'requested' AND ${isSqlite(sql) ? sql`canopy_json_has(c.arguments->'thread_ids',${sender})` : sql`c.arguments->'thread_ids' ? ${sender}`}
     AND ${waitDeadline(sql)} > ${databaseNow(sql)} LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
 
-/** Inputs already admitted to a turn cannot be recalled, including StartTurn in the outbox. */
-const unentered = `NOT EXISTS (SELECT 1 FROM turn_steers s WHERE s.agent_call_id = c.id AND s.status = 'delivered')
+/** Only unentered text can be recalled. Files require worker delivery even when the recipient reads the text. */
+const unentered = `c.arguments->'files' IS NULL AND NOT EXISTS (SELECT 1 FROM turn_steers s WHERE s.agent_call_id = c.id AND s.status = 'delivered')
   AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.id = c.target_turn_id AND
     (u.status <> 'queued' OR EXISTS (SELECT 1 FROM worker_commands w WHERE w.turn_id = u.id
       AND w.kind = 'startTurn' AND w.status IN ('pending', 'delivered', 'completed'))))`;
 
-export const pendingMessages = (sql: SqlClient.SqlClient, recipient: string, senders: readonly string[]) =>
+export const pendingMessages = (
+  sql: SqlClient.SqlClient,
+  recipient: string,
+  senders: readonly string[],
+  scope: "tree" | "wait" = "tree",
+) =>
   sql<BusMessage>`SELECT c.id AS call_id, c.source_thread_id AS thread_id, c.source_turn_id AS turn_id,
        c.arguments->>'prompt' AS text, ${isSqlite(sql) ? sql`substr(c.created_at,1,23)||'Z'` : sql`to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`} AS sent_at
      FROM agent_bus_calls c JOIN threads t ON t.id = c.source_thread_id
+     JOIN threads r ON r.id = c.target_thread_id AND r.owner_user_id = t.owner_user_id AND r.memory_audience = t.memory_audience
      WHERE c.tool = 'send_message' AND c.status = 'completed' AND c.message_consumed IS NULL
        AND c.target_thread_id = ${recipient} AND c.source_thread_id IN (${uuidSet(sql, senders)})
        AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.id=c.source_turn_id AND u.rewind_id IS NOT NULL)
-       AND t.id <> ${recipient} AND t.root_thread_id = (SELECT root_thread_id FROM threads WHERE id = ${recipient})
+       AND t.id <> r.id AND (t.root_thread_id = r.root_thread_id
+         ${scope === "wait" ? sql`OR (${sql.literal(LOCAL_START_SOURCE)}) = r.id` : sql``})
        AND ${sql.literal(unentered)} ORDER BY c.created_at, c.id`;
 
 /** Caller holds the recipient lock, also used by send, notification delivery and queue dispatch. */
@@ -89,7 +97,7 @@ export const deduplicateMessageReport = (
       FROM agent_bus_calls c
       WHERE c.tool = 'send_message' AND c.status = 'completed' AND c.source_thread_id = ${child}
         AND c.source_turn_id = ${turnId} AND c.target_thread_id = ${recipient}
-        AND c.arguments->>'prompt' = ${text} AND c.message_consumed IS DISTINCT FROM 'deduplicated'`;
+        AND c.arguments->'files' IS NULL AND c.arguments->>'prompt' = ${text} AND c.message_consumed IS DISTINCT FROM 'deduplicated'`;
 
     if (matching.length === 0) return false;
     // An observed or entered explicit message wins. Otherwise keep the richer completion report.

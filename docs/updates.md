@@ -1,5 +1,32 @@
 # Aktualizacje Canopy
 
+Status (2026-12-25, kod źródłowy). W webie i Desktopie [What's new](#whats-new-po-aktualizacji)
+prowadzi z wpisów o nowych funkcjach do odpowiedniego widoku lub przykładu
+w Explore Canopy. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Zadania w tle nie blokują już [zdalnie zleconej aktualizacji Desktopu](#zdalna-aktualizacja-aplikacji-desktopowej).
+Worker zatrzymuje je przy restarcie aplikacji. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-14, kod źródłowy). Przy aktualizacji serwera i lokalnego gatewaya Desktopu
+z bazy SQLite sprzed wersji schematu 22 [migracja kolumn kompresji](migracja-sqlite.md)
+pomija pełne skany zdarzeń i danych replikacji. Kompresja historii nadal działa partiami
+po starcie. Limit 90 sekund na potwierdzenie gotowości binarki pozostaje bez zmian.
+
+Status (2026-12-14, kod źródłowy). W webie, Desktopie i na telefonie licznik aktualizacji CLI
+oraz **Update all CLIs** obejmują [Agent Browser, Agent Desktop i Agent Device](automation-tools.md#aktualizacje-narzędzi)
+zainstalowane przez Canopy i włączone na danym workerze. Po wyłączeniu narzędzia
+z listy znika też błąd poprzedniej aktualizacji. Automatyczna aktualizacja samego Canopy
+pozostawia te narzędzia bez zmian.
+
+Status (2026-12-13, kod źródłowy). W webie, Desktopie i na telefonie podsumowanie i wskaźniki [aktualizacji CLI](provider-cli.md) pomijają zapisane raporty workerów offline. W popoverze **Updates** odnośnik **View CLIs by worker** prowadzi do listy workerów z ich systemami i stanem połączenia.
+
+Status (2026-12-12, kod źródłowy). Administrator może przerwać aktywne tury przy oczekującej aktualizacji binarnego workera. [Update now](#update-now) działa w webie, Desktopie i na telefonie.
+
+Status (2026-12-12, kod źródłowy). Gateway zatrzymuje sprawdzanie poświadczeń
+po zamknięciu strumienia aktualizacji i ogranicza kolejkę wolnego odbiorcy.
+
+Status (2026-12-12, kod źródłowy). Gdy GitHub pomija harmonogram, [Release fallback](release.md#opóźnienia-w-release-fallback) sprawdza dostępność zmian do wydania po Push CI i gotowość kanałów do promocji po publikacji.
+
 Status (2026-12-04, kod źródłowy). Worker binarny aktualizuje się po zakończeniu bieżących tur, operacji w toku przyjmowania i generacji. Po weryfikacji binarki daje pozostałym zadaniom w tle 30 s na zakończenie. Wątek dostaje informację o zatrzymaniu po restarcie. [App updates](#app-updates) pokazuje bieżący powód oczekiwania.
 
 Status (2026-12-03, kod źródłowy). Etap 1 dodaje opcjonalną weryfikację podpisu Ed25519 przy pobieraniu manifestu przez `ReleaseSource`. Uruchomienie jej w wydanych binarkach wymaga przypięcia klucza wydawcy. [Podpis manifestu](#podpis-manifestu)
@@ -14,7 +41,7 @@ Aktualizacja na gałęzi rozwojowej (2026-12-01). Web i Electron pozwalają anul
 przebieg **Update all**, gdy jego gateway czeka na zakończenie pracy.
 [Anulowanie aktualizacji](#anulowanie-aktualizacji)
 
-Status (2026-12-01). Na gałęzi migracji pierwsza samoczynna aktualizacja binarki gatewaya z PostgreSQL do SQLite ma osobną fazę importu. Po udanym imporcie właściciel potwierdza w aplikacji zmianę bazy. Wydanie tej zmiany czeka na publikację. [Migracja serwera i wolumen Docker](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
+Status (2026-12-31, kod źródłowy). Aktualizacja gatewaya nie importuje już PostgreSQL. Instalację z danymi w PostgreSQL najpierw [przenieś wydaniem 0.14.0](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql).
 
 Aktualizacja na gałęzi rozwojowej (2026-12-01). Panel Updates nadal otrzymuje każdy przyjęty raport postępu workera. Gateway z SQLite zapisuje go bez budzenia luster wątków. [Schemat gatewaya](migracja-sqlite.md)
 
@@ -217,6 +244,22 @@ i potwierdza wynik aktualizacji. Dołączony gateway i worker aktualizują się 
 Serwerowy gateway zachowuje własny updater.
 Na telefonie potwierdzenie otwiera się nad ustawieniami aktualizacji. Po zatwierdzeniu
 widok pokazuje przyjęcie żądania, postęp, wynik lub błąd.
+
+### Update now
+
+W widoku Updates i w Settings → App updates akcja **Update now** pojawia się przy
+binarnym workerze tego gatewaya, gdy czeka na zakończenie aktywnych wątków.
+Dotyczy też oczekiwania w ramach **Update all**. Domyślnie Canopy nadal czeka.
+Administrator potwierdza przerwanie tur i ich subagentów, także na innych workerach
+tego gatewaya. Niedokończone zmiany mogą pozostać na dysku. Worker nadal sprawdza,
+czy zakończyły się operacje w toku przyjmowania, generacje i pozostałe aktywne zadania.
+Zasady zatrzymywania zadań w tle pozostają bez zmian.
+
+Po udanej aktualizacji Canopy wysyła do kwalifikujących się wątków użytkownika
+[wiadomość o przerwaniu](durability.md#wznowienie-po-aktualizacji-workera).
+Jeśli aktualizacja się nie powiedzie, wątek pozostaje przerwany. Przed ręcznym
+wznowieniem sprawdź stan pracy. Polecenia powłoki, automatyzacje i zlecenia
+subagentów nie są automatycznie powtarzane.
 
 ### App updates
 
@@ -543,10 +586,19 @@ starszą paczkę. Zasady Developer ID/codesign i walidacja Squirrel na macOS poz
 obowiązujące; brak podpisanego buildu wyłącza funkcję.
 
 Desktop pokazuje powiadomienie o żądaniu. Po pobraniu ustawia barierę przyjmowania
-pracy przez własnego workera i czeka na zakończenie tur, generacji i zadań w tle.
+pracy przez własnego workera. Blokuje też nowe tury inicjowane przez dostawcę.
+Czeka na zakończenie bieżących tur, generacji tekstu, poleceń powłoki użytkownika
+i operacji w toku przyjmowania. Zadania w tle mogą nadal działać. Jeśli przygotowanie
+restartu się nie powiedzie, worker znów przyjmuje pracę i zachowuje te zadania.
 App updates pokazuje „Restarts after its current turns end.”; **Restart now…** otwiera
 potwierdzenie przerwania pracy. Force wymaga id tego samego oczekującego żądania.
+Dopiero przy zamykaniu aplikacji do instalacji worker zapisuje w dzienniku powód
+`worker_update` i zamyka łącze. Tak jak przy [aktualizacji binarnej](#wymiana-restart-i-rollback)
+prosi o zakończenie zadań i wysyła `SIGTERM` do zweryfikowanych procesów.
+Po 3 s wysyła `SIGKILL` do tych, które nadal działają. Krótszy czas zostawia
+miejsce na zamknięcie dostawców w limicie 10 s kontrolera.
 Restart instaluje cały bundle, uruchamia aplikację i odtwarza połączenie.
+Nowy worker wysyła zapisane zdarzenia zakończenia zadań.
 Na Windows aktualizacja lokalna oraz zlecona przez gateway lub połączony komputer
 korzystają z tego samego cichego instalatora NSIS: bez kreatora i kliknięć użytkownika,
 z automatycznym ponownym uruchomieniem Canopy oraz usług. Instalacja dla bieżącego
@@ -664,7 +716,8 @@ aktualizuje obsługiwane workery, pomijając sam kontener.
 i raportuje stan przez `ReportAppControl`. Gateway odrzuca te RPC dla ról innych niż `desktop`
 oraz dla każdego tokenu urządzenia (telefon, sparowany desktop). Ten sam `RemoteAppUpdate` co
 w trybie zdalnym wykonuje żądanie: własny updater, własny kanał i ustawienia, ściśle nowszy
-podpisany SemVer, bariera workera, czekanie na koniec tur, generacji i zadań w tle, potem restart.
+podpisany SemVer i [te same warunki restartu](#zdalna-aktualizacja-aplikacji-desktopowej).
+Zadania w tle kończy worker przy zamykaniu aplikacji.
 Nie ma force ani downgrade'u z zewnątrz; **Restart now…** istnieje tylko lokalnie. Gateway trzyma
 ostatni raport w pamięci (restartuje się razem z aplikacją); źródłem prawdy jest lokalny journal
 aplikacji, który po restarcie zgłasza `succeeded` albo `failed` dla tego samego id żądania.
@@ -745,6 +798,12 @@ i firewalla. Worker inicjuje oba niezależne połączenia, również za NAT-em.
 
 `worker_id` musi odpowiadać credentialowi. Unieważnienie/rotacja credentialu lub
 archiwizacja workera zamyka kanał; heartbeat ponownie sprawdza uprawnienia.
+Gateway ponawia kontrolę także wtedy, gdy worker nie odbiera danych. Jeżeli
+w kolejce czeka już werdykt, kolejny heartbeat nie dodaje zdarzenia. Kolejka
+mieści osiem zdarzeń. Przy przepełnieniu strumień kończy się błędem
+`Unavailable`, a worker po ponownym połączeniu może odebrać trwałe polecenie.
+Anulowanie, zastąpienie połączenia i cofnięcie dostępu usuwają kolejkę
+i zatrzymują zegar także podczas oczekiwania na odbiorcę.
 Poświadczenia nie trafiają do manifestów, adresów pobierania ani plików usługi.
 
 `WORKER_LINK_PROTOCOL`, `MIN_WORKER_LINK_PROTOCOL` i `UPDATE_PROTOCOL` są w
@@ -805,11 +864,22 @@ Pod nim filtry All, New, Improved i Fixed z licznikami zawężają listę;
 filtr wraca do All po zamknięciu panelu. Lista ma sekcje rodzaju zmian ze znakiem
 (plus, strzałka w górę, ptaszek) i licznikiem. W sekcji wpisy są zgrupowane
 po scope w kolejności pierwszego wystąpienia; wpisy bez scope trafiają do „Other”.
-Każdy wpis to jeden wiersz z numerem PR-a, a cały wiersz otwiera PR.
+Jeżeli wpis ma numer PR-a, kliknięcie opisu lub numeru otwiera PR.
 Na wąskim kontenerze nazwa obszaru stoi nad wierszami.
 „Recent releases” to oś czasu: wydanie ma datę, podsumowanie liczby zmian
 i oznaczenia Installed oraz Previous. Odcinek osi z ostatniej aktualizacji jest
 wyróżniony, a zainstalowane wydanie jest rozwinięte.
+
+W obu widokach wpisy **New** mogą mieć osobny odnośnik **Try it** do funkcji
+albo **Try example** do przykładu w [Explore Canopy](onboarding.md).
+Na przykład wpis o edytorze przepływów prowadzi do przykładu codziennego
+przeglądu zmian. Otwarcie przykładu nie uruchamia przepływu.
+Cele określa klient w `apps/web/src/lib/features/updates/feature-links.ts`
+według numeru PR-a, a dla rozpoznanych obszarów także według dokładnej nazwy
+obszaru. Opis ani adres z notatek nie wyznaczają celu wewnątrz aplikacji.
+Wpis bez znanego celu, poprawka lub zmiana wydajności zachowuje samą notatkę
+i ewentualny link do PR-a. Bezpośredni odnośnik do widoku znika, gdy właściciel
+wyłączył jego moduł albo gateway nie obsługuje tego widoku.
 
 ### Strukturalne notatki wydań
 
@@ -907,9 +977,11 @@ starcie zapisuje jako `stable`. Zmienna środowiskowa `latest` i żądania stars
 także są normalizowane do stable. Nie publikujemy już rolling GitHub release/tagu `latest`
 ani buildów `X.Y.Z-main.<sha7>`. Settings → App updates → Update preferences pozwala wybrać trzy kanały
 lub wpisać stabilny pin. Nightly z dev, beta z next i stable z main opisuje [release.md](release.md).
-Nightly powstaje w cyklu godzinowym, o minucie 40 UTC, tylko dla zmian releasowalnych
-(lub po ręcznym dispatchu). Push do `dev` nie publikuje aktualizacji; cron, kolejka i buildy mogą
-opóźnić jej dostępność. Nightly, beta i stable wydają SHA zapisane na początku przebiegu
+Harmonogram nightly przypada na minutę 40 każdej godziny UTC. Pierwszy udany Push CI na `dev`
+uruchamia dodatkowe odliczanie 30 minut. Kolejne zmiany nie przesuwają terminu.
+Po tym czasie automat sprawdza, czy trzeba wydać najnowszy commit z udanym Push CI. Możliwy jest też
+ręczny dispatch. Wydanie wymaga zmian wpływających na wersję. Kolejka i buildy mogą
+opóźnić dostępność aktualizacji. Nightly, beta i stable wydają SHA zapisane na początku przebiegu
 (lub `expected_sha` dispatchu), także gdy gałąź otrzyma kolejne commity podczas checków.
 Tag, buildy i manifest wskazują ten sam commit; późniejsze zmiany zbiera kolejny przebieg.
 SHA usunięty z historii gałęzi przez force push jest odrzucany przed wydaniem.
@@ -1029,8 +1101,8 @@ pozwala przedstawić wydanie jako niepodpisane.
    które zatrzyma przed restartem. Raport nie zawiera treści poleceń.
    Opóźniony raport oczekiwania nie cofa zapisanego etapu pobierania lub restartu.
    Limit domyślny to 30 minut. Przekroczenie limitu
-   odracza aktualizację, odblokowuje pracę i wymaga ponowienia. Tylko jawne `force`
-   w administracyjnym `ManageUpdates` omija oczekiwanie na aktywne tury. Po błędzie
+   odracza aktualizację, odblokowuje pracę i wymaga ponowienia. Akcja [Update now](#update-now)
+   przerywa tury, zachowując kontrolę bezczynności przed instalacją. Po błędzie
    worker odtwarza niepotwierdzone polecenia przez ponowne połączenie WorkerLink.
    Jeśli gateway był niedostępny podczas wysyłania raportu o błędzie aktualizacji,
    worker ponawia sam raport na kanale aktualizacji, z identyfikatorem tej samej próby.
@@ -1109,7 +1181,11 @@ nie potwierdzi startu w **90 sekund**, supervisor przywraca `.bak` i uruchamia
 poprzednią wersję. Potwierdzenie trafia też przez lokalne IPC do supervisora;
 raportowanie i usunięcie `.update.json` nie mogą zgubić tego sygnału.
 
-Gdy aktualizacja gatewaya obejmuje również pierwsze przejście z PostgreSQL do SQLite, nowa binarka przed importem utrwala fazę `migrating_database`. Kopiowanie i weryfikacja mogą zająć ponad 90 s. Przerwany proces startuje ponownie z wersji zdolnej dokończyć import. Po zatwierdzeniu blokady źródła wcześniejsza binarka PostgreSQL nie może już go obsługiwać. Sukces aktualizacji wymaga uruchomienia gatewaya z docelową bazą i przejścia zwykłej kontroli gotowości web, jeśli jest włączony. W instalacji z `CANOPY_MIGRATE=0` migrację wykonuje skonfigurowany krok przed startem usługi z poświadczeniami właściciela. [Konfiguracja serwera](deploy.md#sqlite-w-compose-i-systemd)
+Wydania z importerem PostgreSQL utrwalały przed importem fazę `migrating_database`, bo kopiowanie mogło
+trwać ponad 90 s. Bieżący updater nadal rozpoznaje ten stan: nie przywraca `.bak`, a po udanym starcie
+kończy aktualizację. Nowe aktualizacje go nie zapisują. Gateway bez gotowej bazy SQLite odmawia startu
+z konfiguracją PostgreSQL, więc aktualizacja takiej instalacji kończy się zwykłym rollbackiem.
+[Aktualizacja z PostgreSQL](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql)
 
 Jeżeli wersja potwierdzonego dziecka różni się od wersji supervisora, supervisor
 prosi je przez IPC o przekazanie nadzoru. Pierwszy proces zaktualizowanego gatewaya
@@ -1202,7 +1278,7 @@ instalacje i aktualizacje na kliknięcie, źródła najnowszych wersji i przepis
   procesu i potrafi uruchomić usługę oraz rollback.
 - Rollback obejmuje executable, nie migracje bazy. Release wymagający nieodwracalnej
   migracji musi mieć osobny plan wdrożenia; migracje muszą tolerować powrót binarki.
-- Testy obejmują lokalny fixture release, realny gRPC i PostgreSQL oraz skompilowane
+- Testy obejmują lokalny fixture release, realny gRPC i SQLite oraz skompilowane
   binaria: A → B → C z niezmiennym PID supervisora, oczekiwanie na pracę w toku,
   rollback przed potwierdzeniem, start ze starszym supervisorem i brak pętli
   restartów. Rzeczywiste publikacje GHCR/GitHub Releases należą do pipeline.

@@ -14,7 +14,10 @@ const pending = new Map<string, (event: DesktopFileDownload) => void>();
 let unsubscribe: (() => void) | undefined;
 let nextKey = 0;
 
-export const fileDownloads = new SvelteMap<number, DownloadState & { filename: string }>();
+export const fileDownloads = new SvelteMap<
+  number,
+  DownloadState & { filename: string; cancel: (() => void) | undefined }
+>();
 
 export async function startFileDownload(threadId: string, path: string, itemId: string): Promise<void> {
   const key = ++nextKey;
@@ -23,7 +26,7 @@ export async function startFileDownload(threadId: string, path: string, itemId: 
   const id = desktop?.onFileDownload ? crypto.randomUUID() : undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
 
-  const show = (state: DownloadState) => fileDownloads.set(key, { ...state, filename });
+  const show = (state: DownloadState, cancel?: () => void) => fileDownloads.set(key, { ...state, filename, cancel });
 
   const finish = (state: DownloadState) => {
     clearTimeout(timeout);
@@ -43,6 +46,8 @@ export async function startFileDownload(threadId: string, path: string, itemId: 
 
   try {
     if (id && desktop?.onFileDownload) {
+      const cancel = desktop.cancelFileDownload?.bind(desktop, id);
+
       pending.set(id, ({ state, receivedBytes, totalBytes, bytesPerSecond }) => {
         clearTimeout(timeout);
 
@@ -56,8 +61,8 @@ export async function startFileDownload(threadId: string, path: string, itemId: 
               ? (1_000 * (totalBytes - receivedBytes)) / bytesPerSecond
               : undefined;
 
-          show({ phase: state, receivedBytes, totalBytes, remainingMs });
-        } else show({ phase: "starting" });
+          show({ phase: state, receivedBytes, totalBytes, remainingMs }, cancel);
+        } else show({ phase: "starting" }, cancel);
       });
       unsubscribe ??= desktop.onFileDownload((event) => pending.get(event.id)?.(event));
     }

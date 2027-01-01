@@ -1,21 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { bots, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually } from "./support/gateway.ts";
 import { botsSuite, reply, tool, lastInput } from "./support/bots.ts";
-import republishBotSteers from "../../packages/db/src/migrations/0200_bot_steer_senders.sql" with { type: "text" };
 
 const caughtUpBotSteer = (state: ui.ThreadSnapshot, text: string, update: ui.ThreadUpdate) =>
   update.change.case === "batch" &&
   update.change.value.caughtUp &&
   state.steers.some((steer) => steer.text === text && steer.status === "delivered");
 
-describe.skipIf(!dockerAvailable)("gateway bots: remote MCP capabilities and worker threads", () => {
+describe("gateway bots: remote MCP capabilities and worker threads", () => {
   const { suite, add, read, settled, send, restart } = botsSuite();
 
   test("mobile sequence reads keep bot steers visible live and repair sender attribution on resume", async () => {
@@ -98,7 +96,12 @@ describe.skipIf(!dockerAvailable)("gateway bots: remote MCP capabilities and wor
 
     // An older app already acknowledged this checkpoint with the delivered item and no sender.
     steer.sender = undefined;
-    await runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe(republishBotSteers)));
+    await runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) =>
+          sql`UPDATE turn_steers SET bot_call_id = bot_call_id WHERE bot_call_id IS NOT NULL AND status = 'delivered'`,
+      ),
+    );
 
     const resume = new AbortController();
 
@@ -256,7 +259,7 @@ describe.skipIf(!dockerAvailable)("gateway bots: remote MCP capabilities and wor
 
             return yield* sql<{
               status: string;
-            }>`SELECT t.status FROM turns t JOIN bot_thread_watches w ON w.target_turn_id = t.id WHERE w.bot_id = ${bot.id}::uuid`;
+            }>`SELECT t.status FROM turns t JOIN bot_thread_watches w ON w.target_turn_id = t.id WHERE w.bot_id = ${bot.id}`;
           }),
         ),
       (rows) => rows[0]?.status === "completed",
@@ -285,12 +288,12 @@ describe.skipIf(!dockerAvailable)("gateway bots: remote MCP capabilities and wor
         const sql = yield* SqlClient.SqlClient;
 
         return yield* sql<{
-          n: string;
-        }>`SELECT count(*)::text n FROM bot_thread_watches WHERE bot_id = ${bot.id}::uuid AND delivered`;
+          n: number;
+        }>`SELECT count(*) n FROM bot_thread_watches WHERE bot_id = ${bot.id} AND delivered`;
       }),
     );
 
-    expect(counts[0]?.n).toBe("1");
+    expect(counts[0]?.n).toBe(1);
   }, 20_000);
 
   test("a bot discovers No project and starts a worker thread in its dedicated scratch cwd", async () => {

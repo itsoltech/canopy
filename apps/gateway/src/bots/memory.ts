@@ -1,3 +1,5 @@
+import { browserReportTurn } from "./browser-report.ts";
+import { vaultSessionTurn } from "./vault-continuation.ts";
 import { isSqlite, databaseNow } from "./storage.ts";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -14,8 +16,11 @@ import type { ToolContext } from "./tools/shared.ts";
 
 export interface BotMemoryAccess extends MemoryAccess {
   readonly ownerInput: boolean;
+  readonly browserReport?: boolean;
+  readonly vaultContinuation?: boolean;
   readonly ownerAccess: boolean;
   readonly messagingTurn: boolean;
+  readonly slackReply?: boolean;
   /** The gateway verifies the origin of a run before granting access to the owner's skills. */
   readonly skillAccess: "none" | "read" | "manage";
   /** Verified conversation identity for delegated work, independent of note availability. */
@@ -36,24 +41,28 @@ export function botMemoryAccess(
       conversation_id: string | null;
       owner_input: boolean;
       messaging_turn: boolean;
+      browser_report: boolean;
+      vault_continuation: boolean;
       owner_access: boolean;
       routine: boolean;
       trigger: boolean;
       channel_input: boolean;
-      external: boolean;
+      external: "slack_reply" | "other" | null;
       shared_context: boolean;
       slack_context_epoch: string | null;
       relay: boolean;
     }>`SELECT t.bot_id, t.conversation_id, EXISTS (
         SELECT 1 FROM bot_messages m WHERE m.turn_id=t.id AND ${ownerBotInput(sql)}
-      ) AS owner_input, ${sharedBotTurn(sql)} AS messaging_turn,
+      ) AS owner_input, ${browserReportTurn(sql)} AS browser_report, ${sharedBotTurn(sql)} AS messaging_turn, ${vaultSessionTurn(sql)} AS vault_continuation,
       r.id IS NOT NULL AS routine, EXISTS (SELECT 1 FROM bot_routines tr WHERE tr.id=t.routine_id AND tr.bot_id=t.bot_id AND tr.kind='trigger') AS trigger,
       ${trustedBotRun(sql)} AS owner_access,
       EXISTS (SELECT 1 FROM bot_channel_inputs i JOIN bot_messages m ON m.turn_id=i.turn_id
         WHERE i.turn_id=t.id AND i.conversation_id=t.conversation_id AND i.status='applied'
           AND t.client_request_id='messenger:' || CAST(i.id AS TEXT)
           AND m.bot_id=t.bot_id AND m.message_key='input' AND m.sender_id='channel' AND m.kind='message') AS channel_input,
-      EXISTS(SELECT 1 ${activeConversationSource(sql, sql`t.bot_id`, sql`t.conversation_id`)} AND ${currentChannelEpoch(sql)}) AS external,
+      (SELECT CASE WHEN a.provider='slack' AND r.delivery='reply' THEN 'slack_reply' ELSE 'other' END
+        ${activeConversationSource(sql, sql`t.bot_id`, sql`t.conversation_id`)}
+        AND ${currentChannelEpoch(sql)}) AS external,
       EXISTS(SELECT 1 FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id
         WHERE c.id=t.conversation_id AND r.channel_context AND ${isSqlite(sql) ? sql`c.channel_id IN (SELECT value FROM json_each(r.channel_ids))` : sql`c.channel_id=ANY(r.channel_ids)`}) AS shared_context,
       CAST(t.slack_context_epoch AS TEXT) AS slack_context_epoch,
@@ -72,9 +81,12 @@ export function botMemoryAccess(
 
     const access: BotMemoryAccess = {
       ownerInput: Boolean(row.owner_input),
-      ownerAccess: Boolean(row.owner_access),
+      ownerAccess: Boolean(row.owner_access && !row.browser_report),
       messagingTurn: Boolean(row.messaging_turn),
+      browserReport: Boolean(row.browser_report),
+      vaultContinuation: Boolean(row.vault_continuation && row.owner_access),
       skillAccess: "none",
+      slackReply: row.external === "slack_reply" && !row.relay,
       conversationId: row.external && !row.relay ? row.conversation_id : null,
       ownerId,
       scopes: [],
@@ -94,6 +106,8 @@ export function botMemoryAccess(
             ...(row.slack_context_epoch && { slackContextEpoch: row.slack_context_epoch }),
           }
         : undefined;
+
+    if (row.browser_report) return access;
 
     if (row.owner_access)
       return {

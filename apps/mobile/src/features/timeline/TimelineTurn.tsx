@@ -1,9 +1,11 @@
 import { TurnFindings } from "../bot-rooms/ThreadFinishFindings";
-import { useMemo, useState } from "react";
+import { Fragment, useContext, useLayoutEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import type { Item, Provider, ui } from "@canopy/contracts";
+import { voiceDelegation } from "@canopy/client-state/voice-transcript";
 import {
   foldId,
+  isCompacting,
   isPublishedReply,
   turnProgress,
   workFoldOpen,
@@ -14,17 +16,19 @@ import type { WorkGroupChoices } from "@canopy/domain/work-group-choices";
 import { isTurnResultNotice, type NoticeState } from "@canopy/domain/turn-notices";
 import { ShellMessage } from "../../ui/ShellMessage";
 import { useDevicePreferences } from "../../state/preferences";
+import type { PolicyReview } from "./FailureNotice";
 import { TurnDetails, TurnEnd } from "./TurnEnd";
 import { TurnInput } from "./TurnInput";
 import { TurnStart } from "./TurnStart";
 import { segmentsOf, summarize, timestampMs, turnBody, type BodyRow } from "./turn-plan";
 import { WorkFold } from "./WorkFold";
 import { QuoteItem } from "../quotes/QuoteAction";
-import { BodyRowView } from "./TimelineBodyRow";
+import { turnSpeech, workParts, type SpeechBefore } from "./turn-speech";
+import { BodyRowView, SpeechMessage } from "./TimelineBodyRow";
 import { WorkRail } from "./WorkRail";
 import { TimelineDisclosure } from "./TimelineDisclosure";
 import { useWorkThreadTitles } from "./work-thread-titles";
-import { ThreadScrollItem, useThreadScrollTarget } from "../../ui/thread-scroll-items";
+import { ThreadScrollItem, useThreadScrollTarget, ThreadScrollHighlight } from "../../ui/thread-scroll-items";
 import { ReplyMessageContext, ReplySuggestions, useTurnReplySuggestions } from "./ReplySuggestions";
 
 /** What a turn looks up beyond its own items: its provider metadata and disclosure choices. */
@@ -33,6 +37,9 @@ export interface TurnContext {
   readonly provider: Provider | undefined;
   /** The thread's instance connects through a proxy: its failures cannot name the user's plan. */
   readonly proxy: boolean;
+  readonly locked?: boolean;
+  /** Present only on the actively paused turn. */
+  readonly policyReview?: PolicyReview;
   /** Per timeline, so virtual cell remounts retain manual choices without persisting them to disk. */
   readonly foldChoices: Map<string, ReadonlyMap<number, WorkFoldChoice>>;
   readonly groupChoices: WorkGroupChoices;
@@ -65,27 +72,23 @@ function foldState(
   };
 }
 
-/** Only seed the disclosure that contains the saved row; later toggles retain normal fold rules. */
-function initialFolds(
-  turn: ui.Turn,
-  entries: readonly ui.TimelineItem[],
-  notices: readonly (ui.ThreadNotice & NoticeState)[],
-  context: TurnContext,
+/** Restore or reveal only the disclosure hiding this row. Answers and steers are already visible. */
+function revealFold(
+  plan: ReturnType<typeof segmentsOf>,
+  body: readonly BodyRow[],
+  choices: ReadonlyMap<number, WorkFoldChoice>,
   target?: string,
 ) {
-  const saved = context.foldChoices.get(turn.id);
+  if (!target) return choices;
+  const at = body.findIndex((row) => row.key === target);
 
-  if (saved || !target) return saved ?? new Map<number, WorkFoldChoice>();
-  const body = turnBody(turn, entries, notices).filter(isFoldBody);
-  const choices = new Map<number, WorkFoldChoice>();
+  const index = plan.findIndex(
+    (segment) => at >= segment.start + segment.inputs && at < segment.end && at !== segment.answer,
+  );
 
-  segmentsOf(turn, body, () => false).forEach((segment, index) => {
-    const work = body.slice(segment.start + segment.inputs, segment.end);
+  if (index < 0) return choices;
 
-    if (work.some((row) => row.key === target)) choices.set(index, { open: true, state: foldState(segment, body) });
-  });
-
-  return choices;
+  return new Map(choices).set(index, { open: true, state: foldState(plan[index], body) });
 }
 
 /**
@@ -95,7 +98,7 @@ function initialFolds(
  */
 export function TimelineTurn({
   turn,
-  entries,
+  entries: items,
   notices,
   steers,
   tasks,
@@ -114,18 +117,40 @@ export function TimelineTurn({
 }) {
   const { workFold, values } = useDevicePreferences();
   const target = useThreadScrollTarget();
+  const { entries, before } = useMemo(() => turnSpeech(items), [items]);
   const threadTitle = useWorkThreadTitles(entries);
   const replies = useTurnReplySuggestions(turn, entries);
-
-  const [folds, setFolds] = useState<ReadonlyMap<number, WorkFoldChoice>>(() =>
-    initialFolds(turn, entries, notices, context, target),
-  );
 
   const allBody = useMemo(() => turnBody(turn, entries, notices), [turn, entries, notices]);
   const body = useMemo(() => allBody.filter(isFoldBody), [allBody]);
   const modelChanges = useMemo(() => allBody.filter(isModelChange), [allBody]);
   const ended = turnProgress(turn.status) !== "live";
   const plan = useMemo(() => segmentsOf(turn, body, () => false), [turn, body]);
+
+  const highlight = useContext(ThreadScrollHighlight);
+  const [revealed, setRevealed] = useState(highlight);
+
+  const [folds, setFolds] = useState(() => {
+    const saved = context.foldChoices.get(turn.id);
+
+    return revealFold(
+      plan,
+      body,
+      saved ?? new Map<number, WorkFoldChoice>(),
+      highlight ?? (saved ? undefined : target),
+    );
+  });
+
+  // Search can also land in a turn that is already mounted. Keep manual toggles after the jump.
+  if (revealed !== highlight) {
+    setRevealed(highlight);
+
+    if (highlight) setFolds(revealFold(plan, body, folds, highlight));
+  }
+
+  useLayoutEffect(() => {
+    if (highlight && folds.size) context.foldChoices.set(turn.id, folds);
+  }, [highlight, folds, context.foldChoices, turn.id]);
 
   const open = (index: number) => workFoldOpen(foldState(plan[index], body), workFold, folds.get(index));
 
@@ -136,14 +161,13 @@ export function TimelineTurn({
 
   const results = useMemo(() => replyResults(allBody, ended), [allBody, ended]);
   const hasInput = Boolean(turn.inputText || turn.messageText || turn.attachments.length || turn.quotes.length);
+  const voice = turn.trigger === "provider" && entries.some(({ item }) => voiceDelegation(turn, item));
   const answerText = replies.answerText;
 
   return (
     <ReplyMessageContext.Provider value={replies.context}>
       <View style={{ gap: 12, paddingBottom: 12 }}>
-        <View style={{ marginBottom: -8 }}>
-          <TurnStart turn={turn} newDay={newDay} />
-        </View>
+        <TurnStart turn={turn} newDay={newDay} voice={voice} />
         {modelChanges.map((row) => (
           <BodyRowView key={row.key} row={row} steers={steers} ended={ended} />
         ))}
@@ -157,7 +181,7 @@ export function TimelineTurn({
         {segments.map((segment, index) => (
           <TurnSegment
             key={foldId(turn.id, index)}
-            {...{ turn, body, segments, segment, index, steers, tasks, context, ended, threadTitle }}
+            {...{ turn, body, segments, segment, index, steers, tasks, context, ended, threadTitle, before }}
             isOpen={open(index)}
             expandedTools={values.workToolCalls === "expanded"}
             onToggle={() => {
@@ -173,7 +197,14 @@ export function TimelineTurn({
         {results.map((row) => (
           <BodyRowView key={row.key} row={row} steers={steers} ended={ended} />
         ))}
-        {ended && <TurnFooter {...{ turn, context, historical, answerText }} itemId={replies.answerItemId} />}
+        {ended && (
+          <TurnFooter
+            {...{ turn, context, historical, answerText }}
+            itemId={replies.answerItemId}
+            answerId={replies.itemId}
+            hasReplies={replies.replies.length > 0}
+          />
+        )}
         {replies.itemId && replies.replies.length > 0 && (
           <ReplySuggestions
             itemId={replies.itemId}
@@ -197,6 +228,7 @@ function TurnSegment({
   context,
   ended,
   threadTitle,
+  before,
   isOpen,
   expandedTools,
   onToggle,
@@ -211,6 +243,7 @@ function TurnSegment({
   context: TurnContext;
   ended: boolean;
   threadTitle: (id: string) => string | undefined;
+  before: SpeechBefore;
   isOpen: boolean;
   expandedTools: boolean;
   onToggle: () => void;
@@ -218,6 +251,25 @@ function TurnSegment({
   const id = foldId(turn.id, index);
   const answer = segment.answer >= 0 ? body[segment.answer] : undefined;
   const work = body.slice(segment.start + segment.inputs, segment.end).filter((row) => row !== answer);
+
+  const message = (row: BodyRow) => (
+    <Fragment key={row.key}>
+      {before.get(row.key)?.map((speech) => (
+        <SpeechMessage key={speech.item.itemId} row={speech} />
+      ))}
+      <BodyRowView row={row} steers={steers} ended={ended} />
+    </Fragment>
+  );
+
+  const inputs = body.slice(segment.start, segment.start + segment.inputs);
+
+  if (
+    segment.live &&
+    !answer &&
+    !work.length &&
+    inputs.some((row) => row.kind === "item" && isCompacting(row.node.item))
+  )
+    return <View style={{ gap: 12 }}>{inputs.map(message)}</View>;
 
   const summary = summarize(
     work,
@@ -237,31 +289,38 @@ function TurnSegment({
 
   return (
     <View style={{ gap: 12 }}>
-      {body.slice(segment.start, segment.start + segment.inputs).map((row) => (
-        <BodyRowView key={row.key} row={row} steers={steers} ended={ended} />
-      ))}
+      {inputs.map(message)}
       <View>
         <ThreadScrollItem id={`work:${id}`}>
           <WorkFold
             summary={summary}
+            locked={Boolean(context.locked)}
             starting={turn.status === "queued" && turn.dispatched}
             open={isOpen}
             onToggle={onToggle}
           />
         </ThreadScrollItem>
-        <TimelineDisclosure open={isOpen && work.length > 0}>
-          <WorkRail
-            threadTitle={threadTitle}
-            work={work}
-            steers={steers}
-            ended={ended}
-            expanded={expandedTools}
-            choices={context.groupChoices}
-          />
-        </TimelineDisclosure>
+        {workParts(work, before).map((part) =>
+          "item" in part ? (
+            <View key={part.item.itemId} style={{ paddingTop: 12 }}>
+              <SpeechMessage row={part} />
+            </View>
+          ) : (
+            <TimelineDisclosure key={part[0]?.key} open={isOpen}>
+              <WorkRail
+                threadTitle={threadTitle}
+                work={part}
+                steers={steers}
+                ended={ended}
+                expanded={expandedTools}
+                choices={context.groupChoices}
+              />
+            </TimelineDisclosure>
+          ),
+        )}
       </View>
       {/* Out of the fold the answer mounts anew, so it fades in where it lands (web: the answer slot). */}
-      {answer && <BodyRowView row={answer} steers={steers} ended={ended} />}
+      {answer && message(answer)}
     </View>
   );
 }
@@ -271,12 +330,16 @@ function TurnFooter({
   context,
   historical,
   answerText,
+  answerId,
+  hasReplies,
   itemId,
 }: {
   turn: ui.Turn;
   context: TurnContext;
   historical: boolean;
   answerText: string;
+  answerId: string | undefined;
+  hasReplies: boolean;
   itemId: string;
 }) {
   return (
@@ -287,10 +350,17 @@ function TurnFooter({
         turn={turn}
         provider={context.provider}
         proxy={context.proxy}
+        policyReview={context.policyReview}
         historical={historical}
       />
       <QuoteItem.Provider value={itemId}>
-        <TurnDetails turn={turn} answer={answerText} />
+        <TurnDetails
+          turn={turn}
+          answer={answerText}
+          answerId={answerId}
+          hasReplies={hasReplies}
+          historical={historical}
+        />
       </QuoteItem.Provider>
     </View>
   );

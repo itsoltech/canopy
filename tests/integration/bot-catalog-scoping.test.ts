@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
 import { SqlClient } from "effect/sql";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bot model catalog ownership", () => {
+describe("bot model catalog ownership", () => {
   let gateway: TestGateway;
   const foreign = Bun.randomUUIDv7();
   const ownWorker = Bun.randomUUIDv7();
@@ -17,7 +16,7 @@ describe.skipIf(!dockerAvailable)("bot model catalog ownership", () => {
     await gateway.runtime.runPromise(
       SqlClient.SqlClient.use(
         (sql) => sql`INSERT INTO users(id,email,display_name,role)
-      VALUES(${foreign}::uuid,'foreign@example.invalid','Synthetic','user')`,
+      VALUES(${foreign},'foreign@example.invalid','Synthetic','user')`,
       ),
     );
 
@@ -29,16 +28,16 @@ describe.skipIf(!dockerAvailable)("bot model catalog ownership", () => {
       await gateway.runtime.runPromise(
         SqlClient.SqlClient.use(
           (sql) => sql`INSERT INTO workers(id,owner_user_id,name,credential_hash,os)
-        VALUES(${id}::uuid,${owner}::uuid,'Synthetic','synthetic','linux')`,
+        VALUES(${id},${owner},'Synthetic','synthetic','linux')`,
         ),
       );
       await gateway.runtime.runPromise(
         SqlClient.SqlClient.use(
           (sql) => sql`INSERT INTO worker_model_catalogs(worker_id,profiles)
-        VALUES(${id}::uuid,jsonb_build_array(
-        jsonb_build_object('provider',${Provider.CODEX}::int,'profileId','native','models',jsonb_build_array(jsonb_build_object('id',${model}::text))),
-          jsonb_build_object('provider','PROVIDER_GROK','profileId','native','models',jsonb_build_array(jsonb_build_object('id','other-provider'))),
-          jsonb_build_object('provider','PROVIDER_CODEX','profileId','other','models',jsonb_build_array(jsonb_build_object('id','other-instance')))))`,
+        VALUES(${id},json_array(
+        json_object('provider',${Provider.CODEX},'profileId','native','models',json_array(json_object('id',${model}))),
+          json_object('provider','PROVIDER_GROK','profileId','native','models',json_array(json_object('id','other-provider'))),
+          json_object('provider','PROVIDER_CODEX','profileId','other','models',json_array(json_object('id','other-instance')))))`,
         ),
       );
     }
@@ -46,7 +45,7 @@ describe.skipIf(!dockerAvailable)("bot model catalog ownership", () => {
     await gateway.runtime.runPromise(
       SqlClient.SqlClient.use(
         (sql) => sql`INSERT INTO provider_instances(harness,id,kind,label,created_by,custom_models)
-      VALUES('codex','private-foreign','native','Synthetic',${foreign}::uuid,ARRAY['private-model'])`,
+      VALUES('codex','private-foreign','native','Synthetic',${foreign},'["private-model"]')`,
       ),
     );
   }, 60_000);

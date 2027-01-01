@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { afterAll, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
@@ -17,6 +18,7 @@ import type { JsonObject } from "@canopy/domain";
 import { tempDirs } from "@canopy/testing";
 import { Effect, Layer, Schema } from "effect";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Journal } from "../../journal/index.ts";
 import { bindProjectSecretFilter, projectSecretGuard } from "../../runtime/project-secret-guard.ts";
@@ -25,9 +27,61 @@ import { resolveProfiles } from "../profiles.ts";
 import { codexAppServerLaunch, codexThreadLaunchArgs } from "./launch.ts";
 import { CodexThreads } from "./threads.ts";
 
-const temp = tempDirs();
 const windows = process.platform === "win32";
 const codex = process.env["CANOPY_LIVE_CODEX_BIN"] ?? (windows ? undefined : Bun.which("codex"));
+const busyHomes = new Set<string>();
+
+const windowsBusyCode = Schema.is(Schema.Literals(["EBUSY", "EPERM", "ENOTEMPTY"]));
+
+async function tryRemoveWindowsFixture(dir: string, deadline?: number): Promise<boolean> {
+  if (!windows) return true;
+
+  try {
+    await rm(dir, { recursive: true, force: true });
+    busyHomes.delete(dir);
+
+    return true;
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && windowsBusyCode(error.code))) throw error;
+
+    if (deadline !== undefined && performance.now() >= deadline) throw error;
+    busyHomes.add(dir);
+
+    return false;
+  }
+}
+
+async function removeWindowsFixture(dir: string) {
+  if (!windows) return;
+
+  const limit = performance.now() + 3_000;
+  let delayMs = 100;
+
+  while (!(await tryRemoveWindowsFixture(dir))) {
+    if (performance.now() >= limit) return;
+    await Bun.sleep(delayMs);
+    delayMs = Math.min(delayMs * 2, 500);
+  }
+}
+
+// Windows may still hold a home briefly after app-server and its children exit. Retry busy homes
+// before tempDirs' synchronous cleanup, without masking the test result in its finally block.
+if (windows)
+  afterAll(async () => {
+    const deadline = performance.now() + 30_000;
+    let delayMs = 100;
+
+    while (busyHomes.size) {
+      for (const dir of busyHomes) await tryRemoveWindowsFixture(dir, deadline);
+
+      if (busyHomes.size) {
+        await Bun.sleep(delayMs);
+        delayMs = Math.min(delayMs * 2, 500);
+      }
+    }
+  }, 40_000);
+
+const temp = tempDirs();
 
 if (process.env["CANOPY_TEST_REQUIRE_CODEX"] === "1" && !codex)
   throw new Error("Set CANOPY_LIVE_CODEX_BIN to the verified Codex executable.");
@@ -58,9 +112,18 @@ const functionCall = (name: string, args: Record<string, string | number>) => ({
   arguments: JSON.stringify(args),
 });
 
+// Collect the second chunk and wait for the shell to release its working directory before switching worktrees.
+function finishCommand(body: string) {
+  return functionCall("write_stdin", {
+    session_id: Number(/Process running with session ID (\d+)/.exec(outputs(body))?.[1]),
+    chars: "",
+    yield_time_ms: 10_000,
+  });
+}
+
 function toolSteps(mode: "classic" | "code", payload: string) {
   if (windows) return windowsToolSteps(mode, payload);
-  const read = `cat '${payload.replaceAll("'", "'\\''")}'`;
+  const read = unixRead(payload);
 
   if (mode === "code")
     return [
@@ -75,17 +138,16 @@ function toolSteps(mode: "classic" | "code", payload: string) {
     () => functionCall("exec_command", { cmd: `${read}; printf " PUBLIC_COMPLETE"` }),
     () =>
       functionCall("exec_command", {
-        cmd: `${read}; printf " PUBLIC_START"; sleep 2; ${read}; printf " PUBLIC_POLL"; sleep 4`,
+        cmd: `${read}; printf " PUBLIC_START"; sleep 2; ${read}; printf " PUBLIC_POLL"`,
         yield_time_ms: 1000,
       }),
-    (body: string) =>
-      functionCall("write_stdin", {
-        session_id: Number(/Process running with session ID (\d+)/.exec(outputs(body))?.[1]),
-        chars: "",
-        yield_time_ms: 3000,
-      }),
+    finishCommand,
     () => functionCall("exec_command", { cmd: `${read} >&2; echo "Operation not permitted" >&2; exit 1` }),
   ];
+}
+
+function unixRead(path: string) {
+  return `cat '${path.replaceAll("'", "'\\''")}'`;
 }
 
 function windowsRead(path: string) {
@@ -110,15 +172,10 @@ function windowsToolSteps(mode: "classic" | "code", path: string) {
     () => functionCall("exec_command", { cmd: `Write-Host -NoNewline ((${read}) + ' PUBLIC_COMPLETE')` }),
     () =>
       functionCall("exec_command", {
-        cmd: `Write-Output ((${read}) + ' PUBLIC_START'); Start-Sleep -Seconds 2; Write-Output ((${read}) + ' PUBLIC_POLL'); Start-Sleep -Seconds 4`,
+        cmd: `Write-Output ((${read}) + ' PUBLIC_START'); Start-Sleep -Seconds 2; Write-Output ((${read}) + ' PUBLIC_POLL')`,
         yield_time_ms: 1000,
       }),
-    (body: string) =>
-      functionCall("write_stdin", {
-        session_id: Number(/Process running with session ID (\d+)/.exec(outputs(body))?.[1]),
-        chars: "",
-        yield_time_ms: 3000,
-      }),
+    finishCommand,
     () =>
       functionCall("exec_command", {
         cmd: `[Console]::Error.WriteLine((${read}) + 'Operation not permitted'); exit 1`,
@@ -129,7 +186,7 @@ function windowsToolSteps(mode: "classic" | "code", path: string) {
 function mockModel(
   steps: ReturnType<typeof toolSteps>,
   grant: () => Promise<void>,
-  options: { readonly grantRequest?: number; readonly accountId?: string } = {},
+  options: { readonly grantRequest?: number; readonly accountId?: string; readonly resumeRequest?: number } = {},
 ) {
   const requests: string[] = [];
   const keys: (string | null)[] = [];
@@ -164,7 +221,11 @@ function mockModel(
       accounts.push(request.headers.get("chatgpt-account-id"));
 
       if (i === grantRequest) await grant();
-      const call = steps[i - grantRequest]?.(body);
+
+      const call =
+        i === options.resumeRequest
+          ? functionCall("exec_command", { cmd: "echo AFTER_RESUME_OUTPUT" })
+          : steps[i - grantRequest]?.(body);
 
       const item = call
         ? { ...call, id: `fixture-tool-${i}`, call_id: `call-${i}` }
@@ -223,6 +284,8 @@ for (const mode of ["classic", "code"] as const)
       const turnId = crypto.randomUUID();
       const nextTurnId = crypto.randomUUID();
       const afterRewindId = crypto.randomUUID();
+      const coldId = crypto.randomUUID();
+      const coldEnd = Promise.withResolvers<ThreadEvent>();
       const guard = () => projectSecretGuard(spec.threadId);
       const synthetic = `SYNTHETIC_CODEX_${crypto.randomUUID()}`;
       const files = new ThreadSecretFiles(join(dir, "worker"));
@@ -243,16 +306,21 @@ for (const mode of ["classic", "code"] as const)
       const ordinary = Promise.withResolvers<ThreadEvent>();
       const end = Promise.withResolvers<ThreadEvent>();
       const next = Promise.withResolvers<ThreadEvent>();
+      let polledExitCode: number | undefined;
       const afterRewind = Promise.withResolvers<ThreadEvent>();
       const replacements: string[] = [];
       let mark: (() => boolean) | undefined;
       let unbind: (() => void) | undefined;
 
-      const model = mockModel(toolSteps(mode, payload), async () => {
-        await admitted.promise;
-        files.beginProjectTurn(spec.threadId, turnId);
-        expect(files.apply(delivery, mark)).toMatchObject({ applied: true, file: payload });
-      });
+      const model = mockModel(
+        toolSteps(mode, payload),
+        async () => {
+          await admitted.promise;
+          files.beginProjectTurn(spec.threadId, turnId);
+          expect(files.apply(delivery, mark)).toMatchObject({ applied: true, file: payload });
+        },
+        { resumeRequest: mode === "classic" ? 8 : 6 },
+      );
 
       const profile = resolveProfiles([
         {
@@ -278,6 +346,18 @@ for (const mode of ["classic", "code"] as const)
         clientVersion: "test",
         profile: () => profile,
         publish: (event) => {
+          const content = event.body.case === "itemCompleted" && event.body.value.item?.content;
+
+          if (
+            event.turnId === turnId &&
+            content &&
+            content.case === "commandExecution" &&
+            content.value.command.includes("PUBLIC_START")
+          )
+            polledExitCode = content.value.exitCode;
+
+          if (event.turnId === coldId && event.body.case === "turnFinished") coldEnd.resolve(event);
+
           if (event.turnId === ordinaryTurnId && event.body.case === "turnFinished") ordinary.resolve(event);
 
           if (event.turnId === turnId && event.body.case === "turnStarted") admitted.resolve();
@@ -340,6 +420,8 @@ for (const mode of ["classic", "code"] as const)
             yield* threads.startTurn(spec, turnId, create(UserInputSchema, { text: "Read the fixture" }));
             const finished = yield* Effect.promise(() => end.promise);
 
+            if (mode === "classic") expect(polledExitCode).toBe(0);
+
             expect((yield* continueThread).body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });
 
             if (mode === "code") {
@@ -357,23 +439,10 @@ for (const mode of ["classic", "code"] as const)
             }
 
             return finished;
-          }).pipe(Effect.provide(layer), Effect.timeout(windows ? "45 seconds" : "25 seconds")),
+          }).pipe(Effect.provide(layer), Effect.timeout(windows ? "75 seconds" : "25 seconds")),
         );
 
         expect(finished.body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });
-
-        if (mode === "code") {
-          const attempts = model.requests.length;
-
-          const cold = CodexThreads.use((threads) =>
-            threads.startTurn(spec, crypto.randomUUID(), create(UserInputSchema, { text: "Continue after restart." })),
-          );
-
-          await expect(Effect.runPromise(cold.pipe(Effect.provide(layer)))).rejects.toThrow(
-            "Codex cannot resume this session because its project secret protection is unavailable.",
-          );
-          expect(model.requests).toHaveLength(attempts);
-        }
 
         expect(guard().isReady()).toBe(false);
         expect(replacements).toEqual([]);
@@ -397,14 +466,54 @@ for (const mode of ["classic", "code"] as const)
           expect(outputs(model.requests[4])).toContain("[REDACTED] PUBLIC_POLL");
           expect(outputs(model.requests[5])).toContain("[REDACTED]Operation not permitted");
         }
+
+        spec.cwd = expectedCwd;
+
+        if (mode === "code") {
+          // A worker predating replay receipts left a file marker and the native rollout.
+          using db = new Database(join(dir, "journal.db"));
+          expect(db.query("DELETE FROM provider_state WHERE key='projectSecretOutputs'").run().changes).toBe(1);
+        }
+
+        const cold = CodexThreads.use((threads) =>
+          Effect.gen(function* () {
+            yield* threads.startTurn(spec, coldId, create(UserInputSchema, { text: "Continue after restart." }));
+            const event = yield* Effect.promise(() => coldEnd.promise);
+
+            expect(event.body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });
+            expect(guard().isReady()).toBe(true);
+          }),
+        );
+
+        await Effect.runPromise(
+          cold.pipe(Effect.provide(layer), Effect.timeout(windows ? "45 seconds" : "20 seconds")),
+        );
+        expect(replacements).toEqual([]);
+        expect(model.requests).toHaveLength(mode === "classic" ? 9 : 7);
+        const request = model.requests.at(-1)!;
+
+        expect(model.requests.every((body) => !body.includes(synthetic))).toBe(true);
+        expect(request).toContain("Before the first project secret grant.");
+        expect(request).toContain("Continue the original conversation.");
+        expect(request).toContain(`Fixture answer ${model.requests.length - 2}`);
+        expect(request.match(/Continue after restart\./g)).toHaveLength(1);
+        expect(outputs(request)).toContain("[REDACTED]");
+        expect(outputs(request)).toContain("AFTER_RESUME_OUTPUT");
+
+        if (mode === "classic") {
+          expect(outputs(request)).toContain("PUBLIC_COMPLETE");
+          expect(outputs(request)).toContain("[REDACTED] PUBLIC_START");
+          expect(outputs(request)).toContain("[REDACTED] PUBLIC_POLL");
+        }
       } finally {
         unbind?.();
         files.close();
         admitted.resolve();
         await model.stop();
+        await removeWindowsFixture(dir);
       }
     },
-    60_000,
+    windows ? 120_000 : 60_000,
   );
 
 function fixtureAuth(home: string, upstream: URL, useChatgpt: boolean, account: string) {
@@ -447,11 +556,9 @@ function fixtureAuth(home: string, upstream: URL, useChatgpt: boolean, account: 
   return `Bearer ${useChatgpt ? token : apiKey}`;
 }
 
-const windowsCodex = windows ? (codex ?? undefined) : undefined;
-
 for (const auth of ["apikey", "chatgpt"] as const)
-  test.skipIf(!windows || !codex)(
-    `Codex native (${auth}) on Windows reads a private project secret file and continues the same session`,
+  test.skipIf(!codex)(
+    `Codex native (${auth}) reads a private project secret file and continues the same session`,
     async () => {
       const dir = temp("canopy-native-project-secret-");
       const cwd = join(dir, "project");
@@ -472,6 +579,8 @@ for (const auth of ["apikey", "chatgpt"] as const)
 
       const turnId = crypto.randomUUID();
       const nextId = crypto.randomUUID();
+      const resumedId = crypto.randomUUID();
+      const resumed = Promise.withResolvers<ThreadEvent>();
       const value = `fixture-${crypto.randomUUID()}`;
 
       const delivery = create(ThreadSecretDeliverySchema, {
@@ -492,8 +601,12 @@ for (const auth of ["apikey", "chatgpt"] as const)
       const replacements: string[] = [];
       let mark: (() => boolean) | undefined;
 
+      const cmd = windows
+        ? `Write-Output ((${windowsRead(path)}) + ' NATIVE_PUBLIC')`
+        : `${unixRead(path)}; printf ' NATIVE_PUBLIC'`;
+
       const model = mockModel(
-        [() => functionCall("exec_command", { cmd: `Write-Output ((${windowsRead(path)}) + ' NATIVE_PUBLIC')` })],
+        [() => functionCall("exec_command", { cmd })],
         async () => {
           await started.promise;
           files.beginProjectTurn(spec.threadId, turnId);
@@ -511,7 +624,7 @@ for (const auth of ["apikey", "chatgpt"] as const)
         launch: codexAppServerLaunch(
           [profile],
           fixtureEnv(dir),
-          windowsCodex,
+          codex ?? undefined,
           undefined,
           home,
           {},
@@ -525,6 +638,8 @@ for (const auth of ["apikey", "chatgpt"] as const)
           if (event.turnId === turnId && event.body.case === "turnFinished") finish.resolve(event);
 
           if (event.turnId === nextId && event.body.case === "turnFinished") continued.resolve(event);
+
+          if (event.turnId === resumedId && event.body.case === "turnFinished") resumed.resolve(event);
 
           if (event.body.case === "threadReady" && event.body.value.replacesProviderThreadId)
             replacements.push(event.body.value.replacesProviderThreadId);
@@ -550,11 +665,26 @@ for (const auth of ["apikey", "chatgpt"] as const)
             expect((yield* Effect.promise(() => continued.promise)).body.value).toMatchObject({
               outcome: TurnOutcome.COMPLETED,
             });
-          }).pipe(Effect.provide(layer), Effect.timeout("45 seconds")),
+          }).pipe(Effect.provide(layer), Effect.timeout(windows ? "75 seconds" : "45 seconds")),
+        );
+
+        // The relay can still protect history when new grants are disabled.
+        spec.enableAgentBus = auth === "chatgpt";
+
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const threads = yield* CodexThreads;
+            yield* threads.startTurn(spec, resumedId, create(UserInputSchema, { text: "Resume the native fixture." }));
+            expect((yield* Effect.promise(() => resumed.promise)).body.value).toMatchObject({
+              outcome: TurnOutcome.COMPLETED,
+            });
+            expect(projectSecretGuard(spec.threadId).isReady()).toBe(spec.enableAgentBus);
+          }).pipe(Effect.provide(layer), Effect.timeout(windows ? "45 seconds" : "15 seconds")),
         );
 
         expect(replacements).toEqual([]);
-        expect(model.requests).toHaveLength(3);
+        expect(model.requests).toHaveLength(4);
+        expect(model.requests.at(-1)).toContain("Fixture answer 3");
         expect(model.keys.every((key) => key === expectedAuth)).toBe(true);
         expect(model.accounts.every((id) => id === (auth === "chatgpt" ? account : null))).toBe(true);
         expect(model.requests.some((request) => request.includes(value))).toBe(false);
@@ -564,7 +694,8 @@ for (const auth of ["apikey", "chatgpt"] as const)
         started.resolve();
         files.close();
         await model.stop();
+        await removeWindowsFixture(dir);
       }
     },
-    60_000,
+    windows ? 120_000 : 60_000,
   );

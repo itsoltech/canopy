@@ -31,6 +31,7 @@ const flags = new Set([
   "no_project",
   "all_projects",
   "all_bots",
+  "branch_discovery",
 ]);
 
 const ints = new Set([
@@ -61,6 +62,7 @@ const dates = new Set([
   "occurred_at",
   "watched_until",
   "created_at",
+  "archived_at",
   "unlinked_at",
   "refreshed_at",
 ]);

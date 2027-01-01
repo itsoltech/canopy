@@ -4,7 +4,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { createClient } from "@connectrpc/connect";
-import { ui, update } from "@canopy/contracts";
+import { Provider, ui, update } from "@canopy/contracts";
+import { THREAD_EXACT_FILE_PATH_CAPABILITY, THREAD_FILE_REVEAL_CAPABILITY } from "@canopy/domain/release/protocol";
 import { bulkUpdateSteps } from "@canopy/domain/release/update-plan";
 import { tempDirs } from "@canopy/testing";
 import { createGrpcClientTransport, routedPinnedTransport } from "@canopy/transport";
@@ -129,6 +130,7 @@ describe("SQLite gateway ↔ desktop app updates over pinned TLS", () => {
     let result: "signed" | "unsigned" | "older" | "current" = "signed";
     let releaseDownload: (() => void) | undefined;
     let control: RemoteDesktopControl;
+    const session = { id: "" };
     let coordinator: RemoteAppUpdate;
     const reports: ui.DesktopUpdateState[] = [];
 
@@ -178,19 +180,24 @@ describe("SQLite gateway ↔ desktop app updates over pinned TLS", () => {
       coordinator = new RemoteAppUpdate(join(directory, "update.json"), boundary);
       coordinator.selectDevice(client.deviceId);
       coordinators.push(coordinator);
-      control = new RemoteDesktopControl(client, directory, (command) => {
-        // Like the app's IPC: a check-only command runs the app's own feed check and never reaches the coordinator.
-        if (command.check) feedChecks++;
-        else void coordinator.command(command);
-      });
+      control = new RemoteDesktopControl(
+        client,
+        directory,
+        (command) => {
+          // Like the app's IPC: a check-only command runs the app's own feed check and never reaches the coordinator.
+          if (command.check) feedChecks++;
+          else void coordinator.command(command);
+        },
+        session,
+      );
       controls.push(control);
       await coordinator.publish();
       const previous = gw.core.desktopControl.sessions.get(client.deviceId);
       loops.push(control.run());
       await until(async () => {
-        const session = gw.core.desktopControl.sessions.get(client.deviceId);
+        const live = gw.core.desktopControl.sessions.get(client.deviceId);
 
-        return !!session?.confirmed && session !== previous;
+        return !!live?.confirmed && live !== previous && live.id === session.id;
       });
       await until(async () => (await state(worker.workerId))?.version === status.version);
     };
@@ -199,6 +206,13 @@ describe("SQLite gateway ↔ desktop app updates over pinned TLS", () => {
 
     return {
       workerId: worker.workerId,
+      session,
+      connectFileWorker: () =>
+        gw.connect(worker.workerId, worker.credential, "darwin", {
+          hello: {
+            capabilities: ["thread_files_v1", THREAD_FILE_REVEAL_CAPABILITY, THREAD_EXACT_FILE_PATH_CAPABILITY],
+          },
+        }),
       get client() {
         return client;
       },
@@ -607,6 +621,68 @@ describe("SQLite gateway ↔ desktop app updates over pinned TLS", () => {
     expect(await state(app.workerId)).toMatchObject({ phase: "idle", reason: "", requestId: nextRequest });
     expect(await store.read()).toMatchObject({ state: "dismissed", steps: [{ state: "dismissed" }] });
   }, 20_000);
+
+  test("only the confirmed desktop session can reveal a thread file on its own remote-mode worker", async () => {
+    const app = await fixture();
+    const other = await fixture();
+    const worker = await app.connectFileWorker();
+    await until(async () =>
+      (await gw.api.getOverview({})).workers.some((w) => w.id === app.workerId && w.appliedVersion > 0n),
+    );
+    const projectId = (await gw.api.createProject({ name: "Desktop files" })).project!.id;
+
+    const workspaceId = (await gw.api.createWorkspace({ projectId, workerId: app.workerId, rootPath: "/repo" }))
+      .workspace!.id;
+
+    const threadId = (await gw.api.createThread({ projectId, workspaceId, provider: Provider.CODEX })).thread!.id;
+    const file = { threadId, path: "./exports/video.mp4" };
+    const transport = routedPinnedTransport(app.client, app.client.token).transport;
+    const api = createClient(ui.ThreadService, transport);
+    const second = createClient(ui.GatewayService, routedPinnedTransport(other.client, other.client.token).transport);
+    const sent = () => worker.commands.filter((command) => command.case === "revealFile");
+
+    const sessionId = app.session.id;
+    await api.revealDesktopThreadFile({ ...file, sessionId });
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]?.value).toMatchObject({ ...file, workspace: "/repo", roots: ["/repo"] });
+
+    const unconfirmed = "[permission_denied] Desktop session not confirmed";
+    expect(await failure(api.revealThreadFile(file))).toContain("[permission_denied]");
+    expect(await failure(api.openThreadFile(file))).toContain("[permission_denied]");
+    expect(await failure(api.revealDesktopThreadFile(file))).toBe(unconfirmed);
+    expect(await failure(second.revealDesktopThreadFile({ ...file, sessionId }))).toBe(unconfirmed);
+    expect(await failure(second.revealDesktopThreadFile({ ...file, sessionId: other.session.id }))).toBe(
+      "[permission_denied] Reveal files on this computer only.",
+    );
+    await app.reconnect();
+    expect(await failure(api.revealDesktopThreadFile({ ...file, sessionId }))).toBe(unconfirmed);
+    expect(sent()).toHaveLength(1);
+    await api.revealDesktopThreadFile({ ...file, sessionId: app.session.id });
+    expect(sent()).toHaveLength(2);
+    const last = app.session.id;
+    app.stop();
+    await until(async () => !gw.core.desktopControl.sessions.has(app.client.deviceId));
+    expect(await failure(api.revealDesktopThreadFile({ ...file, sessionId: last }))).toBe(unconfirmed);
+
+    // A paired app can name an existing worker in Watch without possessing its credential.
+    const control = createClient(ui.DesktopControlService, transport);
+    const watch = control.watch({ workerId: app.workerId, version: "1.0.0", channel: "beta" }, { timeoutMs: 3000 });
+    const stream = watch[Symbol.asyncIterator]();
+
+    try {
+      const hello = await stream.next();
+
+      if (hello.done || !hello.value.sessionId || hello.value.confirmed) throw new Error("Missing session challenge");
+      expect(await failure(api.revealDesktopThreadFile({ ...file, sessionId: hello.value.sessionId }))).toBe(
+        unconfirmed,
+      );
+    } finally {
+      await stream.return?.();
+    }
+
+    expect(sent()).toHaveLength(2);
+    other.stop();
+  }, 15_000);
 
   test("a restart on the old version fails; a later current version clears the durable row across gateway replacement", async () => {
     const app = await fixture();

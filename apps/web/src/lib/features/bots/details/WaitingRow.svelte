@@ -1,36 +1,43 @@
 <script lang="ts">
   import type { bots } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
-  import Button from "#lib/shared/ui/Button.svelte";
+  import Icon from "#lib/shared/ui/Icon.svelte";
+  import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
 
-  /** A parked card from a background run: what it asks, where it came from, and a way to it in the chat. */
   let {
     item,
     onreveal,
     class: className,
   }: { item: bots.BotApproval; onreveal: () => void; class?: ClassValue } = $props();
 
+  const overview = useOverview();
+  const question = $derived(item.kind === "question");
+
   const asked = $derived(
-    item.kind === "question"
+    question
       ? item.prompt
       : (item.prompt.split("\n", 1)[0] ?? "").replace(/^Needs approval · /, "") || "Approve an action",
   );
 
   const origin = $derived(
-    `${item.kind === "question" ? "Question" : "Approval"} from ${
-      item.routineTitle
-        ? `${item.routineKind === "trigger" ? "event trigger" : "routine"} “${item.routineTitle}”`
-        : "a reminder"
-    }`,
+    item.routineTitle ||
+      (item.threadId ? overview.threads.get(item.threadId)?.title || "Thread" : item.parked ? "Reminder" : ""),
   );
 </script>
 
-<li class={["flex items-start gap-3 py-4 first:pt-0 last:pb-0", className]}>
-  <div class="grid min-w-0 flex-1 gap-1">
-    <h4 class="line-clamp-2 font-medium text-pretty wrap-anywhere text-zinc-900 dark:text-zinc-100">{asked}</h4>
-    <p class="text-pretty wrap-anywhere text-zinc-500 dark:text-zinc-400">{origin}</p>
-  </div>
-  <div class="shrink-0">
-    <Button size="sm" variant="secondary" onclick={onreveal}>Show in chat</Button>
-  </div>
+<li class={className}>
+  <button
+    type="button"
+    class="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-2 text-left focus-ring hover:bg-zinc-950/4 dark:hover:bg-white/5"
+    onclick={onreveal}
+  >
+    <span class="grid min-w-0 flex-1 gap-1">
+      <span class="truncate text-sm/5 text-amber-700 sm:text-xs/5 dark:text-amber-400">
+        {question ? "Question" : "Approval request"}{origin ? ` · ${origin}` : ""}
+      </span>
+      <span class="line-clamp-2 wrap-anywhere">{asked}</span>
+      <span class="sr-only">Show in chat</span>
+    </span>
+    <Icon name="chevron-right" />
+  </button>
 </li>

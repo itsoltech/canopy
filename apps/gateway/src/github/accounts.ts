@@ -47,24 +47,30 @@ export class GitHubAccounts {
     };
 
     this.http = new GitHubHttp(options);
-    this.pat = new GitHubPat(runtime, owner);
-    this.access = new GitHubAccess(this.run, this.http, owner, async (row) => {
-      try {
-        // SAFETY: the database requires a connector reference for every PAT account reaching this callback.
-        const value = await this.pat.read(row.connector_account_id!);
+    this.pat = new GitHubPat(runtime, owner, (account) => this.prs.changed({ account }));
+    this.access = new GitHubAccess(
+      this.run,
+      this.http,
+      owner,
+      async (row) => {
+        try {
+          // SAFETY: the database requires a connector reference for every PAT account reaching this callback.
+          const value = await this.pat.read(row.connector_account_id!);
 
-        if (value.revision !== row.connector_revision) throw reconnect();
+          if (value.revision !== row.connector_revision) throw reconnect();
 
-        return value.token;
-      } catch {
-        await this.run((s) => s.clearRevision(row));
-        throw reconnect();
-      }
-    });
+          return value.token;
+        } catch {
+          await this.access.revoke(row);
+          throw reconnect();
+        }
+      },
+      (account) => this.prs.changed({ account, revisionChanged: true }),
+    );
     this.prs = new GitHubPullRequests(this, publish);
     this.mutations = new GitHubMutations(this.prs);
     this.background = new GitHubBackground(this.prs, archive, settleCheckNotes);
-    this.catalogue = new GitHubCatalogue(this.access, this.prs.client, () => this.prs.changed());
+    this.catalogue = new GitHubCatalogue(this.access, this.prs.client, (account) => this.prs.changed({ account }));
     this.device = new GitHubDeviceFlow(this.run, this.http, owner, (id) => this.catalogue.refresh(id));
   }
   agentBinding(connectorId: string, expectedRevision: bigint) {
@@ -96,7 +102,7 @@ export class GitHubAccounts {
     this.prs.client.abort(id);
     const account = await this.run((s) => s.clear(this.owner, id, "disconnected"));
     this.catalogue.abort(id);
-    await this.prs.changed();
+    await this.prs.changed({ account: id, revisionChanged: true });
 
     return create(github.GitHubAccountResponseSchema, { account });
   }

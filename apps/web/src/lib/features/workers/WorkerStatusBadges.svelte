@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ui } from "@canopy/contracts";
+  import { cliUpdateCount } from "@canopy/domain/release/cli-updates";
   import Badge from "#lib/shared/ui/Badge.svelte";
   import type { LinkedWorker } from "./worker-records.svelte.ts";
   import { workerPresence } from "./worker-summary.ts";
@@ -7,7 +8,7 @@
   /** A worker's header badges: CLI updates it can install, then whether it is connected. */
   let { worker, linked }: { worker: ui.Worker; linked?: LinkedWorker | undefined } = $props();
 
-  const updates = $derived(worker.cliTools.filter((t) => t.action === "update").length);
+  const updates = $derived(cliUpdateCount(worker));
   const presence = $derived(workerPresence(worker, linked));
 </script>
 

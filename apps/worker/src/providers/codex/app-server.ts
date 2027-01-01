@@ -9,6 +9,7 @@ import type {
 import { Context, Effect, Layer, Option, Predicate, PubSub, Schema, Stream } from "effect";
 import {
   governBunSpawn,
+  terminateProcessTree,
   windowsCommand,
   startWorkload,
   type BackgroundProcessScope,
@@ -68,6 +69,24 @@ async function closeInput(input: Bun.FileSink): Promise<void> {
   }
 }
 
+async function stopAppServerProcess(proc: {
+  readonly pid: number;
+  readonly exitCode: number | null;
+  readonly stdin: Bun.FileSink;
+  readonly exited: Promise<number>;
+  kill(): void;
+}): Promise<void> {
+  // On Windows, TerminateProcess does not terminate descendants (ConPTY, shells, sandbox helpers).
+  // Kill the tree while the parent PID is still alive, before closing stdin can let it exit first.
+  if (process.platform === "win32" && proc.exitCode === null) await terminateProcessTree(proc.pid);
+
+  // Killing also unblocks a pending flush when the process stopped reading.
+  const ended = closeInput(proc.stdin);
+
+  if (proc.exitCode === null) proc.kill();
+  await Promise.all([proc.exited, ended]);
+}
+
 /** Requests the adapter uses, with generated bindings where available. */
 export interface CodexMethods {
   getAuthStatus: { params: GetAuthStatusParams; result: GetAuthStatusResponse };
@@ -77,6 +96,16 @@ export interface CodexMethods {
   "mcpServerStatus/list": { params: v2.ListMcpServerStatusParams; result: v2.ListMcpServerStatusResponse };
   "account/read": { params: v2.GetAccountParams; result: v2.GetAccountResponse };
   "thread/read": { params: v2.ThreadReadParams; result: v2.ThreadReadResponse };
+  "thread/realtime/start": { params: v2.ThreadRealtimeStartParams; result: v2.ThreadRealtimeStartResponse };
+  "thread/realtime/appendSpeech": {
+    params: v2.ThreadRealtimeAppendSpeechParams;
+    result: v2.ThreadRealtimeAppendSpeechResponse;
+  };
+  "thread/realtime/appendText": {
+    params: v2.ThreadRealtimeAppendTextParams;
+    result: v2.ThreadRealtimeAppendTextResponse;
+  };
+  "thread/realtime/stop": { params: v2.ThreadRealtimeStopParams; result: v2.ThreadRealtimeStopResponse };
   "thread/start": { params: v2.ThreadStartParams; result: v2.ThreadStartResponse };
   "thread/resume": { params: v2.ThreadResumeParams; result: v2.ThreadResumeResponse };
   "thread/inject_items": { params: v2.ThreadInjectItemsParams; result: v2.ThreadInjectItemsResponse };
@@ -121,6 +150,7 @@ export interface CodexAppServerOptions {
   readonly launch: CodexAppServerLaunch;
   readonly onServerRequest: ServerRequestHandler;
   readonly processKind?: "probe";
+  readonly cwd?: string;
   readonly clientName?: string;
   readonly clientVersion: string;
 }
@@ -140,6 +170,23 @@ function accountUpdates() {
       };
     },
   };
+}
+
+/** Drain the final stdout frames. A descendant can keep the pipe open after the server has died. */
+function readServerOutput(
+  peer: JsonRpcPeer,
+  notifications: PubSub.PubSub<ServerNotification | null>,
+  exited: Promise<number | null>,
+) {
+  return Effect.promise(() => peer.run()).pipe(
+    Effect.raceFirst(Effect.promise(() => exited).pipe(Effect.andThen(Effect.sleep("1 second")))),
+    Effect.ensuring(
+      Effect.sync(() => {
+        peer.close(new RpcClosedError("codex app-server closed its output"));
+        PubSub.endUnsafe(notifications, null);
+      }),
+    ),
+  );
 }
 
 export class CodexAppServer extends Context.Service<
@@ -167,7 +214,7 @@ export class CodexAppServer extends Context.Service<
 
   static readonly open = (options: CodexAppServerOptions) =>
     Effect.gen(function* () {
-      const notifications = yield* PubSub.unbounded<ServerNotification>();
+      const notifications = yield* PubSub.unbounded<ServerNotification | null>();
       const accounts = accountUpdates();
       const stderr: string[] = [];
       let backgroundScope: BackgroundProcessScopeSource | undefined;
@@ -183,6 +230,7 @@ export class CodexAppServer extends Context.Service<
                 (argv) =>
                   Bun.spawn([...argv], {
                     env: options.launch.env,
+                    ...(options.cwd && { cwd: options.cwd }),
                     detached: !options.processKind && process.platform !== "win32",
                     windowsVerbatimArguments: command.windowsVerbatimArguments,
                     stdin: "pipe",
@@ -198,13 +246,7 @@ export class CodexAppServer extends Context.Service<
           },
           catch: () => new CodexAppServerStartupError({ message: "Could not spawn the Codex app-server." }),
         }),
-        (proc) =>
-          Effect.promise(async () => {
-            // Killing also unblocks a pending flush when the process stopped reading.
-            const ended = closeInput(proc.stdin);
-            proc.kill();
-            await Promise.all([proc.exited, ended]);
-          }),
+        (proc) => Effect.promise(() => stopAppServerProcess(proc)),
       );
 
       yield* Effect.forkScoped(
@@ -254,7 +296,7 @@ export class CodexAppServer extends Context.Service<
         },
       );
 
-      yield* Effect.forkScoped(Effect.promise(() => peer.run()));
+      yield* Effect.forkScoped(readServerOutput(peer, notifications, proc.exited));
 
       const call = (method: string, params: InitializeParams | CodexMethods[keyof CodexMethods]["params"]) =>
         Effect.tryPromise({
@@ -302,7 +344,7 @@ export class CodexAppServer extends Context.Service<
               return result as CodexMethods[M]["result"];
             }),
           ),
-        notifications: Stream.fromPubSub(notifications),
+        notifications: Stream.takeWhile(Stream.fromPubSub(notifications), (event) => event !== null),
         onAccountUpdated: accounts.subscribe,
         stderrTail: () => stderr.slice(-50).join("\n"),
         exited: Effect.promise(() => proc.exited),

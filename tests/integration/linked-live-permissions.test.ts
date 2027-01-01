@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { CLAUDE_LIVE_PERMISSIONS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -8,7 +7,7 @@ import * as permissionState from "../../apps/gateway/src/core/turn-permission-st
 import { configComputer, pairConfig, type ConfigComputer } from "./support/config-sync.ts";
 import { eventually } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("live permissions when spawning across linked computers", () => {
+describe("live permissions when spawning across linked computers", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
 

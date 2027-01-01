@@ -3,9 +3,8 @@ import { expect, test } from "bun:test";
 import { copyFileSync, existsSync, linkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
-import { createSqliteSchema } from "../src/sqlite-schema/index.ts";
 import { openAuthority, recordIntent } from "../src/sqlite-bootstrap/authority.ts";
-import { publishImport, recordTarget } from "../src/sqlite-import/publication.ts";
+import { legacyReceipt } from "./support/legacy-sqlite.ts";
 import {
   acknowledgeServerSqliteMigration,
   bootstrapSqlite,
@@ -33,7 +32,7 @@ test("concurrent first starts publish one identity and reuse it across restart",
   const identity = db.query("SELECT id FROM canopy_database_identity").get();
   expect(identity).toBeTruthy();
   // A published database continues to work after retiring its PostgreSQL source.
-  await bootstrapSqlite({ sqlitePath, postgresUrl: "postgres://127.0.0.1:1/unreachable" });
+  await bootstrapSqlite({ sqlitePath, legacyPostgresConfigured: true });
   expect(db.query("SELECT id FROM canopy_database_identity").get()).toEqual(identity);
 });
 
@@ -177,43 +176,21 @@ test("resuming a fresh publication removes its second database hard link", async
   expect(existsSync(stage)).toBe(false);
 });
 
-test("an interrupted import refuses another installation's published database and import receipt", async () => {
-  const sqlitePath = join(directory("canopy-bootstrap-receipt-"), "gateway.sqlite");
-  {
-    using marker = openAuthority(sqlitePath + ".authority");
-    marker.transaction(() => recordIntent(marker, "postgres")).immediate();
-  }
-
-  await publishImport(sqlitePath, "independent import", async (staging, operation) => {
-    using db = new Database(staging, { readwrite: true });
-    createSqliteSchema(db);
-    recordTarget(db, operation);
-  });
-  await expect(bootstrapSqlite({ sqlitePath })).rejects.toThrow("does not match the installation intent");
-});
-
 test("a completed PostgreSQL import keeps its server acknowledgement across restart and outside archive restores", async () => {
   const root = directory("canopy-pg-migration-notice-");
   const path = join(root, "imported.sqlite");
   const id = crypto.randomUUID();
+  await bootstrapSqlite({ sqlitePath: path, installationId: id });
   {
-    using authority = openAuthority(path + ".authority");
-    authority.transaction(() => recordIntent(authority, "postgres", id)).immediate();
+    using db = new Database(path, { readwrite: true });
+    legacyReceipt(db, id);
+    using authority = openAuthority(path + ".authority", { existing: true });
+    authority.exec("UPDATE authority SET source='postgres', ready=0");
+    expect(serverSqliteMigrationNotice(path)).toBeUndefined();
+    await expect(acknowledgeServerSqliteMigration(path, id)).rejects.toThrow("No completed PostgreSQL migration");
+    authority.exec("UPDATE authority SET ready=1");
   }
 
-  await publishImport(
-    path,
-    "postgres source",
-    async (stage, operation) => {
-      using db = new Database(stage, { readwrite: true });
-      createSqliteSchema(db);
-      recordTarget(db, operation);
-    },
-    id,
-  );
-  expect(serverSqliteMigrationNotice(path)).toBeUndefined();
-  await expect(acknowledgeServerSqliteMigration(path, id)).rejects.toThrow("No completed PostgreSQL migration");
-  // Recover the published image just as a restarted importer does on an installation preceding the notice feature.
   await bootstrapSqlite({ sqlitePath: path });
   const image = readFileSync(path);
   expect(serverSqliteMigrationNotice(path)).toEqual({ installationId: id });
@@ -268,7 +245,7 @@ test("an unknown schema version preserves the installation for a compatible gate
   expect(db.query("SELECT count(*) FROM canopy_database_identity").values()).toEqual([[1]]);
 });
 
-test("an installer binds its UUID before contacting PostgreSQL and checks pending and ready authorities", async () => {
+test("an installer checks its UUID against pending and ready authorities", async () => {
   const installationId = crypto.randomUUID();
   const other = crypto.randomUUID();
   const root = directory("canopy-bootstrap-installation-");
@@ -287,8 +264,6 @@ test("an installer binds its UUID before contacting PostgreSQL and checks pendin
   }
 
   expect(() => sqliteInstallationId(pending, other)).toThrow("another installation");
-  await expect(
-    bootstrapSqlite({ sqlitePath: pending, installationId: other, postgresUrl: "unreachable" }),
-  ).rejects.toThrow("another installation");
+  await expect(bootstrapSqlite({ sqlitePath: pending, installationId: other })).rejects.toThrow("another installation");
   expect(existsSync(pending + ".postgres-import")).toBe(false);
 });

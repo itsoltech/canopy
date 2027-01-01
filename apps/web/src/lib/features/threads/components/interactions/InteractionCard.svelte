@@ -1,5 +1,11 @@
 <script lang="ts">
   import { InteractionKind, type Item, type ui } from "@canopy/contracts";
+  import {
+    desktopInputOptions,
+    desktopInputScopeLabel,
+    desktopPermission,
+    permissionActions,
+  } from "@canopy/client-state/permission-request";
   import { humanizeToolName } from "@canopy/domain/humanize";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -20,17 +26,30 @@
     interaction,
     related,
     parent,
-  }: { interaction: ui.Interaction; related: Item | undefined; parent?: ui.Thread | undefined } = $props();
+    send = answerInteraction,
+    singleRequest = false,
+  }: {
+    interaction: ui.Interaction;
+    related: Item | undefined;
+    parent?: ui.Thread | undefined;
+    singleRequest?: boolean;
+    send?: typeof answerInteraction;
+  } = $props();
 
   let busy = $state(false);
   let error = $state<string | undefined>(undefined);
   const id = $props.id();
   let expired = $state(false);
+  const desktop = $derived(desktopPermission(interaction));
+  const approval = $derived(permissionActions(interaction.toolName, desktop));
+  const showDesktopScopes = $derived(desktop?.scopes && !singleRequest);
 
   const title = $derived.by(() => {
     if (interaction.kind === InteractionKind.QUESTION) return "The agent has a question";
 
     if (interaction.kind === InteractionKind.ELICITATION) return "The agent needs some details";
+
+    if (approval.title) return approval.title;
 
     if (interaction.toolName === "shell") return "Run this command?";
 
@@ -42,11 +61,12 @@
   });
 
   async function respond(answer: Parameters<typeof answerInteraction>[1]) {
+    if (busy || expired) return;
     busy = true;
     error = undefined;
 
     try {
-      await answerInteraction(interaction.requestId, answer);
+      await send(interaction.requestId, answer);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
 
@@ -64,9 +84,11 @@
 <section
   class={[
     "rounded-xl bg-white shadow-lg ring-1 dark:bg-zinc-950 dark:shadow-none",
-    interaction.kind === InteractionKind.PERMISSION
-      ? "flex max-h-[min(65dvh,calc(100dvh-14rem))] min-h-0 flex-col"
-      : "p-4",
+    showDesktopScopes
+      ? "max-h-[max(12rem,min(72dvh,calc(100dvh-10rem)))] flex-col overflow-y-auto overscroll-contain [@media(min-height:31rem)]:flex"
+      : interaction.kind === InteractionKind.PERMISSION
+        ? "flex max-h-[min(65dvh,calc(100dvh-14rem))] min-h-0 flex-col"
+        : "p-4",
     interaction.routedTo === "parent"
       ? "ring-violet-500/40 dark:ring-violet-400/30"
       : "ring-amber-500/40 dark:ring-amber-400/30",
@@ -102,7 +124,7 @@
   {#if interaction.kind === InteractionKind.PERMISSION}
     <DecisionContent label="Permission request details">
       <div class="px-3 pb-3">
-        <PermissionRequest toolName={interaction.toolName} requestJson={interaction.requestJson} {related} />
+        <PermissionRequest toolName={interaction.toolName} requestJson={interaction.requestJson} {related} {desktop} />
       </div>
       {#snippet actions()}
         {#if expired || interaction.status === "expired"}
@@ -114,18 +136,36 @@
           </p>
         {:else}
           <div class="grid grid-cols-2 gap-2 p-3">
-            <Button variant="primary" icon="check" loading={busy} onclick={() => respond({ allow: true })}>Allow</Button
+            <Button
+              variant="primary"
+              icon="check"
+              disabled={desktop?.complete === false}
+              loading={busy}
+              onclick={() => respond({ allow: true })}>{approval.allowLabel}</Button
             >
             <Button
               variant="danger"
               disabled={busy}
               onclick={() => respond({ allow: false, message: "Denied by the user" })}>Deny</Button
             >
-            <div class="col-span-2 grid">
-              <Button disabled={busy} onclick={() => respond({ allow: true, allowForSession: true })}
-                >Allow for this session</Button
-              >
-            </div>
+            {#if showDesktopScopes}
+              <fieldset class="col-span-2 grid min-w-0 grid-cols-2 gap-2">
+                <legend class="mb-1.5 w-full text-center text-sm/5 font-medium text-zinc-700 dark:text-zinc-300">
+                  {desktopInputScopeLabel}
+                </legend>
+                {#each desktopInputOptions as option (option.scope)}
+                  <Button disabled={busy} onclick={() => respond({ allow: true, desktopInputScope: option.scope })}>
+                    <span class="text-balance whitespace-normal">{option.label}</span>
+                  </Button>
+                {/each}
+              </fieldset>
+            {:else if approval.showSessionOption && !singleRequest}
+              <div class="col-span-2 grid">
+                <Button disabled={busy} onclick={() => respond({ allow: true, allowForSession: true })}
+                  >Allow for this session</Button
+                >
+              </div>
+            {/if}
           </div>
         {/if}
         {#if error}<Alert tone={expired ? "info" : "error"} class="mx-3 mb-3">{error}</Alert>{/if}

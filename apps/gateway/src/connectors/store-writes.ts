@@ -1,7 +1,8 @@
+import { advanceConnectorSetup } from "../bots/connector-continuation.ts";
 import { databaseNow } from "../store/storage-sql.ts";
 import { connectors } from "@canopy/contracts";
 import { Effect } from "effect";
-import type { SqlClient } from "effect/sql";
+import type { SqlClient, SqlError } from "effect/sql";
 import { connectorType, connectorUrl } from "./catalog.ts";
 import { checked, digest, fail, type Credentials } from "./records.ts";
 import type { ConnectorBase } from "./accounts.ts";
@@ -36,7 +37,10 @@ export function connectorWrites(sql: SqlClient.SqlClient, base: ConnectorBase, k
     save: (
       user: string,
       request: connectors.SaveConnectorAccountRequest,
-      receipt?: (sql: SqlClient.SqlClient, account: connectors.ConnectorAccount) => Effect.Effect<void>,
+      receipt?: (
+        sql: SqlClient.SqlClient,
+        account: connectors.ConnectorAccount,
+      ) => Effect.Effect<void, SqlError.SqlError>,
     ) =>
       connectorTransaction(
         sql,
@@ -115,6 +119,17 @@ export function connectorWrites(sql: SqlClient.SqlClient, base: ConnectorBase, k
 
           if (replacing) yield* sql`DELETE FROM connector_oauth_states WHERE account_id=${id}`;
           const saved = yield* view(yield* owned(user, id));
+
+          if (
+            old &&
+            replacing &&
+            old.name === name &&
+            old.url === url &&
+            old.transport === transport &&
+            old.auth_kind === authKind &&
+            (authKind === "oauth" || Object.values(value.headers ?? {}).some((header) => header.trim()))
+          )
+            yield* advanceConnectorSetup(sql, old, saved.revision);
 
           if (receipt) yield* receipt(sql, saved);
 

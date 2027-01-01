@@ -3,12 +3,14 @@
   import CodeView from "#lib/shared/ui/code/CodeView.svelte";
   import { languageOfPath } from "#lib/shared/ui/code/languages.ts";
   import WorkspaceMarkdown from "./WorkspaceMarkdown.svelte";
-  import { workspaceImageUrl } from "./api.ts";
+  import { workspaceImageUrl, workspaceMediaUrl } from "./api.ts";
   import FileImage from "./FileImage.svelte";
   import VideoPlayer from "#lib/features/attachments/VideoPlayer.svelte";
   import { fileName, type FilePosition } from "@canopy/domain/file-references";
   import type { WorkspaceFileTarget } from "@canopy/domain/workspace-file";
-  import { workspaceVideoUrl } from "./api.ts";
+  import type { Format } from "./model/geometry.ts";
+  import { useModelPanel } from "./model/model-panel.svelte.ts";
+  import ModelPreview from "./model/ModelPreview.svelte";
   import { isExactThreadFilePath } from "@canopy/domain/thread-files";
 
   /**
@@ -20,6 +22,8 @@
     text,
     name,
     video,
+    model,
+    dirty,
     loading,
     rendered,
     local,
@@ -30,6 +34,8 @@
     text: string;
     name: string;
     video: boolean;
+    model: Format | undefined;
+    dirty: boolean;
     loading: boolean;
     rendered: boolean;
     /** The file is on this computer: its default app can show what Canopy cannot. */
@@ -38,18 +44,31 @@
     target: WorkspaceFileTarget;
   } = $props();
 
+  const panel = useModelPanel();
+  const plan = $derived(model && panel ? panel().plan(target.path) : undefined);
+
   const mediaPath = $derived(
     isExactThreadFilePath(target.path) ? target.path : file?.path || file?.relativePath || target.path,
   );
 </script>
 
-{#if !file || (video && loading)}
+{#if !file || ((video || model) && loading)}
   {#if loading}<p role="status" class="p-4 text-sm text-muted">Opening the file…</p>{/if}
 {:else if video}
-  {@const src = workspaceVideoUrl(target.threadId, mediaPath, target.itemId)}
+  {@const src = workspaceMediaUrl("video", target.threadId, mediaPath, target.itemId)}
   {#key `${src}:${file.modifiedMs}:${file.size}:${file.sha256}`}
     <VideoPlayer {src} label={fileName(mediaPath)} placement="workspace" />
   {/key}
+{:else if model}
+  <ModelPreview
+    {target}
+    {file}
+    src={workspaceMediaUrl("model", target.threadId, mediaPath, target.itemId)}
+    format={model}
+    command={plan}
+    onpanel={panel && !dirty ? () => panel().open(target) : undefined}
+    draft={dirty ? text : undefined}
+  />
 {:else if file.truncated && file.binary}
   <p class="p-4 text-sm text-muted">This file exceeds the 2 MB preview limit. Open it on the thread’s computer.</p>
 {:else if /^image\/(png|jpeg|gif|webp|avif)$/.test(file.mimeType)}

@@ -1,14 +1,18 @@
+import type { StartRecovery } from "../store/start-recovery.ts";
 import { lockThreadsModule } from "../store/thread-module-admission.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { cancelStaleGenerations } from "./generation-cancellation.ts";
 import { moduleDisabledMessage } from "../store/module-access.ts";
+import { isSshPermission, SshPermissionConflict } from "../store/ssh-permission.ts";
+import { Effect } from "effect";
 import { create } from "@bufbuild/protobuf";
 import { ui, type InteractionRequest } from "@canopy/contracts";
+import { PROCESS_WATCHDOGS_CAPABILITY, WORKER_COLD_START } from "@canopy/domain/release/protocol";
 import { PROJECT_SECRET_LEASES } from "@canopy/domain";
 import { type WorkerConnection, createWorkerLink } from "../worker-link/index.ts";
 import { coreRedeliver } from "./redeliver.ts";
 import { coreState, describeError } from "./core-context.ts";
-import { WORKER_RESTARTED } from "../store/worker-oom-recovery.ts";
+import { WORKER_RESTARTED } from "../store/worker-recovery.ts";
 import { coreEndLostTurns } from "./core-work-loop.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreReceiveBlob, coreSendBlob } from "./core-attachments.ts";
@@ -21,7 +25,7 @@ import { WorkerIngestQueue } from "./worker-ingest-queue.ts";
 import { syncWorkerThreadLifecycle } from "./worker-thread-lifecycle.ts";
 import { offerWorkerStorage, completeWorkerStorage } from "./worker-storage.ts";
 import { handleWorkerToolCall } from "./worker-tool-call.ts";
-import { expireLocalAutomationLeases, finishLocalAutomation } from "./automation-permissions.ts";
+import { expireLocalAutomationLeases, finishLocalAutomation } from "./automation-leases.ts";
 import { allowFullAccessPermission } from "./live-turn-permissions.ts";
 import { coreIngest } from "./worker-ingest.ts";
 
@@ -91,20 +95,29 @@ async function workerConnected(hostContext: GatewayCore, connection: WorkerConne
 
   connection.projectSecretLeasesReady = true;
   await hostContext.secrets.syncProjectLeases(connection);
+
+  if (connection.hello.capabilities.includes(PROCESS_WATCHDOGS_CAPABILITY)) {
+    await hostContext.watchdogs
+      .onWorkerConnected(workerId, connection.hello.activeWatchdogIds)
+      .catch((cause: unknown) =>
+        coreLog(hostContext, `watchdogs of worker ${workerId} not reconciled: ${describeError(cause)}`),
+      );
+  }
 }
 
 export async function coreServe(hostContext: GatewayCore, connection: WorkerConnection): Promise<void> {
   const { workerId } = connection;
-  const ingest = ingestQueue(hostContext, connection);
 
   const epoch = await coreRun(hostContext, (s) =>
     s.workerConnected(workerId, hostContext[coreState].options.instanceId, connection.hello),
   );
 
   connection.registrationEpoch = epoch;
+  const { queue: ingest, recover } = ingestQueue(hostContext, connection, epoch);
 
   try {
     await workerConnected(hostContext, connection);
+    await recover();
 
     for await (const message of connection.messages) {
       switch (message.payload.case) {
@@ -165,6 +178,9 @@ export async function coreServe(hostContext: GatewayCore, connection: WorkerConn
         case "localAutomationFinished":
           finishLocalAutomation(hostContext, connection, message.payload.value.callId);
           break;
+        case "watchdogEvent":
+          await hostContext.watchdogs.onWorkerEvent(workerId, message.payload.value);
+          break;
 
         case "heartbeat": {
           const pressure = message.payload.value.memoryPressure;
@@ -220,19 +236,26 @@ async function workerInteraction(core: GatewayCore, connection: WorkerConnection
   const interaction = await actions.transaction(async () => {
     const enabled = await actions.run(lockThreadsModule(thread.owner_user_id));
 
-    if (!enabled) return;
+    if (!enabled) return { error: moduleDisabledMessage("threads") };
 
-    return coreRun(core, (s) => s.recordInteraction(request));
+    return coreRun(core, (s) =>
+      s.recordInteraction(request).pipe(
+        Effect.catchIf(
+          (error) => error instanceof SshPermissionConflict,
+          (error) => Effect.succeed({ error: error.message }),
+        ),
+      ),
+    );
   });
 
-  if (!interaction) {
+  if ("error" in interaction) {
     coreSendAnswer(
       core,
       connection,
       create(ui.AnswerInteractionRequestSchema, {
         requestId: request.requestId,
         cancelled: true,
-        message: moduleDisabledMessage("threads"),
+        message: interaction.error,
       }),
     );
 
@@ -240,19 +263,77 @@ async function workerInteraction(core: GatewayCore, connection: WorkerConnection
   }
 
   await corePublishInteraction(core, interaction);
+
+  // The direct owner response is the only delivery. A racing answer must not be replayed as a cancellation.
+  if (isSshPermission(interaction) && interaction.status === "pending") return;
+
   await allowFullAccessPermission(core, interaction);
 
-  // Re-sent after a reconnect and already answered: answer again from the database.
   const answered = await coreRun(core, (s) =>
     s.interactionAnswer(interaction.requestId, { threadId: request.threadId, workerId: connection.workerId }),
   );
 
-  if (answered) coreSendAnswer(core, connection, answered.answer);
-  else await core.bus.onInteraction(interaction);
+  if (!answered) return core.bus.onInteraction(interaction);
+
+  // coreAnswer sends decisions made during publication, including automatic approvals.
+  // Replay only a decision that predated this request, or acknowledge expiry or a stopped delegation.
+  if (interaction.status !== "pending" || answered.cancelledByGateway)
+    coreSendAnswer(core, connection, answered.answer, answered.attachments);
 }
 
 export { coreIngest };
 
-function ingestQueue(host: GatewayCore, connection: WorkerConnection) {
-  return new WorkerIngestQueue(connection, (events, fallback) => coreIngest(host, connection, events, fallback));
+function ingestQueue(host: GatewayCore, connection: WorkerConnection, epoch: bigint) {
+  const { hello, workerId } = connection;
+  const pending = new Map<string, StartRecovery>();
+  const link = { epoch, journalId: hello.journalId, cold: hello.capabilities.includes(WORKER_COLD_START) };
+
+  async function settle(start: StartRecovery) {
+    if (!connection.isOpen || host.link.connections.get(workerId) !== connection) return;
+
+    const reason =
+      start.candidate.status === "completed"
+        ? WORKER_RESTARTED
+        : "Canopy couldn’t confirm the result. Check the work before retrying.";
+
+    await coreEndLostTurns(host, { workerId, start, reason });
+  }
+
+  async function recover() {
+    if (!hello.capabilities.includes("running_turns")) return;
+    const candidates = await coreRun(host, (store) => store.recoveryStarts(workerId, link));
+
+    if (!candidates.length) return;
+
+    const running = new Set(
+      hello.runningTurns.flatMap(({ threadId, turnId }) => [threadId.toLowerCase(), turnId.toLowerCase()]),
+    );
+
+    const replay = new Map(hello.threads.map(({ threadId, lastSeq }) => [threadId.toLowerCase(), lastSeq]));
+
+    for (const candidate of candidates) {
+      if (running.has(candidate.thread_id) || running.has(candidate.id)) continue;
+      const through = replay.get(candidate.thread_id) ?? 0n;
+      const start = { ...link, candidate, through };
+
+      if (through > BigInt(candidate.acked)) pending.set(candidate.thread_id, start);
+      else await settle(start);
+    }
+  }
+
+  const queue = new WorkerIngestQueue(connection, async (events, fallback) => {
+    const failure = await coreIngest(host, connection, events, fallback);
+    // Only recheck the original command, after the last journal entry advertised at startup.
+    const last = events.at(-1);
+    const candidate = last && pending.get(last.threadId.toLowerCase());
+
+    if (!failure && last && candidate && last.journalSeq >= candidate.through) {
+      pending.delete(last.threadId.toLowerCase());
+      await settle(candidate).catch(coreBackgroundFailure(host, "Could not reconcile a turn start"));
+    }
+
+    return failure;
+  });
+
+  return { recover, queue };
 }

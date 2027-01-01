@@ -1,4 +1,5 @@
 import type { connectors } from "@canopy/contracts";
+import { accountProblem } from "@canopy/client-state/discovery/connection-recovery";
 import { useAppearance } from "../../state/appearance";
 import { useOverview } from "../../state/overview";
 import { SettingsGroup, SettingToggle } from "./SettingsGroup";
@@ -16,7 +17,7 @@ export function ConnectorAccess({
 }) {
   const list = useBotList();
   const { botsEnabled, threadsEnabled } = useAppearance();
-  const resource = useSettingsAction({ reload: onChanged, error: "" });
+  const resource = useSettingsAction({ reload: onChanged, error: "" }, accountProblem("access"));
   const botError = botsEnabled ? list.error : "";
   const { projects, loaded } = useOverview();
 
@@ -57,7 +58,7 @@ export function ConnectorAccess({
         reload: botError && !resource.error ? list.reload : resource.reload,
       }}
     >
-      <SettingsGroup title="Access" description="Choose who can use this account.">
+      <SettingsGroup title="Access" description="Canopy saves access changes when you close a list or change a switch.">
         {threadsEnabled &&
           (account.allProjects === undefined ? (
             <Notice>Update the gateway to manage project access.</Notice>

@@ -109,9 +109,10 @@ export class QueryCache {
     if (this.#disposed) throw new QueryCacheDisposed();
     const entry = this.#entry(key);
 
+    this.#touch(entry);
+
     if (entry.snapshot.loaded && !entry.snapshot.stale && !entry.dirty && this.#now() - entry.readAt <= maxAgeMs)
       return this.snapshot<T>(key).data!;
-    this.#touch(entry);
 
     const promise = this.#load<T>(entry, fetch);
     const flight = entry.inflight!;
@@ -127,6 +128,7 @@ export class QueryCache {
           entry.dirty = true;
           flight.controller.abort();
           this.#publish(entry, { loading: false, stale: true });
+          this.#trim();
         }
 
         reject(signal.reason);
@@ -156,7 +158,11 @@ export class QueryCache {
     return () => {
       entry.watchers.delete(watcher);
 
-      if (!entry.watchers.size) this.#touch(entry);
+      if (!entry.watchers.size) {
+        this.#touch(entry);
+
+        if (!entry.inflight) this.#trim();
+      }
     };
   }
 
@@ -183,6 +189,8 @@ export class QueryCache {
 
     this.#publish(entry, { data, loaded: true, error: "", stale: false });
     this.#touch(entry);
+
+    if (!entry.watchers.size && !entry.inflight) this.#trim();
   }
 
   /** Marks matching entries stale; watched ones read again once after the burst, the rest on next use. */
@@ -300,7 +308,8 @@ export class QueryCache {
         entry.inflight = undefined;
 
         // Invalidated while reading: one trailing read for the consumers still watching.
-        if (entry.dirty && this.#entries.get(entry.key) === entry) this.#refreshWatched(entry);
+        if (!entry.watchers.size) this.#trim();
+        else if (entry.dirty && this.#entries.get(entry.key) === entry) this.#refreshWatched(entry);
       });
 
     entry.inflight = { promise, controller, readers: 0 };
@@ -325,12 +334,19 @@ export class QueryCache {
     if (this.#entries.get(entry.key) !== entry) return;
     this.#entries.delete(entry.key);
     this.#entries.set(entry.key, entry);
-    let idle = [...this.#entries.values()].filter((e) => !e.watchers.size && !e.inflight).length;
+  }
+
+  // A read can finish after the view left. Its completion must not count as another visit.
+  #trim(): void {
+    if (this.#entries.size <= this.#idle) return;
+    let idle = 0;
+
+    for (const entry of this.#entries.values()) if (!entry.watchers.size && !entry.inflight) idle++;
 
     for (const candidate of this.#entries.values()) {
       if (idle <= this.#idle) break;
 
-      if (candidate.watchers.size || candidate.inflight || candidate === entry) continue;
+      if (candidate.watchers.size || candidate.inflight) continue;
       this.#drop(candidate);
       idle--;
     }

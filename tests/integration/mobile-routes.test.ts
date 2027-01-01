@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
+import { join } from "node:path";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
+import { tempDir } from "@canopy/testing";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import { generateIdentity } from "@canopy/transport/computer-identity";
 import { openListener, type Listener } from "../../apps/gateway/src/network/listener.ts";
@@ -150,11 +153,17 @@ describe("phone route selection", () => {
     await expect(client.api.getOverview({})).rejects.toThrow();
     expect(requests).toBe(before);
 
+    // A user can correct the address even before a planned restart window expires.
+    const edited = routedMobileClient({ connection: client.connection(), transport });
+    edited.setManualAddress(alive);
+    await edited.api.getOverview({});
+    expect(edited.diagnostics.snapshot().active).toBe(alive);
+
     // Expiry resumes the ordinary route race. An expired checkpoint also does not survive a phone restart.
     try {
       setSystemTime(new Date(Number(announcement.startedAtMs) + announcement.windowMs + 1));
       await client.api.getOverview({});
-      expect(requests).toBe(before + 1);
+      expect(requests).toBe(before + 2);
       expect(client.connection().lastAddress).toBe(alive);
       const restored = routedMobileClient({ connection: client.connection(), transport });
       restored.departure.receive(announcement);
@@ -177,7 +186,7 @@ describe("phone route selection", () => {
     expect(client.departure.snapshot()?.state).toBe("succeeded");
     expect(client.departure.snapshot()?.id).toBe(next.id);
     await client.api.getOverview({});
-    expect(requests).toBe(before + 2);
+    expect(requests).toBe(before + 3);
   });
 
   test("a running target version retires a pending restart even when later subscriptions replay it", async () => {
@@ -442,13 +451,103 @@ describe("phone route selection", () => {
     expect(client.diagnostics.snapshot().active).toBe(ip);
   });
 
-  test("a pin mismatch and refusal identify their routes without retrying the pin", async () => {
+  test("a phone outside the LAN reconnects after restart using a previously detected tailnet route", async () => {
+    const port = computer.port;
+    const ip = `https://100.64.0.9:${port}`;
+    const dns = `https://computer.tailnet.ts.net:${port}`;
+    const manual = `https://alias.tailnet.ts.net:${port}`;
+    const addresses = [alive, ip, dns, manual];
+    const file = join(tempDir("canopy-phone-routes-"), "routes.json");
+
+    const client = routedMobileClient({
+      connection: { fingerprint, addresses, lastAddress: alive },
+      transport: nodePinnedTransport(),
+      changed: (routes) => writeFileSync(file, JSON.stringify(routes)),
+    });
+
+    // The address list in an older pairing can already match the first annotated announcement.
+    client.update({ fingerprint, addresses, detectedTailscaleAddresses: [ip, dns] });
+    const discovered: MobileConnection = await Bun.file(file).json();
+    expect(discovered.detectedTailscaleAddresses?.toSorted()).toEqual([ip, dns].toSorted());
+    client.update({ fingerprint, addresses: [alive], disconnectedTailscalePort: port });
+    const saved: MobileConnection = await Bun.file(file).json();
+    expect(saved.addresses.toSorted()).toEqual([alive, ip, dns].toSorted());
+
+    // On the phone's new network only the tailnet IP leads to the pinned listener.
+    const pinned = nodePinnedTransport();
+    const endpoint = (origin: string) => (origin === ip ? alive : refused);
+
+    const restarted = routedMobileClient({
+      connection: saved,
+      transport: {
+        ...pinned,
+        probe: (origin, pin, signal, timeout) => pinned.probe(endpoint(origin), pin, signal, timeout),
+        fetch: (input, init, pin) => {
+          const url = new URL(input);
+
+          return pinned.fetch(endpoint(url.origin) + url.pathname + url.search, init, pin);
+        },
+      },
+    });
+
+    const before = requests;
+    await restarted.api.getOverview({});
+    expect(requests).toBe(before + 1);
+    expect(restarted.connection().lastAddress).toBe(ip);
+  });
+
+  test.each(["policy withdrawal", "port change"])("%s removes remembered tailnet routes", (change) => {
+    const ip = `https://100.64.0.9:${computer.port}`;
+
+    const client = routedMobileClient({
+      connection: { fingerprint, addresses: [alive, ip], detectedTailscaleAddresses: [ip], lastAddress: ip },
+      transport: nodePinnedTransport(),
+    });
+
+    const lan = change === "port change" ? refused : alive;
+    client.update({
+      fingerprint,
+      addresses: [lan],
+      ...(change === "port change" && { disconnectedTailscalePort: Number(new URL(lan).port) }),
+    });
+    expect(client.connection().addresses).toEqual([lan]);
+    expect(client.connection().lastAddress).toBeUndefined();
+  });
+
+  test("a manual address recovers a dead pairing, survives announcements and restart, and can be removed", async () => {
+    const { transport, probes } = counted();
+    const client = routedMobileClient({ connection: { fingerprint, addresses: [refused] }, transport });
+    await expect(client.api.getOverview({})).rejects.toThrow("Cannot reach");
+    expect(() => client.setManualAddress("http://gateway.invalid")).toThrow("HTTPS");
+    expect(() => client.setManualAddress("https://gateway.invalid/private")).toThrow("HTTPS");
+
+    client.setManualAddress(alive + "/");
+    await client.api.getOverview({});
+    expect(probes.get(refused)).toBe(1);
+    expect(client.diagnostics.snapshot().active).toBe(alive);
+    client.update({ fingerprint, addresses: [quiet, refused] });
+    expect(client.diagnostics.snapshot().active).toBe(alive);
+
+    const saved = client.connection();
+    expect(saved.addresses).toEqual([quiet, refused]);
+    expect(saved.manualAddress).toBe(alive);
+    const restarted = routedMobileClient({ connection: saved, transport });
+    await restarted.api.getOverview({});
+    expect(restarted.diagnostics.snapshot().active).toBe(alive);
+    expect(probes.get(quiet)).toBeUndefined();
+
+    restarted.setManualAddress(undefined);
+    expect(restarted.connection().lastAddress).toBeUndefined();
+    expect(restarted.diagnostics.snapshot().routes.map((route) => route.address)).toEqual([quiet, refused]);
+  });
+
+  test("a pin mismatch on a manual address falls back to the paired routes without retrying the pin", async () => {
     const wrong = "https://changed.invalid:23456";
     const real = nodePinnedTransport();
     let pinChecks = 0;
 
     const client = routedMobileClient({
-      connection: { fingerprint, addresses: [wrong, refused, alive] },
+      connection: { fingerprint, addresses: [refused, alive], manualAddress: wrong },
       transport: {
         ...real,
         probe(route, pin, signal, timeoutMs) {

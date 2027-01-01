@@ -1,6 +1,6 @@
 <script lang="ts">
   import { create } from "@bufbuild/protobuf";
-  import { bots, ui } from "@canopy/contracts";
+  import { bots, Provider, ui } from "@canopy/contracts";
   import { untrack } from "svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
@@ -37,6 +37,7 @@
     BOT_APPROVAL_OPTIONS,
     BOT_FULL_ACCESS_CONFIRMATION,
     BOT_PERMISSIONS_DESCRIPTION,
+    BOT_THREAD_PERMISSION_DESCRIPTION,
     BOT_THREAD_PERMISSION_OPTIONS,
     isBotApprovalPolicy,
     type BotApprovalPolicy,
@@ -209,7 +210,7 @@
   <form onsubmit={save} aria-busy={busy || undefined}>
     <div class="flex items-start justify-between gap-4 px-5 pt-6 pb-5 sm:px-6">
       <div class="grid min-w-0 gap-1">
-        <h2 class="text-xl font-semibold text-balance">Bot settings</h2>
+        <div aria-hidden="true" class="text-xl font-semibold text-balance">Bot settings</div>
         {#if bot.createdByBotName}<p class="text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
             Created by {bot.createdByBotName}
           </p>{/if}
@@ -285,7 +286,7 @@
           >
           <BotApprovalRules botId={bot.id} disabled={busy || !!home.reason} />
           {#if settings.moduleEnabled("threads")}
-            <Field label="Threads started by this bot">
+            <Field label="Threads started by this bot" description={BOT_THREAD_PERMISSION_DESCRIPTION}>
               <Select
                 bind:value={
                   () => threadPermission,
@@ -303,7 +304,6 @@
                 options={BOT_THREAD_PERMISSION_OPTIONS}
               />
             </Field>
-            <p class="text-sm text-zinc-500 dark:text-zinc-400">Thread tool requests also appear in this bot’s chat.</p>
           {/if}
         </SettingsSection>
         <SettingsSection
@@ -317,7 +317,17 @@
         <SettingsSection title="Messengers">
           {#if bot.nodeId}
             <p class="text-zinc-500 dark:text-zinc-400">Manage messenger accounts and routes on {home.name}.</p>
-          {:else}<BotMessengers botId={bot.id} />{/if}
+          {:else}
+            {#key bot.id}
+              <BotMessengers
+                botId={bot.id}
+                voiceEnabled={open &&
+                  !bot.archived &&
+                  bot.configuration?.provider === Provider.CODEX &&
+                  capabilities?.supportsMethod("WatchCodexVoice") !== false}
+              />
+            {/key}
+          {/if}
         </SettingsSection>
         <SettingsSection title="Danger zone" description="Archiving keeps the conversation and settings.">
           <div class="flex flex-wrap gap-2">

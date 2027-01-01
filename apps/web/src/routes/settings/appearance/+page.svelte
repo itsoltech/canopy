@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { motionSettingsKeywords } from "@canopy/ui/settings";
+  import { navigationViewDefaults } from "@canopy/client-state/device-view";
+  import { motionSettingsKeywords, navigationSettingsKeywords } from "@canopy/ui/settings";
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
   import {
     chatWidthOf,
@@ -23,6 +24,7 @@
   import Select from "#lib/shared/ui/Select.svelte";
   import OptionTile from "#lib/shared/ui/OptionTile.svelte";
   import SettingsGroup from "#lib/shared/ui/SettingsGroup.svelte";
+  import NavigationSettings from "#lib/features/settings/NavigationSettings.svelte";
   import MotionSettings from "#lib/features/settings/MotionSettings.svelte";
   import InterfaceSettings from "#lib/features/settings/InterfaceSettings.svelte";
   import TypographySettings from "#lib/features/settings/TypographySettings.svelte";
@@ -55,7 +57,7 @@
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-2">
-  <p class="text-sm/5 text-muted">Appearance preferences stay on this device.</p>
+  <p class="text-sm/5 text-muted">Reset only affects this device.</p>
   <Button
     size="sm"
     icon="arrow-path"
@@ -63,6 +65,7 @@
       settings.updateAppearance({ ...deviceAppearanceDefaults, ...themeCustomizationDefaults });
       editing = undefined;
       devicePreferences.reset(appearanceDeviceKeys);
+      devicePreferences.setView(navigationViewDefaults);
       setAnimatedMascots(true);
     }}>Reset appearance</Button
   >
@@ -80,9 +83,11 @@
     {
       id: "interface",
       label: "Interface",
-      keywords: "corner radius rounding rounded spacing density compact spacious",
+      keywords:
+        "corner radius rounding rounded spacing density compact spacious link icons website favicons playful mode easter eggs",
       content: interfaceOptions,
     },
+    { id: "navigation", label: "Navigation", keywords: navigationSettingsKeywords, content: navigation },
     { id: "typography", label: "Typography", content: typography },
     {
       id: "motion",
@@ -152,6 +157,10 @@
         mode,
       })}
   />
+{/snippet}
+
+{#snippet navigation()}
+  <NavigationSettings />
 {/snippet}
 
 {#snippet interfaceOptions()}

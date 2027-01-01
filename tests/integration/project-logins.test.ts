@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { toJsonString } from "@bufbuild/protobuf";
 import type { ThreadSecretDelivery } from "@canopy/contracts";
 import { AgentTool, PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { PROJECT_SECRET_LEASES } from "@canopy/domain";
 import { PROJECT_LOGINS } from "@canopy/domain/project-logins";
 import { Code } from "@connectrpc/connect";
@@ -25,7 +24,7 @@ const login = (overrides: Partial<{ askEachTime: boolean; outsideBrowser: boolea
   oneTimeCode: false,
 });
 
-describe.skipIf(!dockerAvailable)("project logins (gateway ↔ worker)", () => {
+describe("project logins (gateway ↔ worker)", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -55,7 +54,7 @@ describe.skipIf(!dockerAvailable)("project logins (gateway ↔ worker)", () => {
     const threadId = thread!.id;
 
     const turns = await eventually(
-      () => query<{ id: string }>("SELECT id FROM turns WHERE thread_id=$1::uuid AND status='running'", threadId),
+      () => query<{ id: string }>("SELECT id FROM turns WHERE thread_id=$1 AND status='running'", threadId),
       (rows) => rows.length === 1,
     );
 
@@ -88,7 +87,7 @@ describe.skipIf(!dockerAvailable)("project logins (gateway ↔ worker)", () => {
 
   const decisions = (scope: Scope, name: string) =>
     query<{ id: string; access: string; status: string }>(
-      "SELECT id,access,status FROM project_login_decisions WHERE thread_id=$1::uuid AND name=$2 ORDER BY created_at",
+      "SELECT id,access,status FROM project_login_decisions WHERE thread_id=$1 AND name=$2 ORDER BY created_at",
       scope.threadId,
       name,
     );
@@ -145,14 +144,14 @@ describe.skipIf(!dockerAvailable)("project logins (gateway ↔ worker)", () => {
     });
     expect(toJsonString(ui.ProjectSecretSchema, created.secret!)).not.toContain(password);
 
-    const [stored] = await query<{ hidden: boolean }>(
-      `SELECT position(convert_to($2, 'UTF8') in ciphertext)=0 AND login::text NOT LIKE '%' || $2 || '%' AS hidden
-        FROM project_logins WHERE project_id=$1::uuid AND name='STAGING_ADMIN'`,
+    const [stored] = await query<{ hidden: number }>(
+      `SELECT instr(ciphertext, CAST($2 AS BLOB))=0 AND login NOT LIKE '%' || $2 || '%' AS hidden
+        FROM project_logins WHERE project_id=$1 AND name='STAGING_ADMIN'`,
       projectId,
       password,
     );
 
-    expect(stored).toEqual({ hidden: true });
+    expect(stored).toEqual({ hidden: 1 });
 
     await gw.api.putProjectLogin({ projectId, name: "STAGING_ADMIN", login: { ...login(), notes: "Edited" } });
     const scope = await start();
@@ -259,7 +258,7 @@ describe.skipIf(!dockerAvailable)("project logins (gateway ↔ worker)", () => {
     await gw.api.answerThreadSecret({ requestId: pending!.id, decline: false });
     expect(JSON.parse((await leased).content).status).toBe("expired");
     expect(
-      await query("SELECT id FROM project_secret_leases WHERE thread_id=$1::uuid AND name='LATE'", scope.threadId),
+      await query("SELECT id FROM project_secret_leases WHERE thread_id=$1 AND name='LATE'", scope.threadId),
     ).toEqual([]);
 
     // The owner's answer stays for the turn.
@@ -289,7 +288,7 @@ describe.skipIf(!dockerAvailable)("project logins (gateway ↔ worker)", () => {
       );
 
       expect(
-        await query("SELECT id FROM project_secret_leases WHERE thread_id=$1::uuid AND name=$2", scope.threadId, name),
+        await query("SELECT id FROM project_secret_leases WHERE thread_id=$1 AND name=$2", scope.threadId, name),
       ).toEqual([]);
       const { secret } = await gw.api.answerThreadSecret({ requestId: pending!.id, decline });
       expect(secret).toMatchObject({ kind: "login", access: "browser", status: decline ? "declined" : "saved" });
@@ -361,14 +360,14 @@ describe.skipIf(!dockerAvailable)("project logins (gateway ↔ worker)", () => {
   test("logins live apart from project secrets, which an older gateway reads", async () => {
     await gw.api.putProjectLogin({ projectId, name: "SEPARATE", login: login(), password: "pw" });
 
-    expect(
-      await query("SELECT name FROM project_secrets WHERE project_id=$1::uuid AND name='SEPARATE'", projectId),
-    ).toEqual([]);
+    expect(await query("SELECT name FROM project_secrets WHERE project_id=$1 AND name='SEPARATE'", projectId)).toEqual(
+      [],
+    );
 
     // A gateway that predates logins writes project_secrets directly: the name stays taken.
     await expect(
       query(
-        "INSERT INTO project_secrets(project_id,name,ciphertext,key_id) VALUES ($1::uuid,'SEPARATE','\\x00','k')",
+        "INSERT INTO project_secrets(project_id,name,ciphertext,key_id) VALUES ($1,'SEPARATE',X'00','k')",
         projectId,
       ),
     ).rejects.toThrow();

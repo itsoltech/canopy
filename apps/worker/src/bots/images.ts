@@ -1,15 +1,18 @@
 import { Provider, type InputAttachment, type RunBotTurn } from "@canopy/contracts";
 import { readFile } from "node:fs/promises";
 import { sniff } from "@canopy/domain";
-import { AttachmentFiles } from "../attachments/files.ts";
+import { AttachmentFiles, verifyAttachment } from "../attachments/files.ts";
 import { forModel, MAX_SOURCE_BYTES, type NormalizedImage } from "../images/normalize.ts";
 import { readLimited } from "../images/view-image.ts";
 import { botPrompt } from "./session.ts";
+import { inlineAudioMime } from "../attachments/inline.ts";
+import type { BotMedia } from "./media.ts";
 import { pdfText } from "./pdf.ts";
 
 export interface BotContent {
   text: string;
   images: NormalizedImage[];
+  audio?: { type: "audio"; mimeType: string; data: string }[];
   documents: { name: string; data: string }[];
 }
 
@@ -42,6 +45,7 @@ export async function botImages(
   resumed: boolean,
   files: AttachmentFiles,
   fetch: (sha: string) => Promise<Uint8Array>,
+  media?: BotMedia,
 ): Promise<BotContent> {
   // Older gateways may still send historyAttachments. They are never new user input.
   const attachments = input.attachments;
@@ -49,11 +53,33 @@ export async function botImages(
   const images: NormalizedImage[] = [];
   const documents: BotContent["documents"] = [];
   const notes: string[] = [];
+  const audio: NonNullable<BotContent["audio"]> = [];
   let remaining = BOT_ATTACHMENT_TEXT_LIMIT;
 
   for (const attachment of attachments) {
     if (attachment.kind === "image") {
       images.push(await forModel(readLimited(attachment.path, MAX_SOURCE_BYTES)));
+      continue;
+    }
+
+    const available = media?.register(attachment);
+    const mime = media?.audio && inlineAudioMime(attachment);
+
+    if (mime || available) {
+      if (mime) {
+        const bytes = readLimited(attachment.path, Number(attachment.sizeBytes));
+        verifyAttachment(attachment, bytes);
+        audio.push({ type: "audio", mimeType: mime, data: Buffer.from(bytes).toString("base64") });
+      }
+
+      notes.push(
+        `Attachment data:\n${JSON.stringify({
+          attachment_id: attachment.attachmentId,
+          name: attachment.name,
+          ...(mime && { audio_number: audio.length }),
+          ...(available && { media_tool_path: attachment.attachmentId }),
+        })}`,
+      );
       continue;
     }
 
@@ -79,5 +105,5 @@ export async function botImages(
     );
   }
 
-  return { text: [botPrompt(input, resumed), ...notes].join("\n\n"), images, documents };
+  return { text: [botPrompt(input, resumed), ...notes].join("\n\n"), images, documents, audio };
 }

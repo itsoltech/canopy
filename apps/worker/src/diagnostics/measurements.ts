@@ -1,10 +1,12 @@
 import { Measure, METRIC_DEFINITIONS, WORKER_METRIC_IDS } from "@canopy/domain/diagnostics";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
+import { HostResources } from "./host-resources.ts";
 import type { StorageSnapshot } from "@canopy/logs/storage";
 
 /** One ephemeral report. 256 KiB for sparse measures, 256 KiB for indices, active timings and drain. */
 export class WorkerMeasurements {
+  readonly host = new HostResources();
   readonly values = new Map<number, Measure>();
   readonly counters = new Float64Array(512);
   used = 256 * 1024;
@@ -69,6 +71,7 @@ export class WorkerMeasurements {
     // Counters belong to this exact batch boundary, even if serialization crosses a clock tick.
     value.measures = this.drain(Number(value.endMs));
     value.workerMeasuresSupported = true;
+    value.hostResources = this.host.snapshot();
     value.droppedSamples = BigInt(this.dropped);
     const storage = this.storage?.();
 
@@ -77,9 +80,12 @@ export class WorkerMeasurements {
         status: storage.status,
         sampledAtMs: BigInt(Math.max(0, Math.trunc(storage.sampledAtMs))),
         sampleAgeMs: storage.sampledAtMs ? Math.max(0, Number(value.endMs) - Math.trunc(storage.sampledAtMs)) : 0,
-        categories: storage.categories.map((category) =>
-          create(ui.DiagnosticsStorageCategorySchema, { category: category.category, bytes: category.bytes }),
-        ),
+        scratchBytes: storage.categories.find((row) => row.category === "scratch")?.bytes,
+        categories: storage.categories
+          .filter((row) => row.category !== "scratch")
+          .map((category) =>
+            create(ui.DiagnosticsStorageCategorySchema, { category: category.category, bytes: category.bytes }),
+          ),
         component: storage.component ?? "worker",
       });
 
@@ -90,6 +96,8 @@ export class WorkerMeasurements {
   }
 
   reset() {
+    this.host.reset();
+
     if (this.values.size || this.counters.some(Boolean)) this.dropped++;
     this.values.clear();
     this.counters.fill(0);

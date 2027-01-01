@@ -19,8 +19,12 @@
 
 <ItemFrame icon="chat-bubble-left-right" {status} tone={failed ? "rose" : "neutral"}>
   {#snippet title()}
-    <TruncatedText class="text-zinc-700 dark:text-zinc-300">
-      {running ? copy.running : copy.lead} <span class="font-medium text-zinc-800 dark:text-zinc-200">{name}</span>
+    <TruncatedText class="activity-summary text-zinc-500 group-open/disclosure:text-inherit dark:text-zinc-400">
+      {running ? copy.running : copy.lead}
+      <span
+        class="group-open/disclosure:font-medium group-open/disclosure:text-zinc-800 dark:group-open/disclosure:text-zinc-200"
+        >{name}</span
+      >
     </TruncatedText>
   {/snippet}
   {#snippet aside()}{#if outcome}{outcome}{/if}{/snippet}

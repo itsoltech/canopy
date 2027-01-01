@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { ItemStatus, ui } from "@canopy/contracts";
+import { updateTaskRows } from "./background-tasks/thread-tasks.ts";
 import { validateThreadBatch } from "./thread-sync.ts";
 import { loadedThreadDelta, orderThreadTurns } from "./history-pages.ts";
 
@@ -22,7 +23,7 @@ export function applyThreadBatch(base: ui.ThreadSnapshot, batch: ui.ThreadSyncBa
   const next =
     last?.case === "thread" && batch.records.every((record) => !record.removed && record.value.case === "thread")
       ? { ...base, thread: last.value }
-      : applyBatchRecords(base, batch.records);
+      : updateTaskRows(applyBatchRecords(base, batch.records), batch.records);
 
   return {
     ...next,

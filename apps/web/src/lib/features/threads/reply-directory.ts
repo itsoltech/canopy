@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { ItemStatus, ui } from "@canopy/contracts";
 import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
-import { limitsOf } from "#lib/features/attachments/draft.svelte.ts";
+import { draftLimits } from "#lib/features/attachments/draft.svelte.ts";
 import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
 import { itemContents } from "./item-content-cache.ts";
 import type { ThreadState } from "./thread-state.svelte.ts";
@@ -55,9 +55,7 @@ export function replyDirectory(source: () => Source, sendBlockedReason: () => st
 
       const entry = view.ownEntries.find((entry) => entry.id === itemId);
 
-      const draft = webDrafts.get(create(ui.ComposerDraftTargetSchema, { threadId: id }), () =>
-        limitsOf(settings?.attachmentLimits),
-      );
+      const draft = webDrafts.get(create(ui.ComposerDraftTargetSchema, { threadId: id }), draftLimits(settings));
 
       const completedAt = entry?.completedAt ?? (last?.completedAt && timestampMs(last.completedAt));
       const hidden = new Set(view.turns.filter((turn) => turn.rewindId).map((turn) => turn.id));

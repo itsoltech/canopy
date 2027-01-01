@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package canopy.ui.v1;
 
+import "canopy/ui/v1/memory.proto";
 import "canopy/worker/v1/worker_link.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -19,6 +20,10 @@ message MemoryReflectionSettings {
   google.protobuf.Timestamp next_run_at = 10;
   google.protobuf.Timestamp last_run_at = 11;
   string last_run_state = 12;
+  // Independent of learning habits from project messages. Absent on older clients.
+  optional bool review_notes = 13;
+  // Separate consent to include messages from the note's original thread and related threads.
+  optional bool review_thread_history = 14;
 }
 
 message MemoryReflectionProject {
@@ -69,6 +74,48 @@ message MemoryHabitsSnapshot {
   MemoryReflectionUsage usage = 5;
   // The gateway chooses a worker for each run. Older gateways require a project workspace on the saved worker.
   bool automatic_worker_selection = 6;
+  // Presence signals support for scheduled reviews of all memory notes.
+  MemoryNoteReview note_review = 7;
+  repeated MemoryNoteSuggestion note_suggestions = 8;
+}
+
+message MemoryNoteReview {
+  string state = 1; // running, unavailable, completed, empty
+  uint32 total = 2;
+  uint32 checked = 3;
+  uint32 skipped = 4;
+  uint32 failed = 5;
+  google.protobuf.Timestamp last_run_at = 6;
+  google.protobuf.Timestamp next_run_at = 7;
+}
+
+message MemoryNoteSuggestion {
+  string id = 1;
+  MemoryNote note = 2;
+  string action = 3; // update, shorten, clarify, delete
+  string reason = 4;
+  string proposed_body = 5;
+  MemoryNote evidence = 6;
+  MemoryThreadEvidence thread_evidence = 7;
+}
+
+message MemoryThreadEvidence {
+  string thread_id = 1;
+  string turn_id = 2;
+  string item_id = 3;
+  string title = 4;
+  string author = 5; // owner, agent, subagent
+  string excerpt = 6;
+  google.protobuf.Timestamp occurred_at = 7;
+  bool archived = 8;
+}
+
+message ResolveMemoryNoteSuggestionRequest {
+  string suggestion_id = 1;
+  uint32 expected_note_revision = 2;
+  bool approve = 3;
+  string body = 4;
+  bool confirm_delete = 5;
 }
 
 message UpdateMemoryReflectionRequest {

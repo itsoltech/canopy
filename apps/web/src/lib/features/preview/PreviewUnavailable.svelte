@@ -5,7 +5,7 @@
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import { requestJson } from "#lib/shared/http.ts";
   import { encode } from "#lib/shared/wire.ts";
-  import { isPreviewReady } from "./preview-readiness.ts";
+  import { isPreviewReady } from "@canopy/domain/release/agent-tools";
 
   let {
     worker,

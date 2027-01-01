@@ -1,7 +1,9 @@
 import { expect, spyOn, test } from "bun:test";
 import { issueMcp } from "./support/owner-issues.ts";
 import { linkedRead, readFixture } from "./support/github-read.ts";
-import { ui } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { github, ui } from "@canopy/contracts";
+import { ProjectPullRequestList } from "../../apps/gateway/src/github/project-pr-list.ts";
 import { Code, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { Effect } from "effect";
@@ -200,7 +202,11 @@ test("a first PR page recovers once from native token refresh and preserves its 
       ),
     );
 
-    const refreshed = await gw.api.listProjectPullRequests({ projectId: placement.projectId });
+    const refreshed = await eventually(
+      () => gw.api.listProjectPullRequests({ projectId: placement.projectId }),
+      (page) => page.sources[0]?.status?.state === "ready" && !page.sources[0].status.refreshing,
+    );
+
     const after = (await gw.api.listGitHubAccounts({})).accounts.find((row) => row.id === account)?.revision;
     expect(after).toBe(before! + 1n);
     expect(refreshed.items.map((row) => row.sourceId)).toEqual(first.items.map((row) => row.sourceId));
@@ -567,6 +573,73 @@ test("stale collections keep their timestamps and coalesce a refresh while calle
     expect(fixture.listCalls()).toBe(2);
   } finally {
     gate.resolve();
+    await gw.close();
+    await fixture.close();
+  }
+}, 30_000);
+
+test("a new PR list restores both SQLite pages while GitHub is blocked and refreshes the batch once", async () => {
+  const numbers = Array.from({ length: 31 }, (_, index) => index + 1);
+  const repositories = ["itsoltech/canopy", "itsoltech/other"];
+  const fixture = projectPrFixture(numbers, () => "OPEN", { repositories });
+  const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+  const gate = Promise.withResolvers<void>();
+  const { prs } = gw.core.github.accounts;
+  const { connectors } = gw.core;
+  const restored = new ProjectPullRequestList(prs, connectors.connectReadAccount.bind(connectors));
+
+  try {
+    await connectGitHub(gw, fixture);
+    const { projectId } = await prWorkspace(gw, "/repo/restore");
+    await prWorkspace(gw, "/repo/restore-other", projectId, "PR project", repositories[1]);
+    const request = create(github.ListProjectPullRequestsRequestSchema, { projectId, limit: 100 });
+    const first = await gw.api.listProjectPullRequests(request);
+    expect(first.items).toHaveLength(62);
+    expect(fixture.listCalls()).toBe(2);
+
+    fixture.advance(300_001);
+    numbers.push(32);
+    fixture.browseWith(async (reads) => {
+      if (reads.some((read) => read.after)) await gate.promise;
+    });
+    prs.client.memory.clear();
+    using batches = spyOn(prs.client, "readBatch");
+    const list = () => restored.list(gw.userId, async () => "", request, new AbortController().signal);
+    const stale = await list();
+    expect(stale.items.map((row) => row.number)).toEqual(
+      numbers
+        .slice(0, 31)
+        .reverse()
+        .flatMap((n) => [n, n]),
+    );
+    expect(stale.sources).toHaveLength(2);
+
+    for (const [i, source] of stale.sources.entries()) {
+      expect(source.status).toMatchObject({
+        state: "ready",
+        stale: true,
+        refreshing: true,
+        cachedAt: first.sources[i]?.status?.cachedAt,
+        verifiedAt: first.sources[i]?.status?.verifiedAt,
+      });
+    }
+
+    expect(
+      await eventually(
+        async () => fixture.listCalls(),
+        (count) => count === 4,
+      ),
+    ).toBe(4);
+    expect(fixture.browseRequests[2]?.map(({ name }) => name)).toEqual(repositories);
+    expect((await list()).items).toEqual(stale.items);
+    gate.resolve();
+    const updated = await eventually(list, (page) => page.sources.every((source) => !source.status?.refreshing));
+    expect(updated.items.map((row) => row.number)).toEqual(numbers.toReversed().flatMap((n) => [n, n]));
+    expect(updated.sources.map((source) => source.status?.stale)).toEqual([false, false]);
+    expect(batches.mock.calls.map(([batch]) => batch.priority)).toEqual(["background", "background"]);
+  } finally {
+    gate.resolve();
+    await restored.stop();
     await gw.close();
     await fixture.close();
   }

@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import type { Client } from "@connectrpc/connect";
 import { MentionKind, MentionSchema, Provider, ui, type Mention } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { mentionPlaceholder, quotesNote } from "@canopy/domain";
 import { eventually, failure, startTestGateway, type ScriptedWorker, type TestGateway } from "./support/gateway.ts";
 
@@ -41,7 +40,7 @@ function message(...parts: Part[]) {
 
 const slices = (text: string, mentions: readonly Mention[]) => mentions.map((m) => text.slice(m.start, m.end));
 
-describe.skipIf(!dockerAvailable)("mentions", () => {
+describe("mentions", () => {
   let projectId = "";
   let workspaceId = "";
   let claudeWorkspaceId = "";
@@ -182,21 +181,21 @@ describe.skipIf(!dockerAvailable)("mentions", () => {
       const foreign = Bun.randomUUIDv7();
       const foreignThread = Bun.randomUUIDv7();
       const query = (text: string, params: unknown[] = []) => gw.core.linkedAgents.query(text, params);
-      await query(`INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other','user')`, [
+      await query(`INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other','user')`, [
         foreign,
         `${foreign}@example.test`,
       ]);
       await query(
         `INSERT INTO threads(id,root_thread_id,owner_user_id,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status,title)
-        SELECT $1::uuid,$1::uuid,$2::uuid,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status,title
-        FROM threads WHERE id=$3::uuid`,
+        SELECT $1,$1,$2,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status,title
+        FROM threads WHERE id=$3`,
         [foreignThread, foreign, first.id],
       );
-      await query(`UPDATE threads SET archived_at=now() WHERE id=$1::uuid`, [archived.id]);
+      await query(`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id=$1`, [archived.id]);
       // Stable equal-score ordering follows activity, including the queue, without reading transcript payloads.
       await query(
         `INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input,queued_at)
-        VALUES($1::uuid,$2::uuid,1,'user',$3::uuid,'{}','2030-01-01')`,
+        VALUES($1,$2,1,'user',$3,'{}','2030-01-01T00:00:00.000000Z')`,
         [Bun.randomUUIDv7(), second.id, gw.userId],
       );
       const found = await api.searchThreads({ query: "Database search candidate", limit: 1 });
@@ -248,17 +247,17 @@ describe.skipIf(!dockerAvailable)("mentions", () => {
     });
 
     test("with quotes: the quotes' note joins the mention notes, the ranges shift past both, the turn keeps both", async () => {
-      const other = await newThread("Notatki");
+      const other = await newThread("Notatki zerg it");
       const thread = await newThread("Mentions and quotes");
 
       const { text, mentions } = message(
-        "Porównaj z ",
-        { kind: MentionKind.THREAD, name: other.id, label: "Notatki" },
-        ".",
+        "🍃 Porównaj z ",
+        { kind: MentionKind.THREAD, name: other.id, label: "Notatki zerg it" },
+        ". Ignore `zerg it` and “swarm it”. **Megacook**.",
       );
 
       const quote = {
-        text: "FAIL a.test.ts",
+        text: "FAIL a.test.ts: swarm it",
         comment: "Dlaczego?",
         sourceItemId: "item-q",
         sourceKind: "command_output",
@@ -269,6 +268,7 @@ describe.skipIf(!dockerAvailable)("mentions", () => {
         text,
         mentions,
         clientRequestId: "mq1",
+        playfulMode: true,
         quotes: [quote],
       });
 
@@ -278,13 +278,18 @@ describe.skipIf(!dockerAvailable)("mentions", () => {
       );
       const input = worker.started.get(turn!.id)!;
       expect(input.text).toContain(quotesNote([quote]));
-      expect(input.text.endsWith(`\n\n${text}`)).toBe(true);
-      expect(slices(input.text, input.mentions)).toEqual(["#Notatki"]);
+      expect(input.text).toBe(
+        `${turn!.platformNote}\n\n${text}\n\n[canopy] Analyze the task in depth, check edge cases, verify the result, and polish the details without taking shortcuts.`,
+      );
+      expect(slices(input.text, input.mentions)).toEqual(["#Notatki zerg it"]);
+      expect(turn!.playfulShortcuts.map(({ start, end, kind }) => [kind, text.slice(start, end)])).toEqual([
+        ["megacook", "Megacook"],
+      ]);
       expect([
         turn!.messageText,
         turn!.quotes.map((q) => q.comment),
         slices(turn!.messageText, turn!.mentions),
-      ]).toEqual([text, ["Dlaczego?"], ["#Notatki"]]);
+      ]).toEqual([text, ["Dlaczego?"], ["#Notatki zerg it"]]);
     });
 
     test("Claude: a command in the middle runs first; skills and files get notes", async () => {

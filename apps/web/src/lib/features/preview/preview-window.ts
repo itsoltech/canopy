@@ -1,6 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentPreviewTargetSchema, AgentTool, type AgentPreviewTarget } from "@canopy/contracts";
 
+import { isReportWindow, reportHost } from "./report-window.ts";
+
 export function previewWindowPath(
   threadId: string,
   workerId: string,
@@ -8,7 +10,7 @@ export function previewWindowPath(
   fit: "fit" | "actual",
   target?: AgentPreviewTarget,
 ): string {
-  const selection = new URLSearchParams({ tool: String(tool), fit });
+  const selection = new URLSearchParams({ tool: String(tool), fit, reportWindow: reportHost() });
 
   if (workerId && target && tool !== AgentTool.BROWSER) {
     selection.set("worker", workerId);
@@ -52,7 +54,9 @@ export function initialPreviewChoice(hash: string) {
         })
       : undefined;
 
-  return { tool, fit, workerId, target };
+  const host = params.get("reportWindow");
+
+  return { tool, fit, workerId, target, reportWindow: isReportWindow(host) ? host : "" };
 }
 
 export async function openPreviewWindow(path: string): Promise<boolean> {

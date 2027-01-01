@@ -3,7 +3,6 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { Provider, ProviderProfileKind, ProviderProfileSchema, ui } from "@canopy/contracts";
 import { SANDBOX_PROFILES_CAPABILITY } from "@canopy/domain/sandbox-profiles";
 import { qualifyId } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { applyWorkerConfig } from "@canopy/worker/config";
 import { configComputer, editInstance, instanceOf, pairConfig, type ConfigComputer } from "./support/config-sync.ts";
 import { eventually } from "./support/gateway.ts";
@@ -11,7 +10,7 @@ import { eventually } from "./support/gateway.ts";
 const wait = async (predicate: () => Promise<boolean>) =>
   expect(await eventually(predicate, Boolean, 20_000)).toBe(true);
 
-describe.skipIf(!dockerAvailable)("linked provider reports come from the worker's home", () => {
+describe("linked provider reports come from the worker's home", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
 
@@ -202,17 +201,19 @@ describe.skipIf(!dockerAvailable)("linked provider reports come from the worker'
     const older = fromBinary(ui.GetOverviewResponseSchema, mirror.overview!);
 
     for (const entry of older.workers) entry.profiles = [];
-    await a.store.query(
-      "UPDATE computer_mirror_state SET overview=$3 WHERE owner_user_id=$1::uuid AND origin_node_id=$2",
-      [a.gateway.userId, b.node, toBinary(ui.GetOverviewResponseSchema, older)],
-    );
+    await a.store.query("UPDATE computer_mirror_state SET overview=$3 WHERE owner_user_id=$1 AND origin_node_id=$2", [
+      a.gateway.userId,
+      b.node,
+      toBinary(ui.GetOverviewResponseSchema, older),
+    ]);
     expect(profileOf(await remote())).toEqual(expected);
     a.links.reads.forget(b.node);
     expect(profileOf(await remote())).toBeUndefined();
-    await a.store.query(
-      "UPDATE computer_mirror_state SET overview=$3 WHERE owner_user_id=$1::uuid AND origin_node_id=$2",
-      [a.gateway.userId, b.node, mirror.overview!],
-    );
+    await a.store.query("UPDATE computer_mirror_state SET overview=$3 WHERE owner_user_id=$1 AND origin_node_id=$2", [
+      a.gateway.userId,
+      b.node,
+      mirror.overview!,
+    ]);
     expect(profileOf(await remote())).toEqual(expected);
   }, 60_000);
 });

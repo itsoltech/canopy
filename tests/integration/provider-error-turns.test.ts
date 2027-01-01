@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { ServerNotification } from "@canopy/codex-protocol";
 import { BackgroundTaskKind, ItemStatus, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { noticePresentation } from "@canopy/domain/notice-presentation";
 import { visibleTurns } from "../../apps/mobile/src/features/threads/thread-turns.ts";
 import { FeedBuilder } from "../../apps/web/src/lib/features/threads/feed.ts";
@@ -12,7 +11,8 @@ import {
   errorTurn,
   INTERRUPT_ERROR,
 } from "../../apps/worker/src/providers/codex/fixtures/provider-errors.ts";
-import { eventually, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { eventually, watchUntil, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { followThread } from "./support/thread-watch.ts";
 
 /** Exercise the same projection as web/desktop against states streamed over the real gateway↔worker link. */
@@ -37,6 +37,7 @@ function feed(state: ui.ThreadSnapshot) {
       n.notice ? [{ seq: n.seq, turnId: n.turnId, notice: n.notice, at: n.occurredAt }] : [],
     ),
     results: new Map(),
+    steers: state.steers,
     steering: [],
     working: state.thread?.status === "running",
     inheritedEntries: [],
@@ -46,13 +47,13 @@ function feed(state: ui.ThreadSnapshot) {
   });
 }
 
-describe.skipIf(!dockerAvailable)("provider errors and background wake-up turns over gRPC", () => {
-  let gw: TestGateway;
+describe("provider errors and background wake-up turns over gRPC", () => {
+  let gw: ScriptedTestGateway;
   let projectId: string;
   let workspaceId: string;
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     gw.worker.holdTurns = true;
     projectId = (await gw.api.createProject({ name: "Provider errors" })).project!.id;
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo" })).workspace!.id;

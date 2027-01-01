@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -14,7 +13,8 @@ import { parseStatus } from "../../apps/gateway/src/network/tailscale/status.ts"
 import { Tailscale } from "../../apps/gateway/src/network/tailscale/tailscale.ts";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { linkedComputers } from "./support/computers.ts";
-import { eventually as poll, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually as poll, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 import { fakeTailscale, statusJson } from "./support/tailscale.ts";
 
@@ -81,8 +81,8 @@ describe("tailnet addresses first", () => {
   });
 });
 
-describe.skipIf(!dockerAvailable)("tailscale on a gateway", () => {
-  let gw: TestGateway;
+describe("tailscale on a gateway", () => {
+  let gw: ScriptedTestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
   const fake = fakeTailscale(dirs("canopy-ts-net-"), "down");
@@ -90,7 +90,7 @@ describe.skipIf(!dockerAvailable)("tailscale on a gateway", () => {
   let interfaces: DetectedAddress[] = [];
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     await tailscale.start();
     network = new NetworkAccess({
       store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey),
@@ -112,7 +112,7 @@ describe.skipIf(!dockerAvailable)("tailscale on a gateway", () => {
     await gw?.close();
   }, 15_000);
 
-  test("the owner's paired phone reads Tailscale and asks for a new reading", async () => {
+  test("a paired phone refreshes Tailscale and keeps disconnected routes until access is withdrawn", async () => {
     interfaces = [{ host: "127.0.0.1", kind: "lan", interfaceName: "lo-test" }];
     await network.refresh();
     await gw.api.updateNetworkAccess(update("set_enabled", { enabled: true }));
@@ -128,11 +128,11 @@ describe.skipIf(!dockerAvailable)("tailscale on a gateway", () => {
     });
 
     fake.setStatus({ dnsName: MAGIC });
-    const phone = routedMobileClient({ connection, transport, token: paired.deviceToken }).api;
+    const phone = routedMobileClient({ connection, transport, token: paired.deviceToken });
 
-    expect((await phone.getNetworkAccess({})).fingerprint).toBe(network.fingerprint);
+    expect((await phone.api.getNetworkAccess({})).fingerprint).toBe(network.fingerprint);
 
-    const owner = await phone.updateNetworkAccess(update("refresh_tailscale"));
+    const owner = await phone.api.updateNetworkAccess(update("refresh_tailscale"));
     expect(owner.tailscale).toMatchObject({
       state: "connected",
       dnsName: MAGIC,
@@ -141,6 +141,53 @@ describe.skipIf(!dockerAvailable)("tailscale on a gateway", () => {
       magicDns: true,
       httpsCertificates: true,
     });
+    const detected = [`https://${MAGIC}:${owner.port}`, `https://192.0.2.10:${owner.port}`];
+    const lan = `https://127.0.0.1:${owner.port}`;
+    const controller = new AbortController();
+
+    // A separate subscriber receives pushes even after the policy excludes the test's loopback socket.
+    async function* announcements() {
+      for await (const { change } of gw.api.watchOverview(
+        { includeSnapshot: true },
+        { signal: controller.signal, timeoutMs: 10_000 },
+      )) {
+        if (change.case === "mobileRoutes") yield change.value;
+      }
+    }
+
+    const stream = announcements();
+
+    try {
+      expect((await stream.next()).value).toMatchObject({ detectedTailscaleAddresses: detected });
+      fake.setStatus({ backend: "Stopped" });
+      await phone.api.updateNetworkAccess(update("refresh_tailscale"));
+      expect((await stream.next()).value).toMatchObject({
+        addresses: [lan],
+        detectedTailscaleAddresses: [],
+        disconnectedTailscalePort: owner.port,
+      });
+      // The phone consumes only its own settings response, independently of the observer.
+      expect(phone.connection().addresses.toSorted()).toEqual([lan, ...detected].toSorted());
+      await phone.api.updateNetworkAccess({ action: "set_allowed_networks", allowedNetworks: ["lan"] });
+      expect((await stream.next()).value).toMatchObject({
+        addresses: [lan],
+        detectedTailscaleAddresses: [],
+        disconnectedTailscalePort: 0,
+      });
+      expect(phone.connection().addresses).toEqual([lan]);
+
+      await gw.api.updateNetworkAccess({ action: "set_allowed_networks", allowedNetworks: owner.allowedNetworks });
+      expect((await stream.next()).value).toMatchObject({ addresses: [lan], disconnectedTailscalePort: owner.port });
+      fake.setStatus({ backend: "NeedsLogin" });
+      await gw.api.updateNetworkAccess(update("refresh_tailscale"));
+      // Logging out changes only the retention hint. The LAN origin, port and network policy are identical.
+      expect((await stream.next()).value).toMatchObject({ addresses: [lan], disconnectedTailscalePort: 0 });
+    } finally {
+      controller.abort();
+      await stream.return(undefined);
+      await gw.api.updateNetworkAccess({ action: "set_allowed_networks", allowedNetworks: owner.allowedNetworks });
+    }
+
     expect(fake.calls().every((args) => args.join(" ") === "status --json")).toBe(true);
   }, 30_000);
 
@@ -189,17 +236,17 @@ describe.skipIf(!dockerAvailable)("tailscale on a gateway", () => {
   });
 });
 
-describe.skipIf(!dockerAvailable)("two linked gateways on a tailnet", () => {
-  let a: TestGateway;
-  let b: TestGateway;
+describe("two linked gateways on a tailnet", () => {
+  let a: ScriptedTestGateway;
+  let b: ScriptedTestGateway;
   let la: LinkedComputers;
   let lb: LinkedComputers;
   const fake = fakeTailscale(dirs("canopy-ts-link-"), { dnsName: "desk.example-tailnet.ts.net", ips: ["192.0.2.20"] });
   const tailscale = detector(fake.path);
 
   beforeAll(async () => {
-    a = await startTestGateway({ role: "desktop" });
-    b = await startTestGateway({ role: "desktop" });
+    a = await startScriptedSqliteTestGateway({ role: "desktop" });
+    b = await startScriptedSqliteTestGateway({ role: "desktop" });
     await tailscale.start();
     la = linkedComputers({ store: new ComputerStore(a.runtime, a.userId, a.secretsKey), host: "127.0.0.1" });
     lb = linkedComputers({

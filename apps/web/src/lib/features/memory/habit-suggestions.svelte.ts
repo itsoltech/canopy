@@ -1,5 +1,6 @@
 import { goto } from "$app/navigation";
 import { untrack } from "svelte";
+import type { ui } from "@canopy/contracts";
 import type { GatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
 import type { OverviewState } from "#lib/features/overview/overview-state.svelte.ts";
 import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -12,11 +13,42 @@ export const habitsTopicHash = "#topic-habits";
 export const habitsSettingsHref = memorySettingsPath + habitsTopicHash;
 export const habitRead = new SharedRead(queries, "GetMemoryHabits", getMemoryHabits);
 
+// Opening a source message leaves Settings. Keep edits in this tab only while their suggestion is pending.
+export const noteReviewDrafts = new Map<string, string>();
+
 export const supportsHabits = (capabilities: GatewayCapabilities | undefined) =>
   (capabilities?.supports(memorySettingsPath) ?? true) && capabilities?.methods?.includes(habitRead.key) !== false;
 
+const noteActions = new Map([
+  ["update", "Update note"],
+  ["shorten", "Shorten note"],
+  ["clarify", "Clarify note"],
+  ["delete", "Delete note"],
+]);
+
+export type NoteSuggestion = ui.MemoryNoteSuggestion & { note: ui.MemoryNote; actionLabel: string };
+
+export type MemorySuggestion = ui.MemoryHabitSuggestion | NoteSuggestion;
+
+/** Navigation, notices and the review list must all count the same actionable suggestions. */
+export function memorySuggestions(snapshot: ui.MemoryHabitsSnapshot | null | undefined): MemorySuggestion[] {
+  if (!snapshot?.noteReview) return snapshot?.suggestions ?? [];
+
+  const changes = snapshot.noteSuggestions.flatMap((item) => {
+    const actionLabel = noteActions.get(item.action);
+
+    return item.note && actionLabel ? [{ ...item, note: item.note, actionLabel }] : [];
+  });
+
+  return [...snapshot.suggestions, ...changes];
+}
+
+export function suggestionKey(item: MemorySuggestion) {
+  return "note" in item ? `note:${item.id}` : `habit:${item.id}:${item.suspended}`;
+}
+
 export const pendingHabitCount = (overview: OverviewState, capabilities: GatewayCapabilities | undefined) =>
-  overview.resyncs > 0 && supportsHabits(capabilities) ? (habitRead.data?.suggestions.length ?? 0) : 0;
+  overview.resyncs > 0 && supportsHabits(capabilities) ? memorySuggestions(habitRead.data).length : 0;
 
 /** Reopening Memory also refreshes fields that can change without a habits event, such as model options. */
 export function readHabitsOnEntry(signal: AbortSignal) {
@@ -60,9 +92,13 @@ export function followHabitSuggestions(overview: OverviewState, enabled: () => b
     }
 
     if (stale || loading || error || data === undefined) return;
-    const keys = data?.suggestions.map((item) => `${item.id}:${item.suspended}`) ?? [];
+    const keys = memorySuggestions(data).map(suggestionKey);
     const previous = known;
     known = new Set(keys);
+
+    for (const key of noteReviewDrafts.keys()) {
+      if (!known.has(key)) noteReviewDrafts.delete(key);
+    }
 
     if (!previous) return;
     const added = keys.filter((key) => !previous.has(key)).length;
@@ -81,8 +117,8 @@ function notify(added: number, pathname: string) {
   )
     return;
 
-  toast(added === 1 ? "New habit suggestion" : "New habit suggestions", {
+  toast(added === 1 ? "New memory suggestion" : "New memory suggestions", {
     tone: "info",
-    action: { label: "Review habits", run: () => void goto(habitsSettingsHref) },
+    action: { label: "Review suggestions", run: () => void goto(habitsSettingsHref) },
   });
 }

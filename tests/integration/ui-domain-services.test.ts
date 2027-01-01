@@ -6,7 +6,7 @@ import { SqlClient } from "effect/sql";
 import { Code, ConnectError, type Client, type ConnectRouter, type Transport } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { ui } from "@canopy/contracts";
+import { Provider, ui } from "@canopy/contracts";
 import { startGrpcServer, type RunningGrpcServer } from "@canopy/transport";
 import { uiDomainClients, uiServiceFallback, type UiDomainClients } from "@canopy/client-state/ui-services";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -15,7 +15,7 @@ import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
-import { SERVICE_TOKEN, type ScriptedTestGateway } from "./support/gateway.ts";
+import { eventually, SERVICE_TOKEN, type ScriptedTestGateway } from "./support/gateway.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 
 const codeOf = (call: Promise<unknown>) =>
@@ -359,6 +359,115 @@ describe("domain UI services on the process and Network access listeners", () =>
       await settleStream(processDomains(gw.grpcUrl, SERVICE_TOKEN).diagnostics.watchDiagnosticsLogSource(LOG_SOURCE)),
     ).toEqual(watch);
   }, 30_000);
+
+  test("a paired phone can manage and run automations until its device is revoked", async () => {
+    const pair = async (platform: "ios" | "android") => {
+      const { code } = await gw.api.createMobilePairing({});
+      const paired = await phone().pairing.exchangeMobilePairing({ code, name: "Automation phone", platform });
+
+      return { id: paired.device!.id, api: phone(paired.deviceToken).api };
+    };
+
+    const { api, id: deviceId } = await pair("ios");
+    const { methods } = await api.getClientCapabilities({});
+    expect(methods).toEqual(
+      expect.arrayContaining([
+        "ListAutomations",
+        "SaveAutomation",
+        "RunAutomation",
+        "DeleteAutomation",
+        "ListAutomationScenarios",
+        "SaveAutomationScenarios",
+        "ListAutomationSamples",
+      ]),
+    );
+    const project = (await gw.api.getOverview({})).projects.find((p) => p.kind === "scratch")!;
+    const workspaceId = project.workspaces.find((w) => w.workerId === gw.workerId)!.id;
+
+    const { thread } = await gw.api.createThread({
+      projectId: project.id,
+      workspaceId,
+      provider: Provider.CODEX,
+      title: "Before",
+    });
+
+    const threadId = thread!.id;
+
+    const ready = await eventually(
+      () => gw.api.getThread({ threadId }),
+      (r) => r.thread?.status === "idle",
+    );
+
+    expect(ready.thread?.status).toBe("idle");
+
+    const input = {
+      name: "Rename from phone",
+      enabled: true,
+      graphJson: JSON.stringify({
+        version: 1,
+        nodes: [
+          { id: "start", x: 0, y: 0, step: { kind: "manual" } },
+          { id: "rename", x: 0, y: 150, step: { kind: "rename", threadId, title: "After" } },
+        ],
+        links: [{ from: "start", port: "next", to: "rename" }],
+      }),
+    };
+
+    const { id, revision } = await api.saveAutomation(input);
+    const target = { id, revision };
+    const workflow = { automationId: id };
+
+    const scenario = {
+      name: "Before launch",
+      eventJson: '{"event":"manual"}',
+      expectedPath: "start.manual.next/rename.rename.next",
+    };
+
+    const write = { ...workflow, revision: 0, scenarios: [scenario] };
+    await expect(
+      api.saveAutomationScenarios({
+        ...write,
+        scenarios: [{ ...scenario, eventJson: '{"event":"manual","sourceKey":"private"}' }],
+      }),
+    ).rejects.toThrow("Use only workflow event fields");
+    const stored = await api.saveAutomationScenarios(write);
+    expect(stored.revision).toBe(1);
+    expect(stored.scenarios).toMatchObject([scenario]);
+    const samples = { triggerJson: JSON.stringify({ kind: "thread", event: "completed", projectId: project.id }) };
+    const examples = await api.listAutomationSamples(samples);
+    expect(examples.eventsJson.some((json) => json.includes(threadId) && json.includes("Before"))).toBe(true);
+    expect((await gw.api.getThread({ threadId })).thread?.title).toBe("Before");
+    expect((await api.listAutomations({})).automations.find((item) => item.id === id)).toMatchObject({
+      revision,
+      runs: [],
+    });
+    const run = await api.runAutomation(target);
+    expect(run.runs).toMatchObject([{ status: "Completed", event: "manual", threadIds: [threadId] }]);
+    expect((await gw.api.getThread({ threadId })).thread?.title).toBe("After");
+    expect((await api.listAutomations({})).automations).toEqual([run]);
+
+    await gw.api.revokeMobileDevice({ id: deviceId });
+    expect(await codeOf(api.listAutomations({}))).toBe(Code.Unauthenticated);
+    expect(await codeOf(api.saveAutomation({ ...input, ...target, name: "Changed" }))).toBe(Code.Unauthenticated);
+    expect(await codeOf(api.listAutomationScenarios(workflow))).toBe(Code.Unauthenticated);
+    expect(await codeOf(api.saveAutomationScenarios({ ...write, revision: 1 }))).toBe(Code.Unauthenticated);
+    expect(await codeOf(api.listAutomationSamples(samples))).toBe(Code.Unauthenticated);
+    expect(await codeOf(api.runAutomation(target))).toBe(Code.Unauthenticated);
+    expect(await codeOf(api.deleteAutomation(target))).toBe(Code.Unauthenticated);
+
+    const other = await pair("android");
+    expect((await other.api.listAutomations({})).automations).toEqual([run]);
+    expect(await other.api.listAutomationScenarios(workflow)).toEqual(stored);
+    await expect(other.api.saveAutomationScenarios({ ...write, scenarios: [] })).rejects.toThrow(
+      "test scenarios changed",
+    );
+    const cleared = await other.api.saveAutomationScenarios({ ...workflow, revision: stored.revision, scenarios: [] });
+    expect(cleared).toMatchObject({ revision: 2, scenarios: [] });
+    await other.api.deleteAutomation(target);
+    expect(await codeOf(other.api.listAutomationScenarios(workflow))).toBe(Code.NotFound);
+    expect((await gw.api.listAutomations({})).automations).toEqual([]);
+    await other.api.unpairMobileDevice({});
+  }, 15_000);
 
   test("Network access accepts only live device tokens and keeps local-service-only methods local", async () => {
     const pairing = await gw.api.createMobilePairing({});

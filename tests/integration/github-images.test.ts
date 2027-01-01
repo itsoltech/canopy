@@ -2,7 +2,6 @@ import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { GatewayStore } from "@canopy/gateway/store";
 import { pullRequestImage } from "../../apps/gateway/src/github/images.ts";
@@ -17,7 +16,7 @@ const png = Buffer.from(
   "base64",
 );
 
-describe.skipIf(!dockerAvailable)("owner-scoped GitHub content images", () => {
+describe("owner-scoped GitHub content images", () => {
   let gw: TestGateway;
   let pr: string;
   let downloads = 0;

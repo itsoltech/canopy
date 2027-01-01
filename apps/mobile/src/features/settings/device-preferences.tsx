@@ -1,8 +1,11 @@
+import { PlayfulContext } from "../playful/mode";
+import { PlayfulMode, playfulPreference } from "@canopy/client-state/playful";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { DeviceViewPreferences, deviceViewDefaults, type DeviceViewValues } from "@canopy/client-state/device-view";
 import type { ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
+import { codexVoices } from "@canopy/domain/codex-voices";
 import { mobileFontFamilies } from "./mobile-fonts";
 import { useSession } from "../../state/session";
 import { loadDeviceView, saveDeviceView } from "../../storage/device-view";
@@ -10,11 +13,13 @@ import { useDeviceAppearance } from "./use-device-appearance";
 
 // Device preferences never enter account settings or overwrite another client's choices.
 export const deviceChoices = {
+  codexVoice: ["default", ...codexVoices],
   attachmentMarkdown: ["rendered", "source"],
   inAppNotifications: ["on", "off"],
   timeFormat: ["system", "12h", "24h"],
   contrast: ["standard", "strong", "maximum"],
   animatedMascots: ["on", "off"],
+  playfulMode: playfulPreference.choices,
   effortDisplay: ["name", "bars"],
   contextDisplay: ["off", "circle", "text", "bar", "percentage"],
   interfaceFont: ["canopy", "system", "serif"],
@@ -35,11 +40,13 @@ export const deviceChoices = {
 export type DeviceKey = keyof typeof deviceChoices;
 
 export const deviceDefaults: Record<DeviceKey, string> = {
+  codexVoice: "default",
   attachmentMarkdown: "rendered",
   inAppNotifications: "on",
   timeFormat: "system",
   contrast: "standard",
   animatedMascots: "on",
+  playfulMode: playfulPreference.defaultValue,
   effortDisplay: "name",
   contextDisplay: "off",
   interfaceFont: "canopy",
@@ -60,6 +67,7 @@ export const deviceDefaults: Record<DeviceKey, string> = {
 export const appearanceDeviceKeys: DeviceKey[] = [
   "contrast",
   "animatedMascots",
+  "playfulMode",
   "effortDisplay",
   "contextDisplay",
   "interfaceFont",
@@ -233,7 +241,28 @@ function readPreferences(raw: string | null): Record<DeviceKey, string> {
   return result;
 }
 
+// The provider remounts on pairing changes. Never carry consent in global device defaults.
+const voiceConsentVersion = "codex-voice-v1";
+
+function useVoiceConsent() {
+  const { session, rememberVoiceConsent } = useSession();
+  const deviceId = session?.deviceId;
+  const [granted, setGranted] = useState(session?.voiceConsentVersion === voiceConsentVersion);
+
+  const change = useCallback(
+    async (allow: boolean) => {
+      if (!deviceId) throw new Error("Missing pairing");
+      await rememberVoiceConsent(deviceId, allow ? voiceConsentVersion : undefined);
+      setGranted(allow);
+    },
+    [deviceId, rememberVoiceConsent],
+  );
+
+  return useMemo(() => ({ granted, change }), [granted, change]);
+}
+
 function useDeviceState(scope: string, appearance: ReturnType<typeof useDeviceAppearance>) {
+  const voiceConsent = useVoiceConsent();
   const view = useDeviceView(scope);
   const [values, setValues] = useState({ ...deviceDefaults });
   const [loaded, setLoaded] = useState(false);
@@ -302,6 +331,7 @@ function useDeviceState(scope: string, appearance: ReturnType<typeof useDeviceAp
   return useMemo(
     () => ({
       ...view,
+      voiceConsent,
       appearance,
       values,
       loaded,
@@ -309,7 +339,7 @@ function useDeviceState(scope: string, appearance: ReturnType<typeof useDeviceAp
       set,
       reset,
     }),
-    [view, appearance, values, loaded, error, set, reset],
+    [view, voiceConsent, appearance, values, loaded, error, set, reset],
   );
 }
 
@@ -337,7 +367,17 @@ function DevicePreferencesSession({
   scope: string;
   appearance: ReturnType<typeof useDeviceAppearance>;
 }) {
-  return <Context.Provider value={useDeviceState(scope, appearance)}>{children}</Context.Provider>;
+  const device = useDeviceState(scope, appearance);
+  const [playful] = useState(() => new PlayfulMode(() => "on"));
+  const [off] = useState(() => new PlayfulMode(() => "off"));
+
+  return (
+    <Context.Provider value={device}>
+      <PlayfulContext.Provider value={device.loaded && device.values.playfulMode === "on" ? playful : off}>
+        {children}
+      </PlayfulContext.Provider>
+    </Context.Provider>
+  );
 }
 
 export function useDevicePreferences() {

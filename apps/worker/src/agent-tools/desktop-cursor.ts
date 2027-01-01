@@ -13,7 +13,11 @@ import {
 } from "./desktop-cursor-observation.ts";
 import { desktopPointerCatalog, type DesktopPointerPresentation } from "./desktop-pointer.ts";
 import { DesktopTargets } from "./desktop-targets.ts";
-import { sameDesktopWindow } from "./desktop-window.ts";
+import { BACKGROUND, backgroundTool } from "../agent-tools-mcp/desktop-background.ts";
+import { BackgroundDesktop } from "./desktop-background.ts";
+import { desktopRefusal, desktopSessionState, observeDesktopSession } from "./desktop-session.ts";
+import { MacSessionMonitor, type MacSessionReader } from "./mac-session.ts";
+import { sameDesktopWindow, type DesktopTarget } from "./desktop-window.ts";
 import type { AgentToolLifecycle } from "./lifecycle.ts";
 import { toolArgv, type ToolEnv } from "./paths.ts";
 
@@ -26,7 +30,7 @@ export interface DesktopCursorSample extends DesktopCursorLocation {
 
 export type DesktopPresentation = Pick<
   DesktopPointerPresentation,
-  "settings" | "configure" | "disableLegacy" | "show" | "hide" | "end" | "close"
+  "settings" | "configure" | "disableLegacy" | "show" | "hide" | "clear" | "end" | "close"
 >;
 
 type NativeCall = Parameters<NonNullable<LocalAutomationServer["managed"]>["call"]>[2];
@@ -41,13 +45,15 @@ interface Slot {
 
 /** Only the latest confirmed action for a fixed session and window can reach either renderer. */
 export class DesktopCursors {
-  readonly targets = new DesktopTargets();
+  readonly targets = new DesktopTargets((session) => this.#presentation.clear(session));
+  readonly macSession: MacSessionMonitor | undefined;
   readonly #slots = new Map<string, Slot>();
   readonly #stop = new AbortController();
   readonly #presentation: DesktopPresentation;
 
-  constructor(presentation: DesktopPresentation) {
+  constructor(presentation: DesktopPresentation, readSession?: MacSessionReader) {
     this.#presentation = presentation;
+    this.macSession = readSession && new MacSessionMonitor(readSession);
   }
 
   #forget(session: string): void {
@@ -117,6 +123,19 @@ export class DesktopCursors {
     return slot;
   }
 
+  preview(session: string, executable: string, env: ToolEnv, lifecycle: AgentToolLifecycle) {
+    return {
+      desktopTarget: () => this.targets.current(session),
+      desktopObservation: () => this.targets.observation(session),
+      watchDesktopTarget: (signal: AbortSignal, changed: () => void) => this.targets.watch(session, signal, changed),
+      missingDesktopTarget: (target: DesktopTarget) => this.targets.missing(session, target),
+      desktopCursor: () => this.current(session),
+      missingCursorWindow: (actionId: string) => this.missingWindow(session, actionId),
+      prepareDesktopInput: (signal: AbortSignal) =>
+        lifecycle.run(session, () => this.prepareCli(session, executable, env, signal)),
+    };
+  }
+
   /** Viewer input and one-shot operations also run the pinned executable and can wake a previous native overlay. */
   prepareCli(session: string, executable: string, env: ToolEnv, signal: AbortSignal): Promise<void> {
     if (!session) return Promise.resolve();
@@ -150,15 +169,58 @@ export class DesktopCursors {
     headed: boolean,
     lifecycle: AgentToolLifecycle,
   ): Pick<LocalAutomationServer, "managed" | "prepare"> {
+    const read = this.macSession?.read;
+    const background = this.macSession && new BackgroundDesktop(session, env, this.macSession);
+    const assertOpen = () => lifecycle.assertOpen(session);
+
     return {
-      prepare: async () => lifecycle.assertOpen(session),
+      prepare: async () => assertOpen(),
       managed: {
-        tools: [],
+        tools: read ? [desktopSessionState, backgroundTool] : [],
+        ...(read && headed && { canForeground: () => read() === "on_console" }),
+        ...(background && { backgroundRequest: (params: AutomationCall) => background.request(params) }),
         catalog: desktopPointerCatalog,
-        call: (params, signal, next) =>
-          lifecycle.run(session, () =>
-            this.#call(session, env, headed, params, AbortSignal.any([signal, this.#stop.signal]), next),
-          ),
+        call: (params, signal, next, context) =>
+          lifecycle.run(session, async () => {
+            const request = AbortSignal.any([signal, this.#stop.signal]);
+            request.throwIfAborted();
+
+            if (params.name === BACKGROUND && background) {
+              this.targets.end(session);
+              this.#forget(session);
+
+              return background.call(params, request, next, context?.background);
+            }
+
+            if (!read) return this.#call(session, env, headed, params, request, next);
+
+            if (params.name === desktopSessionState.name)
+              return observeDesktopSession(params, read, request, assertOpen);
+
+            const refused = desktopRefusal(params.name, read);
+
+            if (refused) {
+              this.targets.end(session);
+              this.#forget(session);
+
+              return refused;
+            }
+
+            // Window discovery and cursor preparation can span a lock. Check again at dispatch.
+            return this.#call(session, env, headed, params, request, async (call, dispatch) => {
+              let refusal = desktopRefusal(call.name, read);
+
+              if (refusal) return refusal;
+
+              const result = await next(call, dispatch, () => {
+                refusal ??= desktopRefusal(call.name, read);
+
+                return !refusal;
+              });
+
+              return result ?? refusal;
+            });
+          }),
       },
     };
   }
@@ -184,8 +246,19 @@ export class DesktopCursors {
     await this.#presentation.disableLegacy(session, signal, next, env);
     signal.throwIfAborted();
 
-    const result = await this.targets.run(session, env, params, signal, next, () =>
-      this.#reportCursor(session, env, headed, params, signal, next),
+    let cursor: DesktopCursorSample | undefined;
+
+    const result = await this.targets.run(
+      session,
+      env,
+      params,
+      signal,
+      next,
+      () =>
+        this.#reportCursor(session, env, headed, params, signal, next, (sample) => {
+          cursor = sample;
+        }),
+      (identity) => this.#presentation.show(session, identity, cursor),
     );
 
     const target = this.targets.current(session);
@@ -204,6 +277,7 @@ export class DesktopCursors {
     params: AutomationCall,
     signal: AbortSignal,
     next: NativeCall,
+    positioned: (sample: DesktopCursorSample) => void,
   ) {
     if (params.name === "desktop_batch" || params.name === "desktop_session_end") {
       const slot = this.#slots.get(session);
@@ -262,7 +336,7 @@ export class DesktopCursors {
       if (location && style && !signal.aborted) {
         slot.sample = { ...location, click: location.click && style.ripple, actionId: crypto.randomUUID() };
         slot.clickUntil = Date.now() + CLICK_MS;
-        this.#presentation.show(session, slot.sample);
+        positioned(slot.sample);
       } else this.#clearSample(session, slot);
 
       return result;

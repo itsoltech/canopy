@@ -1,3 +1,5 @@
+import { browserQuestion } from "../../../api/questions";
+import { BrowserRequest } from "../../preview/BrowserRequest";
 import { Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { Field, Notice } from "../../../ui/components";
@@ -6,12 +8,17 @@ import { RequestHeader } from "../../../ui/RequestHeader";
 import { font, styles, useColors } from "../../../ui/theme";
 import { QuestionOption } from "./QuestionOption";
 import { QuestionActions } from "./QuestionActions";
+import { AnswerComposer } from "./AnswerComposer";
 import { useQuestionDraft } from "./useQuestionDraft";
 
 export function QuestionForm({
   interaction,
   draft,
+  onOpenBrowser,
+  pinned,
 }: {
+  onOpenBrowser?: () => void;
+  pinned?: boolean;
   interaction: ui.Interaction;
   draft: ReturnType<typeof useQuestionDraft>;
 }) {
@@ -19,6 +26,32 @@ export function QuestionForm({
   const q = draft.question;
 
   if (!q) return <Notice>This request is no longer pending. Check the thread for details.</Notice>;
+
+  if (browserQuestion(interaction))
+    return (
+      <View style={{ gap: 12 }}>
+        {draft.done ? (
+          <Notice>Request dismissed</Notice>
+        ) : (
+          <BrowserRequest
+            key={interaction.requestId}
+            threadId={interaction.threadId}
+            handoffId={interaction.requestId}
+            purpose={q.question}
+            disabled={
+              draft.disabled ||
+              !interaction.asynchronous ||
+              interaction.toolName !== "ask_user" ||
+              interaction.routedTo !== "human"
+            }
+            onOpen={onOpenBrowser}
+            onDismiss={() => void draft.finish(false, true)}
+          />
+        )}
+        {draft.error && <Notice error={!draft.ended}>{draft.error}</Notice>}
+        {!draft.online && <Notice>Reconnect to review the request.</Notice>}
+      </View>
+    );
 
   return (
     <View style={{ gap: 12 }}>
@@ -34,18 +67,18 @@ export function QuestionForm({
         <Text accessibilityRole="header" style={[styles.overlay, { color: c.text, fontFamily: font.medium }]}>
           {draft.questions.length > 1 ? `${draft.step + 1} of ${draft.questions.length} · ` : ""}
           {q.header || "Question"}
+          {q.options.length > 0 && (
+            <Text style={[styles.overlayMeta, { color: c.muted }]}>
+              {q.kind === "multiple_choice" ? " · Choose any" : " · Choose one"}
+            </Text>
+          )}
         </Text>
       </RequestHeader>
-      <Swap value={q.id}>
+      <Swap value={`${interaction.requestId}:${q.id}`}>
         <View style={{ gap: 8 }}>
           <Text selectable style={[styles.overlay, { color: c.text }]}>
             {q.question}
           </Text>
-          {q.options.length > 0 && (
-            <Text style={[styles.overlayMeta, { color: c.muted }]}>
-              {q.kind === "multiple_choice" ? "Choose any" : "Choose one"}
-            </Text>
-          )}
           <View accessibilityRole={q.kind === "single_choice" ? "radiogroup" : undefined}>
             {q.options.map((option) => (
               <QuestionOption
@@ -59,22 +92,18 @@ export function QuestionForm({
               />
             ))}
           </View>
-          {q.other && (
+          {q.other && q.secret && (
             <Field
-              key={q.id}
               label={q.options.length ? "Or type your own answer" : "Your answer"}
               value={draft.text}
               onChangeText={draft.setText}
               editable={!draft.disabled}
-              secureTextEntry={q.secret}
-              autoCorrect={!q.secret}
+              secureTextEntry
+              autoCorrect={false}
               autoComplete="off"
-              multiline={!q.secret}
-              numberOfLines={2}
-              placeholder="Type your answer…"
-              style={{ textAlignVertical: "top" }}
             />
           )}
+          {!pinned && draft.editor && <AnswerComposer interaction={interaction} question={q} draft={draft} />}
         </View>
       </Swap>
       {draft.error ? <Notice error>{draft.error}</Notice> : null}

@@ -4,6 +4,8 @@ import {
   activeUsageWindows,
   generalWindowLimitKey,
   resetMs,
+  usagePace,
+  type UsagePace,
   usageReset,
   usageWindowLabel,
   usageWindowName,
@@ -24,6 +26,7 @@ export interface SummaryWindow {
   readonly minutes: number;
   readonly percentLeft: number;
   readonly resetsAt: ProviderUsageWindow["resetsAt"];
+  readonly pace: UsagePace | undefined;
 }
 
 /**
@@ -34,6 +37,7 @@ export interface SummarySegment {
   readonly noLimit: boolean;
   readonly units: number;
   readonly percentLeft: number | undefined;
+  readonly expectedLeft: number | undefined;
   readonly summary?: true;
 }
 
@@ -100,37 +104,34 @@ const minutesOf = (key: string, windowMinutes: number) =>
 
 const claudeScoped = new Set(["usage", "seven_day_opus", "seven_day_sonnet", "seven_day_overage_included"]);
 
-const earlier = (a: ProviderUsageWindow["resetsAt"], b: ProviderUsageWindow["resetsAt"]) =>
-  !a ? b : !b ? a : timestampDate(a) <= timestampDate(b) ? a : b;
-
 function add(
   windows: Map<number, SummaryWindow>,
-  key: string,
-  windowMinutes: number,
+  { key, windowMinutes, resetsAt }: Pick<ProviderUsageWindow, "key" | "windowMinutes" | "resetsAt">,
   left: number,
-  resetsAt: SummaryWindow["resetsAt"],
+  pace: SummaryWindow["pace"],
 ) {
   const minutes = minutesOf(key, windowMinutes);
 
   if (minutes === undefined || !Number.isFinite(left)) return;
   const percentLeft = Math.max(0, Math.min(100, left));
-  const previous = windows.get(minutes);
-
-  if (previous && previous.percentLeft < percentLeft) return;
-  windows.set(minutes, {
-    limitKey: generalWindowLimitKey(minutes),
-    name: usageWindowName(key, windowMinutes),
+  windows.set(
     minutes,
-    percentLeft,
-    resetsAt: previous?.percentLeft === percentLeft ? earlier(previous.resetsAt, resetsAt) : resetsAt,
-  });
+    lowestRemaining(windows.get(minutes), {
+      limitKey: generalWindowLimitKey(minutes),
+      name: usageWindowName(key, windowMinutes),
+      minutes,
+      percentLeft,
+      resetsAt,
+      pace,
+    }),
+  );
 }
 
 type ColumnAccount = ui.ProxyAccount | SidebarUsageAccount;
 
 interface AccountColumn {
   readonly plan: ReturnType<typeof proxyPlanLimits>;
-  readonly readings: Map<number | string, { units: number; left: number }>;
+  readonly readings: Map<number | string, { units: number; left: number; expectedLeft: number | undefined }>;
 }
 
 /** Account objects distinguish matching IDs behind different proxies. */
@@ -144,27 +145,31 @@ class Columns {
     });
   }
 
-  record(account: ColumnAccount, key: number | string, units: number, left: number) {
+  record(account: ColumnAccount, key: number | string, units: number, left: number, expectedLeft: number | undefined) {
     const readings = this.list.get(account)?.readings;
 
     if (!readings) return;
     const previous = readings.get(key);
+
+    if (previous && previous.left <= left) return;
     readings.set(key, {
       units: previous?.units ?? units,
-      left: Math.min(previous?.left ?? 100, Math.max(0, left)),
+      left: Math.min(100, Math.max(0, left)),
+      expectedLeft,
     });
   }
 
   bar(main: number | string, key: number | string): SummarySegment[] {
     return [...this.list.values()]
       .map(({ plan, readings }) => {
-        const percentLeft = readings.get(key)?.left;
+        const reading = readings.get(key);
         const mainUnits = readings.get(main)?.units ?? (main === oneWeek ? plan?.seven_day : undefined);
 
         return {
-          noLimit: key === fiveHours && percentLeft === undefined && plan?.five_hour === null,
+          noLimit: key === fiveHours && !reading && plan?.five_hour === null,
           units: mainUnits ?? readings.values().next().value?.units ?? 1,
-          percentLeft,
+          percentLeft: reading?.left,
+          expectedLeft: reading?.expectedLeft,
         };
       })
       .sort((a, b) => b.units - a.units);
@@ -190,7 +195,7 @@ function antigravitySummary(direct: readonly SidebarUsageAccount[], now: number)
       for (const reading of activeUsageWindows(usage, now)) {
         const left = percentRemaining(reading);
 
-        if (left !== undefined) addScoped(windows, reading, left);
+        if (left !== undefined) addScoped(windows, reading, left, usagePace(reading, now));
       }
 
   const window = [...windows.values()].sort(
@@ -199,8 +204,8 @@ function antigravitySummary(direct: readonly SidebarUsageAccount[], now: number)
 
   if (!window) return [];
 
-  const segments = ({ percentLeft }: SummaryWindow): SummarySegment[] => [
-    { units: 1, noLimit: false, percentLeft, summary: true },
+  const segments = ({ percentLeft, pace }: SummaryWindow): SummarySegment[] => [
+    { units: 1, noLimit: false, percentLeft, expectedLeft: pace?.expectedLeft, summary: true },
   ];
 
   return [
@@ -227,10 +232,17 @@ function lowestRemaining(lowest: SummaryWindow | undefined, reading: SummaryWind
 
   if (reading.percentLeft > lowest.percentLeft) return lowest;
 
-  return { ...lowest, resetsAt: earlier(lowest.resetsAt, reading.resetsAt) };
+  return reading.resetsAt && (!lowest.resetsAt || timestampDate(reading.resetsAt) < timestampDate(lowest.resetsAt))
+    ? reading
+    : lowest;
 }
 
-function addScoped(windows: Map<string, SummaryWindow>, reading: ProviderUsageWindow, percentLeft: number) {
+function addScoped(
+  windows: Map<string, SummaryWindow>,
+  reading: ProviderUsageWindow,
+  percentLeft: number,
+  pace: SummaryWindow["pace"],
+) {
   windows.set(
     reading.key,
     lowestRemaining(windows.get(reading.key), {
@@ -239,6 +251,7 @@ function addScoped(windows: Map<string, SummaryWindow>, reading: ProviderUsageWi
       minutes: reading.windowMinutes,
       percentLeft,
       resetsAt: reading.resetsAt,
+      pace,
     }),
   );
 }
@@ -287,8 +300,8 @@ export function usageSummary(
 
       if (minutes !== undefined)
         for (const segment of window.segments)
-          columns.record(segment.account, minutes, segment.units, segment.percentLeft);
-      add(windows, window.key, window.windowMinutes, window.percentLeft, window.resetsAt);
+          columns.record(segment.account, minutes, segment.units, segment.percentLeft, segment.expectedLeft);
+      add(windows, window, window.percentLeft, window.pace);
     }
 
     for (const account of own) {
@@ -299,13 +312,14 @@ export function usageSummary(
 
         if (left === undefined) continue;
         const minutes = minutesOf(window.key, window.windowMinutes);
+        const pace = usagePace(window, now);
 
         if (minutes !== undefined) {
-          add(windows, window.key, window.windowMinutes, left, window.resetsAt);
-          columns.record(account, minutes, 1, left);
+          add(windows, window, left, pace);
+          columns.record(account, minutes, 1, left, pace?.expectedLeft);
         } else if (provider === Provider.CLAUDE && claudeScoped.has(window.key)) {
-          addScoped(scoped, window, left);
-          columns.record(account, window.key, 1, left);
+          addScoped(scoped, window, left, pace);
+          columns.record(account, window.key, 1, left, pace?.expectedLeft);
         }
       }
     }

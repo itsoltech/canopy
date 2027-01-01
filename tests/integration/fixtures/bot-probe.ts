@@ -121,6 +121,15 @@ export async function botTool(text: string, server: typeof Mcp.Type | undefined,
 
   if (shell) return shell;
 
+  // Inspect the grant instead of executing the quoted original request again.
+  if (text.includes("PROBE_LOGIN") && text.includes("Original owner task (historical input):"))
+    return botTool("TOOL:list_vault_grants", server);
+
+  if (text.includes("PROBE_REVIEW")) await botTool("TOOL:review_pending_requests", server);
+
+  if (text.includes("PROBE_REVIEW_AFTER_HISTORY"))
+    await botTool('TOOL:read_conversation_history\nARGS:{"limit":2}', server);
+
   const name = text.match(/TOOL:([a-z_0-9]+)/i)?.[1];
 
   if (!server || !name) return "FIXTURE_OK";

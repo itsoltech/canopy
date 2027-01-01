@@ -7,6 +7,7 @@ import { Button } from "../../ui/Button";
 import { TextInput } from "../../ui/TextInput";
 import { Markdown } from "../../ui/markdown/Markdown";
 import { styles, useColors, useTypography } from "../../ui/theme";
+import { creativeSource } from "../creative/citation";
 
 /** Reading and trimming share one bounded area; neither can push the note below the keyboard. */
 export function QuotePassage({
@@ -29,6 +30,7 @@ export function QuotePassage({
   const preview = citationPreview({ ...quote, text });
   const code = isCodeQuote(quote.sourceKind);
   const url = safeHref(preview.url);
+  const hasSource = quote.sourceItemId || creativeSource(quote);
 
   return (
     <View style={{ flex: 1, minHeight: 0, gap: 12, padding: 20, paddingTop: 12 }}>
@@ -79,11 +81,9 @@ export function QuotePassage({
           <Text selectable style={[type.small, { color: c.muted }]}>
             {preview.caption}
           </Text>
-          {(quote.sourceItemId || url) && (
+          {(hasSource || url) && (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              {quote.sourceItemId ? (
-                <Button title="Jump to source" variant="ghost" size="sm" onPress={onSource} />
-              ) : null}
+              {hasSource ? <Button title="Jump to source" variant="ghost" size="sm" onPress={onSource} /> : null}
               {url ? (
                 <Button title="Open on GitHub" variant="ghost" size="sm" onPress={() => void Linking.openURL(url)} />
               ) : null}

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { tabName, tabPath, tabDirty } from "@canopy/domain/workspace-modules";
   import PullRequestTabIcon from "#lib/features/github/PullRequestTabIcon.svelte";
   import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
   import MenuItem from "#lib/shared/ui/MenuItem.svelte";
@@ -9,6 +8,7 @@
   import Spinner from "#lib/shared/ui/Spinner.svelte";
   import LiveText from "#lib/shared/ui/LiveText.svelte";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
+  import { fitWorkspaceTabs, workspaceTabRows } from "./workspace-tab-layout.ts";
   import { workspaceVersion } from "./workspace.svelte.ts";
   import type { ThreadWorkspace } from "./thread-workspace.svelte.ts";
   import WorkspaceClose from "./WorkspaceClose.svelte";
@@ -33,47 +33,18 @@
   const view = $derived(workspace?.view);
   const onclose = (id: string) => workspace?.close(id);
   let width = $state(0);
-  let threadWidth = $state(0);
+  let sizes = $state<(readonly ResizeObserverSize[])[]>([]);
+  let menuSize = $state.raw<readonly ResizeObserverSize[]>([]);
   let root = $state<HTMLDivElement>();
   let focused = $state("thread");
-  const revision = $derived(workspaceVersion());
 
   /** A pull request tab's state and checks in words, reported by its icon. */
   let statuses = $state<Record<string, string>>({});
 
-  interface TabRow {
-    id: string;
-    name: string;
-    path: string;
-    preview: boolean;
-    dirty: boolean;
-    busy: boolean;
-    error: string;
-    file?: string | undefined;
-    pullRequest?: string | undefined;
-    livePreview?: boolean;
-    diff?: boolean | undefined;
-  }
+  const tabs = $derived.by(() => {
+    void workspaceVersion();
 
-  const tabs = $derived.by((): TabRow[] => {
-    void revision;
-
-    return [
-      { id: "thread", name: title, path: "", preview: false, dirty: false, busy: false, error: "" },
-      ...(view?.tabs ?? []).map((tab) => ({
-        id: tab.id,
-        name: tabName(tab),
-        path: tabPath(tab),
-        preview: tab.preview,
-        dirty: tabDirty(tab),
-        busy: tab.kind === "file" && tab.document.busy,
-        error: tab.kind === "file" ? tab.document.error : "",
-        livePreview: tab.kind === "module" && tab.module === "preview",
-        file: tab.kind === "file" ? tab.document.path : undefined,
-        pullRequest: tab.kind === "module" && tab.module === "pull-requests" ? tab.resource : undefined,
-        diff: tab.kind === "module" && tab.module === "diff",
-      })),
-    ];
+    return workspaceTabRows(title, view?.tabs ?? []);
   });
 
   const active = $derived(tabs.find((tab) => tab.id === (view?.active ?? "thread")) ?? tabs[0]!);
@@ -82,36 +53,38 @@
     focused = active.id;
   });
 
-  const rem = $derived(workspace?.rem ?? 16);
+  const widths = $derived(tabs.map((_, i) => sizes[i]?.[0]?.inlineSize ?? width + 1));
+  const range = $derived(fitWorkspaceTabs(widths, tabs.indexOf(active), width, menuSize[0]?.inlineSize ?? 0));
+  const visible = $derived([tabs[0]!, ...tabs.slice(range.start, range.end)]);
+  const hidden = $derived([...tabs.slice(1, range.start), ...tabs.slice(range.end)]);
+  const hasDirty = $derived(hidden.some((tab) => tab.dirty));
 
-  // Reserve the measured title and overflow chip before adding files at their maximum width (12 rem).
-  // The active file stays visible even in a narrower slot, where its name truncates.
-  const room = $derived(Math.max(0, Math.floor(((width - threadWidth) / rem - 3.75) / 12.125)));
+  const moreLabel = $derived(
+    `${hidden.length} more ${hidden.length === 1 ? "tab" : "tabs"}${hasDirty ? ", Unsaved changes" : ""}`,
+  );
 
-  function measureThread(node: HTMLElement) {
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) threadWidth = Math.round(entry.contentRect.width);
+  const titleLimit = "max-w-[min(20rem,50cqw)] @max-[20rem]/tabs:max-w-[38cqw] @max-[12rem]/tabs:max-w-[30cqw]";
+  const titleMinimum = "max-w-[min(12rem,38cqw)] @max-[12rem]/tabs:max-w-[30cqw]";
+  const labelLayout = "flex min-w-0 items-center gap-1.5 text-sm @max-[12rem]/tabs:gap-0.5 @max-[12rem]/tabs:px-0.5";
+  const filePadding = "pr-(--workspace-tab-inset) pl-(--workspace-tab-padding)";
+
+  const menuLayout =
+    "flex h-8 min-w-8 items-center justify-center gap-1 rounded-md px-2 text-sm tabular-nums sm:text-xs @max-[16rem]/tabs:px-1";
+
+  // If a resize or close removes the focused tab, keep keyboard focus in the strip.
+  $effect.pre(() => {
+    const losingTab = !visible.some((tab) => tab.id === focused) && root?.querySelector("[data-workspace-tab]:focus");
+    const losingMenu = !hidden.length && root?.querySelector('[aria-haspopup="menu"]:focus');
+
+    if (!losingTab && !losingMenu) return;
+    focused = active.id;
+    // Focus shows a tooltip with its own ResizeObserver. Start it after this resize delivery.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) void focusActive();
     });
-
-    observer.observe(node);
-
-    return () => observer.disconnect();
-  }
-
-  const shown = $derived.by(() => {
-    const files = tabs.slice(1);
-    const at = files.findIndex((tab) => tab.id === active.id);
-    const count = Math.max(at >= 0 ? 1 : 0, Math.min(room, files.length));
-    const start = Math.max(0, Math.min(at, files.length - count));
-
-    return files.slice(start, start + count);
   });
 
-  const visible = $derived([tabs[0]!, ...shown]);
-  const hidden = $derived(tabs.slice(1).filter((tab) => !shown.includes(tab)));
-
-  async function select(id: string) {
-    view?.select(id);
+  async function focusActive() {
     await tick();
     root?.querySelector<HTMLButtonElement>(`[data-workspace-tab][aria-selected="true"]`)?.focus();
   }
@@ -164,31 +137,62 @@
   }
 </script>
 
+{#snippet more(count: number)}
+  <span class="@max-[20rem]/tabs:hidden">{count} more {count === 1 ? "tab" : "tabs"}</span>
+  <span
+    class="tab-stack relative mt-0.5 min-w-4.5 rounded border px-0.5 text-center text-xs/4 font-medium @min-[20rem]/tabs:hidden"
+    >{count}</span
+  >
+  <Icon name="chevron-down" size="xs" class="@max-[16rem]/tabs:hidden" />
+{/snippet}
+
+{#snippet activity()}
+  <span class="min-w-3 shrink-0 text-brand-600 tabular-nums dark:text-brand-400">{pending || (working ? "•" : "")}</span
+  >
+{/snippet}
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   bind:this={root}
-  bind:contentRect={null, (rect: DOMRectReadOnly) => (width = Math.round(rect.width))}
-  class={["density-chrome relative flex h-full min-w-0 items-center gap-1", className]}
+  bind:contentRect={null, (rect: DOMRectReadOnly) => (width = rect.width)}
+  class={["density-chrome @container/tabs relative flex h-full min-w-0 items-center", className]}
   onkeydown={keydown}
   onmousedown={middleClick}
   onauxclick={middleClick}
 >
-  <div role="tablist" aria-label="Workspace tabs" class="flex h-full min-w-0 flex-1">
+  <!-- Measure labels independently of the visible slice, without mounting live icons or controls.
+       Short files use their natural width. Long ones can shrink from 12 to 8 rem before overflow. -->
+  {#if tabs.length > 1}
+    <div inert aria-hidden="true" class="invisible absolute inset-x-0 flex h-0 overflow-hidden whitespace-nowrap">
+      {#each tabs as tab, i}
+        <span bind:borderBoxSize={sizes[i]} class={["flex shrink-0", i === 0 ? titleMinimum : "max-w-32"]}>
+          {#if i === 0}
+            <span class={[labelLayout, "px-(--workspace-tab-padding)"]}>{tab.name}{@render activity()}</span>
+          {:else}
+            <span class={[labelLayout, filePadding]}>
+              <span class={["size-4 shrink-0", tab.file && !tab.busy && !tab.error && "@max-[16rem]/tabs:hidden"]}
+              ></span>
+              <span class={["truncate", tab.preview && "pr-0.5 italic"]}>{tab.name}</span>
+            </span>
+            <span class="size-6 shrink-0 @min-[12rem]/tabs:mr-1"></span>
+          {/if}
+        </span>
+      {/each}
+      <span class="flex shrink-0 pl-1" bind:borderBoxSize={menuSize}>
+        <span class={menuLayout}>{@render more(tabs.length - 1)}</span>
+      </span>
+    </div>
+  {/if}
+  <div role="tablist" aria-label="Workspace tabs" class="flex h-full min-w-0">
     {#each visible as tab (tab.id)}
       <div
         class={[
           "workspace-tab relative isolate flex min-w-0 items-center",
-          tab.id === "thread"
-            ? shown.length
-              ? "max-w-[min(20rem,50%)] shrink-0"
-              : "max-w-80"
-            : tab.id === active.id
-              ? "max-w-48 shrink"
-              : "max-w-48 shrink-100000",
+          tab.id === "thread" ? (visible.length > 1 ? titleLimit : "max-w-80") : "max-w-48",
         ]}
+        style:min-width={visible.length > 2 ? `${widths[tabs.indexOf(tab)]}px` : undefined}
         data-active={tab.id === active.id}
         data-tab-id={tab.id}
-        {@attach tab.id === "thread" ? measureThread : undefined}
       >
         <button
           type="button"
@@ -202,10 +206,9 @@
           data-workspace-tab
           data-tab-id={tab.id}
           class={[
-            "flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-t-lg text-sm focus-ring -outline-offset-2",
-            tab.id === "thread"
-              ? "px-(--workspace-tab-padding)"
-              : "pr-(--workspace-tab-inset) pl-(--workspace-tab-padding)",
+            labelLayout,
+            "h-full flex-auto rounded-t-lg focus-ring focus-visible:-outline-offset-2",
+            tab.id === "thread" ? "px-(--workspace-tab-padding)" : filePadding,
             tab.id === active.id ? "text-zinc-950 dark:text-white" : "text-muted",
           ]}
           onclick={() => view?.select(tab.id)}
@@ -216,18 +219,19 @@
         >
           {#if tab.id === "thread"}
             <LiveText text={title} active={titleGenerating} />
-            <span class="min-w-3 shrink-0 text-brand-600 tabular-nums dark:text-brand-400"
-              >{pending || (working ? "•" : "")}</span
-            >
+            {@render activity()}
           {:else}
             {#if tab.busy}<Spinner class="size-4 text-muted" />{:else if tab.error}<Icon
                 name="exclamation-triangle"
                 tone="inherit"
                 class="text-amber-700 dark:text-amber-400"
-              />{:else if tab.file}<FileIcon path={tab.file} />{:else if tab.pullRequest}<PullRequestTabIcon
+              />{:else if tab.file}<FileIcon
+                path={tab.file}
+                class="@max-[16rem]/tabs:hidden"
+              />{:else if tab.pullRequest}<PullRequestTabIcon
                 id={tab.pullRequest}
                 onlabel={(label) => (statuses[tab.id] = label)}
-              />{:else if tab.diff}<Icon name="arrows-right-left" />{:else}<Icon
+              />{:else if tab.diff}<Icon name="file-diff" />{:else}<Icon
                 name={tab.livePreview ? "globe-alt" : "command-line"}
               />{/if}
             <span class={["truncate", tab.preview && "pr-0.5 italic"]}>{tab.name}</span>
@@ -236,7 +240,7 @@
         {#if tab.id !== "thread"}<button
             type="button"
             aria-label={`Close ${tab.name}`}
-            class="workspace-tab-close mr-1 flex size-6 shrink-0 items-center justify-center rounded text-muted focus-ring hover:bg-zinc-950/5 hover:text-ink dark:hover:bg-white/10"
+            class="workspace-tab-close flex size-6 shrink-0 items-center justify-center rounded text-muted focus-ring hover:bg-zinc-950/5 hover:text-ink @min-[12rem]/tabs:mr-1 dark:hover:bg-white/10"
             data-dirty={tab.dirty}
             onclick={() => onclose(tab.id)}
           >
@@ -249,13 +253,23 @@
     <DropdownMenu label="More tabs" placement="bottom-start" sheet class="max-w-80">
       {#snippet trigger(props)}<button
           type="button"
-          aria-label={`${hidden.length} more ${hidden.length === 1 ? "tab" : "tabs"}${hidden.some((tab) => tab.dirty) ? ", Unsaved changes" : ""}`}
-          class="workspace-overflow flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-sm text-muted tabular-nums focus-ring hover:bg-hover sm:text-xs"
+          aria-label={moreLabel}
+          class={[menuLayout, "relative ml-1 shrink-0 text-muted focus-ring hover:bg-hover hover:text-ink"]}
           {...props}
-          >+{hidden.length}{#if hidden.some((tab) => tab.dirty)}<span aria-hidden="true">●</span>{/if}</button
-        >{/snippet}
-      {#each hidden as tab (tab.id)}<MenuItem description={tab.path} onselect={() => void select(tab.id)}
-          >{tab.name}{tab.dirty ? " · Unsaved changes" : tab.preview ? " · Preview" : ""}</MenuItem
+          {@attach tooltip(moreLabel, { placement: "bottom" })}
+        >
+          {@render more(hidden.length)}
+          {#if hasDirty}<span
+              class="absolute top-1 right-0 size-1.5 rounded-full bg-brand-600 dark:bg-brand-400"
+              aria-hidden="true"
+            ></span>{/if}
+        </button>{/snippet}
+      {#each hidden as tab (tab.id)}<MenuItem
+          description={tab.path === tab.name ? undefined : tab.path}
+          onselect={() => {
+            view?.select(tab.id);
+            void focusActive();
+          }}>{tab.name}{tab.dirty ? " · Unsaved changes" : tab.preview ? " · Preview" : ""}</MenuItem
         >{/each}
     </DropdownMenu>
   {/if}
@@ -271,14 +285,19 @@
 {/if}
 
 <style>
+  .tab-stack::before {
+    content: "";
+    position: absolute;
+    inset: -0.25rem -0.25rem 0.375rem 0.125rem;
+    border-top: 1px solid;
+    border-right: 1px solid;
+    border-top-right-radius: inherit;
+  }
   /* Only the active tab is a surface: it rises from the chrome and continues into the content below,
      so its bottom corners curve outwards over the chrome (no border, gap or shadow at the join).
      Inactive tabs are text on the chrome; hover gives them the active tab's shape in the hover shade,
      which sits on the other side of the chrome from the surface, so it never reads as selected. A hairline separates two
      inactive neighbours only. */
-  .workspace-tab {
-    --tab-radius: 0.5rem;
-  }
   .workspace-tab::before,
   .workspace-tab::after {
     position: absolute;
@@ -287,6 +306,7 @@
     pointer-events: none;
   }
   .workspace-tab {
+    --tab-radius: 0.5rem;
     --tab-fill: var(--color-surface);
     border-radius: var(--tab-radius) var(--tab-radius) 0 0;
   }
@@ -347,10 +367,6 @@
     .workspace-tab[data-active="false"]:not(:hover, :focus-within) .workspace-tab-close:not([data-dirty="true"]) {
       opacity: 0;
     }
-  }
-  .workspace-overflow {
-    margin-inline-start: 0.5rem;
-    margin-inline-end: 0.25rem;
   }
   :global(:where(html:not([data-motion="full"]))) {
     .workspace-tab,

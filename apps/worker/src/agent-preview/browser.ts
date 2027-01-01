@@ -1,14 +1,19 @@
+import { BROWSER_TAB_ID, MAX_PREVIEW_FPS } from "@canopy/domain/agent-tool-settings";
 import type { AgentPreviewInput } from "@canopy/contracts";
 import { z } from "zod";
 import { Match } from "effect";
+import { captureSample } from "./capture-pacing.ts";
 import { jpegFrame } from "./frames.ts";
 import { previewLoginText, retireOrphanedPreview } from "./browser-login-input.ts";
-import { browserSessionQueue } from "../agent-tools/browser-session.ts";
+import type { BrowserHandoff } from "../agent-tools/browser-handoff.ts";
+import { assertPrivateFieldsClear } from "../agent-tools/browser-private-fields.ts";
+import { browserCommand, browserSessionQueue } from "../agent-tools/browser-session.ts";
 import { serializeAgentTool } from "../agent-tools/queue.ts";
-import { BROWSER_MAX_FPS, type PreviewBackend, type PacedPreviewContext, type PreviewUpdate } from "./types.ts";
+import type { PreviewBackend, PacedPreviewContext, PreviewUpdate } from "./types.ts";
 import type { JsonValue } from "./runtime.ts";
 import {
   acquireBrowserStream,
+  closeBrowserTab,
   releaseBrowserStream,
   type BrowserLease,
   BrowserViewport,
@@ -23,10 +28,16 @@ import {
   mouseButton,
   previewText,
   statusMessage,
+  streamStatus,
   sendBrowserText,
   tabsMessage,
   urlMessage,
 } from "./browser-support.ts";
+
+const streamText = z.string().max(MAX_STREAM_MESSAGE);
+const initialStream = { mode: "stream", viewportWidth: 0, viewportHeight: 0 };
+
+export class PrivateReturnBlocked extends Error {}
 
 class BrowserPreview implements PreviewBackend {
   readonly #context: PacedPreviewContext;
@@ -39,12 +50,14 @@ class BrowserPreview implements PreviewBackend {
   #processing = false;
   #tabRevision = 0;
   readonly #pacing = new AbortController();
-  #width = 0;
-  #height = 0;
-  #metadata: PreviewUpdate = { mode: "stream" };
+
+  #metadata: PreviewUpdate = { ...initialStream };
   readonly #abort = () => void this.close().catch(() => undefined);
 
-  constructor(context: PacedPreviewContext) {
+  constructor(
+    context: PacedPreviewContext,
+    private readonly handoff?: BrowserHandoff,
+  ) {
     this.#context = context;
   }
 
@@ -55,7 +68,7 @@ class BrowserPreview implements PreviewBackend {
     context.signal.throwIfAborted();
     context.emit({ state: "connecting", mode: "stream" });
     await retireOrphanedPreview(context.runtime, context.signal);
-    this.#lease = await acquireBrowserStream(context.runtime);
+    this.#lease = await acquireBrowserStream(context.runtime, this.handoff);
 
     if (this.#closed || context.signal.aborted) {
       await releaseBrowserStream(context.runtime, this.#lease);
@@ -66,7 +79,7 @@ class BrowserPreview implements PreviewBackend {
     }
 
     context.signal.addEventListener("abort", this.#abort, { once: true });
-    const socket = new WebSocket(`ws://127.0.0.1:${this.#lease.port}/?pacing=ack&maxFps=${BROWSER_MAX_FPS}`);
+    const socket = new WebSocket(`ws://127.0.0.1:${this.#lease.port}/?pacing=ack&maxFps=${MAX_PREVIEW_FPS}`);
     this.#socket = socket;
     socket.binaryType = "arraybuffer";
     socket.addEventListener("message", (event: MessageEvent<string | ArrayBuffer | Blob>) => {
@@ -86,9 +99,12 @@ class BrowserPreview implements PreviewBackend {
 
   #connect(socket: WebSocket): Promise<void> {
     return new Promise((resolve, reject) => {
+      // For a takeover the first status must confirm a live browser within the connection deadline.
+      const readyEvent = this.handoff ? "message" : "open";
+
       const finish = (error?: Error) => {
         clearTimeout(timeout);
-        socket.removeEventListener("open", opened);
+        socket.removeEventListener(readyEvent, opened);
         socket.removeEventListener("error", failed);
         socket.removeEventListener("close", failed);
         this.#context.signal.removeEventListener("abort", aborted);
@@ -101,7 +117,7 @@ class BrowserPreview implements PreviewBackend {
       const failed = () => finish(new Error("Could not connect to the browser stream"));
       const aborted = () => finish(new Error("Browser preview stopped"));
       const timeout = setTimeout(() => finish(new Error("Browser stream connection timed out")), 8_000);
-      socket.addEventListener("open", opened, { once: true });
+      socket.addEventListener(readyEvent, opened, { once: true });
       socket.addEventListener("error", failed, { once: true });
       socket.addEventListener("close", failed, { once: true });
       this.#context.signal.addEventListener("abort", aborted, { once: true });
@@ -110,26 +126,26 @@ class BrowserPreview implements PreviewBackend {
 
   async #message(event: MessageEvent<string | ArrayBuffer | Blob>): Promise<void> {
     if (this.#closed) return;
+    const started = performance.now();
     // Check the transport value before JSON parsing or allocating the decoded image.
-    const text = z.string().max(MAX_STREAM_MESSAGE).parse(event.data);
+    const text = streamText.parse(event.data);
 
     if (Buffer.byteLength(text) > MAX_STREAM_MESSAGE) throw new Error("Browser stream message exceeds its limit");
     const parsed = JSON.parse(text);
     const header = messageType.parse(parsed);
 
+    if (this.handoff && !this.handoff.acquired && header.type !== "status")
+      throw new Error("The browser stream did not confirm a live session.");
+
     switch (header.type) {
       case "frame": {
         if (this.#processing) throw new Error("Browser stream ignored frame pacing");
         this.#processing = true;
-        const started = performance.now();
         const frame = frameMessage.parse(parsed);
         await this.#frame(frame);
-        // Start processing the next image in time for the viewer's next delivery slot.
-        await this.#context.waitForCapacity(this.#pacing.signal, performance.now() - started);
 
-        if (!this.#closed) this.#send({ type: "ack", seq: frame.seq });
-        this.#processing = false;
-        break;
+        // Release the message and base64 payload before waiting on a potentially slow viewer.
+        return this.#ack(frame.seq, started);
       }
 
       case "status": {
@@ -139,17 +155,20 @@ class BrowserPreview implements PreviewBackend {
         if (status.connected && status.engine && status.engine !== "chrome")
           throw new Error("Live browser preview requires a Chrome session");
 
+        if (this.handoff) {
+          if (!status.connected) throw new Error("The browser disconnected. Reopen Browser Preview.");
+          this.handoff.acquire();
+          this.#metadata.browserHandoffId = this.handoff.id;
+        }
+
         if (!status.connected) {
           this.#tabRevision++;
-          this.#width = this.#height = 0;
-          this.#metadata = { mode: "stream", targetId: "", targets: [], title: "", url: "" };
+          this.#metadata = { ...initialStream, targetId: "", targets: [], title: "", url: "" };
         }
 
         this.#context.emit({
           ...this.#metadata,
           state: "ready",
-          viewportWidth: this.#width,
-          viewportHeight: this.#height,
           detail: status.connected ? "" : "Waiting for a page…",
         });
         break;
@@ -168,21 +187,26 @@ class BrowserPreview implements PreviewBackend {
     }
   }
 
+  async #ack(seq: number, started: number): Promise<void> {
+    await this.#context.waitForCapacity(this.#pacing.signal, captureSample(started, "browser"));
+
+    if (!this.#closed) this.#send({ type: "ack", seq });
+    this.#processing = false;
+  }
+
   async #frame(frame: z.infer<typeof frameMessage>): Promise<void> {
     const revision = this.#tabRevision;
 
     try {
       if (frame.data.length % 4) throw new Error("Browser stream returned invalid image encoding");
-      const image = await jpegFrame(Buffer.from(frame.data, "base64"));
+      const image = await jpegFrame(Buffer.from(frame.data, "base64"), "browser");
 
       if (revision !== this.#tabRevision || this.#closed) return;
       const viewport = await this.#viewport.measure(this.#context.runtime, frame, image);
 
       if (this.#closed || revision !== this.#tabRevision) return;
-      this.#width = viewport.width;
-      this.#height = viewport.height;
-      this.#metadata.viewportWidth = this.#width;
-      this.#metadata.viewportHeight = this.#height;
+      this.#metadata.viewportWidth = viewport.width;
+      this.#metadata.viewportHeight = viewport.height;
       this.#context.emit({ ...this.#metadata, ...image, state: "frame" }, () => revision === this.#tabRevision);
     } catch (error) {
       if (revision === this.#tabRevision) throw error;
@@ -194,7 +218,7 @@ class BrowserPreview implements PreviewBackend {
 
     if (this.#metadata.targetId && active?.tabId !== this.#metadata.targetId) {
       this.#tabRevision++;
-      this.#width = this.#height = 0;
+      this.#metadata.viewportWidth = this.#metadata.viewportHeight = 0;
     }
 
     if (active?.tabId !== this.#metadata.targetId || active?.url !== this.#metadata.url) this.#viewport.invalidate();
@@ -207,6 +231,7 @@ class BrowserPreview implements PreviewBackend {
         id: tab.tabId,
         label: previewText(tab.title || tab.url || tab.tabId, 160),
         active: tab.active,
+        canCloseTab: message.tabs.length > 1 && BROWSER_TAB_ID.test(tab.tabId),
       })),
     };
     this.#context.emit({ ...this.#metadata, state: "ready" });
@@ -226,6 +251,8 @@ class BrowserPreview implements PreviewBackend {
 
     for (const input of inputs) {
       this.#context.signal.throwIfAborted();
+
+      this.handoff?.observe(input);
 
       if (input.kind !== "release") this.#owners.add(owner);
 
@@ -251,6 +278,29 @@ class BrowserPreview implements PreviewBackend {
           await previewLoginText(input.login, this.#context.runtime, this.#context.signal);
           break;
 
+        case "return-browser": {
+          if (!this.handoff?.acquired) throw new Error("Take control before returning the browser.");
+          await this.release(owner);
+          await this.handoff.returnControl(async () => {
+            const status = streamStatus.parse(await this.#context.runtime.command(["stream", "status"]));
+
+            const { runtime, signal } = this.#context;
+            const command = browserCommand(runtime.executable, runtime.env, runtime.scope.session);
+
+            if (!status.connected || !status.enabled || status.port !== this.#lease?.port) return false;
+
+            try {
+              const { document } = await assertPrivateFieldsClear(command, signal);
+
+              return this.#socket?.readyState === WebSocket.OPEN && document;
+            } catch {
+              throw new PrivateReturnBlocked("Finish or clear private forms in every tab, then return control again.");
+            }
+          });
+
+          return;
+        }
+
         case "release":
           await this.release(owner);
           break;
@@ -261,6 +311,7 @@ class BrowserPreview implements PreviewBackend {
         case "reload":
         case "resize":
         case "tab":
+        case "close-tab":
           // Ordered with the agent's browser calls: a capture must not see a page change mid-way.
           await serializeAgentTool(browserSessionQueue(this.#context.runtime.scope.session), () =>
             this.#command(input),
@@ -273,10 +324,12 @@ class BrowserPreview implements PreviewBackend {
   }
 
   #pointer(input: AgentPreviewInput, owner: string, lease: BrowserLease): void {
-    if (!this.#width || !this.#height) throw new Error("Wait for a browser frame before using the pointer");
+    const { viewportWidth: width, viewportHeight: height } = this.#metadata;
+
+    if (!width || !height) throw new Error("Wait for a browser frame before using the pointer");
     const held = heldInput(lease, owner);
-    held.x = Math.max(0, Math.min(this.#width - 1, input.x * this.#width));
-    held.y = Math.max(0, Math.min(this.#height - 1, input.y * this.#height));
+    held.x = Math.max(0, Math.min(width - 1, input.x * width));
+    held.y = Math.max(0, Math.min(height - 1, input.y * height));
 
     let button =
       input.kind === "pointer-move" ? mouseButton(held.buttons.values().next().value ?? -1) : mouseButton(input.button);
@@ -348,7 +401,11 @@ class BrowserPreview implements PreviewBackend {
 
       if (url !== "about:blank" && !["http:", "https:"].includes(new URL(url).protocol))
         throw new Error("Choose an HTTP or HTTPS preview URL");
-      await runtime.command(["open", url, "--headed", "false"]);
+      await runtime.command(["open", url]);
+    } else if (input.kind === "close-tab") {
+      const target = this.#metadata.targets?.find((entry) => entry.id === input.text);
+
+      if (target?.canCloseTab) await closeBrowserTab(runtime, input.text);
     } else if (input.kind === "tab") {
       const tabId = z.string().min(1).max(128).parse(input.text);
       const target = this.#metadata.targets?.find((entry) => entry.id === tabId);
@@ -420,4 +477,5 @@ class BrowserPreview implements PreviewBackend {
   }
 }
 
-export const browserPreview = (context: PacedPreviewContext): PreviewBackend => new BrowserPreview(context);
+export const browserPreview = (context: PacedPreviewContext, handoff?: BrowserHandoff): PreviewBackend =>
+  new BrowserPreview(context, handoff);

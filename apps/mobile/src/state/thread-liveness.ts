@@ -17,9 +17,10 @@ export function useThreadLiveness(
   const overview = useOverviewStream();
   const guard = useMemo(() => new ThreadWatchLiveness(), [id, client]);
   const head = useOverviewThreadHead();
+  const watching = active && online && connection !== "paused";
 
   const check = useEffectEvent(() => {
-    if (!active || !online || overview.connection !== "live" || connection === "error") {
+    if (!watching || overview.connection !== "live" || connection === "error") {
       guard.pause();
 
       return;
@@ -34,7 +35,7 @@ export function useThreadLiveness(
   });
 
   useEffect(() => {
-    if (!active || !online) {
+    if (!watching) {
       guard.pause();
 
       return;
@@ -43,5 +44,5 @@ export function useThreadLiveness(
     const timer = setInterval(check, 1000);
 
     return () => clearInterval(timer);
-  }, [guard, active, online]);
+  }, [guard, watching]);
 }

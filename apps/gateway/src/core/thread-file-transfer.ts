@@ -1,15 +1,22 @@
 import { releaseThreadMedia, reserveThreadMedia } from "../store/thread-media-publication.ts";
 import type { JsonValue } from "@bufbuild/protobuf";
 import { IMAGE_REPLY_LIMITS } from "@canopy/domain/image-replies";
-import { THREAD_IMAGE_REPLIES_CAPABILITY } from "@canopy/domain/release/protocol";
+import { THREAD_FILE_EXPORT_CAPABILITY, THREAD_IMAGE_REPLIES_CAPABILITY } from "@canopy/domain/release/protocol";
 import { prepareAttachment, AttachmentRejected, type PreparedAttachment } from "../attachments/prepare.ts";
-import type { ImageLease, ImagePublication } from "../store/image-publications.ts";
+import {
+  transferTimeoutMs,
+  type ImageLease,
+  type ImagePublication,
+  type MessageFileTransfer,
+  type ThreadFileTransfer,
+} from "../store/image-publications.ts";
 import type { ImageMessageSource } from "../store/image-message.ts";
 import { Invalid, type CallSource, type ThreadRow } from "../store/index.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { receiveThreadImage } from "./image-receive.ts";
-import type { ThreadFileTransfer } from "../bots/types.ts";
+import { withMessageBatch } from "../attachments/message-batch.ts";
+import type { WorkerConnection } from "../worker-link/index.ts";
 
 interface ThreadFileRequest {
   media: "image" | "video" | "file";
@@ -19,12 +26,38 @@ interface ThreadFileRequest {
 }
 
 /** Read selected files from pinned worker roots. The caller commits the reservation with its durable result. */
-export async function transferThreadFiles(
+export function transferThreadFiles(
   core: GatewayCore,
   source: CallSource,
   caller: ThreadRow,
   request: ThreadFileRequest,
   commit: (transfer: ThreadFileTransfer) => Promise<JsonValue>,
+) {
+  return runTransfer(core, source, caller, { ...request, kind: "publication", commit });
+}
+
+export function transferMessageFiles(
+  core: GatewayCore,
+  source: CallSource,
+  caller: ThreadRow,
+  paths: readonly string[],
+  hash: string,
+  commit: (transfer: MessageFileTransfer) => Promise<JsonValue>,
+) {
+  return runTransfer(core, source, caller, { paths, hash, media: "file", kind: "message", commit });
+}
+
+type Transfer = ThreadFileRequest &
+  (
+    | { kind: "message"; media: "file"; commit: (transfer: MessageFileTransfer) => Promise<JsonValue> }
+    | { kind: "publication"; commit: (transfer: ThreadFileTransfer) => Promise<JsonValue> }
+  );
+
+async function runTransfer(
+  core: GatewayCore,
+  source: CallSource,
+  caller: ThreadRow,
+  request: Transfer,
 ): Promise<JsonValue> {
   const { media, paths, markdown } = request;
   const workerId = caller.worker_id;
@@ -42,21 +75,25 @@ export async function transferThreadFiles(
 
   if (paths.length > limits.maxFiles) throw new Invalid(`Choose up to ${limits.maxFiles} attachments per message.`);
 
+  const message = request.kind === "message";
+  const fullSize = message && connection.hello.capabilities.includes(THREAD_FILE_EXPORT_CAPABILITY);
+  const fileLimit = fullSize ? limits.maxFileBytes : Math.min(IMAGE_REPLY_LIMITS.fileBytes, limits.maxFileBytes);
+
   const input: ImagePublication = {
     source,
     ownerId: caller.owner_user_id,
     workerId,
     requestHash: request.hash,
-    count: paths.length,
-    maxBytes: Math.min(
-      media === "video" ? Math.min(IMAGE_REPLY_LIMITS.fileBytes, limits.maxFileBytes) : IMAGE_REPLY_LIMITS.batchBytes,
-      limits.maxMessageBytes,
-    ),
+    ...(message && { message: true }),
+    count: message ? 1 : paths.length,
+    maxBytes: message
+      ? fileLimit
+      : Math.min(media === "video" ? fileLimit : IMAGE_REPLY_LIMITS.batchBytes, limits.maxMessageBytes),
     ...(markdown && { markdown }),
   };
 
   const actions = core[coreState].actions;
-  const waitingUntil = Date.now() + IMAGE_REPLY_LIMITS.transferMs + 10_000;
+  const waitingUntil = Date.now() + transferTimeoutMs(input) + 10_000;
   let lease: ImageLease;
 
   for (;;) {
@@ -74,8 +111,6 @@ export async function transferThreadFiles(
   }
 
   try {
-    const prepared: PreparedAttachment[] = [];
-    let chargedBytes = 0;
     const roots = [caller.cwd];
     const windows = /^(win32|windows)$/.test(connection.hello.host?.os ?? "");
 
@@ -92,43 +127,9 @@ export async function transferThreadFiles(
       roots.push(`${connection.hello.attachmentsRoot}${separator}${caller.id}`);
     }
 
-    for (const path of paths) {
-      const maxBytes = Math.min(IMAGE_REPLY_LIMITS.fileBytes, limits.maxFileBytes, lease.budget - chargedBytes);
-      const exportId = Bun.randomUUIDv7();
-
-      const file = await receiveThreadImage(
-        async (operation, offset) => {
-          const remaining = lease.expiresAt.getTime() - Date.now();
-
-          if (remaining <= 0 && operation !== "release") throw new Invalid(`The ${media} transfer expired. Try again.`);
-
-          const reply = await connection.sendCommand(
-            {
-              case: "exportThreadImage",
-              value: {
-                threadId: caller.id,
-                turnId: source.turnId,
-                exportId,
-                path,
-                roots,
-                operation,
-                offset,
-                maxBytes: BigInt(Math.max(0, maxBytes)),
-                allowLocalTemp,
-              },
-            },
-            Math.max(1, Math.min(IMAGE_REPLY_LIMITS.idleMs, remaining)),
-          );
-
-          if (!reply.ok || !reply.threadImageExport)
-            throw new Invalid(reply.errorMessage || `Couldn't read this ${media}. Check its path, then try again.`);
-
-          return reply.threadImageExport;
-        },
-        maxBytes,
-        lease.expiresAt.getTime(),
-        media,
-      );
+    const read = async (path: string, maxBytes: number) => {
+      if (maxBytes <= 0) throw new Invalid("These attachments exceed the message size limit.");
+      const file = await exportFile(connection, input, lease, { path, roots, media, allowLocalTemp, maxBytes });
 
       const attachment = await prepareAttachment(
         file.name,
@@ -139,17 +140,95 @@ export async function transferThreadFiles(
 
       if (media === "image" && attachment.kind !== "image")
         throw new Invalid("Choose a supported raster image. SVG files stay downloadable files.");
-      chargedBytes += Math.max(file.data.length, attachment.data.length);
+
+      return { attachment, bytes: Math.max(file.data.length, attachment.data.length) };
+    };
+
+    if (request.kind === "message") {
+      return await withMessageBatch(paths.length, async (stage) => {
+        const files = [];
+        let remaining = limits.maxMessageBytes;
+
+        for (const path of paths) {
+          const { attachment } = await read(path, lease.budget);
+          remaining -= attachment.data.length;
+
+          if (remaining < 0) throw new Invalid("These attachments exceed the message size limit.");
+          files.push(await stage(attachment));
+        }
+
+        return request.commit({ input, lease, files });
+      });
+    }
+
+    const prepared: PreparedAttachment[] = [];
+    let chargedBytes = 0;
+
+    for (const path of paths) {
+      const { attachment, bytes } = await read(path, Math.min(fileLimit, lease.budget - chargedBytes));
+      chargedBytes += bytes;
 
       if (chargedBytes > lease.budget) throw new Invalid("These attachments exceed the message size limit.");
       prepared.push(attachment);
     }
 
-    return await commit({ input, lease, files: prepared, chargedBytes });
+    return await request.commit({ input, lease, files: prepared, chargedBytes });
   } catch (error) {
     if (error instanceof AttachmentRejected) throw new Invalid(error.message);
     throw error;
   } finally {
     await actions.run(releaseThreadMedia(source.callId, lease.token));
   }
+}
+
+interface FileExport {
+  path: string;
+  roots: string[];
+  media: ThreadFileRequest["media"];
+  allowLocalTemp: boolean;
+  maxBytes: number;
+}
+
+async function exportFile(
+  connection: WorkerConnection,
+  input: ImagePublication,
+  lease: ImageLease,
+  { path, roots, media, allowLocalTemp, maxBytes }: FileExport,
+) {
+  const deadline = Math.min(lease.expiresAt.getTime(), Date.now() + IMAGE_REPLY_LIMITS.transferMs);
+  const exportId = Bun.randomUUIDv7();
+
+  return receiveThreadImage(
+    async (operation, offset) => {
+      const remaining = deadline - Date.now();
+
+      if (remaining <= 0 && operation !== "release") throw new Invalid(`The ${media} transfer expired. Try again.`);
+
+      const reply = await connection.sendCommand(
+        {
+          case: "exportThreadImage",
+          value: {
+            threadId: input.source.threadId,
+            turnId: input.source.turnId,
+            exportId,
+            path,
+            roots,
+            operation,
+            offset,
+            maxBytes: BigInt(Math.max(0, maxBytes)),
+            allowLocalTemp,
+          },
+        },
+        Math.max(1, Math.min(IMAGE_REPLY_LIMITS.idleMs, remaining)),
+      );
+
+      if (!reply.ok || !reply.threadImageExport)
+        throw new Invalid(reply.errorMessage || `Couldn't read this ${media}. Check its path, then try again.`);
+
+      return reply.threadImageExport;
+    },
+    maxBytes,
+    deadline,
+    media,
+  );
 }

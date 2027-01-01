@@ -106,14 +106,15 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
             value={value.permissionMode ? modeLabel : `Use my default (${modeLabel})`}
             expanded={permission}
             onPress={() => setPermission(true)}
-          />
-          <PermissionPickerSheet
-            provider={permissionProvider}
-            visible={permission}
-            onClose={() => setPermission(false)}
-            value={availablePermission(permissionProvider, value.permissionMode)}
-            onSelect={(permissionMode) => change({ permissionMode })}
-          />
+          >
+            <PermissionPickerSheet
+              provider={permissionProvider}
+              visible={permission}
+              onClose={() => setPermission(false)}
+              value={availablePermission(permissionProvider, value.permissionMode)}
+              onSelect={(permissionMode) => change({ permissionMode })}
+            />
+          </SettingSelectRow>
           <RestoreAccountDefaults project={project} resource={resource} />
         </SettingsGroup>
       </DefaultResets>

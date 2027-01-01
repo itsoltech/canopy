@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { briefLine } from "#lib/features/playful/aside.svelte.ts";
+  import PlayfulQuote from "#lib/features/playful/PlayfulQuote.svelte";
+  import { usageContext } from "@canopy/client-state/playful";
   import AnimatedNumber from "#lib/shared/ui/AnimatedNumber.svelte";
   import {
     count,
@@ -12,6 +15,9 @@
 
   let { totals, view }: { totals: UsageAmounts; view: UsageView } = $props();
 
+  const aside = briefLine(() => usageContext(view, totalTokens(totals)));
+  const quote = $derived(aside());
+
   const counters = $derived([
     { label: "Input", value: totals.input },
     { label: "Output", value: totals.output },
@@ -23,32 +29,33 @@
 
 <section aria-label="Usage totals" class="grid gap-4">
   <div class="flex flex-wrap items-end justify-between gap-3">
-    <div>
-      <p class="text-sm/5 text-zinc-500 dark:text-zinc-400">{view === "cost" ? "Cost" : "Total tokens"}</p>
-      <p
-        class="mt-1 text-3xl/10 font-semibold tracking-tight tabular-nums select-text"
-        title={view === "tokens" ? count(totalTokens(totals)) : undefined}
-      >
-        {#key view}
-          <AnimatedNumber
-            value={view === "cost" ? effectiveCost(totals) : shortCount(totalTokens(totals))}
-            amount={view === "cost" ? totals.effectiveCost : totalTokens(totals)}
-          />
-        {/key}
-      </p>
-    </div>
-    {#if view === "cost"}
-      {#if hasPartialCost(totals)}
-        <p class="text-sm/5 text-zinc-500 tabular-nums dark:text-zinc-400">
-          <AnimatedNumber
-            value={count(totals.unknownEffectiveCostReports)}
-            amount={totals.unknownEffectiveCostReports}
-          />
-          {totals.unknownEffectiveCostReports === 1n ? "report" : "reports"} without cost data
+    <div class={view === "tokens" ? "w-full" : undefined}>
+      <div class="flex justify-between gap-2 text-sm/5 text-zinc-500 dark:text-zinc-400">
+        <p>{view === "cost" ? "Cost" : "Total tokens"}</p>
+        {#if view === "tokens"}<p>Input + output</p>{/if}
+      </div>
+      <div class="mt-1 flex items-center gap-3">
+        <p
+          class="shrink-0 text-3xl/10 font-semibold tracking-tight tabular-nums select-text"
+          title={view === "tokens" ? count(totalTokens(totals)) : undefined}
+        >
+          {#key view}
+            <AnimatedNumber
+              value={view === "cost" ? effectiveCost(totals) : shortCount(totalTokens(totals))}
+              amount={view === "cost" ? totals.effectiveCost : totalTokens(totals)}
+            />
+          {/key}
         </p>
-      {/if}
-    {:else}
-      <p class="text-sm/5 text-zinc-500 dark:text-zinc-400">Input + output</p>
+        {#if quote && view === "tokens"}
+          <PlayfulQuote kind="usage" text={quote} wrap />
+        {/if}
+      </div>
+    </div>
+    {#if view === "cost" && hasPartialCost(totals)}
+      <p class="text-sm/5 text-zinc-500 tabular-nums dark:text-zinc-400">
+        <AnimatedNumber value={count(totals.unknownEffectiveCostReports)} amount={totals.unknownEffectiveCostReports} />
+        {totals.unknownEffectiveCostReports === 1n ? "report" : "reports"} without cost data
+      </p>
     {/if}
   </div>
   {#if view === "cost"}
@@ -65,7 +72,6 @@
     {/each}
   </dl>
   <p class="text-sm/5 text-pretty text-zinc-500 dark:text-zinc-400">
-    Cache read and write are included in input. Reasoning is included in output. Token details depend on provider
-    reports.
+    Input includes cache reads and writes. Output includes reasoning. Token details depend on provider reports.
   </p>
 </section>

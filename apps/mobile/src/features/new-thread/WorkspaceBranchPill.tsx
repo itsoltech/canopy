@@ -1,40 +1,40 @@
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { GitRef, GitRefs } from "@canopy/contracts";
 import { Icon } from "../../ui/Icon";
-import { PickerSheet } from "../../ui/Picker";
+import { BranchPicker } from "./WorkspacePickers";
 import { styles, useColors, useTypography } from "../../ui/theme";
 import type { WorkspaceDraft } from "./useWorkspaceDraft";
 
-const refKey = (ref: GitRef) => `${ref.remote ? "remote" : "local"}:${ref.name}`;
-
-export function useCheckoutBranches(draft: WorkspaceDraft, showingWorkspace: boolean, open: () => void) {
+function useCheckoutBranches(draft: WorkspaceDraft, open: () => void) {
   const { branchSwitch, choice, workspaceKey, canSwitch } = draft;
   const target = JSON.stringify([workspaceKey, choice.kind === "existing" ? choice.worktree.id : choice.kind]);
   const [result, setResult] = useState<{ target: string; refs: GitRefs }>();
-  const [loading, setLoading] = useState(false);
+  const [loadingTarget, setLoadingTarget] = useState<string>();
   const request = useRef<AbortController | null>(null);
   const picked = useRef<{ target: string; ref: GitRef } | undefined>(undefined);
 
-  useLayoutEffect(() => {
-    setLoading(false);
+  if (loadingTarget !== undefined && (loadingTarget !== target || !canSwitch)) setLoadingTarget(undefined);
 
-    return () => {
+  useLayoutEffect(
+    () => () => {
       request.current?.abort();
       request.current = null;
-    };
-  }, [target, showingWorkspace, canSwitch]);
+    },
+    [target, canSwitch],
+  );
 
   async function load() {
-    if (!showingWorkspace || !canSwitch || request.current || branchSwitch.busy) return;
+    if (!canSwitch || request.current || branchSwitch.busy) return;
     const controller = new AbortController();
     request.current = controller;
-    setLoading(true);
+    setLoadingTarget(target);
     const refs = await branchSwitch.list(controller.signal);
 
     if (controller.signal.aborted) return;
     request.current = null;
-    setLoading(false);
+    setLoadingTarget(undefined);
 
     if (!refs) return;
     setResult({ target, refs });
@@ -43,7 +43,7 @@ export function useCheckoutBranches(draft: WorkspaceDraft, showingWorkspace: boo
 
   return {
     refs: result?.target === target ? result.refs : undefined,
-    loading,
+    loading: loadingTarget === target,
     canSwitch,
     load: () => void load(),
     select(ref: GitRef) {
@@ -63,15 +63,11 @@ export function useCheckoutBranches(draft: WorkspaceDraft, showingWorkspace: boo
   };
 }
 
-export function CheckoutBranchSection({
-  draft,
-  loading,
-  onOpen,
-}: {
-  draft: WorkspaceDraft;
-  loading: boolean;
-  onOpen: () => void;
-}) {
+export function CheckoutBranchSection({ draft, onSwitch }: { draft: WorkspaceDraft; onSwitch: () => void }) {
+  const anchor = usePickerAnchor();
+  const [visible, setVisible] = useState(false);
+  const branches = useCheckoutBranches(draft, () => setVisible(true));
+  const { loading } = branches;
   const c = useColors();
   const type = useTypography();
   const { branch, canSwitch, branchSwitch } = draft;
@@ -87,7 +83,8 @@ export function CheckoutBranchSection({
         accessibilityLabel={canSwitch ? `${action}, ${label}` : label}
         accessibilityState={{ disabled, busy }}
         disabled={disabled}
-        onPress={onOpen}
+        ref={anchor}
+        onPress={branches.load}
         style={({ pressed }) => [
           styles.row,
           {
@@ -113,50 +110,24 @@ export function CheckoutBranchSection({
           </>
         )}
       </Pressable>
+      <BranchPicker
+        anchor={anchor}
+        visible={visible}
+        onClose={() => setVisible(false)}
+        onDismiss={() => {
+          if (branches.apply()) onSwitch();
+        }}
+        disabled={!branches.canSwitch}
+        choices={{
+          kind: "switch",
+          refs: branches.refs?.refs ?? [],
+          value: branches.refs?.currentBranch || undefined,
+          onSelect: (ref) => {
+            setVisible(false);
+            branches.select(ref);
+          },
+        }}
+      />
     </View>
-  );
-}
-
-export function CheckoutBranchPicker({
-  branches,
-  visible,
-  onClose,
-  onCancel,
-}: {
-  branches: ReturnType<typeof useCheckoutBranches>;
-  visible: boolean;
-  onClose: () => void;
-  onCancel: () => void;
-}) {
-  const refs = visible ? branches.refs : undefined;
-  const current = refs?.currentBranch ? `local:${refs.currentBranch}` : undefined;
-
-  return (
-    <PickerSheet
-      title="Switch branch"
-      visible={visible}
-      onClose={onClose}
-      onDismiss={() => {
-        if (!branches.apply()) onCancel();
-      }}
-      search="Search branches"
-      value={current}
-      onSelect={(value) => {
-        const ref = refs?.refs.find((candidate) => refKey(candidate) === value);
-
-        if (ref) branches.select(ref);
-      }}
-      sections={[false, true].map((remote) => ({
-        title: remote ? "Remote branches" : "Local branches",
-        options: (refs?.refs ?? [])
-          .filter((ref) => ref.remote === remote)
-          .map((ref) => ({
-            value: refKey(ref),
-            label: ref.name,
-            icon: "git-fork",
-            disabled: !branches.canSwitch || refKey(ref) === current,
-          })),
-      }))}
-    />
   );
 }

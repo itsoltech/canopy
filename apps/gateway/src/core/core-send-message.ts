@@ -29,6 +29,8 @@ import { coreSendSteer, coreSteers, coreThreadSupportsSteer, type LinkedMessageI
 import { threadDiagnostic } from "./thread-diagnostics.ts";
 import { hasProjectRoleMention, requireProjectAgentRoles } from "./thread-project-agent-roles.ts";
 import { checkRequestDigest, type AdmissionState, type MessageResponse } from "./message-receipt.ts";
+import { ownerMessageInput } from "./owner-message-input.ts";
+import { withPlayfulHint } from "../store/playful-prompt.ts";
 import { checkReplySuggestion } from "./reply-suggestions.ts";
 
 /** A validated message, admitted later under the thread lock. `thread` is the row it was validated against. */
@@ -116,6 +118,17 @@ export async function prepareMessage(
     files?.files,
   );
 
+  if (
+    thread.settings.browserOnly &&
+    (shell ||
+      files ||
+      linked?.input.shellCommand !== undefined ||
+      goal !== undefined ||
+      sandboxGoalText(request.text) ||
+      request.mentions.length ||
+      (request.model && request.model !== thread.settings.model))
+  )
+    throw new InvalidError("Browser-only sessions accept text only with the selected model.");
   const sandbox = threadSandbox(thread);
 
   if (sandbox) {
@@ -160,7 +173,7 @@ export async function prepareMessage(
 
   return {
     thread,
-    input,
+    input: withPlayfulHint(input, request.text, request.playfulMode && !linked),
     permissionMode,
     checkedState,
     ...(pending && { pendingSwitchId: pending.id }),
@@ -214,9 +227,7 @@ export async function admitMessage(
   const original = prepared.input;
 
   const input =
-    ownerInput && !linked && !request.replySuggestionItemId && !original?.shellCommand && request.text.trim()
-      ? { ...original, text: original?.text ?? request.text, message: request.text, humanAuthored: true }
-      : original;
+    ownerInput && !linked ? ownerMessageInput(original, request.text, !!request.replySuggestionItemId) : original;
 
   const userId = core[coreState].options.userId;
   const running = await coreRun(core, (s) => s.steerTarget(threadId));

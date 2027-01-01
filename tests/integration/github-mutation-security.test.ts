@@ -2,7 +2,6 @@ import { beforeAll, afterAll, describe, test, expect } from "bun:test";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { ui, type github } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { SqlClient } from "effect/sql";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { mutationRequest } from "@canopy/domain/github-mutations";
@@ -15,7 +14,7 @@ import { githubBrowser } from "./support/github-pr.ts";
 import { linkedRead } from "./support/github-read.ts";
 import { mutationFixture } from "./support/github-mutations.ts";
 
-describe.skipIf(!dockerAvailable)("GitHub mutation security boundaries", () => {
+describe("GitHub mutation security boundaries", () => {
   const fixture = mutationFixture(),
     browser = githubBrowser();
 

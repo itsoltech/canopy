@@ -1,3 +1,7 @@
+import { automationNotice } from "./automation-approval.ts";
+import { desktopAccessNotice, desktopComputer, directDesktopNotice } from "./desktop-approval.ts";
+import { browserHandoffKey } from "./browser-handoff-receipt.ts";
+import { isUuid } from "../store/uuid.ts";
 import { isSqlite, jsonObjectFunction, uuidSet, messageRows } from "./storage.ts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -12,10 +16,9 @@ import { approvalFields, threadSharingNotice } from "./approval-fields.ts";
 import type { BotRow } from "./types.ts";
 import { decodedRules } from "./store-rules.ts";
 import { toUiAttachment, type StoredAttachment } from "../store/attachments.ts";
-import { THEME_PROPOSAL_EVENT } from "../messengers/bot-activity.ts";
+import { CONNECTOR_SETUP_EVENT, THEME_PROPOSAL_EVENT } from "../messengers/bot-activity.ts";
 import { storedBotQuestions } from "./ask-user.ts";
-import { isJsonObject } from "./json.ts";
-import { storedBotProjectScope } from "./project-scope.ts";
+import { botConfiguration } from "./configuration.ts";
 import { threadReplyExcerpt } from "./thread-notice.ts";
 
 export interface WakeupRow {
@@ -40,10 +43,13 @@ export interface MessageRow {
   created_at: Date;
   message_key?: string;
   messenger_label?: string | null;
+  messenger_post?: bots.BotMessengerPost | undefined;
   messenger_body?: string | null;
   plugin_proposal_file?: Pick<StoredAttachment, "id" | "name" | "mimeType" | "kind" | "sizeBytes" | "sha256"> | null;
   thread_report?: string | null;
+  answered_question_id?: string | null;
   turn_status?: string;
+  routine_activity?: boolean;
   error_code?: string;
   error_source?: string;
   setting_changes?: bots.BotSettingChange[];
@@ -76,16 +82,7 @@ export interface ApprovalRow {
   note?: string;
 }
 
-export function botConfiguration(row: Pick<BotRow, "configuration">) {
-  const value = row.configuration;
-
-  if (!isJsonObject(value)) return fromJson(bots.BotConfigurationSchema, value);
-  const { projectScope: _scope, project_scope: _legacyScope, ...rest } = value;
-  const configuration = fromJson(bots.BotConfigurationSchema, rest);
-  configuration.projectScope = storedBotProjectScope(value);
-
-  return configuration;
-}
+export { botConfiguration };
 
 function botConfigurationView(value: JsonValue) {
   const configuration = botConfiguration({ configuration: value });
@@ -186,7 +183,34 @@ export function pluginProposalFile(sql: SqlClient.SqlClient) {
     END AS plugin_proposal_file`;
 }
 
+function browserCard(row: MessageRow) {
+  const prefix = `activity:${browserHandoffKey}:`;
+
+  if (
+    row.sender_id !== "activity" ||
+    row.kind !== "event" ||
+    row.recipient_id !== "user" ||
+    !row.message_key?.startsWith(prefix)
+  )
+    return;
+
+  const [browserThreadId, browserHandoffId, extra] = row.message_key.slice(prefix.length).split(":");
+
+  if (
+    !browserThreadId ||
+    !browserHandoffId ||
+    extra !== undefined ||
+    !isUuid(browserThreadId) ||
+    !isUuid(browserHandoffId)
+  )
+    return;
+
+  return { browserThreadId, browserHandoffId };
+}
+
 export function messageView(row: MessageRow) {
+  const setupPrefix = `activity:${CONNECTOR_SETUP_EVENT}:`;
+
   // The reserved event key distinguishes the encoded patch from ordinary chat text.
   const themeBuilderPatch =
     row.sender_id === "activity" &&
@@ -206,13 +230,18 @@ export function messageView(row: MessageRow) {
           : "channel"
         : row.sender_id,
     messengerLabel: row.messenger_label ?? "",
+    messengerPost: row.messenger_post,
     recipientId: row.recipient_id,
     kind: row.kind,
     text: themeBuilderPatch ? "Theme proposal available in web and desktop" : (row.messenger_body ?? row.text),
     exchangeId: row.exchange_id ?? "",
     createdAt: timestampFromDate(new Date(row.created_at)),
     failed: row.kind === "event" && row.message_key === "answer" && row.turn_status === "failed",
-    errorCode: row.error_code ?? "",
+    routineActivity: Boolean(row.routine_activity),
+    errorCode:
+      row.sender_id === "activity" && row.message_key === "activity:failed"
+        ? "MESSENGER_REQUEST_FAILED"
+        : (row.error_code ?? ""),
     errorSource: row.error_source ?? "",
     settingChanges: row.setting_changes ?? [],
     mentions: storedMentions(row.mentions),
@@ -220,8 +249,18 @@ export function messageView(row: MessageRow) {
     reactions: row.reactions,
     reactionsAvailable: !!botReactionActor(row),
     threadReplyExcerpt: row.thread_report ? threadReplyExcerpt(row.thread_report, row.sender_id) : "",
+    answeredQuestionId: row.answered_question_id ?? "",
     attachments: (row.attachments ?? []).map(toUiAttachment),
     themeBuilderPatch,
+    ...browserCard(row),
+    vaultRequestId:
+      row.sender_id === "activity" && row.kind === "event" && row.message_key?.startsWith("activity:vault:")
+        ? row.message_key.slice("activity:vault:".length)
+        : "",
+    connectorSetupAccountId:
+      row.sender_id === "activity" && row.kind === "event" && row.message_key?.startsWith(setupPrefix)
+        ? row.message_key.slice(setupPrefix.length).split(":")[0]!
+        : "",
     pluginProposal: row.plugin_proposal_file
       ? create(ui.PluginProposalSchema, {
           attachment: toUiAttachment({ ...row.plugin_proposal_file, hasThumbnail: false, path: "" }),
@@ -234,9 +273,47 @@ export function approvalDeadline(row: ApprovalRow) {
   return row.expires_at && !(row.parked && row.kind === "question") ? new Date(row.expires_at) : undefined;
 }
 
+function visibleFields(row: ApprovalRow, desktop: bots.BotApprovalRule | undefined, question: boolean) {
+  if (row.prompt_field) return [{ label: row.prompt_field, value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }];
+
+  if (!row.arguments || question) return [];
+
+  if (desktop && (desktop.kind === "browser" || desktop.kind === "device"))
+    return [
+      { label: "Computer", value: desktop.automationComputer },
+      ...(desktop.kind === "device" ? [{ label: "Device", value: desktop.automationDevice }] : []),
+      { label: "Task", value: row.prompt.split("\n").slice(2).join("\n") },
+      { label: "Access", value: automationNotice(desktop.kind) },
+    ];
+
+  const fields = desktop
+    ? [
+        { label: "Computer", value: desktopComputer(desktop) },
+        { label: "Task", value: String(row.arguments["prompt"] ?? row.prompt.split("\n").slice(2).join("\n")) },
+        {
+          label: "Access",
+          value: row.arguments["operation"] ? row.prompt.split("\n", 2)[1] || directDesktopNotice : desktopAccessNotice,
+        },
+      ]
+    : [
+        ...(row.restricted_thread_id ? [{ label: "Sharing", value: threadSharingNotice }] : []),
+        ...approvalFields(row.arguments).filter((field) => field.label !== "Attachment ids"),
+      ];
+
+  const ids = row.arguments["attachment_ids"];
+  const files = row.prompt.lastIndexOf("\nFiles:\n");
+
+  if (Array.isArray(ids) && ids.length && files >= 0)
+    fields.push({ label: "Files", value: row.prompt.slice(files + 8) });
+
+  return fields;
+}
+
 export function approvalView(row: ApprovalRow, questionArgs = row.arguments) {
   const questions = row.kind === "question" ? storedBotQuestions(questionArgs) : [];
   const deadline = approvalDeadline(row);
+  const ruleOptions = decodedRules(row.rule_options);
+  const desktop = ruleOptions.find((option) => ["desktop", "browser", "device"].includes(option.kind));
 
   return create(bots.BotApprovalSchema, {
     id: row.id,
@@ -246,19 +323,7 @@ export function approvalView(row: ApprovalRow, questionArgs = row.arguments) {
     prompt: row.prompt,
     sourceContext: row.source_context ?? "",
     questions,
-    fields: row.prompt_field
-      ? [{ label: row.prompt_field, value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
-      : row.arguments && !questions.length
-        ? [
-            ...(row.restricted_thread_id ? [{ label: "Sharing", value: threadSharingNotice }] : []),
-            ...approvalFields(row.arguments).filter((field) => field.label !== "Attachment ids"),
-            ...(Array.isArray(row.arguments["attachment_ids"]) &&
-            row.arguments["attachment_ids"].length &&
-            row.prompt.includes("\nFiles:\n")
-              ? [{ label: "Files", value: row.prompt.slice(row.prompt.lastIndexOf("\nFiles:\n") + 8) }]
-              : []),
-          ]
-        : [],
+    fields: visibleFields(row, desktop, questions.length > 0),
     status: row.status,
     answer: row.answer,
     expiresAt: deadline ? timestampFromDate(deadline) : undefined,
@@ -272,7 +337,7 @@ export function approvalView(row: ApprovalRow, questionArgs = row.arguments) {
     proposedBot: row.proposed_bot ? botConfigurationView(row.proposed_bot) : undefined,
     routineTitle: row.routine_title ?? "",
     routineKind: row.routine_kind ?? "",
-    ruleOptions: decodedRules(row.rule_options),
+    ruleOptions,
     allowedByRule: row.allowed_by_rule ? fromJson(bots.BotApprovalRuleSchema, row.allowed_by_rule) : undefined,
     parked: Boolean(row.parked),
   });

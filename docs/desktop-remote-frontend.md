@@ -1,5 +1,8 @@
 # Lokalny frontend desktopu ze zdalnym gatewayem
 
+Status (2026-12-12, kod źródłowy). Lokalny BFF usuwa wycofane adresy
+z puli połączeń po otrzymaniu nowej listy tras.
+
 Status: etapy 1–2 zaimplementowane; etap 3 opisuje pierwotny plan odczytu offline,
 którego aktualne zachowanie dokumentuje [desktop.md](desktop.md#prywatna-kopia-historii).
 Zabezpieczenie lokalnego BFF sesją uruchomienia i współdzielony model odczytu
@@ -268,6 +271,10 @@ Migracja `0062_desktop_clients` rozróżnia zaproszenia i urządzenia mobile/des
 i zachowuje dawne powiązania migracji w osobnej tabeli. `client-vault.ts` obsługuje
 magazyn kluczy systemu w procesie Electron main.
 `routed-pinned.ts` wybiera trasę przez równoległe próby TLS, zanim wyśle RPC.
+Pula zachowuje transporty tylko dla bieżącej listy do 32 adresów, w tym
+adresów startowych. Zmiana listy przerywa nieaktualne próby TLS. Usunięty
+transport zamyka sesję HTTP/2 po zakończeniu trwających wywołań i strumieni.
+Zmiana trasy nie powoduje ponownego wysłania rozpoczętego RPC.
 `desktop-gateway.ts` w lokalnym BFF sprawdza protokół i dostępne metody.
 Enrollment workera może się nie udać bez blokowania sparowanego UI; ponowienie
 jest dostępne w lokalnych ustawieniach desktopu.
@@ -336,7 +343,7 @@ ma w zakładce **Status** osobną akcję restartu.
 tego kanału sterowania. Aktualizacje między połączonymi komputerami są możliwym
 późniejszym etapem, wymagającym osobnego zakresu uprawnień i protokołu.
 
-`tests/integration/desktop-updates.test.ts` używa prawdziwego gatewaya, PostgreSQL,
+`tests/integration/desktop-updates.test.ts` używa prawdziwego gatewaya, SQLite,
 parowania i pinned TLS oraz aktualizatora zastąpionego na granicy main. Pokrywa
 żądanie/postęp, deduplikację, odmowę unsigned/older, idle/force, offline,
 właściciela, osobne uwierzytelnienie workera, revoke/re-pair, audyt,

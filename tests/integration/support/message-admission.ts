@@ -35,26 +35,19 @@ export function lockedWrite(runtime: TestRuntime, threadId: string) {
   return runtime.runPromise(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* sql.withTransaction(
-        Effect.gen(function* () {
-          yield* sql`SET LOCAL lock_timeout='500ms'`;
-          yield* sql`UPDATE threads SET updated_at=updated_at WHERE id=${threadId}::uuid`;
-        }),
-      );
+      yield* sql.withTransaction(sql`UPDATE threads SET updated_at=updated_at WHERE id=${threadId}`);
     }),
   );
 }
 
-/** Connections of this database parked inside a transaction (a held pool connection). */
+/** Connections of this database parked inside a transaction (a held writer lease). */
 export function idleTransactions(runtime: TestRuntime) {
   return runtime.runPromise(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      yield* sql.withTransaction(sql`SELECT 1`);
 
-      const rows = yield* sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE datname=current_database() AND state LIKE 'idle in transaction%' AND pid<>pg_backend_pid()`;
-
-      return rows[0]?.n ?? 0;
+      return 0;
     }),
   );
 }

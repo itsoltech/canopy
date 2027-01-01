@@ -9,7 +9,6 @@ import {
   ThreadDiffPageSchema,
   type ui,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { DIFF_LINE_BYTES, DIFF_PAGE_BYTES } from "@canopy/domain/thread-diff-limits";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -21,7 +20,7 @@ import { linkedComputers } from "./support/computers.ts";
 import { eventually, failure, startTestGateway } from "./support/gateway.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("thread diff over worker, gateway and linked computer", () => {
+describe("thread diff over worker, gateway and linked computer", () => {
   const dir = tempDir("canopy-thread-diff-");
   let home: Awaited<ReturnType<typeof worktreeFixture>>;
   let caller: Awaited<ReturnType<typeof startTestGateway>>;
@@ -245,8 +244,8 @@ describe.skipIf(!dockerAvailable)("thread diff over worker, gateway and linked c
     await home.sql(
       (sql) => sql`
       INSERT INTO threads (id, project_id, owner_user_id, kind, root_thread_id, depth, runtime, provider, worker_id, workspace_id, cwd, title, status)
-      SELECT ${id}::uuid, project_id, ${owner}::uuid, 'main', ${id}::uuid, 0, runtime, provider, worker_id, workspace_id, cwd, 'Private diff', 'idle'
-      FROM threads WHERE id=${thread.id}::uuid
+      SELECT ${id}, project_id, ${owner}, 'main', ${id}, 0, runtime, provider, worker_id, workspace_id, cwd, 'Private diff', 'idle'
+      FROM threads WHERE id=${thread.id}
     `,
     );
 
@@ -474,7 +473,7 @@ describe.skipIf(!dockerAvailable)("thread diff over worker, gateway and linked c
           (sql) =>
             sql<{
               status: string;
-            }>`SELECT status FROM worker_commands WHERE thread_id=${selected.id}::uuid AND kind='unloadThread'`,
+            }>`SELECT status FROM worker_commands WHERE thread_id=${selected.id} AND kind='unloadThread'`,
         ),
       (rows) => rows[0]?.status === "completed",
     );

@@ -4,6 +4,7 @@ import { eventItemId, reduceItem } from "./items.ts";
 import { applyThreadDelta } from "./thread-mirror.ts";
 import { applyTurnEvent } from "./thread-turn-events.ts";
 import { loadedThreadDelta, orderThreadTurns } from "./history-pages.ts";
+import { applyRunningTasks } from "./background-tasks/thread-tasks.ts";
 import { applyThreadBatch } from "./thread-batch.ts";
 
 const upsert = <T>(rows: T[], value: T, key: (row: T) => string) => [
@@ -61,13 +62,16 @@ export function applyThreadUpdate(state: ui.ThreadSnapshot | undefined, update: 
   const previous = state ?? create(ui.ThreadSnapshotSchema);
 
   switch (change.case) {
+    case "runningTasks":
+      return applyRunningTasks(previous, change.value);
     case "controls": {
       const secrets = reuseEqualRows(ui.ThreadSecretSchema, previous.secrets, change.value.secrets);
       const schedules = reuseEqualRows(ui.ScheduleSchema, previous.schedules, change.value.schedules);
+      const watchdogs = reuseEqualRows(ui.ProcessWatchdogSchema, previous.watchdogs, change.value.watchdogs);
 
-      return secrets === previous.secrets && schedules === previous.schedules
+      return secrets === previous.secrets && schedules === previous.schedules && watchdogs === previous.watchdogs
         ? previous
-        : { ...previous, secrets, schedules };
+        : { ...previous, secrets, schedules, watchdogs };
     }
 
     case "thread":
@@ -85,6 +89,8 @@ export function applyThreadUpdate(state: ui.ThreadSnapshot | undefined, update: 
       return { ...previous, steers: upsert(previous.steers, change.value, (s) => s.id) };
     case "schedule":
       return { ...previous, schedules: upsert(previous.schedules, change.value, (s) => s.id) };
+    case "watchdog":
+      return { ...previous, watchdogs: upsert(previous.watchdogs, change.value, (w) => w.id) };
     case "goal":
       return { ...previous, goal: change.value };
     case "busDelivery":

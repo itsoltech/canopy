@@ -156,7 +156,7 @@
   });
 </script>
 
-<section aria-label="Checks" class={["grid min-w-0 gap-2", className]}>
+<section data-guide="pr-checks" aria-label="Checks" class={["grid min-w-0 gap-2", className]}>
   <div class="flex min-w-0 items-center justify-between gap-2 text-sm/5 sm:text-xs/5">
     <h3 class="min-w-0 font-medium">
       {summary}

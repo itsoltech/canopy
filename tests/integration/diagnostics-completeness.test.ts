@@ -4,7 +4,6 @@ import { ThreadEventSchema, HelloSchema, ui } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
 import { WorkerConnection } from "../../apps/gateway/src/worker-link/connection.ts";
 import { IngestDiagnostics } from "../../apps/gateway/src/diagnostics/ingest.ts";
-import { dockerAvailable } from "@canopy/db/testing";
 import {
   DATABASE_FAMILIES,
   DATABASE_PHASES,
@@ -29,7 +28,7 @@ const host = {
   processes: () => [],
 };
 
-describe.skipIf(!dockerAvailable)("diagnostics completeness across gateway restarts", () => {
+describe("diagnostics completeness across gateway restarts", () => {
   test("reads saved coverage before a short restart and keeps the selected range sufficient", async () => {
     let gateway = await startTestGateway({ diagnostics: true });
 
@@ -47,8 +46,9 @@ describe.skipIf(!dockerAvailable)("diagnostics completeness across gateway resta
 
       await writer.start();
 
-      for (let index = 0; index < 1100; index++)
-        collector.recordDatabase(databaseMetric("thread.read", "execute"), 12, false, method.id, now);
+      // Previous gateway versions could drop SQL samples during a burst.
+      collector.budget.drop("sql_buffer", now, 76);
+      collector.measure(2, 10, false, 0, 5000);
 
       // Persist the initial loss before the rolling minute buffer can age it out.
       await writer.flush(true);
@@ -68,7 +68,7 @@ describe.skipIf(!dockerAvailable)("diagnostics completeness across gateway resta
       await writer.stop();
 
       const storage = {
-        pg: gateway.pg,
+        db: gateway.db,
         secretsKey: gateway.secretsKey,
         workerId: gateway.workerId,
         workerCredential: gateway.workerCredential,
@@ -87,8 +87,8 @@ describe.skipIf(!dockerAvailable)("diagnostics completeness across gateway resta
       expect(health(snapshot)).toBe("No issues found");
       expect(snapshot.droppedSamples).toBe(0n);
       expect(snapshot.limitReasons).toEqual([]);
-      // The restore allowance sheds older SQL detail, outside the selected 15 min.
-      expect(gateway.core.diagnostics.collector.budget.dropped).toBeGreaterThan(0);
+      // The closed SQL series now fit in the restore allowance.
+      expect(gateway.core.diagnostics.collector.budget.dropped).toBe(0);
       expect(snapshot.gaps.some((gap) => Number(gap.startMs) === end - 30_000)).toBe(true);
       expect(snapshot.windowStartMs).toBeLessThan(BigInt(end));
       const day = await gateway.api.getComputerDiagnostics({ windowMinutes: 1440 });
@@ -104,12 +104,11 @@ test("steady collection expires old loss flags without resetting lifetime counte
   let now = 0;
   const collector = new RpcCollector([method], { utc: () => now, monotonic: () => now });
 
-  // A startup burst really overflows SQL buffering, then ordinary work continues.
-  for (let index = 0; index < 1100; index++)
-    collector.recordDatabase(databaseMetric("thread.read", "execute"), 12, false, method.id, now);
+  // An unregistered descriptor is rejected once, then ordinary work continues.
+  collector.start(registered(ui.GatewayService.method.getOverview).id);
   const initial = rpcSnapshot(collector, 15);
   expect(initial.droppedSamples).toBeGreaterThan(0n);
-  expect(initial.limitReasons).toContain("sql_buffer");
+  expect(initial.limitReasons).toContain("collection");
 
   for (now = 5000; now <= 90 * 60_000; now += 5000) {
     collector.tick();
@@ -121,7 +120,7 @@ test("steady collection expires old loss flags without resetting lifetime counte
 
     if (now === 20 * 60_000) {
       expect(rpcSnapshot(collector, 15).droppedSamples).toBe(0n);
-      expect(rpcSnapshot(collector, 60).limitReasons).toContain("sql_buffer");
+      expect(rpcSnapshot(collector, 60).limitReasons).toContain("collection");
     }
   }
 

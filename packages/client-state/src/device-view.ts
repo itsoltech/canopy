@@ -22,17 +22,28 @@ const COLLAPSED_QUEUE_LIMIT = 100;
 
 const savedView = Schema.Struct({
   workingThreadsExpanded: Schema.optionalKey(Schema.Boolean),
+  automaticSection: Schema.optionalKey(Schema.Boolean),
+  automaticThreadsExpanded: Schema.optionalKey(Schema.Boolean),
   snoozedThreadsExpanded: Schema.optionalKey(Schema.Boolean),
   archivedThreadsExpanded: Schema.optionalKey(Schema.Boolean),
+  includeAutoresearch: Schema.optionalKey(Schema.Boolean),
   archivedBotsExpanded: Schema.optionalKey(Schema.Boolean),
+  showExplore: Schema.optionalKey(Schema.Boolean),
+  showTodayView: Schema.optionalKey(Schema.Boolean),
+  repeatSuggestions: Schema.optionalKey(Schema.Boolean),
+  taskSuggestions: Schema.optionalKey(Schema.Boolean),
   sidebarCollapsed: Schema.optionalKey(Schema.Boolean),
   onboardingWorkerId: Schema.optionalKey(Schema.String),
   onboardingSkipped: Schema.optionalKey(Schema.Boolean),
+  favoriteExamples: Schema.optionalKey(Schema.Array(Schema.String)),
+  recentExamples: Schema.optionalKey(Schema.Array(Schema.String)),
   onboardingSent: Schema.optionalKey(Schema.Boolean),
   threadPanelCollapsed: Schema.optionalKey(Schema.Boolean),
   sidebarWidth: Schema.optionalKey(Schema.Number),
   pullRequestWidth: Schema.optionalKey(Schema.Number),
   filesPanelWidth: Schema.optionalKey(Schema.Number),
+  creativeTimelineRatio: Schema.optionalKey(Schema.Number),
+  creativeLayerWidth: Schema.optionalKey(Schema.Number),
   projectIds: Schema.optionalKey(Schema.Array(Schema.String)),
   workerIds: Schema.optionalKey(Schema.Array(Schema.String)),
   groupByProject: Schema.optionalKey(Schema.Boolean),
@@ -65,22 +76,43 @@ export interface DeviceViewValues extends DeviceSidebarValues {
   lastSeenAppVersion: string;
   appUpdateFrom: string;
   workingThreadsExpanded: boolean;
+  automaticSection: boolean;
+  automaticThreadsExpanded: boolean;
   workingSectionPosition: "top" | "bottom";
   snoozedThreadsExpanded: boolean;
   archivedThreadsExpanded: boolean;
+  includeAutoresearch: boolean;
   archivedBotsExpanded: boolean;
+  showExplore: boolean;
+  showTodayView: boolean;
+  repeatSuggestions: boolean;
+  taskSuggestions: boolean;
   sidebarCollapsed: boolean;
   onboardingWorkerId: string;
   onboardingSkipped: boolean;
+  favoriteExamples: readonly string[];
+  recentExamples: readonly string[];
   onboardingSent: boolean;
   /** The floating thread summary is collapsed to its pill. */
   threadPanelCollapsed: boolean;
   sidebarWidth: number;
   pullRequestWidth: number;
   filesPanelWidth: number;
+  /** Fraction of the preview height and label width in pixels. Zero restores the responsive layout. */
+  creativeTimelineRatio: number;
+  creativeLayerWidth: number;
 }
 
+/** Appearance resets these choices without changing sidebar geometry or onboarding progress. */
+export const navigationViewDefaults = {
+  showExplore: true,
+  showTodayView: true,
+  repeatSuggestions: false,
+  taskSuggestions: true,
+};
+
 export const deviceViewDefaults: DeviceViewValues = {
+  ...navigationViewDefaults,
   workerIds: [],
   groupByWorktree: false,
   collapsedSidebarGroups: [],
@@ -91,18 +123,25 @@ export const deviceViewDefaults: DeviceViewValues = {
   lastSeenAppVersion: "",
   appUpdateFrom: "",
   workingThreadsExpanded: false,
+  automaticSection: false,
+  automaticThreadsExpanded: false,
   workingSectionPosition: "bottom",
   snoozedThreadsExpanded: false,
   archivedThreadsExpanded: false,
+  includeAutoresearch: false,
   archivedBotsExpanded: false,
   sidebarCollapsed: false,
   onboardingWorkerId: "",
   onboardingSkipped: false,
+  favoriteExamples: [],
+  recentExamples: [],
   onboardingSent: false,
   threadPanelCollapsed: false,
   sidebarWidth: 0,
   pullRequestWidth: 0,
   filesPanelWidth: FILES_PANEL_WIDTH.default,
+  creativeTimelineRatio: 0,
+  creativeLayerWidth: 0,
   projectIds: [],
   groupByProject: false,
   projectOrder: ui.ProjectOrder.ACTIVITY,
@@ -113,7 +152,7 @@ export const deviceViewDefaults: DeviceViewValues = {
 export const deviceViewStorageKey = (scope: string) => `canopy.client-view.v2.${encodeURIComponent(scope)}`;
 
 /** Only pins follow the account. All list filters and organization come from this client. */
-export function deviceSidebarSettings(synced: ui.SidebarSettings | undefined, view: DeviceViewValues) {
+export function deviceSidebarSettings(synced: ui.SidebarSettings | undefined, view: DeviceSidebarValues) {
   return create(ui.SidebarSettingsSchema, {
     pinnedThreadIds: synced?.pinnedThreadIds ?? [],
     pinnedBotIds: synced?.pinnedBotIds ?? [],

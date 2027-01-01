@@ -8,6 +8,7 @@ import { UpdateRunStore } from "./run-store.ts";
 import { AutoUpdateStore } from "./auto-store.ts";
 import { linkedUpdates, requestComputerUpdate } from "./linked.ts";
 import { manageRunWorker } from "./center-actions.ts";
+import { resumeUpdatedThreads } from "./force-worker.ts";
 
 /** With `linked`, linked computers' apps too; a linked computer asking for this one's snapshot gets it without. */
 export async function updatesSnapshot(core: GatewayCore, linked = true) {
@@ -18,6 +19,8 @@ export async function updatesSnapshot(core: GatewayCore, linked = true) {
   value.autoUpdateSupported = true;
 
   for (const worker of value.workers) {
+    if (!linked || !value.admin || !core.online.has(worker.workerId)) worker.forceUpdateCommandId = "";
+
     // The local-mode worker never opens desktop control: the app updates it with itself.
     if (worker.installKind !== "desktop" || worker.bundled) continue;
     worker.desktop =
@@ -48,6 +51,7 @@ export function createUpdateCenter(core: GatewayCore) {
   const auto = new AutoUpdateStore(runtime, userId);
 
   return new UpdateCenter({
+    resumeThreads: () => resumeUpdatedThreads(core),
     read: () => store.read(),
     write: async (run, departure) => {
       await store.write(run, departure);

@@ -51,6 +51,7 @@ function input(items: readonly TimelineEntry[], status = "running", openWork = n
     turns: [{ ...turn, status }],
     notices: [],
     results: new Map(),
+    steers: [],
     steering: [],
     working: status === "running",
     inheritedEntries: [],

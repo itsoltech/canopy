@@ -1,3 +1,4 @@
+import { DEFAULT_PUBLICATION_LIMITS } from "@canopy/domain";
 import { createGroupForBot } from "../bot-rooms/bot-management.ts";
 import { tickBotRooms } from "../bot-rooms/runtime.ts";
 import { FinishChecks } from "../finish-check/runtime.ts";
@@ -13,8 +14,8 @@ import {
   replayBotPlatform,
   type BotPlatformHost,
 } from "../bots/index.ts";
-import { linkedBotThreadApprovals } from "../computers/bot-thread-approvals.ts";
-import { runBotHarness } from "./bot-harness.ts";
+import { linkedBotThreadControls } from "../computers/bot-thread-approvals.ts";
+import { runBotHarness, voiceBotWorker } from "./bot-harness.ts";
 import { deliverBotSteer } from "./bot-steer.ts";
 import { answerBotThreadApproval } from "./bot-thread-approval.ts";
 import { publishStoredEvent } from "./core-work-loop.ts";
@@ -22,7 +23,10 @@ import { coreRedeliver } from "./redeliver.ts";
 import { authorizeBotThreadCall, triggerListableSchedules, triggerThreadReads } from "./bot-thread-audience.ts";
 import { authorizeBotProjectCall, currentBotProjectIds } from "./bot-project-access.ts";
 import { conversationFiles } from "./bot-files.ts";
+import { runBotAutomation } from "./bot-automation-transport.ts";
+import { botPoolOrigin } from "../bots/task-pools.ts";
 import { coreState, type GatewayCoreOptions } from "./core-context.ts";
+import { cancelDelegation } from "./cancel-delegation.ts";
 import { coreArchiveThread } from "./core-threads.ts";
 import { coreValidateWorkspaceDirectory, planWorkspaceCreation, planWorkspaceUpdate } from "./core-projects.ts";
 import type { GatewayCore } from "./core.ts";
@@ -36,6 +40,7 @@ export function createCoreBots(core: GatewayCore, options: GatewayCoreOptions): 
     draining: () => options.relocation?.draining || (core.updates?.draining ?? false),
     connectors: core.connectors,
     harness: (input) => runBotHarness(core, input),
+    voiceWorker: (config, discord) => voiceBotWorker(core, config, discord),
     deliverInterrupt: (workerId) => coreRedeliver(core, workerId),
     deliverSteer: (input) => deliverBotSteer(core, input),
     settingsChanged: (settings) =>
@@ -45,6 +50,7 @@ export function createCoreBots(core: GatewayCore, options: GatewayCoreOptions): 
     ...(options.log && { log: options.log }),
     platform: (turn, call) => botPlatform(host, turn, call),
     replayPlatform: (turn, call) => replayBotPlatform(host, turn, call),
+    runAutomation: (worker, operation, signal, revision) => runBotAutomation(core, worker, operation, signal, revision),
     describeTool: (tool, args) => describeBotTool(host, tool, args),
     prepareTool: (turn, call) => prepareBotTool(host, turn, call),
     roomsTick: () => tickBotRooms(core),
@@ -70,8 +76,8 @@ export function createCoreBots(core: GatewayCore, options: GatewayCoreOptions): 
       log: () => options.log?.("Finish check queue tick failed"),
     }),
     linkedTick: () => core.linkedAgents.tick(),
-    answerThreadApproval: (request) => answerBotThreadApproval(core, request),
-    linkedThreadApprovals: (botId) => linkedBotThreadApprovals(core.linkedAgents, botId),
+    answerThreadApproval: (request, owner) => answerBotThreadApproval(core, request, owner),
+    linkedThreadControls: (botId) => linkedBotThreadControls(core.linkedAgents, botId),
   });
 }
 
@@ -84,7 +90,7 @@ export function coreBotPlatformHost(
     userId: options.userId,
     runtime: options.runtime,
     messengerTransport: options.messengerTransport,
-    defaultAttachmentLimits: options.attachmentLimits,
+    defaultAttachmentLimits: options.attachmentLimits ?? DEFAULT_PUBLICATION_LIMITS,
     get actions() {
       return core[coreState].actions;
     },
@@ -97,11 +103,12 @@ export function coreBotPlatformHost(
     get linkedAgents() {
       return core.linkedAgents;
     },
-    attachmentLimits: () => core.attachmentLimits,
+    attachmentLimits: () => core.publicationLimits,
     connection: (workerId) => core.link.connections.get(workerId),
     draining: () => core.updates.draining,
     localNodeId: () => core.computers?.hello().nodeId,
     redirect: (kind, id) => core.computers?.redirects.map(kind, id) ?? id,
+    batchCall: (request) => core.connectors.batchCall(request),
     botAction: (turn, call, perform) => core.botAction(turn, call, perform),
     authorizeThreadCall: (turn, call, mode) => authorizeBotThreadCall(core, turn, call, mode),
     triggerThreadReads: (turn) => triggerThreadReads(core, turn),
@@ -114,9 +121,15 @@ export function coreBotPlatformHost(
       core.sendBotThreadMessage(turn, call, threadId, text, delivery),
     updateBotThread: (turn, call, request) => core.updateBotThread(turn, call, request),
     archiveThread: (threadId, archived, reason, authorize) =>
-      coreArchiveThread(core, threadId, archived, reason, authorize),
+      coreArchiveThread(core, threadId, archived, reason, "tree", authorize),
     inheritedWorkspace: (request, userId, sourceId) => core.worktrees.inheritedWorkspace(request, userId, sourceId),
     overview: () => core.overview(),
+    automationPools: async (turn) => {
+      if (turn.conversation_id || turn.handoff_configuration || turn.exchange_id) return [];
+      const pools = await core.workerPools.automationPools({ kind: "bot", id: turn.bot_id });
+
+      return pools.length && (await core[coreState].actions.run(botPoolOrigin(options.userId, turn))) ? pools : [];
+    },
     listProviderInstances: () => core.listProviderInstances(),
     setInstanceWorker: (request) => core.setInstanceWorker(request),
     setInstanceModels: (request) => core.setInstanceModels(request),
@@ -127,6 +140,7 @@ export function coreBotPlatformHost(
     updateThread: (request, source) => core.updateThread(request, source),
     deleteThread: (threadId) => core.deleteThread(threadId),
     interrupt: (threadId) => core.interrupt(threadId),
+    cancelDelegation: (turn, call) => cancelDelegation(core, turn, call),
     regenerateTitle: (threadId) => core.regenerateTitle(threadId),
     setGoal: (request) => core.setGoal(request),
     stopBackgroundTask: (request) => core.stopBackgroundTask(request),

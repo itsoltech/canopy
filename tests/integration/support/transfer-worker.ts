@@ -12,7 +12,7 @@ import { journalHello, openGatewayLink, type GatewayLink } from "@canopy/worker/
 import { Journal } from "@canopy/worker/journal";
 import { serveLink, WorkerHost } from "@canopy/worker/runtime";
 import { ManagedRuntime } from "effect";
-import { eventually, type TestGateway } from "./gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./gateway.ts";
 
 /**
  * A real worker (Git, worktrees, thread transfers) with the Codex wire fixture, linked to a test gateway: the two
@@ -34,7 +34,7 @@ const CAPABILITIES = [
   THREAD_TRANSFER_CAPABILITY,
 ];
 
-export async function startWorker(gw: TestGateway, dir: string, name: string, providerSwitching = false) {
+export async function startWorker(gw: ScriptedTestGateway, dir: string, name: string, providerSwitching = false) {
   const data = join(dir, "data");
   const home = join(dir, "codex-home");
   mkdirSync(data, { recursive: true });

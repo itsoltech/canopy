@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toBinary, toJson } from "@bufbuild/protobuf";
 import { computerLink as link, ItemSchema, ItemStatus, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId, THREAD_RANGES } from "@canopy/domain/computers";
 import { ThreadSyncGap, validateThreadBatch } from "@canopy/domain/thread-sync";
 import { ConnectError, Code } from "@connectrpc/connect";
@@ -15,7 +14,7 @@ import { readRangeContent } from "../../apps/gateway/src/computers/range-content
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, startTestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("durable thread sequence ranges over real gateway links", () => {
+describe("durable thread sequence ranges over real gateway links", () => {
   let a: Awaited<ReturnType<typeof startTestGateway>>;
   let b: Awaited<ReturnType<typeof startTestGateway>>;
   let local: ReturnType<typeof linkedComputers>;
@@ -61,12 +60,13 @@ describe.skipIf(!dockerAvailable)("durable thread sequence ranges over real gate
     });
 
     await source.query(
-      `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-      SELECT $1::uuid,'item-' || n,'commandExecution','completed',
-        $2::jsonb || jsonb_build_object('itemId','item-' || n),n,n FROM generate_series(1,3000) n`,
+      `WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 3000)
+      INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+      SELECT $1,'item-' || n,'commandExecution','completed',
+        json_patch($2, json_object('itemId','item-' || n)),n,n FROM s`,
       [thread, JSON.stringify(toJson(ItemSchema, item))],
     );
-    await source.query("UPDATE threads SET last_seq=3000 WHERE id=$1::uuid", [thread]);
+    await source.query("UPDATE threads SET last_seq=3000 WHERE id=$1", [thread]);
     validateThreadBatch(await readThreadRange(source, create(ui.ThreadSyncCursorSchema, { threadId: thread })), 0n);
     a.core.computers = local;
     a.core.network = local.options.network;
@@ -145,8 +145,8 @@ describe.skipIf(!dockerAvailable)("durable thread sequence ranges over real gate
       await eventually(
         async () => {
           const rows = await target.query<{ count: string }>(
-            `SELECT count(*)::text AS count FROM thread_range_entities
-        WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND thread_id=$3::uuid AND kind='item'`,
+            `SELECT count(*) AS count FROM thread_range_entities
+        WHERE owner_user_id=$1 AND origin_node_id=$2 AND thread_id=$3 AND kind='item'`,
             [a.userId, node, thread],
           );
 
@@ -307,7 +307,7 @@ describe.skipIf(!dockerAvailable)("durable thread sequence ranges over real gate
 
     await source.query(
       `INSERT INTO computer_moved_threads(thread_id,from_node_id,history,ordinal_turn_id)
-      VALUES($1::uuid,$2,$3,$4::uuid)`,
+      VALUES($1,$2,$3,$4)`,
       [moved, local.hello().nodeId, history, turn],
     );
     let cursor = create(ui.ThreadSyncCursorSchema, { threadId: moved });
@@ -379,11 +379,16 @@ describe.skipIf(!dockerAvailable)("durable thread sequence ranges over real gate
     ).thread!.id;
 
     await readThreadRange(source, create(ui.ThreadSyncCursorSchema, { threadId: broken }));
-    await source.query(
-      `WITH next AS (UPDATE thread_replication_clock SET head_seq=head_seq+1 WHERE thread_id=$1::uuid
-      RETURNING epoch,head_seq) INSERT INTO thread_replication_journal(thread_id,epoch,seq,kind,entity_id,payload)
-      SELECT $1::uuid,epoch,head_seq,'future','broken',decode('0f','hex') FROM next`,
+
+    const [next] = await source.query<{ epoch: string; head_seq: number }>(
+      "UPDATE thread_replication_clock SET head_seq=head_seq+1 WHERE thread_id=$1 RETURNING epoch,head_seq",
       [broken],
+    );
+
+    await source.query(
+      `INSERT INTO thread_replication_journal(thread_id,epoch,seq,kind,entity_id,payload)
+      VALUES($1,$2,$3,'future','broken',$4)`,
+      [broken, next!.epoch, next!.head_seq, new Uint8Array([0x0f])],
     );
     expect(
       await eventually(
@@ -391,7 +396,7 @@ describe.skipIf(!dockerAvailable)("durable thread sequence ranges over real gate
           (
             await target.query<{ reason: string }>(
               `SELECT reason FROM thread_range_failures
-      WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND thread_id=$3::uuid`,
+      WHERE owner_user_id=$1 AND origin_node_id=$2 AND thread_id=$3`,
               [a.userId, node, broken],
             )
           )[0]?.reason,
@@ -403,7 +408,7 @@ describe.skipIf(!dockerAvailable)("durable thread sequence ranges over real gate
     const failureAttempts = async () =>
       (
         await source.query<{ attempts: number }>(
-          "SELECT attempts FROM thread_publication_failures WHERE thread_id=$1::uuid",
+          "SELECT attempts FROM thread_publication_failures WHERE thread_id=$1",
           [broken],
         )
       )[0]?.attempts;
@@ -412,10 +417,7 @@ describe.skipIf(!dockerAvailable)("durable thread sequence ranges over real gate
     expect(attempts).toBeGreaterThan(0);
 
     const clock = (
-      await source.query<{ epoch: string }>(
-        "SELECT epoch::text FROM thread_replication_clock WHERE thread_id=$1::uuid",
-        [broken],
-      )
+      await source.query<{ epoch: string }>("SELECT epoch FROM thread_replication_clock WHERE thread_id=$1", [broken])
     )[0]!;
 
     let watchFailure: ConnectError | undefined;
@@ -452,14 +454,14 @@ describe.skipIf(!dockerAvailable)("durable thread sequence ranges over real gate
 
     const invalid = (
       await source.query<{ seq: string }>(
-        `SELECT seq::text FROM thread_replication_journal
-      WHERE thread_id=$1::uuid AND kind='future'`,
+        `SELECT seq FROM thread_replication_journal
+      WHERE thread_id=$1 AND kind='future'`,
         [broken],
       )
     )[0]!;
 
     const repaired = create(ui.ThreadSyncRecordSchema, { seq: BigInt(invalid.seq), key: "future:broken" });
-    await source.query(`UPDATE thread_replication_journal SET payload=$2 WHERE thread_id=$1::uuid AND kind='future'`, [
+    await source.query(`UPDATE thread_replication_journal SET payload=$2 WHERE thread_id=$1 AND kind='future'`, [
       broken,
       toBinary(ui.ThreadSyncRecordSchema, repaired),
     ]);
@@ -477,8 +479,8 @@ describe.skipIf(!dockerAvailable)("durable thread sequence ranges over real gate
     ).toBe("Recovered unknown record");
     expect(
       await target.query(
-        `SELECT 1 FROM thread_range_failures WHERE owner_user_id=$1::uuid
-      AND origin_node_id=$2 AND thread_id=$3::uuid`,
+        `SELECT 1 FROM thread_range_failures WHERE owner_user_id=$1
+      AND origin_node_id=$2 AND thread_id=$3`,
         [a.userId, node, broken],
       ),
     ).toHaveLength(0);

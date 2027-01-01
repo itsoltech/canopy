@@ -4,7 +4,7 @@ import { readdir } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { sqliteStatus, SQLITE_SCHEMA_VERSION, POSTGRES_BASELINE_MIGRATION } from "@canopy/db/sqlite-bootstrap";
+import { sqliteStatus, SQLITE_SCHEMA_VERSION } from "@canopy/db/sqlite-bootstrap";
 import {
   consolidationCatalog,
   databaseLayer,
@@ -61,15 +61,11 @@ export async function materializeSqliteProjection(
   manifest: ProjectionManifest,
 ) {
   const target = sqliteDatabaseFile(targetUrl);
-  const targetVersion = manifest.database;
 
   if (
-    !target ||
     target === staging ||
     sqliteStatus(target) !== "ready" ||
-    !("sqliteSchemaVersion" in targetVersion) ||
-    targetVersion.sqliteSchemaVersion !== SQLITE_SCHEMA_VERSION ||
-    targetVersion.schemaMigration !== POSTGRES_BASELINE_MIGRATION
+    manifest.database.sqliteSchemaVersion !== SQLITE_SCHEMA_VERSION
   )
     throw consolidationError("Use a separate SQLite staging database and a matching target release.");
 
@@ -85,9 +81,7 @@ export async function materializeSqliteProjection(
   if ((await readdir(dirname(staging))).length) throw consolidationError("Use an empty projection trial directory.");
 
   const catalog = await Effect.runPromise(
-    SqlClient.SqlClient.use(consolidationCatalog).pipe(
-      Effect.provide(databaseLayer(targetUrl, "canopy-projection-target-catalog")),
-    ),
+    SqlClient.SqlClient.use(consolidationCatalog).pipe(Effect.provide(databaseLayer(targetUrl))),
   );
 
   if (catalog.signature !== manifest.catalogSignature)

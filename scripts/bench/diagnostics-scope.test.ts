@@ -6,7 +6,7 @@ import { checkScopes } from "./diagnostics-scope.ts";
 
 test("scope gates require zero swap in both groups and fail closed when a limit or counter is unavailable", async () => {
   const directory = await mkdtemp(join(tmpdir(), "canopy-diagnostics-scope-"));
-  const scopes = [join(directory, "gateway-worker"), join(directory, "postgres")];
+  const scopes = [join(directory, "gateway-worker"), join(directory, "driver")];
   const rejected: string[] = [];
   const reject = (kind: string) => rejected.push(kind);
 

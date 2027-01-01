@@ -1,10 +1,36 @@
-import type { AgentToolResult, GatewayMessage } from "@canopy/contracts";
+import type { ThreadSecretDelivery, AgentToolResult, GatewayMessage } from "@canopy/contracts";
 import type { AsyncChannel } from "@canopy/transport";
 import { gatewayMessage } from "./messages.ts";
 
 export interface GuardedToolResult {
   authorize(): Promise<void>;
   read(): AgentToolResult;
+}
+
+// Queue metadata only. Open the entry after the stream has capacity and recheck the live authorization at publication.
+export function enqueueVaultLogin(
+  outbound: Pick<AsyncChannel<GatewayMessage>, "write">,
+  lifetime: AbortSignal,
+  delivery: ThreadSecretDelivery,
+  authorize: () => Promise<string>,
+  live: () => boolean,
+) {
+  const marker = gatewayMessage({ case: "threadSecretDelivery", value: delivery });
+  const signal = AbortSignal.any([lifetime, AbortSignal.timeout(10000)]);
+  let value = "";
+
+  return enqueueGuardedFrame(
+    outbound,
+    marker,
+    signal,
+    async () => {
+      value = await authorize();
+    },
+    () => {
+      if (!value || !live() || marker.payload.case !== "threadSecretDelivery") throw new Error("Browser login expired");
+      marker.payload.value.value = value;
+    },
+  );
 }
 
 interface QueuedFrame {

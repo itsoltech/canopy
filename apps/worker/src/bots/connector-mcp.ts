@@ -1,9 +1,12 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, Provider, type InputAttachment, type RunBotTurn } from "@canopy/contracts";
 import { BOT_READ_ATTACHMENT_TOOL } from "@canopy/domain";
+import { botMedia } from "./media.ts";
+import { inlineAudioMime } from "../attachments/inline.ts";
 import { verifyAttachment } from "../attachments/files.ts";
 import { forModel, MAX_SOURCE_BYTES } from "../images/normalize.ts";
 import { platformMcp, type McpAttachmentResult } from "../providers/mcp-bus.ts";
+import { claudeConnectorLoading } from "../providers/claude/connector-loading.ts";
 import type { HostOperations } from "../runtime/host-context.ts";
 import { ATTACHMENT_TRUNCATION, BOT_ATTACHMENT_TEXT_LIMIT, botAttachmentText } from "./images.ts";
 import { claudeBotTools, claudeToolResults, readClaudeToolResult } from "./claude-tool-results.ts";
@@ -15,11 +18,30 @@ export function botConnectorMcp(
   usedTool?: (name: string, attachments: boolean) => void,
 ) {
   const results = input.provider === Provider.CLAUDE && input.tools.length ? claudeToolResults() : undefined;
+  const claudeLoading = input.provider === Provider.CLAUDE ? claudeConnectorLoading(input.tools) : undefined;
 
-  return platformMcp({
+  const deferredTools = claudeLoading?.hasDeferred
+    ? new Set(
+        input.tools.flatMap((tool) =>
+          tool.accountId && !claudeLoading.eagerAccounts.has(tool.accountId) ? [tool.name] : [],
+        ),
+      )
+    : undefined;
+
+  const media = botMedia(input, turnSignal);
+
+  const bus = platformMcp({
+    mediaTools: media.tools,
+    get mediaAudio() {
+      return media.audio;
+    },
+    readMedia: media.read,
     threadId: input.botId,
     depth: 0,
     agentBus: false,
+    ...(deferredTools && {
+      toolMeta: (name) => (deferredTools.has(name) ? undefined : { "anthropic/alwaysLoad": true }),
+    }),
     connectorTools: results ? claudeBotTools(input.tools) : input.tools,
     turnId: () => input.turnId,
     callTool: async (call, signal) => {
@@ -49,9 +71,12 @@ export function botConnectorMcp(
             readAttachment ? { callId: call.callId, attachmentId } : undefined,
           ),
         active,
+        media.audio,
       );
     },
   });
+
+  return { ...bus, media };
 }
 
 /** Decode gateway-bound tool attachments in memory; their paths are irrelevant to a bot session. */
@@ -59,6 +84,7 @@ async function botConnectorAttachments(
   attachments: readonly InputAttachment[],
   fetch: (attachment: InputAttachment) => Promise<Uint8Array>,
   signal: AbortSignal,
+  audio: boolean,
 ): Promise<McpAttachmentResult> {
   const content: McpAttachmentResult["content"] = [];
   let remaining = BOT_ATTACHMENT_TEXT_LIMIT;
@@ -92,6 +118,16 @@ async function botConnectorAttachments(
 
       if (image)
         content.push({ type: "image", mimeType: image.mimeType, data: Buffer.from(image.data).toString("base64") });
+      continue;
+    }
+
+    const mime = audio && inlineAudioMime(attachment);
+
+    if (mime) {
+      content.push(
+        { type: "text", text: label },
+        { type: "audio", mimeType: mime, data: Buffer.from(data).toString("base64") },
+      );
       continue;
     }
 

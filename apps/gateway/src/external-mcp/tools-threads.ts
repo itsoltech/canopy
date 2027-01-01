@@ -239,7 +239,7 @@ export const threadTools = [
   ),
   unaryTool(
     "set_thread_archived",
-    "Archive a thread or restore it to the active list.",
+    "Archive a thread, its side threads and threads it started on this gateway, or restore them to the active list.",
     method.setThreadArchived,
     Schema.Struct({ threadId: identifier, archived: Schema.Boolean }),
     oneThread,

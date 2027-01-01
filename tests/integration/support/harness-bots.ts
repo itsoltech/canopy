@@ -1,10 +1,9 @@
 import { Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { startInstanceFixture, startSqliteBotFixture, type InstanceFixture } from "./instance-fixture.ts";
 import { eventually, type ScriptedTestGateway, type TestGateway } from "./gateway.ts";
 
-export const botTestDatabases: ("postgres" | "sqlite")[] = dockerAvailable ? ["postgres", "sqlite"] : ["sqlite"];
+export const botTestDatabases: "sqlite"[] = ["sqlite"];
 
 /** Real WorkerHost and gRPC; only the provider CLIs are scripted. */
 export function harnessBots(
@@ -14,10 +13,8 @@ export function harnessBots(
   return startInstanceFixture(true, gatewayOptions, workerOptions).then(withBotCalls<TestGateway>);
 }
 
-export function harnessBotsFor(database: "postgres" | "sqlite", options: Parameters<typeof harnessBots>[0] = {}) {
-  return database === "sqlite"
-    ? startSqliteBotFixture(options).then(withBotCalls<ScriptedTestGateway>)
-    : harnessBots(options);
+export function harnessBotsFor(_database: "sqlite" = "sqlite", options: Parameters<typeof harnessBots>[0] = {}) {
+  return startSqliteBotFixture(options).then(withBotCalls<ScriptedTestGateway>);
 }
 
 async function withBotCalls<Gateway extends ScriptedTestGateway>(f: InstanceFixture<Gateway>) {
@@ -60,6 +57,21 @@ async function withBotCalls<Gateway extends ScriptedTestGateway>(f: InstanceFixt
       10_000,
     );
 
+  // Forwarding queues a separate report. The bot can be idle before that report arrives.
+  const waitForThreadReport = async (id: string, threadId: string) => {
+    const reported = await eventually(
+      async () => {
+        const chat = await read(id);
+
+        return !chat.working && chat.messages.some((m) => m.senderId === threadId);
+      },
+      Boolean,
+      10_000,
+    );
+
+    if (!reported) throw new Error("Bot did not finish handling the forwarded thread's report");
+  };
+
   const tool = (id: string, name: string, args: JsonObject = {}) =>
     send(id, `TOOL:${name}\nARGS:${JSON.stringify(args)}`);
 
@@ -89,6 +101,7 @@ async function withBotCalls<Gateway extends ScriptedTestGateway>(f: InstanceFixt
     read,
     send,
     settled,
+    waitForThreadReport,
     tool,
     executable,
   };

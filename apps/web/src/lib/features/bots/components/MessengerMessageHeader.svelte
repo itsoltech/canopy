@@ -5,7 +5,7 @@
 
   /**
    * The toggle of a Slack, Telegram or Discord message. Folded, it is one line: the author (or where it
-   * went) and the first line of the text. Open, it shows the source and the channel, thread and account.
+   * went) and the first line of the text. Open, it shows the source, account and channel.
    */
   let {
     direction,

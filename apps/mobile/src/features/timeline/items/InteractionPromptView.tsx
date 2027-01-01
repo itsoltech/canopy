@@ -1,24 +1,19 @@
 import { Text, View } from "react-native";
 import { InteractionKind, type InteractionPrompt, type ItemStatus } from "@canopy/contracts";
 import { prettyJson } from "@canopy/domain/format";
-import { humanizeToolName } from "@canopy/domain/humanize";
+import { desktopInputAttribution, desktopPermission, permissionSubject } from "@canopy/client-state/permission-request";
 import { answerText, parseQuestions } from "@canopy/domain/questions";
 import { statusLook } from "@canopy/domain/status-look";
 import { Badge } from "../../../ui/Badge";
 import { RequestHeader } from "../../../ui/RequestHeader";
 import { font, styles, useColors } from "../../../ui/theme";
 import { useTone } from "../../../ui/tone";
+import { DesktopPermissionDetails } from "../../threads/DesktopPermissionDetails";
 import { CodeBlock } from "../CodeBlock";
 import { ItemFrame } from "../ItemFrame";
 import { activityHeader } from "../activity-header";
 import { useTimelineThread } from "../directory";
 import { RawToggle } from "./parts";
-
-const SUBJECTS = new Map([
-  ["shell", "Run a command"],
-  ["apply_patch", "Apply a change"],
-  ["permissions", "Extra permissions"],
-]);
 
 /** Record of a permission request or question: what was asked, the answer and who gave it (web: InteractionPromptView). */
 export function InteractionPromptView({ prompt, status }: { prompt: InteractionPrompt; status: ItemStatus }) {
@@ -27,7 +22,8 @@ export function InteractionPromptView({ prompt, status }: { prompt: InteractionP
   const answeredBy = useTimelineThread(prompt.answeredByThreadId);
   const permission = prompt.kind === InteractionKind.PERMISSION;
   const kind = permission ? "Permission" : prompt.kind === InteractionKind.QUESTION ? "Question" : "Form";
-  const subject = permission ? (SUBJECTS.get(prompt.toolName) ?? humanizeToolName(prompt.toolName)) : "";
+  const desktop = desktopPermission(prompt);
+  const subject = permission ? permissionSubject(prompt.toolName, desktop) : "";
   const questions = prompt.kind === InteractionKind.QUESTION ? parseQuestions(prompt.requestJson) : [];
   const answers = Object.fromEntries(questions.map((q) => [q.id, answerText(prompt.responseJson, q)]));
   const secret = questions.some((q) => q.secret);
@@ -47,7 +43,7 @@ export function InteractionPromptView({ prompt, status }: { prompt: InteractionP
     : prompt.answeredByThreadId
       ? `answered by ${answeredBy?.title || "the parent agent"}`
       : prompt.answeredByUserId
-        ? "answered by you"
+        ? (desktopInputAttribution(prompt) ?? "answered by you")
         : prompt.routedTo === "parent" && !prompt.outcome
           ? "for the parent agent"
           : "";
@@ -75,7 +71,9 @@ export function InteractionPromptView({ prompt, status }: { prompt: InteractionP
         </Badge>
       }
     >
-      {questions.length > 0 ? (
+      {desktop ? (
+        <DesktopPermissionDetails request={desktop} />
+      ) : questions.length > 0 ? (
         <View style={{ gap: 8 }}>
           {questions.map((question) => (
             <View key={question.id} style={{ gap: 2 }}>

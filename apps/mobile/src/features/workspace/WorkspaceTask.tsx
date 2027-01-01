@@ -1,5 +1,5 @@
 import { ItemStatus } from "@canopy/contracts";
-import { backgroundTitle } from "@canopy/domain/background-tasks";
+import { backgroundTitle, threadTaskItems } from "@canopy/domain/background-tasks";
 import type { ThreadState } from "../threads/ThreadScreen";
 import { BackgroundTaskStop } from "../threads/BackgroundTaskStop";
 import { TextViewer } from "../viewers/TextViewer";
@@ -7,7 +7,7 @@ import { QuoteItem } from "../quotes/QuoteAction";
 import { Notice } from "../../ui/components";
 
 export function WorkspaceTask({ state, id }: { state: ThreadState; id: string }) {
-  const item = state.snapshot?.items.find((entry) => entry.item?.itemId === id)?.item;
+  const item = threadTaskItems(state.snapshot).find((entry) => entry.item?.itemId === id)?.item;
 
   if (item?.content.case !== "backgroundTask")
     return <Notice>This task is outside the loaded history. Open Tasks to choose another task.</Notice>;

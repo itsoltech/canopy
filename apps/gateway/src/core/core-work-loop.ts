@@ -1,7 +1,9 @@
+import { resumePolicyQueue } from "../store/policy-pause.ts";
 import { saveAdvisorReviewNotice } from "../store/start-turn-failure.ts";
-import { withProviderSwitchStart } from "../store/provider-switch-admission.ts";
+import { queueFreshSession, withProviderSwitchStart } from "../store/provider-switch-admission.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { closeGatewaySteps } from "../shutdown.ts";
+import { stopThreadWatchRevisions } from "../thread-watch-revisions.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui, type Command } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -31,7 +33,7 @@ import { corePublishSteer, coreQueueSteer, coreSteers } from "./core-messages.ts
 import { coreProfileModels } from "./core-models.ts";
 import { queueAdmissionState, resumeModuleGoal, pumpResumedThreads } from "./thread-module-runtime.ts";
 import { recoverThreadCreation } from "./thread-creation-recovery.ts";
-import { cancelStaleOomRecovery } from "../store/worker-oom-recovery.ts";
+import { cancelStaleWorkerRecovery } from "../store/worker-recovery.ts";
 import { checkQuotaAdmission } from "../store/quota-recovery.ts";
 import { startTurnCommand } from "./turn-start-command.ts";
 import { takeBranchNote } from "../store/thread-branches.ts";
@@ -46,7 +48,13 @@ export async function coreEndLostTurns(
   hostContext: GatewayCore,
   input: Parameters<GatewayStore["Service"]["endLostTurns"]>[0],
 ): Promise<void> {
-  const { turns, interactions, notices } = await coreRun(hostContext, (s) => s.endLostTurns(input));
+  const { turns, interactions, notices, requeued } = await coreRun(hostContext, (s) => s.endLostTurns(input));
+
+  if (requeued) {
+    await coreBroadcastTurn(hostContext, requeued.threadId, requeued.turnId);
+    await coreBroadcastThread(hostContext, requeued.threadId);
+    await hostContext.pump(requeued.threadId);
+  }
 
   for (const notice of notices) publishStoredEvent(hostContext, notice.threadId, notice);
 
@@ -144,9 +152,10 @@ export async function corePumpQueued(hostContext: GatewayCore, threadId: string)
     }
   }
 
-  if (state.resume_goal) await resumeModuleGoal(hostContext, await coreRun(hostContext, (s) => s.thread(threadId)));
+  if (!state.policy_paused_turn_id && state.resume_goal)
+    await resumeModuleGoal(hostContext, await coreRun(hostContext, (s) => s.thread(threadId)));
 
-  if (state.provider_goal) await resumeProviderGoal(hostContext, threadId);
+  if (!state.policy_paused_turn_id && state.provider_goal) await resumeProviderGoal(hostContext, threadId);
 
   if (!state.provider_thread_id) {
     await recoverThreadCreation(hostContext, threadId);
@@ -187,7 +196,7 @@ function applyBranchNote(threadId: string, turn: TurnRow, command: Command, note
   }
 
   return takeBranchNote(threadId, turn.id, {
-    text: input.text,
+    text: turn.input.playfulHint ? prefix + (turn.input.text ?? "") : input.text,
     note: joinNotes(note, turn.input.note ?? ""),
     branchNote: note,
     message: turn.input.message ?? turn.input.text ?? "",
@@ -205,6 +214,7 @@ async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow, turn: 
   const models = (await coreProfileModels(hostContext, { thread })).models;
 
   let stored: { command: Command; change: Effect.Success<ReturnType<typeof recordTurnModelChange>> } | undefined;
+  let consumedReports: string[] = [];
   let rejected = false;
   let rejectedGoal = false;
   let quotaWaiting = false;
@@ -267,17 +277,21 @@ async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow, turn: 
                 return;
               }
 
+              if (yield* queueFreshSession(current, turn, permissionMode)) return;
+              const resumed = current.policy_paused_turn_id ? yield* resumePolicyQueue(inputTurn) : undefined;
+              consumedReports = resumed?.ids ?? [];
+              const admitted = resumed?.turn ?? inputTurn;
               const priorContext = current.provider_binding_id ? yield* turnStartContext(turn, models, model) : "";
 
               const command = startTurnCommand(
                 spec,
-                inputTurn,
+                admitted,
                 hostContext[coreState].options.userId,
                 priorContext,
                 settings,
               );
 
-              yield* applyBranchNote(threadId, turn, command, current.settings.branchNote);
+              yield* applyBranchNote(threadId, admitted, command, current.settings.branchNote);
 
               if (
                 model !== (turn.model ?? "") ||
@@ -324,6 +338,8 @@ async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow, turn: 
     return quotaWaiting;
   }
 
+  for (const id of consumedReports) await coreBroadcastTurn(hostContext, threadId, id);
+
   if (stored.change) publishStoredEvent(hostContext, threadId, stored.change);
   await coreBroadcastTurn(hostContext, threadId, turn.id);
   await coreBroadcastThread(hostContext, threadId);
@@ -342,9 +358,9 @@ async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow, turn: 
 function checkStartAdmission(core: GatewayCore, thread: ThreadRow, turn: TurnRow) {
   return Effect.gen(function* () {
     if (
-      turn.resume_reason === "worker_oom" &&
+      (turn.resume_reason === "worker_oom" || turn.resume_reason === "worker_update") &&
       turn.resumes_turn_id &&
-      (yield* cancelStaleOomRecovery(thread.id, turn.resumes_turn_id, turn.id))
+      (yield* cancelStaleWorkerRecovery(thread.id, turn.resumes_turn_id, turn.id, turn.resume_reason))
     )
       return "cancelled";
 
@@ -388,6 +404,8 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
 
   /** Sweeps now and then periodically (main.ts); tests call sweep() directly. */
   startSweep(this: GatewayCore, intervalMs = SWEEP_INTERVAL_MS): void {
+    this.watchdogs.start();
+
     const run = () =>
       void detachDatabaseScope(() =>
         this.sweep().catch((cause: unknown) => coreLog(this, `sweep failed: ${describeError(cause)}`)),
@@ -400,6 +418,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
     this.worktrees.cleanup.start();
     this.imports.runner.start();
     this.copyJobs.start();
+    this.workerPools.start();
     this.threadTransfers.resume();
     this.github.start();
     this.proxyAccounts.start();
@@ -409,6 +428,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
   },
 
   async stopSweep(this: GatewayCore): Promise<void> {
+    await this.workerPools.stop();
     this.cli.stop();
     this.proxyAccounts.stop();
     await this.usage.stop();
@@ -429,13 +449,21 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
       // A repair pass delivers notes: repairs stop first, then the note timers, their ticks and deliveries in flight.
       "thread repairs and notes": async () => {
         await threadRepairs(this).stop();
+
         // One failing stop must not skip the other's drain; the first failure still reaches the close log.
-        const stopped = await Promise.allSettled([this.backgroundTasks.stop(), this.github.checkWatches.stop()]);
+        const stopped = await Promise.allSettled([
+          this.backgroundTasks.stop(),
+          this.github.checkWatches.stop(),
+          this.watchdogs.stop(),
+        ]);
+
         const failed = stopped.find((r) => r.status === "rejected");
 
         if (failed) throw failed.reason;
       },
       GitHub: () => this.github.stopDetectionAndAccounts(),
+      "thread watch revisions": () =>
+        stopThreadWatchRevisions(this[coreState].options.runtime, this[coreState].options.userId),
     });
   },
 

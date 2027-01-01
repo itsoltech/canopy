@@ -1,5 +1,22 @@
 # Środowisko agentów
 
+Status (2026-12-31, kod źródłowy). Import skilla z GitHuba obsługuje linki
+`/blob/<ref>/…` do folderu i do jego pliku `SKILL.md`. Przy wyborze skilla
+po ścieżce lub nazwie dowiązania i submoduły poza wybranymi katalogami
+nie blokują importu, o ile nie dotyczą plików potrzebnych do wyszukania skilli.
+Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Worker sprawdza każdą niezmienioną instalację
+skilla lub pluginu w jednym przebiegu, nadal co 15 s. Podczas okresowej kontroli
+skilli oddaje sterowanie między instalacjami po około 4 ms pracy. Pojedyncza
+instalacja może zająć więcej czasu. Nowe przypisanie lub zmiana katalogów
+anuluje oczekującą kontynuację i od razu wykonuje pełną synchronizację.
+W webie i Desktopie można przygotować
+[skill na podstawie rozmowy w wątku](ui-api.md#skill-z-wątku).
+Po sprawdzeniu szkicu właściciel zapisuje nowy wpis do biblioteki.
+Przypisanie do komputerów i agentów wymaga odrębnego wyboru w **Skills**.
+Dostępność zależy od [wydania](release.md).
+
 Status gałęzi rozwojowej (2026-12-07). Worker rozpoznaje migrację skilli
 Antigravity CLI 1.5+ z `~/.gemini/antigravity-cli/skills` do `~/.gemini/config/skills`
 i przenosi niezmienione wpisy własności z `skills.json` na nowy katalog przy
@@ -35,7 +52,7 @@ z **Connectors → GitHub** na webie i desktopie oraz z **Settings → GitHub** 
 
 Status: zaimplementowane (2026-11-21), w tym import skilli z publicznych witryn HTTPS,
 diff zmian skilla przed aktualizacją w web/desktop i na mobile, dobór kont do źródła
-przy imporcie skilli i marketplace, odczyt dużych artefaktów i raportów z PostgreSQL,
+przy imporcie skilli i marketplace, odczyt dużych artefaktów i raportów z bazy,
 obsługa znaczników aktywnych sesji Claude i porównywanie konfiguracji
 pluginów niezależnie od kolejności kluczy JSON, porównywanie instalacji Windows
 bez bitów wykonywalności POSIX oraz natywne wersjonowanie cache pluginów Codexa.
@@ -452,11 +469,8 @@ widoczny komunikat oczekiwania. Rozwiązanie wcześniejszych konfliktów zwalnia
 budżet i udostępnia ich diff przy następnym reconcile; status nie znika przez
 odrzucenie całego raportu.
 
-Połączenia PostgreSQL gatewaya mają jawny limit 256 MiB na wiadomość protokołu,
-zarówno z diagnostyką bazy, jak i bez niej. Obejmuje to raport do 128 MiB JSON,
-formatowanie `jsonb` i pozostałe pola wiersza. Domyślne 16 MiB sterownika nie
-wystarcza dla poprawnych artefaktów i raportów z plikami zakodowanymi w base64:
-przekroczenie zrywało odczyt biblioteki oraz łącze workera. Limity uploadu,
+SQLite odczytuje raport i artefakt jako jedną wartość, bez limitu wiadomości między gatewayem
+a bazą. Limity uploadu,
 przypisań i raportów pozostają takie same; zapisane wcześniej dane nie wymagają
 migracji ani ponownego dodawania skilli.
 
@@ -486,6 +500,17 @@ pomija je wyłącznie przy porównywaniu lokalnej instalacji skilli i pluginów.
 Digest artefaktu, zgoda, oczekiwany checksum raportu i manifest własności nadal
 zawierają oryginalne flagi. Na POSIX zmiana tych flag nadal oznacza drift.
 Zmieniona treść, brakujące pliki, dodatki i symlinki zachowują dotychczasowe reguły.
+
+Podczas każdego skanu worker odczytuje wszystkie bajty. Pliki o rozmiarze zgodnym
+z przypisanym artefaktem porównuje w buforze współdzielonym w obrębie skanowanego
+drzewa. Po potwierdzeniu identycznej treści korzysta z jej zweryfikowanego SHA-256.
+Dla pozostałych plików liczy skrót od nowa. Sprawdza tożsamość otwartego pliku,
+zmiany podczas odczytu i limity rozmiaru. Edycja o tej samej długości z przywróconym
+czasem modyfikacji jest widoczna przy kolejnym skanie. Gdy pliki i manifest
+własności pozostały bez zmian, raport używa sumy kontrolnej z tego samego odczytu.
+Po zapisie worker ponownie odczytuje instalację. Kontrola przy uruchomieniu
+pluginu również korzysta ze świeżego odczytu.
+
 Przy instalacji tworzy staging na tym samym filesystemie,
 fsyncuje pliki, ponownie porównuje cały katalog i publikuje katalog przez rename.
 Przenosi dawny katalog do backupu, sprawdza go ponownie i dopiero zapisuje manifest.
@@ -592,15 +617,19 @@ katalogiem, nie paczką npm skilla; link owner/repo/skill weryfikujemy przez
 
 Canopy obsługuje zgodny podzbiór referencji i flag, nie emuluje całego CLI.
 Akceptuje `npx [-y] skills[@version] add …` (także a/install/i), `bunx`, `pnpx`,
-`skills add`, bezpośredni URL HTTPS Git, GitHub shorthand/path/tree i skills.sh.
+`skills add`, bezpośredni URL HTTPS Git, GitHub shorthand/path/tree/blob i skills.sh.
 `--skill/-s` i `--agent/-a` przyjmują listę; harnessy: claude-code/claude, codex,
 grok lub `*`. `--global/-g` sugeruje również Device CLI; `--copy`, `--yes/-y`,
 `--all`, `--list/-l` dają informację i nigdy nie omijają potwierdzenia Canopy.
 `--full-depth` rozszerza discovery. Wersja `skills@…` nie pobiera pakietu npm.
 Nieznane flagi, shell, podstawienia, operatory, env, SSH, file, plain HTTP oraz
 URL z poświadczeniami/query są odrzucane. Ref podajemy jako `#branch`, `#tag`
-lub `#commit`, również przez GitHub `/tree/<ref>/path`. Ref z ukośnikiem można
-podać po `#`; parser tree nie zgaduje granicy gałęzi zawierającej ukośnik.
+lub `#commit`, również przez GitHub `/tree/<ref>/path` i `/blob/<ref>/path`.
+Link `/blob/<ref>/path/SKILL.md` wskazuje konkretny plik definicji. Gateway
+importuje cały katalog tego skilla i zapisuje jego ścieżkę oraz ref do aktualizacji.
+Gdy wskazanego pliku brakuje, podgląd zgłasza błąd bez szukania skilli głębiej.
+Ref z ukośnikiem można podać po `#`. W linkach `tree` i `blob` parser traktuje
+pierwszy segment jako ref.
 
 ## Źródła — konkretny protokół etapu 3
 
@@ -634,8 +663,9 @@ Dla konta GitHub gateway sprawdza kanoniczną nazwę repozytorium. Przy device f
 odświeża katalog instalacji i wymaga aktywnej instalacji z dostępem do zawartości
 tego repozytorium. Dla PAT sprawdza prawo odczytu repozytorium i rewizję
 poświadczenia. Odczytuje ref, drzewo i wybrane bloby przez HTTPS do `api.github.com`,
-pod ustalonym numerycznym ID repozytorium. Odrzuca przekierowania, ucięte drzewa,
-symlinki i submoduły oraz sprawdza rozmiary i sumy Git pobranych blobów.
+pod ustalonym numerycznym ID repozytorium. Odrzuca przekierowania i ucięte drzewa,
+stosuje te same reguły dotyczące dowiązań i submodułów co przy pobieraniu przez Git
+oraz sprawdza rozmiary i sumy Git pobranych blobów.
 Gateway wysyła token do API GitHuba bezpośrednio z pamięci procesu.
 Preview i zapisane źródło wskazują parę `github:<GitHub user ID>:<repository ID>`.
 Zapis potwierdza też bieżący dostęp do zawartości przez odczyt metadanych zamrożonego
@@ -710,9 +740,15 @@ skilli z tego samego commitu. Serwer bez obsługi filtrowania może zwrócić
 pełny pakiet. Dla każdego importu obowiązuje limit 5000 plików w drzewie
 i 64 MiB danych na dysku tymczasowym. Odczyt plików `SKILL.md` na potrzeby
 wyboru ma osobny limit 25 MiB. Podgląd obejmuje do 100 skilli, po 1000 plików
-i 1 MiB na plik, łącznie do 25 MiB. Całe drzewo odrzuca symlinki, gitlinki,
-submoduły i specjalne wpisy. Walidacja przenośności ścieżek obejmuje pliki
-wybranych skilli, a przy imporcie marketplace całe drzewo.
+i 1 MiB na plik, łącznie do 25 MiB.
+
+Pełny podgląd repozytorium i import marketplace odrzucają dowiązania symboliczne
+i submoduły w całym drzewie. Przy wyborze po ścieżce lub nazwie gateway liczy
+te wpisy do limitu 5000, ale nie odczytuje ich treści ani nie podąża za nimi.
+Odrzuca je na ścieżce do skilla, w dowolnym miejscu jego katalogu oraz w miejscu
+`SKILL.md` lub `skills.sh.json`, gdy używa tych plików do wyszukania skilli.
+Inne specjalne wpisy zawsze blokują import. Walidacja przenośności ścieżek obejmuje
+pliki wybranych skilli, a przy imporcie marketplace całe drzewo.
 Nie wykonuje się filtrów repo. Fetch jest shallow,
 stdout/stderr ograniczone, pojedynczy proces ma 60 s, całe resolution 120 s
 (także oczekiwanie na DNS można anulować). Shallow fetch wymaga smart HTTP;

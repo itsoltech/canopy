@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { MentionSchema, Provider, type ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { issueMention, mentionPlaceholder } from "@canopy/domain";
 import * as githubMentions from "../../apps/gateway/src/github/issue-mentions.ts";
 import { fakeConnector } from "./support/connector.ts";
@@ -9,7 +8,7 @@ import { eventually, failure, startTestGateway, type TestGateway } from "./suppo
 import { connectGitHub } from "./support/github-pr.ts";
 import { readFixture } from "./support/github-read.ts";
 
-describe.skipIf(!dockerAvailable)("composer references from a GitHub App account", () => {
+describe("composer references from a GitHub App account", () => {
   const canopy = { id: 777, full_name: "itsoltech/canopy", private: true, permissions: { pull: true } };
   const other = { ...canopy, id: 888, full_name: "itsoltech/other" };
   let repositories = [canopy, other];

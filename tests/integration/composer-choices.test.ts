@@ -9,16 +9,108 @@ import {
   ui,
 } from "@canopy/contracts";
 import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
-import { dockerAvailable } from "@canopy/db/testing";
-import { composerChoices } from "@canopy/client-state/composer-choices";
+import { composerChoices, composerModelSettings } from "@canopy/client-state/composer-choices";
 import { latestThreadChoices } from "@canopy/domain/new-thread-choices";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("durable composer choices", () => {
+test("a fork keeps the selected turn's history and uses the composer after the original model retires", async () => {
+  const gw = await startScriptedSqliteTestGateway({ worker: { hello: { capabilities: [SERVICE_TIERS_CAPABILITY] } } });
+
+  try {
+    const { api, worker, workerId } = gw;
+    const projectId = (await api.createProject({ name: "Fork choices" })).project!.id;
+    const workspaceId = (await api.createWorkspace({ projectId, workerId, rootPath: "/repo" })).workspace!.id;
+    const account = { provider: Provider.CODEX, profileId: "native" };
+
+    const source = (
+      await api.createThread({
+        projectId,
+        workspaceId,
+        provider: Provider.CODEX,
+        model: "gpt-6.1-sol",
+        effort: "xhigh",
+      })
+    ).thread!;
+
+    const send = async (text: string, model: string, effort: string) => {
+      const { turn } = await api.sendMessage({
+        threadId: source.id,
+        text,
+        model,
+        effort,
+        clientRequestId: crypto.randomUUID(),
+      });
+
+      await watchUntil(api, source.id, (updates) =>
+        updates.some(({ change }) => {
+          const ended =
+            change.case === "snapshot"
+              ? change.value.turns.find((t) => t.id === turn!.id)
+              : change.case === "turn" && change.value.id === turn!.id
+                ? change.value
+                : undefined;
+
+          return ended?.status === "completed";
+        }),
+      );
+
+      return turn!.id;
+    };
+
+    const first = await send("Original", "gpt-6.1-sol", "xhigh");
+    await send("Later", "gpt-5.5", "medium");
+    worker.models = [
+      {
+        ...account,
+        models: [
+          { id: "gpt-5.5", efforts: ["medium"] },
+          { id: "draft-model", efforts: ["high"], serviceTiers: [{ id: "fast" }] },
+        ],
+      },
+    ];
+    await api.listModels({ workerId, refresh: true });
+
+    const point = { forkThreadId: source.id, forkAtTurnId: first };
+
+    const selection = composerModelSettings(
+      { provider: Provider.CODEX, profileId: "", model: "draft-model" },
+      { effort: "high", serviceTier: "fast" },
+    );
+
+    const fork = (await api.createThread({ ...point, forkSelection: selection })).thread!;
+    expect(fork).toMatchObject({ forkAfterTurnId: first, model: "draft-model", effort: "high", serviceTier: "fast" });
+
+    const dispatched = await eventually(
+      async () => worker.created.find((entry) => entry.threadId === fork.id),
+      Boolean,
+    );
+
+    expect(dispatched?.model).toBe("draft-model");
+    expect((await api.getThread({ threadId: source.id })).thread?.model).toBe("gpt-6.1-sol");
+    expect((await api.createThread(point)).thread).toMatchObject({ model: "gpt-5.5", effort: "medium" });
+
+    const otherProfile = await api.createThread({
+      ...point,
+      forkSelection: { ...selection, providerProfileId: "another-account" },
+    });
+
+    expect(otherProfile.thread).toMatchObject({ provider: Provider.CODEX, model: "gpt-5.5", serviceTier: "" });
+    const reset = await api.createThread({ ...point, forkSelection: { provider: Provider.CODEX } });
+    expect(reset.thread).toMatchObject({ model: "", effort: "", serviceTier: "" });
+    expect(await failure(api.createThread({ ...point, forkSelection: { ...selection, model: "missing" } }))).toContain(
+      'does not offer the model "missing"',
+    );
+  } finally {
+    await gw.close();
+  }
+});
+
+describe("durable composer choices", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -100,13 +192,19 @@ describe.skipIf(!dockerAvailable)("durable composer choices", () => {
     expect(completed.turns.find((turn) => turn.id === sent.turn!.id)?.status).toBe("completed");
     // A long provider continuation fills the history page without replacing the user's choices.
     await gw.runtime.runPromise(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,model,effort,permission_mode,last_seq)
-          SELECT gen_random_uuid(),${thread.id}::uuid,n,'provider','completed','{}'::jsonb,
-            'gpt-5.5','low','FULL_AUTO',last_seq FROM threads
-            CROSS JOIN generate_series(2,2048) n WHERE id=${thread.id}::uuid`;
-      }),
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const [row] = yield* sql<{ last_seq: number }>`SELECT last_seq FROM threads WHERE id=${thread.id}`;
+            const lastSeq = row!.last_seq;
+
+            for (let n = 2; n <= 2048; n++) {
+              yield* sql`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,model,effort,permission_mode,last_seq)
+                VALUES(${crypto.randomUUID()},${thread.id},${n},'provider','completed','{}','gpt-5.5','low','FULL_AUTO',${lastSeq})`;
+            }
+          }),
+        ),
+      ),
     );
     const fresh = new GatewayCore({ runtime: gw.runtime, instanceId: "composer-restart", userId: gw.userId });
     const view = await snapshot(fresh, thread.id);

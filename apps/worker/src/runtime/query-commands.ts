@@ -20,7 +20,9 @@ import type { HostContext } from "./host-context.ts";
 export class QueryCommands {
   constructor(readonly ctx: HostContext) {}
   async listModelsCommand(kind: Extract<Command["kind"], { case: "listModels" }>): Promise<CommandOutput> {
-    return { models: await this.ctx.ops.listModels(kind.value.provider, kind.value.profileId) };
+    const { provider, profileId } = kind.value;
+
+    return { models: await this.ctx.ops.listModels(provider, profileId, true) };
   }
 
   async probeProviders(checkCliUpdates: boolean): Promise<CommandOutput> {

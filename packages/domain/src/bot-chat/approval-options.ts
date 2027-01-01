@@ -8,7 +8,8 @@ export const BOT_APPROVAL_OPTIONS: { value: BotApprovalPolicy; label: string; de
   {
     value: "safe",
     label: "For actions that need care",
-    description: "Connected account writes and sensitive actions ask first unless a rule allows them.",
+    description:
+      "Sensitive actions and writes to connected accounts need approval or a rule. Your explicit request to delete one idle thread or add a specific connector can count as approval.",
   },
   {
     value: "always",
@@ -18,13 +19,14 @@ export const BOT_APPROVAL_OPTIONS: { value: BotApprovalPolicy; label: string; de
   {
     value: "full_auto",
     label: "Only protected actions (full auto)",
-    description: "Other actions run without asking. Protected actions and questions still need you.",
+    description:
+      "Other actions run automatically. Your explicit request to delete one idle thread or add a specific connector can count as approval. Questions still need your answer.",
   },
   {
     value: "full_access",
     label: "Never (full access)",
     description:
-      "Authorized actions run without asking, including posts and destructive changes. Questions still need you.",
+      "The bot can post or delete without asking. Questions, pending approvals and actions beyond your request may still need your answer.",
   },
 ];
 
@@ -32,6 +34,9 @@ export const BOT_PERMISSIONS_DESCRIPTION = "Choose what this bot can reach and w
 
 export const BOT_FULL_ACCESS_CONFIRMATION =
   "This bot runs authorized actions without asking, including posts, settings changes and destructive actions. Pending cards and questions still need your answer. Project access and connected account grants still apply.";
+
+export const BOT_THREAD_PERMISSION_DESCRIPTION =
+  "New threads use separate permissions and can ask for approval in chat even if this bot has full access.";
 
 export const BOT_THREAD_PERMISSION_OPTIONS = [
   {

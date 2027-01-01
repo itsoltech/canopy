@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { File } from "expo-file-system";
 import * as Crypto from "expo-crypto";
 import type { ui } from "@canopy/contracts";
+import { DEFAULT_ATTACHMENT_LIMITS } from "@canopy/domain";
 import { useSession } from "../../state/session";
 import { useAppearance } from "../../state/appearance";
 import { attachmentKind, storedAttachmentKind, type AttachmentKind } from "./attachment-display";
@@ -34,9 +35,6 @@ export interface IntakeFile {
   mimeType?: string;
 }
 
-// The gateway's DEFAULT_ATTACHMENT_LIMITS (@canopy/domain) until GetSettings reports its own.
-const fallback = { maxFileBytes: 20 * 1024 ** 2, maxMessageBytes: 50 * 1024 ** 2, maxFiles: 10 };
-
 export const fileSize = (bytes: number) =>
   bytes < 1024
     ? `${bytes} B`
@@ -49,7 +47,7 @@ export const fileSize = (bytes: number) =>
  * Limits are checked before the upload, as the web composer does.
  */
 export function useAttachmentDraft(
-  onAdd?: (file: DraftFile) => void,
+  onAdd?: (file: DraftFile, appendText?: string) => void,
   options: {
     current?: { current: DraftFile[] };
     keepAlive?: boolean;
@@ -75,7 +73,8 @@ export function useAttachmentDraft(
     return () => {
       mounted.current = false;
 
-      if (options.keepAlive) return;
+      // Externally owned rows outlive an editor mount, even if a late picker result must be discarded.
+      if (options.keepAlive || options.current) return;
 
       for (const file of current.current) discardPreview(file);
       current.current = [];
@@ -93,29 +92,22 @@ export function useAttachmentDraft(
   const patch = (key: string, change: Partial<DraftFile>) =>
     apply((rows) => rows.map((f) => (f.key === key ? { ...f, ...change } : f)));
 
-  async function upload(picked: Picked) {
-    if (options.locked?.()) return discard(picked);
+  function upload(picked: Picked, appendText?: string): string | undefined {
+    if (options.locked?.() || (!mounted.current && !options.keepAlive)) {
+      discard(picked);
 
-    // A system picker can return after its composer has gone away.
-    if (!mounted.current && !options.keepAlive) return discard(picked);
+      return "The draft is unavailable. Reopen Preview and try again.";
+    }
 
     const key = Crypto.randomUUID();
-    const total = current.current.reduce((sum, f) => sum + f.size, 0) + picked.size;
+    const error = pickedFileError(picked, current.current, max, options.imagesOnly);
 
-    const error =
-      options.imagesOnly &&
-      !(
-        picked.kind === "image" &&
-        (/^image\/(png|jpeg|gif|webp)$/.test(picked.mimeType ?? "") || /\.(png|jpe?g|gif|webp)$/i.test(picked.name))
-      )
-        ? "Attach a PNG, JPEG, GIF or WebP image."
-        : current.current.length >= max.maxFiles
-          ? `Attach up to ${max.maxFiles} files.`
-          : picked.size > max.maxFileBytes
-            ? `Files can be up to ${fileSize(max.maxFileBytes)}.`
-            : total > max.maxMessageBytes
-              ? `A message can carry up to ${fileSize(max.maxMessageBytes)}.`
-              : undefined;
+    // A generated image and its accompanying text must go into the draft together.
+    if (appendText !== undefined) {
+      if (!client || pairingSignal.aborted) return "The draft is unavailable. Reopen Preview and try again.";
+
+      if (error) return `${error} Check the files in the draft and try again.`;
+    }
 
     const file: DraftFile = {
       key,
@@ -130,13 +122,20 @@ export function useAttachmentDraft(
     };
 
     apply((rows) => [...rows, file]);
-    onAdd?.(file);
+    onAdd?.(file, appendText);
 
     if (error || !client) {
       if (!file.previewUri) discard(picked);
 
       return;
     }
+
+    void transfer(file, picked);
+  }
+
+  async function transfer(file: DraftFile, picked: Picked) {
+    if (!client) return;
+    const { key } = file;
 
     try {
       const data = picked.data ?? new Uint8Array(await read(picked));
@@ -180,6 +179,8 @@ export function useAttachmentDraft(
     pickFiles: () => pickFiles(upload, options.imagesOnly),
     pasteImage: () => pasteImage(upload),
     addIntake,
+    appendPng: (name: string, data: Uint8Array, text: string) =>
+      upload({ name, data, size: data.byteLength, kind: "image", mimeType: "image/png" }, text),
     /** The largest file the gateway takes: native pastes and drops copy nothing bigger. */
     maxFileBytes: max.maxFileBytes,
     imagesOnly: options.imagesOnly,
@@ -194,6 +195,29 @@ export function useAttachmentDraft(
   };
 }
 
+function pickedFileError(
+  picked: Picked,
+  rows: DraftFile[],
+  max: typeof DEFAULT_ATTACHMENT_LIMITS,
+  imagesOnly?: boolean,
+) {
+  const total = rows.reduce((sum, f) => sum + f.size, 0) + picked.size;
+
+  return imagesOnly &&
+    !(
+      picked.kind === "image" &&
+      (/^image\/(png|jpeg|gif|webp)$/.test(picked.mimeType ?? "") || /\.(png|jpe?g|gif|webp)$/i.test(picked.name))
+    )
+    ? "Attach a PNG, JPEG, GIF or WebP image."
+    : rows.length >= max.maxFiles
+      ? `Attach up to ${max.maxFiles} files.`
+      : picked.size > max.maxFileBytes
+        ? `Files can be up to ${fileSize(max.maxFileBytes)}.`
+        : total > max.maxMessageBytes
+          ? `A message can carry up to ${fileSize(max.maxMessageBytes)}.`
+          : undefined;
+}
+
 function replaceFiles(rows: DraftFile[], next: DraftFile[], locked = false) {
   if (locked) throw new Error("Retry the pending message before restoring a draft.");
 
@@ -204,19 +228,19 @@ function replaceFiles(rows: DraftFile[], next: DraftFile[], locked = false) {
   return next.map((file) => ({ ...file, previewUri: undefined, temporary: false }));
 }
 
-function removeFiles(rows: DraftFile[], key?: string) {
+export function removeFiles(rows: DraftFile[], key?: string) {
   for (const file of rows) if (key === undefined || file.key === key) discardPreview(file);
 
   return key === undefined ? [] : rows.filter((file) => file.key !== key);
 }
 
-function attachmentBlocker(files: DraftFile[]) {
+export function attachmentBlocker(files: DraftFile[]) {
   if (files.some((f) => !f.attachment && !f.error)) return "Uploading files…";
 
   return files.some((f) => f.error) ? "Remove the files that could not be attached." : undefined;
 }
 
-function preparedFile(attachment: ui.Attachment, rows: DraftFile[], max: typeof fallback): DraftFile {
+function preparedFile(attachment: ui.Attachment, rows: DraftFile[], max: typeof DEFAULT_ATTACHMENT_LIMITS): DraftFile {
   const total = rows.reduce((sum, f) => sum + f.size, 0) + Number(attachment.sizeBytes);
 
   if (
@@ -274,5 +298,5 @@ function draftLimits(limits: ui.AttachmentLimits | undefined) {
         maxMessageBytes: Number(limits.maxMessageBytes),
         maxFiles: limits.maxFiles,
       }
-    : fallback;
+    : DEFAULT_ATTACHMENT_LIMITS;
 }

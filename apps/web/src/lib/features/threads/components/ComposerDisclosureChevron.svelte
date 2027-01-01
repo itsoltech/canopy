@@ -11,7 +11,7 @@
   size="xs"
   class={[
     "t-acc-chevron t-composer-chevron fill-zinc-400 dark:fill-zinc-500",
-    expanded ? "rotate-0" : "rotate-180",
+    expanded ? "scale-y-100" : "-scale-y-100",
     className,
   ]}
 />

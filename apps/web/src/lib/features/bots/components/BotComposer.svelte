@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { VoiceMode } from "#lib/features/voice/realtime-voice.ts";
   import type { ClassValue } from "svelte/elements";
   import { create } from "@bufbuild/protobuf";
   import { MentionKind, ui, type Mention } from "@canopy/contracts";
@@ -15,6 +16,9 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import BotAvatar from "./BotAvatar.svelte";
   import { toWire, useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
+  import VoiceBar from "#lib/features/voice/VoiceBar.svelte";
+  import VoiceButton from "#lib/features/voice/VoiceButton.svelte";
+  import { useVoiceSession } from "#lib/features/voice/voice-session.svelte.ts";
   import BotMessageComposer from "./BotMessageComposer.svelte";
   import RoundButton from "./RoundButton.svelte";
   import type { AttachmentDraft } from "#lib/features/attachments/draft.svelte.ts";
@@ -34,11 +38,13 @@
     value = $bindable(""),
     mentions = $bindable([]),
     botId,
+    voiceMode,
     quoteKey,
     placeholder = "Message",
     disabled = false,
     disabledReason,
     sending = false,
+    submitting = false,
     running = false,
     stopping = false,
     onstop,
@@ -51,11 +57,14 @@
     value?: string;
     mentions?: Mention[];
     botId: string;
+    voiceMode?: VoiceMode | undefined;
     quoteKey: string;
     placeholder?: string;
     disabled?: boolean;
     disabledReason?: string | undefined;
     sending?: boolean;
+    /** This draft is on the timeline. Other requests can also make the send button busy. */
+    submitting?: boolean;
     running?: boolean;
     stopping?: boolean;
     onstop?: (() => void) | undefined;
@@ -66,6 +75,7 @@
     class?: ClassValue;
   } = $props();
 
+  const voice = useVoiceSession("bot", () => (voiceMode ? botId : undefined));
   let box = $state<HTMLDivElement>();
   let editor = $state<EditorControls>();
   let intake = $state<ReturnType<typeof BotImageIntake>>();
@@ -104,6 +114,10 @@
   const quoteDrafts = useQuoteDrafts();
   const quotes = $derived(quoteDrafts.list(quoteKey));
 
+  $effect(() => {
+    if (submitting) return quoteDrafts.routeAnswer(quoteKey, null);
+  });
+
   $effect(() => registerUnsentWork(() => !!value.length || !!files?.attached.length || !!quotes.length || sending));
 
   const ready = $derived(
@@ -131,19 +145,32 @@
   }
 </script>
 
+<!-- Keep the actual draft and its attachment keys until confirmation. A failed request reveals it unchanged. -->
 <BotMessageComposer
   bind:root={box}
-  bind:value
-  bind:mentions
+  keepEditorFocus
+  bind:value={
+    () => (submitting ? "" : value),
+    (text) => {
+      if (!submitting) value = text;
+    }
+  }
+  bind:mentions={
+    () => (submitting ? [] : mentions),
+    (items) => {
+      if (!submitting) mentions = items;
+    }
+  }
   bind:editor
-  {quoteKey}
+  quoteKey={submitting ? undefined : quoteKey}
   disabled={disabled || sending}
   onpaste={(event) => intake?.paste(event)}
   acceptChip={(m) =>
     m.kind !== MentionKind.ISSUE && (m.kind !== MentionKind.ATTACHMENT || Boolean(files?.file(m.name)))}
   {sources}
   placeholder={disabled && disabledReason ? disabledReason : placeholder}
-  class={[disabled && "opacity-70", className]}
+  class={[disabled && "opacity-70", voice.session && voice.session.state !== "idle" && "relative isolate", className]}
+  expanded={!!voice.session?.showBar}
   status={files?.notice ?? files?.blocker}
   plus={{
     label: "Attach files",
@@ -160,6 +187,7 @@
   }}
 >
   {#snippet top()}
+    {#if voice.session}<VoiceBar session={voice.session} class="-mx-1.5 -mt-1.5 mb-1.5" />{/if}
     <PluginPoint target="bots.composerBody" model={{ disabled, running, sending }} instance={quoteKey} preserveOriginal>
       {#snippet children()}{/snippet}
     </PluginPoint>
@@ -176,9 +204,17 @@
     {/if}
   {/snippet}
   {#snippet beforeSend()}
-    <div class="grid size-9 place-items-center sm:size-8">
+    <div class="grid h-9 min-w-9 place-items-center sm:h-8 sm:min-w-8">
+      {#if voice.session && voiceMode}
+        <VoiceButton
+          mode={voiceMode}
+          session={voice.session}
+          disabled={disabled || sending || running}
+          class={["col-start-1 row-start-1", running && "invisible"]}
+        />
+      {/if}
       {#if running}
-        <div in:iconSwap>
+        <div class="col-start-1 row-start-1" in:iconSwap>
           <RoundButton
             icon="stop"
             label="Stop reply"

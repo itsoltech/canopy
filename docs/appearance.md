@@ -1,5 +1,11 @@
 # Wygląd i pełne palety
 
+Status (2026-12-26, kod źródłowy). W webie i Desktopie **Settings → Appearance → Navigation**
+pozwala wybrać widoki i narzędzia w szynie i szufladzie. Aby zostawić w szynie tylko ikony
+bez przycisku rozwijania, wybierz **Icons only** w **Navigation labels** i wyłącz **Label toggle**.
+Domyślnie przycisk, wszystkie widoki i **Activity** są widoczne, a **Decisions** jest ukryte. **Reset appearance**
+przywraca ten wybór. [Ustawienia nawigacji](ui-api.md#widoczność-narzędzi-i-widoków)
+
 Status (2026-11-23): web, desktop i mobile używają zróżnicowanej palety
 oznaczeń nowych i zapisanych projektów. Appearance jest lokalne dla profilu
 przeglądarki, instalacji desktopowej i instalacji mobilnej, również po ponownym uruchomieniu.
@@ -304,7 +310,7 @@ Każdy zmieniony wiersz umożliwia przywrócenie wartości domyślnej.
 
 Po zbudowaniu webu regresję startu i przeładowania bez gatewaya można sprawdzić
 w rzeczywistym Electronie poleceniem
-`CANOPY_LIVE=1 bun run check:tmp ./apps/desktop/test/startup-appearance.integration.test.ts`.
+`CANOPY_LIVE=1 bun run check:tmp ./apps/desktop/test/startup-appearance.live.test.ts`.
 Test obejmuje Light i Dark przy przeciwnej preferencji systemu oraz oba warianty System.
 
 Zmiany palety sprawdzaj w obu trybach, także z różnymi wariantami light/dark

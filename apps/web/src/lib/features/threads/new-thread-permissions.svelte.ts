@@ -27,11 +27,9 @@ export class NewThreadPermissions {
     this.#host = host;
   }
 
-  readonly provider = $derived.by(() => {
-    const selected = this.#host.selected();
-
-    return selected && Provider[selected.provider];
-  });
+  readonly selected = $derived.by(() => this.#host.selected());
+  readonly provider = $derived.by(() => this.selected && Provider[this.selected.provider]);
+  readonly shellCommand = $derived.by(() => this.#host.draft().text.startsWith("!"));
 
   readonly fullAuto = $derived.by(() => fullAutoAvailable(this.provider, this.#host.worker()?.os));
 
@@ -53,12 +51,10 @@ export class NewThreadPermissions {
   );
 
   readonly sandboxPicker = $derived.by(() => {
-    const selected = this.#host.selected();
-
     return newThreadSandboxPicker(this.sandboxProfile, this.#host.profiles(), this.#host.profilesLoaded(), {
       worker: this.#host.worker(),
-      provider: selected && Provider[selected.provider],
-      profileId: selected?.profileId ?? "",
+      provider: this.provider,
+      profileId: this.selected?.profileId ?? "",
     });
   });
 

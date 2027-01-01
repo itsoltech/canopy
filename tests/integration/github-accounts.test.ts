@@ -1,8 +1,8 @@
 import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
+import { GitHubDeviceFlow } from "../../apps/gateway/src/github/device.ts";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { inspect } from "node:util";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -12,7 +12,7 @@ import { eventually, failure, startTestGateway, type TestGateway } from "./suppo
 const client = { headers: { "canopy-github-client": randomBytes(32).toString("base64url") } };
 const otherClient = { headers: { "canopy-github-client": randomBytes(32).toString("base64url") } };
 
-describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", () => {
+describe("GitHub accounts over gRPC with local HTTP", () => {
   let gw: TestGateway;
   let fixture: ReturnType<typeof githubFixture>;
   beforeAll(async () => {
@@ -106,6 +106,74 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
     expect(codes).toHaveLength(0);
   });
 
+  test("a slow device exchange does not push a second pending code past its expiry", async () => {
+    const { run, http } = gw.core.github.accounts;
+    const clock = new Set<() => Promise<void>>();
+
+    const advance = async () => {
+      const [next] = clock;
+
+      if (!next) throw new Error("Missing GitHub poll");
+      clock.delete(next);
+      await next();
+    };
+
+    const flow = new GitHubDeviceFlow(
+      run,
+      http,
+      gw.userId,
+      async () => {},
+      (delay, wake) => {
+        const scheduled = () => {
+          fixture.advance(delay);
+
+          return wake();
+        };
+
+        clock.add(scheduled);
+
+        return () => clock.delete(scheduled);
+      },
+    );
+
+    fixture.mode("access_denied");
+    const start = http.now();
+    await begin();
+    fixture.advance(900);
+    const second = (await begin()).attempt!;
+    await gw.runtime.runPromise(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE github_device_auth SET expires_at=${new Date(start + 6_600)} WHERE id=${second.id}`;
+      }),
+    );
+    fixture.advance(4_100);
+    const gate = Promise.withResolvers<void>();
+    fixture.deviceGate(gate.promise);
+    const before = fixture.polls;
+    flow.start();
+    const first = advance();
+
+    try {
+      expect(
+        await eventually(
+          async () => fixture.polls,
+          (n) => n > before,
+        ),
+      ).toBe(before + 1);
+      fixture.advance(800);
+      gate.resolve();
+      await first;
+      await advance();
+      expect((await gw.api.getGitHubDeviceAuth({ attemptId: second.id }, client)).attempt?.state).toBe("denied");
+      expect(http.now()).toBe(start + 5_900);
+    } finally {
+      gate.resolve();
+      await first;
+      await flow.stop();
+    }
+  });
+
   test("accounts and catalogues are owner scoped and no credential reaches DTOs, logs or workers", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     const error = spyOn(console, "error").mockImplementation(() => {});
@@ -127,7 +195,7 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
       await gw.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`INSERT INTO users(id,email,display_name,role) VALUES (${other}::uuid,${`${other}@example.test`},'Other','user')`;
+          yield* sql`INSERT INTO users(id,email,display_name,role) VALUES (${other},${`${other}@example.test`},'Other','user')`;
         }),
       );
       const foreign = new GitHubAccounts(gw.runtime, other, fixture.options);
@@ -282,7 +350,7 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
     const started = await begin();
 
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,
@@ -290,14 +358,21 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
 
     await gw.close(true);
     gw = await startTestGateway({ github: fixture.options, storage });
-    expect((await gw.api.getGitHubDeviceAuth({ attemptId: started.attempt!.id }, client)).attempt!.state).toBe(
-      "pending",
+    fixture.mode("slow_down");
+    fixture.advance(5_000);
+    gw.core.github.accounts.device.start();
+
+    const resumed = await eventually(
+      () => gw.api.getGitHubDeviceAuth({ attemptId: started.attempt!.id }, client),
+      (result) => result.attempt?.intervalSeconds === 10,
     );
+
+    expect(resumed.attempt).toMatchObject({ state: "pending", intervalSeconds: 10 });
     await gw.api.cancelGitHubDeviceAuth({ attemptId: started.attempt!.id }, client);
     await gw.close(true);
     gw = await startTestGateway({ github: fixture.options, storage });
     fixture.mode("success");
-    fixture.advance(5000);
+    fixture.advance(10_000);
     await gw.core.github.accounts.device.tick();
     expect((await gw.api.getGitHubDeviceAuth({ attemptId: started.attempt!.id }, client)).attempt!.state).toBe(
       "cancelled",

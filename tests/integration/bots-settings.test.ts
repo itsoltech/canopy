@@ -2,12 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { JsonObject } from "@canopy/domain";
 import { create, toJson } from "@bufbuild/protobuf";
 import { bots, MentionKind, ProfileModelsSchema, Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { BotModel, ModelInput, ModelReply } from "../../apps/gateway/src/bots/types.ts";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 const reply = (text: string): ModelReply => ({ text, calls: [] });
 
@@ -16,7 +15,7 @@ const edit = (args: JsonObject): ModelReply => ({
   calls: [{ id: "edit", name: "update_self", arguments: args }],
 });
 
-describe.skipIf(!dockerAvailable)("bot settings and archive through gateway", () => {
+describe("bot settings and archive through gateway", () => {
   let gw: TestGateway;
   let core: GatewayCore;
   let model: BotModel = async () => reply("Hello");
@@ -68,7 +67,7 @@ describe.skipIf(!dockerAvailable)("bot settings and archive through gateway", ()
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const worker = Bun.randomUUIDv7();
-        yield* sql`INSERT INTO workers(id, name, credential_hash) VALUES (${worker}::uuid, 'settings catalog', 'unused')`;
+        yield* sql`INSERT INTO workers(id, name, credential_hash) VALUES (${worker}, 'settings catalog', 'unused')`;
 
         const catalog = create(ProfileModelsSchema, {
           provider: Provider.CODEX,
@@ -79,7 +78,7 @@ describe.skipIf(!dockerAvailable)("bot settings and archive through gateway", ()
           ],
         });
 
-        yield* sql`INSERT INTO worker_model_catalogs(worker_id, config_version, profiles) VALUES (${worker}::uuid, 1, ${JSON.stringify([toJson(ProfileModelsSchema, catalog)])}::jsonb)`;
+        yield* sql`INSERT INTO worker_model_catalogs(worker_id, config_version, profiles) VALUES (${worker}, 1, ${JSON.stringify([toJson(ProfileModelsSchema, catalog)])})`;
       }),
     );
     core.bots.start(10);
@@ -97,7 +96,7 @@ describe.skipIf(!dockerAvailable)("bot settings and archive through gateway", ()
     await gw.runtime.runPromise(
       SqlClient.SqlClient.use(
         (sql) =>
-          sql`UPDATE bots SET configuration = configuration - 'trustedRunPermissions' WHERE id = ${bot.id}::uuid`,
+          sql`UPDATE bots SET configuration = json_remove(configuration, '$.trustedRunPermissions') WHERE id = ${bot.id}`,
       ),
     );
     expect((await gw.api.getBot({ botId: bot.id })).bot?.configuration?.trustedRunPermissions).toBe(false);
@@ -206,25 +205,31 @@ describe.skipIf(!dockerAvailable)("bot settings and archive through gateway", ()
   test("legacy bot settings cannot add a GitHub repository grant", async () => {
     const bot = await add("Repository access");
     const binding = Bun.randomUUIDv7();
+    const accountId = Bun.randomUUIDv7();
     await gw.runtime.runPromise(
-      SqlClient.SqlClient.use(
-        (sql) => sql`WITH account AS (
-        INSERT INTO github_accounts(id,owner_user_id,github_user_id,login,auth_kind,status)
-        VALUES (${Bun.randomUUIDv7()}::uuid,${gw.userId}::uuid,'102','octocat','device','disconnected') RETURNING id
-      ) INSERT INTO connector_accounts(id,owner_user_id,connector_type,name,namespace,url,transport,auth_kind,status,
-        github_account_id,github_repository_id,github_repository_name)
-        SELECT ${binding}::uuid,${gw.userId}::uuid,'github_repository','octocat/demo','native_demo',
-          'https://api.github.com','http','github_app','connected',id,'123','octocat/demo' FROM account`,
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO github_accounts(id,owner_user_id,github_user_id,login,auth_kind,status)
+              VALUES (${accountId},${gw.userId},'102','octocat','device','disconnected')`;
+            yield* sql`INSERT INTO connector_accounts(id,owner_user_id,connector_type,name,namespace,url,transport,auth_kind,status,
+              github_account_id,github_repository_id,github_repository_name)
+              VALUES (${binding},${gw.userId},'github_repository','octocat/demo','native_demo',
+                'https://api.github.com','http','github_app','connected',${accountId},'123','octocat/demo')`;
+          }),
+        ),
       ),
     );
-    await expect(
-      gw.api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, mcpServerIds: [binding] } }),
-    ).rejects.toThrow("Open GitHub in Canopy to manage repository access");
+    expect(
+      await failure(
+        gw.api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, mcpServerIds: [binding] } }),
+      ),
+    ).toContain("Open GitHub in Canopy to manage repository access");
 
     const grants = await gw.runtime.runPromise(
       SqlClient.SqlClient.use(
         (sql) => sql`SELECT 1 FROM connector_bot_grants
-        WHERE account_id=${binding}::uuid AND bot_id=${bot.id}::uuid`,
+        WHERE account_id=${binding} AND bot_id=${bot.id}`,
       ),
     );
 
@@ -403,8 +408,8 @@ describe.skipIf(!dockerAvailable)("bot settings and archive through gateway", ()
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO bot_thread_watches(call_id, bot_id, target_thread_id, target_turn_id, hops)
-        SELECT c.id, ${bot.id}::uuid, ${thread.id}::uuid, (SELECT id FROM turns WHERE thread_id = ${thread.id}::uuid ORDER BY created_at DESC LIMIT 1), 1
-        FROM bot_tool_calls c JOIN bot_turns t ON t.id = c.turn_id WHERE t.bot_id = ${bot.id}::uuid LIMIT 1`;
+        SELECT c.id, ${bot.id}, ${thread.id}, (SELECT id FROM turns WHERE thread_id = ${thread.id} ORDER BY created_at DESC LIMIT 1), 1
+        FROM bot_tool_calls c JOIN bot_turns t ON t.id = c.turn_id WHERE t.bot_id = ${bot.id} LIMIT 1`;
       }),
     );
     const entered = Promise.withResolvers<void>();
@@ -446,12 +451,12 @@ describe.skipIf(!dockerAvailable)("bot settings and archive through gateway", ()
         const sql = yield* SqlClient.SqlClient;
 
         return yield* sql<{
-          delivered: boolean;
-        }>`SELECT delivered FROM bot_thread_watches WHERE bot_id = ${bot.id}::uuid`;
+          delivered: number;
+        }>`SELECT delivered FROM bot_thread_watches WHERE bot_id = ${bot.id}`;
       }),
     );
 
-    expect(dropped.map((w) => w.delivered)).toEqual([true]);
+    expect(dropped.map((w) => Boolean(w.delivered))).toEqual([true]);
     gw.worker.holdTurns = false;
 
     const turn = await gw.runtime.runPromise(
@@ -460,7 +465,7 @@ describe.skipIf(!dockerAvailable)("bot settings and archive through gateway", ()
 
         return (yield* sql<{
           id: string;
-        }>`SELECT id FROM turns WHERE thread_id = ${thread.id}::uuid AND status = 'running'`)[0]!;
+        }>`SELECT id FROM turns WHERE thread_id = ${thread.id} AND status = 'running'`)[0]!;
       }),
     );
 
@@ -469,7 +474,7 @@ describe.skipIf(!dockerAvailable)("bot settings and archive through gateway", ()
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE bot_wakeups SET run_at = now() - interval '1 second' WHERE bot_id = ${bot.id}::uuid`;
+        yield* sql`UPDATE bot_wakeups SET run_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE bot_id = ${bot.id}`;
       }),
     );
     await core.bots.run((s) => s.deliver(gw.userId));

@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { toJsonString } from "@bufbuild/protobuf";
 import { Provider, ProviderProfileKind, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore, InstanceStore } from "@canopy/gateway/store";
 import { usagePace } from "@canopy/domain/provider-usage";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { ProxyAccountsMonitor } from "../../apps/gateway/src/core/proxy-accounts.ts";
 
 const KEY = "fixture-management-key";
@@ -149,7 +148,7 @@ function saveWithResponse(response: () => Response) {
   return save("", KEY, `${management.url.origin}${prefix}`);
 }
 
-describe.skipIf(!dockerAvailable)("CLIProxyAPI upstream accounts through the management API", () => {
+describe("CLIProxyAPI upstream accounts through the management API", () => {
   let proxy: ui.Proxy;
   let now = NOW.getTime();
 
@@ -246,9 +245,7 @@ describe.skipIf(!dockerAvailable)("CLIProxyAPI upstream accounts through the man
   }, 30_000);
 
   test("a target read that overlaps a completed refresh returns the committed accounts", async () => {
-    await query("UPDATE proxies SET management_status = NULL, management_read_at = NULL WHERE id = $1::uuid", [
-      proxy.id,
-    ]);
+    await query("UPDATE proxies SET management_status = NULL, management_read_at = NULL WHERE id = $1", [proxy.id]);
     const store = await gw.runtime.runPromise(InstanceStore);
     const target = store.proxyManagement;
     const claim = store.claimProxyRead;
@@ -316,20 +313,20 @@ describe.skipIf(!dockerAvailable)("CLIProxyAPI upstream accounts through the man
     for (const text of responses) expect(text).not.toContain(KEY);
 
     const stored = await query<{ ciphertext: Uint8Array }>(
-      "SELECT s.ciphertext FROM proxies p JOIN secrets s ON s.id = p.management_secret_id WHERE p.id = $1::uuid",
+      "SELECT s.ciphertext FROM proxies p JOIN secrets s ON s.id = p.management_secret_id WHERE p.id = $1",
       [proxy.id],
     );
 
     expect(stored).toHaveLength(1);
     expect(Buffer.from(stored[0]!.ciphertext).toString("utf8")).not.toContain(KEY);
 
-    const audit = await query<{ action: string; details: object }>(
-      "SELECT action, details FROM audit_log WHERE target_id = $1::uuid ORDER BY created_at",
+    const audit = await query<{ action: string; details: string }>(
+      "SELECT action, details FROM audit_log WHERE target_id = $1 ORDER BY created_at",
       [proxy.id],
     );
 
     expect(audit.map((a) => a.action)).toContain("proxy.management_key_replaced");
-    expect(JSON.stringify(audit)).not.toContain(KEY);
+    expect(audit.map(({ details }) => details).join("\n")).not.toContain(KEY);
   });
 
   test("a wrong key is read once and never retried on its own; Refresh tries again", async () => {
@@ -402,7 +399,7 @@ describe.skipIf(!dockerAvailable)("CLIProxyAPI upstream accounts through the man
     expect(await use(InstanceStore.use((s) => s.proxyManagement(other, proxy.id)).pipe(Effect.flip))).toMatchObject({
       message: "proxy not found",
     });
-    await expect(gw.api.refreshProxyAccounts({ id: crypto.randomUUID() })).rejects.toThrow();
+    expect(await failure(gw.api.refreshProxyAccounts({ id: crypto.randomUUID() }))).toBe("[not_found] proxy not found");
     // The periodic check reads the proxy in use once its last read is no longer fresh.
     now += 60_000;
     requests.length = 0;
@@ -474,9 +471,7 @@ describe.skipIf(!dockerAvailable)("CLIProxyAPI upstream accounts through the man
     // A new key reads again, and two processes opening the view at once send one request.
     proxy = await save(proxy.id, KEY);
     await expectSavedState(proxy.id, "ok");
-    await query("UPDATE proxies SET management_status = NULL, management_read_at = NULL WHERE id = $1::uuid", [
-      proxy.id,
-    ]);
+    await query("UPDATE proxies SET management_status = NULL, management_read_at = NULL WHERE id = $1", [proxy.id]);
     requests.length = 0;
     const [a, b] = [new ProxyAccountsMonitor(gw.core), new ProxyAccountsMonitor(gw.core)];
     await Promise.all([a.refresh(proxy.id), b.refresh(proxy.id)]);

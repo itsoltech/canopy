@@ -4,6 +4,7 @@ import type { PermissionModeKey } from "./labels.ts";
 import { requestJson, HttpError, type JsonBody } from "#lib/shared/http.ts";
 import { isJsonObject } from "#lib/shared/json.ts";
 import { resolvePendingSend } from "@canopy/client-state/pending-send";
+import type { ComposerModelSelection } from "@canopy/client-state/composer-choices";
 import { decode, encode } from "#lib/shared/wire.ts";
 import type { Mention } from "@canopy/contracts";
 import { mentionsToWire } from "#lib/features/mentions/wire.ts";
@@ -17,6 +18,7 @@ const threadPath = (threadId: string) => `/api/threads/${encodeURIComponent(thre
 export type Delivery = "queue" | "steer";
 
 export interface MessageOptions {
+  playfulMode?: boolean;
   model?: string;
   effort?: string;
   serviceTier?: string;
@@ -92,6 +94,7 @@ export async function updateThread(
     permissionMode?: PermissionModeKey;
     title?: string;
     sandboxProfileId?: string;
+    detachedFromSource?: boolean;
     autoArchiveOnMerge?: boolean;
     resetAutoArchiveOnMerge?: boolean;
     /** Missing = unchanged; an empty model turns the advisor off. */
@@ -126,8 +129,13 @@ export async function regenerateTitle(threadId: string): Promise<void> {
 }
 
 /** A new main thread with the history of `threadId` up to and including the ended turn `turnId` ("Fork from here"). */
-export async function forkThread(threadId: string, turnId: string): Promise<ui.Thread | undefined> {
-  return decode(ui.CreateThreadResponseSchema, await post(`${threadPath(threadId)}/fork`, { turnId })).thread;
+export async function forkThread(
+  threadId: string,
+  turnId: string,
+  forkSelection: ComposerModelSelection,
+): Promise<ui.Thread | undefined> {
+  return decode(ui.CreateThreadResponseSchema, await post(`${threadPath(threadId)}/fork`, { turnId, forkSelection }))
+    .thread;
 }
 
 /** Opens the thread's directory in the file manager of its worker's computer. */
@@ -135,8 +143,8 @@ export async function revealThreadDirectory(threadId: string): Promise<void> {
   await requestJson("POST", `${threadPath(threadId)}/reveal`, {}, 30_000);
 }
 
-export async function interruptThread(threadId: string): Promise<void> {
-  await post(`${threadPath(threadId)}/interrupt`, {});
+export async function interruptThread(threadId: string, expectedTurnId?: string): Promise<void> {
+  await post(`${threadPath(threadId)}/interrupt`, { expectedTurnId });
 }
 
 /** No drafts, retries, telemetry or diagnostic error payloads at this boundary. */
@@ -156,7 +164,16 @@ export async function answerThreadSecret(
 
 export async function answerInteraction(
   requestId: string,
-  answer: { allow?: boolean; allowForSession?: boolean; message?: string; answerJson?: string; cancelled?: boolean },
+  answer: {
+    allow?: boolean;
+    allowForSession?: boolean;
+    desktopInputScope?: ui.DesktopInputScope;
+    message?: string;
+    answerJson?: string;
+    answerSelection?: ComposerModelSelection;
+    attachments?: Pick<ui.AnswerAttachment, "attachmentId" | "questionIndex" | "start">[];
+    cancelled?: boolean;
+  },
 ): Promise<void> {
   await post(`/api/interactions/${encodeURIComponent(requestId)}`, answer);
 }
@@ -164,6 +181,14 @@ export async function answerInteraction(
 /** Stops a running background task (the `background_task` item's id); the item ends as interrupted. */
 export async function stopBackgroundTask(threadId: string, itemId: string): Promise<void> {
   await post(`${threadPath(threadId)}/background-tasks/stop`, { itemId });
+}
+
+/** Cancels an active process watchdog of this thread. */
+export async function cancelWatchdog(threadId: string, watchdogId: string): Promise<ui.ProcessWatchdog | undefined> {
+  return decode(
+    ui.CancelWatchdogResponseSchema,
+    await post(`${threadPath(threadId)}/watchdogs/${encodeURIComponent(watchdogId)}/cancel`, {}),
+  ).watchdog;
 }
 
 // ---------- the queue (docs/ui-api.md, "Kolejka"); a message that already started is a 409 with the reason

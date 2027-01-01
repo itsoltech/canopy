@@ -1,5 +1,7 @@
 import {
   toUser,
+  accountToolDefaults,
+  storeGeneral,
   toProject,
   threadDefaults,
   type SettingsRow as Row,
@@ -93,7 +95,7 @@ export function unpinBot(sql: SqlClient.SqlClient, config: ConfigJournal, owner:
     const [after] = yield* sql<Row>`UPDATE user_settings SET settings = ${
       isSqlite(sql)
         ? sql`json_set(settings,'$.sidebar.pinnedBotIds',
-      (SELECT json_group_array(value ORDER BY key) FROM json_each(settings,'$.sidebar.pinnedBotIds') WHERE value<>${botId}))`
+      json(COALESCE((SELECT json_group_array(value ORDER BY key) FROM json_each(settings,'$.sidebar.pinnedBotIds') WHERE value<>${botId}), '[]')))`
         : sql`jsonb_set(settings, '{sidebar,pinnedBotIds}',
       coalesce((SELECT jsonb_agg(pin.value ORDER BY pin.position)
         FROM jsonb_array_elements_text(settings #> '{sidebar,pinnedBotIds}') WITH ORDINALITY AS pin(value, position)
@@ -329,7 +331,7 @@ export class SettingsStore extends Context.Service<
                 ...(nextComposer && { composer: toJson(ui.ComposerSettingsSchema, nextComposer) }),
                 ...(nextGeneration && { textGeneration: toJson(ui.TextGenerationSettingsSchema, nextGeneration) }),
                 ...(nextSidebar && { sidebar: toJson(ui.SidebarSettingsSchema, nextSidebar) }),
-                ...(general && { general: toJson(ui.GeneralSettingsSchema, general) }),
+                ...(general && { general: storeGeneral(stored, general, synced) }),
                 ...(cliUpdates && { cliUpdates: toJson(ui.CliUpdateSettingsSchema, cliUpdates) }),
                 ...(appUpdates && { appUpdates: toJson(ui.AppUpdateSettingsSchema, appUpdates) }),
                 ...(modules && storeModules(modules)),
@@ -341,7 +343,7 @@ export class SettingsStore extends Context.Service<
                   providerLimits: toJson(ui.ProviderLimitsSettingsSchema, providerLimits),
                 }),
                 ...(agentToolDefaults && {
-                  agentToolDefaults: toJson(AgentToolSessionDefaultsSchema, agentToolDefaults),
+                  agentToolDefaults: toJson(AgentToolSessionDefaultsSchema, accountToolDefaults(agentToolDefaults)),
                 }),
                 ...(sandboxProfiles && { sandboxProfiles: toJson(ui.SandboxProfilesSchema, sandboxProfiles) }),
               };

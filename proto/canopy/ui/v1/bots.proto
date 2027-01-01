@@ -103,6 +103,17 @@ message BotMessage {
   PluginProposal plugin_proposal = 457;
   // Bounded plain-text excerpt of the reply delivered with this thread report.
   string thread_reply_excerpt = 458;
+  // Local account on the bot home. Resolve current access and authentication in Canopy.
+  string connector_setup_account_id = 459;
+  string vault_request_id = 460;
+  string browser_handoff_id = 461;
+  string browser_thread_id = 462;
+  // Persisted lifecycle events for scheduled routines and their continuations.
+  bool routine_activity = 463;
+  // BotApproval.id of the answered private chat question that started this system event's turn.
+  string answered_question_id = 464;
+  // Owner conversation only. Absent when a confirmed delivery's destination cannot be verified.
+  BotMessengerPost messenger_post = 465;
 }
 message BotSettingChange {
   string field = 1;
@@ -159,14 +170,34 @@ message BotApprovalRule {
   string label = 6; // gateway-resolved, plain language
   google.protobuf.Timestamp created_at = 7;
   string source = 8; // approval_card
+  // Only for the direct Desktop decision on this turn, not the standing rule.
+  string desktop_grant_revision = 9;
+  // Gateway-resolved scope on the Browser or Device approval card.
+  string automation_computer = 10;
+  string automation_device = 11;
+  string automation_revision = 12;
 }
 message ListBotApprovalRulesRequest { string bot_id = 1; }
 message ListBotApprovalRulesResponse { repeated BotApprovalRule rules = 1; }
 message DeleteBotApprovalRuleRequest { string bot_id = 1; string rule_id = 2; }
 message DeleteBotApprovalRuleResponse {}
-// Batch pending permission requests only; thread_id also selects the linked home.
-message ListThreadApprovalsRequest { string thread_id = 1; repeated string other_thread_ids = 2; }
-message ListThreadApprovalsResponse { repeated BotApproval approvals = 1; }
+// Batch live controls. thread_id also selects the linked home.
+message ListThreadApprovalsRequest {
+  string thread_id = 1;
+  repeated string other_thread_ids = 2;
+  optional bool include_preview_turns = 3;
+}
+message ListThreadApprovalsResponse {
+  repeated BotApproval approvals = 1;
+  repeated LinkedBotPreviewTurn preview_turns = 2;
+}
+// The bot home verifies its own call receipt and current project scope before publishing a pair.
+message LinkedBotPreviewTurn {
+  string thread_id = 1;
+  string turn_id = 2;
+  string project_id = 3;
+  string call_id = 4;
+}
 message BotApprovalField { string label = 1; string value = 2; }
 enum BotChatActivity {
   BOT_CHAT_ACTIVITY_UNSPECIFIED = 0;
@@ -194,13 +225,26 @@ message BotConversation {
   string base_cursor = 1101;
   bool delta = 1102;
   repeated string removed_message_ids = 1103;
-  // Control state hash matches the client's checkpoint; retain all non-history fields.
+  // Control state hash matches the client's checkpoint. Retain all non-history fields.
+  // preview_turns is repeated even on these updates so live watchers can resume independently.
   bool controls_unchanged = 1104;
   uint64 history_before_seq = 1110;
   bool history_has_more = 1111;
   bool history_reset = 1112;
   // Live activity of this private chat, independent of the bot's background activity and tool names.
   BotChatActivity chat_activity = 1115;
+  // Live private chat delegations. A matching automation admission starts the preview.
+  repeated BotPreviewTurn preview_turns = 1116;
+}
+message BotPreviewTurn {
+  string thread_id = 1;
+  string turn_id = 2;
+  string desktop_computer = 3; // Approved computer name for Desktop tasks.
+  // Direct Desktop has no thread. turn_id identifies the private bot turn.
+  string desktop_worker_id = 4;
+  string desktop_app = 5;
+  // "browser" or "device" uses the computer and display label above without a thread.
+  string direct_tool = 6;
 }
 message BotRoutine {
   string id = 1;
@@ -280,8 +324,16 @@ message GenerateBotMascotRequest {
 message GenerateBotMascotResponse {
   string shape = 1;
 }
-message GetBotRequest { string bot_id = 1; }
-message GetBotResponse { Bot bot = 1; }
+message GetBotRequest {
+  string bot_id = 1;
+  // Ask the bot's home for all pending owner cards, excluding thread projections.
+  bool include_pending_approvals = 2;
+}
+message GetBotResponse {
+  Bot bot = 1;
+  // Present even when empty on a live opt-in read. Offline mirrors and older gateways omit it.
+  PendingBotApprovals pending_approvals = 2;
+}
 message ListBotsRequest {
   bool include_archived = 430;
   // Linked thread agent discovering bots.
@@ -343,6 +395,8 @@ message WatchBotConversationRequest {
   string cursor = 1101;
   uint32 page_size = 1110;
   uint64 before_seq = 1111;
+  // Clients with run history omit scheduled routine lifecycle events before pagination.
+  bool omit_routine_activity = 1112;
 }
 message ReadBotExchangeRequest {
   string exchange_id = 1;
@@ -380,7 +434,10 @@ message AnswerBotApprovalRequest {
   bool bot_approvals_only = 1002;
 }
 message AnswerBotApprovalResponse { BotApproval approval = 1; }
-message InterruptBotRequest { string bot_id = 1; }
+message InterruptBotRequest {
+  string bot_id = 1;
+  string expected_turn_id = 2;
+}
 message InterruptBotResponse {}
 // Ponawia ostatnią turę, jeśli zakończyła się błędem: ta sama wiadomość użytkownika, bez nowego wpisu w czacie.
 message RetryBotRequest { string bot_id = 1; }
@@ -412,3 +469,121 @@ message DeleteBotMcpServerResponse {}
 message TestBotMcpServerRequest { string server_id = 1; }
 message BotMcpTool { string name = 1; string description = 2; bool read_only = 3; }
 message TestBotMcpServerResponse { repeated BotMcpTool tools = 1; }
+message PendingBotApprovals { repeated BotApproval approvals = 1; }
+
+// Personal vault. Private values are write-only. Local owner RPCs only.
+message VaultEntry {
+  string id = 1;
+  string name = 2;
+  string origin = 3;
+  string kind = 4;
+  repeated string fields = 5;
+}
+message VaultGrant {
+  string id = 1;
+  string bot_id = 2;
+  string bot_name = 3;
+  string entry_id = 4;
+  string operation = 5;
+  repeated string fields = 6;
+  // Empty for grants that do not authorize browser use.
+  string browser_worker_id = 7;
+}
+message VaultRequest {
+  string id = 1;
+  string bot_id = 2;
+  string origin = 3;
+  string operation = 4;
+  repeated string fields = 5;
+  string status = 6;
+  string purpose = 7;
+  string merchant = 8;
+  string amount = 9;
+  string currency = 10;
+  string terms = 11;
+  string method = 12;
+  string checkout_url = 13;
+}
+// Owner-only history. No private field values or page contents.
+message VaultActivity {
+  string id = 1;
+  google.protobuf.Timestamp created_at = 2;
+  string bot_id = 3;
+  string bot_name = 4;
+  string origin = 5;
+  string operation = 6;
+  repeated string fields = 7;
+  string action = 8;
+  string purpose = 9;
+  string task_id = 10;
+  string result = 11;
+}
+message PersonalVault {
+  repeated VaultEntry entries = 1;
+  repeated VaultGrant grants = 2;
+  VaultRequest request = 3;
+  repeated VaultActivity activity = 4;
+  string next_activity_cursor = 5;
+}
+message GetPersonalVaultRequest {
+  string bot_id = 1;
+  string activity_cursor = 3;
+  string request_id = 2;
+}
+message UpdatePersonalVaultRequest {
+  string bot_id = 1;
+  string request_id = 2;
+  string action = 3;
+  string entry_id = 4;
+  string grant_id = 5;
+  string name = 6;
+  string origin = 7;
+  string kind = 8;
+  map<string, string> values = 9;
+}
+
+message ListBotRoutineRunsRequest {
+  string bot_id = 1;
+  string routine_id = 2;
+  string before = 3; // Opaque cursor from the previous page.
+}
+message ListBotRoutineRunsResponse {
+  repeated BotRoutineRun runs = 1; // Newest first.
+  string next_before = 2;
+}
+message BotRoutineRun {
+  string id = 1;
+  google.protobuf.Timestamp created_at = 2;
+  google.protobuf.Timestamp started_at = 3;
+  google.protobuf.Timestamp finished_at = 4;
+  string status = 5; // queued | running | waiting | completed | failed | interrupted
+  bool follow_up = 6;
+  string summary = 7;
+  repeated BotRoutineAction actions = 8;
+}
+message BotRoutineAction {
+  string label = 1;
+  string status = 2;
+}
+
+message ListBotDelegatedThreadsRequest {
+  string bot_id = 1;
+}
+message ListBotDelegatedThreadsResponse {
+  repeated BotDelegatedThread threads = 1; // Up to 20, active first.
+  bool has_more = 2;
+}
+message BotDelegatedThread {
+  string thread_id = 1;
+  string state = 2; // waiting | working | queued | background | finished | idle
+  string desktop_computer = 3; // Approved computer name for Desktop tasks.
+}
+
+message BotMessengerPost {
+  // Opaque equality key for the exact provider, account, channel or DM, and thread.
+  string destination_key = 1;
+  // BotApproval.id for this call's automatic approval. Empty for other deliveries.
+  string approval_id = 2;
+  // Account display name at delivery, when available.
+  string account_name = 3;
+}

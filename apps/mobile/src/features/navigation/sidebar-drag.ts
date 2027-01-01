@@ -18,7 +18,15 @@ import type { useSidebarOrder } from "./sidebar-order";
 import { dropAt, rowAt, type DragItem, type RowBox } from "./sidebar-drag-target";
 
 export type SidebarListEntry = SidebarEntry & {
-  section: "active" | "working" | "snoozed" | "snoozed-heading" | "archived" | "archived-heading" | "empty";
+  section:
+    | "active"
+    | "working"
+    | "automatic"
+    | "snoozed"
+    | "snoozed-heading"
+    | "archived"
+    | "archived-heading"
+    | "empty";
   disclosing?: boolean;
 };
 

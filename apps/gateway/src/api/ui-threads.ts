@@ -1,12 +1,13 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { Code, ConnectError } from "@connectrpc/connect";
+import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
 import { type GatewayCore } from "../core/core.ts";
 import { guard } from "./ui-errors.ts";
-import { actorUserId } from "./actor.ts";
+import { actorUserId, ownerActor } from "./actor.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { watchLocalThread } from "../core/local-thread-watch.ts";
 import { coreState } from "../core/core-context.ts";
+import { coreAnswer } from "../core/core-interactions.ts";
 import { readRangeContent } from "../computers/range-content-read.ts";
 import { watchSequenceThread } from "../core/sequence-thread-watch.ts";
 import { watchThreadRequests } from "../core/thread-request-watch.ts";
@@ -32,6 +33,15 @@ const sendSwitch = (core: GatewayCore, request: ui.SwitchThreadProviderRequest, 
     create(ui.SendMessageResponseSchema, await switchThreadProvider(core, request, protocol !== "canopy.link")),
   );
 
+const answerInteraction = (core: GatewayCore, request: ui.AnswerInteractionRequest, context: HandlerContext) =>
+  guard(async () => {
+    const userId = actorUserId(core, context);
+    const ownerDecision = ownerActor(core, context) ? "authenticated" : "forwarded";
+    const interaction = await coreAnswer(core, { userId, ownerDecision }, request);
+
+    return create(ui.AnswerInteractionResponseSchema, { interaction });
+  });
+
 export function threadsHandlers(
   core: GatewayCore,
 ): Pick<
@@ -53,6 +63,7 @@ export function threadsHandlers(
   | "regenerateTitle"
   | "setGoal"
   | "stopBackgroundTask"
+  | "cancelWatchdog"
   | "markThreadSeen"
   | "setThreadRead"
   | "setThreadArchived"
@@ -88,15 +99,12 @@ export function threadsHandlers(
 
     interruptThread: (request) =>
       guard(async () => {
-        await core.interrupt(request.threadId);
+        await core.interrupt(request.threadId, request.expectedTurnId);
 
         return create(ui.InterruptThreadResponseSchema, {});
       }),
 
-    answerInteraction: (request) =>
-      guard(async () =>
-        create(ui.AnswerInteractionResponseSchema, { interaction: await core.answerInteraction(request) }),
-      ),
+    answerInteraction: (request, context) => answerInteraction(core, request, context),
 
     // Never log, echo or attach the request/cause to errors from the secret boundary.
     answerThreadSecret: async (request) => {
@@ -146,11 +154,14 @@ export function threadsHandlers(
     setGoal: (request) => guard(async () => create(ui.SetGoalResponseSchema, { goal: await core.setGoal(request) })),
 
     stopBackgroundTask: (request) =>
-      guard(async () => {
-        await core.stopBackgroundTask(request);
+      guard(() => core.stopBackgroundTask(request).then(() => create(ui.StopBackgroundTaskResponseSchema, {}))),
 
-        return create(ui.StopBackgroundTaskResponseSchema, {});
-      }),
+    cancelWatchdog: (request) =>
+      guard(async () =>
+        create(ui.CancelWatchdogResponseSchema, {
+          watchdog: await core.watchdogs.cancel(request.threadId, request.watchdogId, "cancelled_by_user"),
+        }),
+      ),
 
     markThreadSeen: (request) =>
       guard(async () =>

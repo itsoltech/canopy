@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { githubBrowser, githubThread } from "./support/github-pr.ts";
 import { startTestGateway } from "./support/gateway.ts";
 
-test.skipIf(process.env["CANOPY_LIVE"] !== "1" || !dockerAvailable)(
+test.skipIf(process.env["CANOPY_LIVE"] !== "1")(
   "live read-only PR summary after interactive account connection",
   async () => {
     const gw = await startTestGateway();

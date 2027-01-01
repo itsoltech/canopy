@@ -1,24 +1,31 @@
 import { readFile } from "node:fs/promises";
-import type { UserInput } from "@canopy/contracts";
-import type { Content } from "@canopy/acp";
-import { interleave, isInlineImage, placedIds } from "../../attachments/inline.ts";
+import type { InputAttachment, UserInput } from "@canopy/contracts";
+import type { Content, InitializeResult } from "@canopy/acp";
+import { inlineAudioMime, interleaveMedia, isInlineImage, placedIds } from "../../attachments/inline.ts";
 import { threadInstructions } from "../thread-instructions.ts";
 
-/**
- * ACP prompt with thread instructions before the text; images as ACP image blocks
- * when the CLI declared the capability. Files placed in the text (docs/protocol.md, "Załączniki w tekście"): each
- * placed image right after its marker; a placed file stays its marker (the note names its path). Files the user did
- * not place follow the text as before: images as blocks, others as "Attachment: <path>".
- */
+type PromptCapabilities = NonNullable<InitializeResult["agentCapabilities"]>["promptCapabilities"];
+
+/** Embed supported media at its marker, or after the message if it has no marker. */
 async function buildPrompt(
   prefix: string,
   input: Pick<UserInput, "text" | "mentions" | "attachments">,
-  images: boolean,
+  capabilities: PromptCapabilities,
 ): Promise<Content[]> {
   const prompt: Content[] = [];
 
-  for (const part of interleave(input, (a) => images && isInlineImage(a))) {
-    if (part.type === "image") prompt.push(await imageBlock(part.attachment.path, part.attachment.mimeType));
+  const audioMime = (file: InputAttachment) => (capabilities?.audio === true ? inlineAudioMime(file) : undefined);
+
+  const classify = (file: InputAttachment) => {
+    if (capabilities?.image === true && isInlineImage(file)) return "image";
+
+    if (audioMime(file)) return "audio";
+
+    return undefined;
+  };
+
+  for (const part of interleaveMedia(input, classify)) {
+    if (part.type !== "text") prompt.push(await mediaBlock(part.attachment, part.type, audioMime(part.attachment)));
     else if (prompt.length === 0) prompt.push({ type: "text", text: [prefix, part.text].filter(Boolean).join("\n\n") });
     else if (part.text) prompt.push({ type: "text", text: part.text });
   }
@@ -28,8 +35,11 @@ async function buildPrompt(
   for (const attachment of input.attachments) {
     if (placed.has(attachment.attachmentId)) continue;
 
-    if (attachment.mimeType.startsWith("image/") && images)
-      prompt.push(await imageBlock(attachment.path, attachment.mimeType));
+    const mime = audioMime(attachment);
+
+    if (attachment.mimeType.startsWith("image/") && capabilities?.image === true)
+      prompt.push(await mediaBlock(attachment, "image"));
+    else if (mime) prompt.push(await mediaBlock(attachment, "audio", mime));
     else prompt.push({ type: "text", text: `Attachment: ${attachment.path}` });
   }
 
@@ -39,19 +49,21 @@ async function buildPrompt(
 export function acpPrompt(
   instructions: string,
   input: Pick<UserInput, "text" | "mentions" | "attachments">,
-  images: boolean,
+  capabilities: PromptCapabilities,
 ): Promise<Content[]> {
-  return buildPrompt(`Canopy thread instructions:\n${threadInstructions(instructions)}`, input, images);
+  return buildPrompt(`Canopy thread instructions:\n${threadInstructions(instructions)}`, input, capabilities);
 }
 
 /** Mid-turn steer prompt: omits thread instructions already sent with the running turn. */
 export function acpSteerPrompt(
   input: Pick<UserInput, "text" | "mentions" | "attachments">,
-  images: boolean,
+  capabilities: PromptCapabilities,
 ): Promise<Content[]> {
-  return buildPrompt("", input, images);
+  return buildPrompt("", input, capabilities);
 }
 
-async function imageBlock(path: string, mimeType: string): Promise<Content> {
-  return { type: "image", data: (await readFile(path)).toString("base64"), mimeType };
+async function mediaBlock(file: InputAttachment, type: "image" | "audio", mimeType = file.mimeType): Promise<Content> {
+  const data = (await readFile(file.path)).toString("base64");
+
+  return { type, data, mimeType };
 }

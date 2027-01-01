@@ -7,8 +7,9 @@ export async function readWorkspaceRefs(
   api: Pick<Client<typeof ui.GatewayService>, "listGitRefs">,
   request: ui.ListGitRefsRequest,
   signal: AbortSignal,
+  timing?: { readonly timeoutMs?: number; readonly retryDelayMs?: number },
 ): Promise<ui.ListGitRefsResponse> {
-  const options = { timeoutMs: 25_000, signal };
+  const options = { timeoutMs: timing?.timeoutMs ?? 25_000, signal };
 
   try {
     return await api.listGitRefs(request, options);
@@ -21,7 +22,7 @@ export async function readWorkspaceRefs(
       throw cause;
   }
 
-  await sleep(1_000, undefined, { signal });
+  await sleep(timing?.retryDelayMs ?? 1_000, undefined, { signal });
 
   return api.listGitRefs(request, options);
 }

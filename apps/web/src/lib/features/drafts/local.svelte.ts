@@ -40,6 +40,8 @@ class WebDrafts {
     this.local.subscribe(() => {
       untrack(() => this.version++);
     });
+
+    for (const draft of this.#live.values()) draft.files.clear();
     this.#live.clear();
     const identityKey = `canopy:composer-device:${scope}`;
 
@@ -69,7 +71,11 @@ class WebDrafts {
         )
           return;
 
-        if (live) live.retired = true;
+        if (live) {
+          live.retired = true;
+          live.files.clear();
+        }
+
         this.#live.delete(targetKey);
         this.generation++;
       };

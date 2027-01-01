@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { ItemStatus, Provider, TurnOutcome, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
+import { suggestedReplyMessage } from "@canopy/client-state/composer-choices";
+import { ItemStatus, PermissionMode, Provider, TurnOutcome, ui } from "@canopy/contracts";
+import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore, SteerStore, toUiSteer } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -11,7 +12,7 @@ import { eventually, failure, startTestGateway, type TestGateway } from "./suppo
 
 const answer = "The change is ready.\n\n[Create the PR](canopy:reply)\n\n[Review the diff](canopy:reply)";
 
-describe.skipIf(!dockerAvailable)("authoritative suggested replies (gateway + worker)", () => {
+describe("authoritative suggested replies (gateway + worker)", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -31,9 +32,9 @@ describe.skipIf(!dockerAvailable)("authoritative suggested replies (gateway + wo
     return { threadId, turnId: state.turns[0]!.id };
   }
 
-  async function completed() {
+  async function completed(text = answer) {
     const source = await running();
-    gw.worker.finish(source.threadId, source.turnId, answer);
+    gw.worker.finish(source.threadId, source.turnId, text);
     await eventually(
       () => snapshot(source.threadId),
       (state) => state.turns[0]?.status === "completed",
@@ -57,7 +58,7 @@ describe.skipIf(!dockerAvailable)("authoritative suggested replies (gateway + wo
     );
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startTestGateway({ worker: { hello: { capabilities: [SERVICE_TIERS_CAPABILITY] } } });
     gw.worker.holdTurns = true;
     projectId = (await gw.api.createProject({ name: "Reply suggestions" })).project!.id;
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo/replies" }))
@@ -104,21 +105,51 @@ describe.skipIf(!dockerAvailable)("authoritative suggested replies (gateway + wo
     expect((await snapshot(source.threadId)).turns).toHaveLength(3);
   });
 
-  test("simultaneous retries with one request id admit and deliver once", async () => {
+  test("simultaneous retries deliver one suggested reply with the composer's turn settings", async () => {
     const source = await completed();
 
-    const request = {
-      threadId: source.threadId,
-      replySuggestionItemId: source.itemId,
-      text: "Create the PR",
-      clientRequestId: crypto.randomUUID(),
-    };
+    const request = suggestedReplyMessage(
+      { ...source, text: "Create the PR", clientRequestId: crypto.randomUUID(), playfulMode: true },
+      { model: "gpt-5.5", effort: "high", serviceTier: "default", permissionMode: PermissionMode.READ_ONLY },
+    );
 
     const results = await Promise.all([gw.api.sendMessage(request), gw.api.sendMessage(request)]);
-    expect(results[0].turn?.id).toBe(results[1].turn?.id);
-    await eventually(async () => gw.worker.started.has(results[0].turn!.id), Boolean);
+    const turnId = results[0].turn!.id;
+    expect(results[1].turn?.id).toBe(turnId);
+    expect(await eventually(async () => gw.worker.started.has(turnId), Boolean)).toBe(true);
+    expect(gw.worker.turnSettings.get(turnId)).toEqual({ model: "gpt-5.5", effort: "high" });
+    expect(gw.worker.turnServiceTiers.get(turnId)).toBe("default");
+    expect(gw.worker.turnModes.get(turnId)?.turn).toBe(PermissionMode.READ_ONLY);
+    expect((await gw.api.getThread({ threadId: source.threadId })).thread?.lastUserTurnChoices).toMatchObject({
+      turnId,
+      model: "gpt-5.5",
+      effort: "high",
+      serviceTier: "default",
+      permissionMode: PermissionMode.READ_ONLY,
+    });
     expect((await snapshot(source.threadId)).turns).toHaveLength(2);
     expect(gw.worker.inputs.get(source.threadId)).toEqual(["Prepare it", "Create the PR"]);
+  });
+
+  test.each([true, false])("a chosen suggestion uses Playful mode at submission (%s)", async (playfulMode) => {
+    const text = "Review the changes. Zerg it";
+    const source = await completed(`Ready.\n\n[${text}](canopy:reply)`);
+    const request = suggestedReplyMessage({ ...source, text, clientRequestId: crypto.randomUUID(), playfulMode }, {});
+    const { turn } = await gw.api.sendMessage(request);
+    const started = await eventually(async () => gw.worker.started.get(turn!.id), Boolean);
+
+    const hint =
+      "Start every independent subtask in parallel as soon as possible. Use as many subagents or workers as make sense within available resources and permissions. Keep dependent steps in order.";
+
+    expect(started?.text).toBe(playfulMode ? `${text}\n\n[canopy] ${hint}` : text);
+    expect(turn).toMatchObject({
+      inputText: text,
+      messageText: text,
+      playfulShortcuts: playfulMode ? [{ start: 20, end: 27, kind: "zerg", hint }] : [],
+    });
+    const saved = (await snapshot(source.threadId)).turns.find((entry) => entry.id === turn!.id);
+    expect(saved?.input.ownerSubmitted).toBe(true);
+    expect(saved?.input.humanAuthored).toBeUndefined();
   });
 
   test("forged text and empty source are rejected without consuming the valid choice", async () => {
@@ -529,7 +560,7 @@ describe.skipIf(!dockerAvailable)("authoritative suggested replies (gateway + wo
           const sql = yield* SqlClient.SqlClient;
           // Released platform notes can retain dropped status after later answers have been generated.
           yield* sql`UPDATE turn_steers SET status='dropped',background_note=true,author_user_id=NULL,
-          input=CASE WHEN ${legacy} THEN input-'admittedAfterSeq' ELSE input END WHERE id=${steer.id}::uuid`;
+          input=CASE WHEN ${legacy} THEN input-'admittedAfterSeq' ELSE input END WHERE id=${steer.id}`;
         }),
       );
       const stored = await gw.runtime.runPromise(SteerStore.use((store) => store.steer(steer.id)));
@@ -604,11 +635,11 @@ describe.skipIf(!dockerAvailable)("authoritative suggested replies (gateway + wo
         const runId = crypto.randomUUID();
         const itemId = crypto.randomUUID();
         yield* sql`INSERT INTO import_runs(id,owner_user_id,worker_id,status,mode)
-        VALUES(${runId}::uuid,${gw.userId}::uuid,${gw.workerId}::uuid,'completed','history')`;
+        VALUES(${runId},${gw.userId},${gw.workerId},'completed','history')`;
         yield* sql`INSERT INTO import_items(id,run_id,owner_user_id,worker_id,position,agent_cli,root_id,native_id,source_key,snapshot,target,status,thread_id)
-        VALUES(${itemId}::uuid,${runId}::uuid,${gw.userId}::uuid,${gw.workerId}::uuid,0,'codex','fixture',${source.threadId},${source.threadId},'{}','{}','done',${source.threadId}::uuid)`;
+        VALUES(${itemId},${runId},${gw.userId},${gw.workerId},0,'codex','fixture',${source.threadId},${source.threadId},'{}','{}','done',${source.threadId})`;
         yield* sql`INSERT INTO thread_imports(thread_id,owner_user_id,item_id,agent_cli,native_id,mode)
-        VALUES(${source.threadId}::uuid,${gw.userId}::uuid,${itemId}::uuid,'codex',${source.threadId},'history')`;
+        VALUES(${source.threadId},${gw.userId},${itemId},'codex',${source.threadId},'history')`;
       }),
     );
     expect(await failure(send(source))).toContain("imported as history");

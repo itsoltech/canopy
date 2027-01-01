@@ -1,3 +1,6 @@
+import { create } from "@bufbuild/protobuf";
+import { MentionSchema, Provider, ui, type connectors } from "@canopy/contracts";
+import { issueMention, mentionPlaceholder } from "@canopy/domain";
 import type { JsonObject, JsonValue } from "@canopy/domain";
 import { objectOf, str } from "@canopy/domain/json";
 import { fakeConnector } from "./connector.ts";
@@ -127,4 +130,32 @@ export function linearMcp(rows: ReturnType<typeof linearRow>[], who = "test") {
       return { issues, hasNextPage, ...(hasNextPage && { cursor: String(offset + issues.length) }) };
     },
   );
+}
+
+/** Use only the workspace and account identities the Issues page supplied to the composer. */
+export function issueStart(row: connectors.IssueListItem, source = row.source!) {
+  const { projectId, workspaceId } = row.workspaces.find((match) => match.sourceId === source.sourceId)!.workspace!;
+
+  const mention = issueMention(
+    create(ui.IssueSearchMatchSchema, {
+      accountId: source.accountId,
+      provider: source.provider,
+      key: row.key,
+      title: row.title,
+      description: row.description,
+      status: row.status,
+      url: row.url,
+    }),
+  );
+
+  const initialMessage = mentionPlaceholder(mention);
+
+  return {
+    projectId,
+    workspaceId,
+    provider: Provider.CODEX,
+    initialMessage,
+    initialMentions: [create(MentionSchema, { ...mention, end: initialMessage.length })],
+    clientRequestId: crypto.randomUUID(),
+  };
 }

@@ -1,6 +1,10 @@
 import { prepareThreadProvider } from "./provider-switch.ts";
+import { requireNonBrowserThread } from "./browser-only.ts";
 import { homedir } from "node:os";
-import type { Command } from "@canopy/contracts";
+import type { Command, CreativeEdit } from "@canopy/contracts";
+import { isCreativePath, parseCreativeAction } from "@canopy/domain/creative-preview";
+import { validExactThreadFilePath } from "@canopy/domain/thread-files";
+import { creativeEdit } from "../creative/edit-command.ts";
 import { ACP_REGISTRY_INSTALL_TIMEOUT_MS, ACP_REGISTRY_LIST_TIMEOUT_MS } from "@canopy/domain/acp-agents";
 import type { GatewayLink } from "../gateway-link/index.ts";
 import { CliRefused } from "../cli-tools/index.ts";
@@ -23,6 +27,8 @@ import { ThreadHighlights } from "../files/thread-highlight.ts";
 import { ThreadFilesWatcher } from "../files/thread-watch.ts";
 import { agentToolsCommand } from "./agent-tools-commands.ts";
 import { deviceArtifactCommand } from "../device-artifacts/index.ts";
+import { dockerPoolCommand } from "./docker-pool.ts";
+import { ResearchEvaluations } from "../autoresearch/index.ts";
 import { updateTurnPermissions } from "./permission-commands.ts";
 import { SkillInstallers } from "./skill-installers.ts";
 import { runProjectAgentRoles } from "../project-agent-roles/catalog.ts";
@@ -34,6 +40,7 @@ export class CommandHandlers {
   readonly #highlights = new ThreadHighlights();
   readonly #filesWatcher = new ThreadFilesWatcher();
   readonly #skillInstallers: SkillInstallers;
+  readonly #research = new ResearchEvaluations();
   readonly #registryRequests = new Map<string, AbortController>();
   #registryClosed = false;
   constructor(readonly ctx: HostContext) {
@@ -42,8 +49,11 @@ export class CommandHandlers {
     this.#skillInstallers = new SkillInstallers(ctx.state.options.cliProbe?.home ?? homedir(), ctx.state.deviceHomes);
   }
 
-  rebindFileWatch(threadId: string, cwd: string) {
-    return this.#filesWatcher.closeThread(threadId, cwd);
+  async rebindFileWatch(threadId: string, cwd: string) {
+    await Promise.all([
+      this.#filesWatcher.closeThread(threadId, cwd),
+      this.ctx.state.creativeRenders.closeThread(threadId, cwd),
+    ]);
   }
 
   closeDirectories(permanent = false) {
@@ -53,7 +63,12 @@ export class CommandHandlers {
     this.#filesWatcher.close();
     this.#highlights.close();
 
-    return Promise.all([this.#directories.close(), this.#diffs.close(), this.#skillInstallers.closeAll(permanent)]);
+    return Promise.all([
+      this.#directories.close(),
+      this.#diffs.close(),
+      this.#skillInstallers.closeAll(permanent),
+      this.#research.close(permanent),
+    ]);
   }
 
   async closeThreadResources(threadId: string): Promise<void> {
@@ -63,6 +78,7 @@ export class CommandHandlers {
       this.#filesWatcher.closeThread(threadId),
       this.#directories.closeThread(threadId),
       this.#diffs.closeThread(threadId),
+      this.ctx.state.creativeRenders.closeThread(threadId),
     ]);
   }
 
@@ -70,6 +86,7 @@ export class CommandHandlers {
     if (
       (kind.case === "listThreadDirectory" && !kind.value.release) ||
       kind.case === "getThreadFileHighlight" ||
+      kind.case === "creativeEdit" ||
       kind.case === "listThreadDiff" ||
       kind.case === "readThreadDiff" ||
       (kind.case === "watchThreadFiles" && !kind.value.release)
@@ -93,6 +110,34 @@ export class CommandHandlers {
           false,
         );
     }
+  }
+
+  async #creativeEdit(request: CreativeEdit, link?: GatewayLink): Promise<CommandOutput> {
+    const state = this.ctx.state;
+
+    if (!link || link !== state.link || state.shuttingDown || state.closing)
+      throw new CommandError("CREATIVE_DISCONNECTED", "Reconnect this computer to edit the preview.", false);
+
+    if (!validExactThreadFilePath(request.path) || !isCreativePath(request.path))
+      throw new CommandError("CREATIVE_PATH_INVALID", "Open a Creative preview in this workspace.", true);
+
+    if (parseCreativeAction(request.actionJson).kind === "start") {
+      if (state.options.fullAccess === false)
+        throw new CommandError("FULL_ACCESS_DISABLED", "This worker does not allow full access.", false);
+
+      requireNonBrowserThread(this.ctx, request.threadId);
+
+      if (state.updateDraining) throw new CommandError("WORKER_DRAINING", "The worker is updating.", false);
+      state.requireMemoryForNewWork();
+      const current = state.nextWorkspaces.get(request.threadId) ?? state.cwds.get(request.threadId);
+
+      if (current && current !== request.workspace)
+        throw new CommandError("WORKTREE_CHANGED", "The thread changed folders. Reopen this preview.", true);
+    }
+
+    this.ctx.ops.checkCwd(request.workspace);
+
+    return { creativeEdit: await creativeEdit(request, state.creativeRenders) };
   }
 
   async #diff(kind: Extract<Command["kind"], { case: "listThreadDiff" | "readThreadDiff" }>): Promise<CommandOutput> {
@@ -173,6 +218,18 @@ export class CommandHandlers {
     const kind = command.kind;
     this.#checkFileThread(kind);
 
+    if (kind.case === "dockerPool") return dockerPoolCommand(this.ctx.state, link, kind.value);
+
+    if (kind.case === "evaluateResearch") return this.#research.execute(this.ctx, link, kind.value);
+
+    if (kind.case === "startWatchdog") return { watchdogStarted: await this.ctx.watchdogs.start(kind.value) };
+
+    if (kind.case === "stopWatchdog") {
+      await this.ctx.watchdogs.stop(kind.value);
+
+      return {};
+    }
+
     if (kind.case === "remoteDevice") return { remoteDevice: await this.ctx.remoteDevices.execute(kind.value, link) };
 
     if (kind.case === "deviceArtifact") {
@@ -217,6 +274,8 @@ export class CommandHandlers {
     }
 
     if (isFileCommand(kind)) return runFileCommand(this.ctx, kind);
+
+    if (kind.case === "creativeEdit") return this.#creativeEdit(kind.value, link);
 
     if (kind.case === "projectAgentRoles") return runProjectAgentRoles(kind.value, this.ctx.ops.checkCwd);
 
@@ -321,7 +380,7 @@ export class CommandHandlers {
     }
 
     if (kind.case === "installAgentTool" || kind.case === "probeAgentTools" || kind.case === "runAgentTool")
-      return agentToolsCommand(this.ctx, kind);
+      return agentToolsCommand(this.ctx, kind, command.commandId, link);
 
     if (kind.case === "unloadThread") return this.ctx.ops.unloadThread(kind);
 

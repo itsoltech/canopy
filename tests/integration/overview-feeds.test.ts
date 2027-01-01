@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Provider, type ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 /** One client's overview stream, collecting updates for the test to wait on. */
 function subscriber(gw: TestGateway) {
@@ -51,25 +50,26 @@ function subscriber(gw: TestGateway) {
   return { updates, next, close: () => abort.abort() };
 }
 
-describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () => {
+describe("pushed bot, connector and proxy changes", () => {
   let gw: TestGateway;
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startTestGateway({ feedCheckMs: 100 });
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
   });
 
   test("a stream announces what it pushes, and bot changes from another client arrive without ListBots", async () => {
+    const baseline = gw.core.feeds.checks;
     const watcher = subscriber(gw);
     using _closing = { [Symbol.dispose]: () => watcher.close() };
     const feeds = await watcher.next("feeds");
 
     if (feeds.change.case === "feeds")
       expect(feeds.change.value.pushed).toEqual(["bots", "connectors", "proxies", "updates"]);
-    // Let the feed take its baseline.
-    await Bun.sleep(300);
+    // Wait for the feed to take its baseline.
+    await eventually(async () => gw.core.feeds.checks > baseline, Boolean);
 
     const bot = (
       await gw.api.createBot({
@@ -107,7 +107,7 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
     await gw.runtime.runPromise(
       Effect.flatMap(
         SqlClient.SqlClient,
-        (sql) => sql`UPDATE bots SET archived_at = NULL WHERE id IN (${bot.id}::uuid, ${other.id}::uuid)`,
+        (sql) => sql`UPDATE bots SET archived_at = NULL WHERE id IN (${bot.id}, ${other.id})`,
       ),
     );
     const restored = await watcher.next("bot", (u) => u.change.case === "bot" && u.change.value.id === bot.id, 5000);
@@ -124,10 +124,11 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
   }, 20_000);
 
   test("connector and proxy writes invalidate both lists for every subscriber", async () => {
+    const baseline = gw.core.feeds.checks;
     const watchers = [subscriber(gw), subscriber(gw)];
     using _closing = { [Symbol.dispose]: () => watchers.forEach((w) => w.close()) };
     await Promise.all(watchers.map((w) => w.next("feeds")));
-    await Bun.sleep(300);
+    await eventually(async () => gw.core.feeds.checks > baseline, Boolean);
 
     using nudge = spyOn(gw.core.feeds, "nudge");
     await gw.api.listProxies({});
@@ -154,9 +155,11 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
   }, 20_000);
 
   test("an idle stream sends no bot, connector or proxy updates", async () => {
+    const baseline = gw.core.feeds.checks;
     const watcher = subscriber(gw);
+    using _closing = { [Symbol.dispose]: () => watcher.close() };
     await watcher.next("feeds");
-    await Bun.sleep(4500);
+    await eventually(async () => gw.core.feeds.checks >= baseline + 3, Boolean);
     expect(
       watcher.updates.filter((u) =>
         ["bot", "botRemoved", "connectorsChanged", "proxiesChanged", "linkedReadCompleted"].includes(
@@ -164,14 +167,14 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
         ),
       ),
     ).toEqual([]);
-    watcher.close();
   }, 15_000);
 
   test("configuration revisions and resolved notices invalidate shared computer reads", async () => {
+    const baseline = gw.core.feeds.checks;
     const watcher = subscriber(gw);
     using _closing = { [Symbol.dispose]: () => watcher.close() };
     await watcher.next("feeds");
-    await Bun.sleep(300);
+    await eventually(async () => gw.core.feeds.checks > baseline, Boolean);
 
     const query = (text: string, params: string[] = [], owner = gw.userId) =>
       gw.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(text, [owner, ...params])));
@@ -179,23 +182,24 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
     const invalidated = () => watcher.next("linkedReadCompleted", (u) => u.change.value === "GetComputers");
 
     const other = crypto.randomUUID();
-    await query(`INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$1::text,'Other','user')`, [], other);
-    await query("INSERT INTO config_clock(owner_user_id) VALUES($1::uuid)", [], other);
-    await Bun.sleep(2200);
+    await query(`INSERT INTO users(id,email,display_name,role) VALUES($1,$1,'Other','user')`, [], other);
+    await query("INSERT INTO config_clock(owner_user_id) VALUES($1)", [], other);
+    const afterOther = gw.core.feeds.checks;
+    await eventually(async () => gw.core.feeds.checks >= afterOther + 2, Boolean);
     expect(watcher.updates.filter((u) => u.change.case === "linkedReadCompleted")).toEqual([]);
 
     await query(
-      "INSERT INTO config_clock(owner_user_id) VALUES($1::uuid) ON CONFLICT(owner_user_id) DO UPDATE SET revision=config_clock.revision+1",
+      "INSERT INTO config_clock(owner_user_id) VALUES($1) ON CONFLICT(owner_user_id) DO UPDATE SET revision=config_clock.revision+1",
     );
     await invalidated();
     const id = crypto.randomUUID();
     await query(
       `INSERT INTO config_history(id,owner_user_id,kind,global_id,field,value,hlc,node_id,notice_node_id)
-      VALUES($2::uuid,$1::uuid,'settings','account','timezone','"UTC"','1.0.test','test','test')`,
+      VALUES($2,$1,'settings','account','timezone','"UTC"','1.0.test','test','test')`,
       [id],
     );
     await invalidated();
-    await query("UPDATE config_history SET state='dismissed' WHERE owner_user_id=$1::uuid AND id=$2::uuid", [id]);
+    await query("UPDATE config_history SET state='dismissed' WHERE owner_user_id=$1 AND id=$2", [id]);
     await invalidated();
     expect(watcher.updates.filter((u) => u.change.case === "linkedReadCompleted")).toEqual([]);
   }, 20_000);

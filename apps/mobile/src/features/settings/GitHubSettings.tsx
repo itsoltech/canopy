@@ -130,7 +130,12 @@ function GitHubHome({ homeId, agentAccessHome }: { homeId: string; agentAccessHo
                         topics.current?.selectTopic("accounts");
                     }}
                   />
-                  {!data.accounts.length && <SettingsRow title="No GitHub accounts connected on this computer" />}
+                  {!data.accounts.length && (
+                    <SettingsRow
+                      title="No GitHub accounts on this computer"
+                      description="Connect GitHub to see pull requests and issues in your project repositories."
+                    />
+                  )}
                 </>
               ),
             },

@@ -1,4 +1,5 @@
-import { operationHistoryKey } from "../bots/operation-history.ts";
+import { CODEX_VOICE_CAPABILITY, DISCORD_VOICE_CAPABILITY } from "@canopy/domain/release/protocol";
+import { Invalid } from "../store/errors.ts";
 import { BotHistoryChanged } from "../bots/harness-admission.ts";
 import { SUPERSEDED, TriggerSuperseded } from "../bots/trigger-current.ts";
 import { create, fromJson } from "@bufbuild/protobuf";
@@ -51,37 +52,68 @@ export async function workerJournalWelcome(core: GatewayCore, workerId: string, 
   };
 }
 
+async function pickBotWorker(
+  core: GatewayCore,
+  config: ModelInput["configuration"],
+  voice: false | "private" | "discord",
+): Promise<string> {
+  const workers = await coreWorkers(core);
+
+  const candidates = workers.filter((w) => {
+    const link = core.link.connections.get(w.id);
+    const capabilities = link?.hello.capabilities ?? [];
+
+    if (
+      voice &&
+      ((config.workerId && w.id !== config.workerId) ||
+        !link?.isOpen ||
+        !capabilities.includes(CODEX_VOICE_CAPABILITY) ||
+        (voice === "discord" && !capabilities.includes(DISCORD_VOICE_CAPABILITY)) ||
+        !capabilities.includes("bot_web_v1") ||
+        !capabilities.includes("bot_workspace_v1"))
+    )
+      return false;
+
+    return (
+      w.online &&
+      capabilities.includes("bot_harness_v1") &&
+      supportsServiceTier(capabilities, config.serviceTier) &&
+      w.providerInstances.some(
+        (i) =>
+          i.harness === config.provider &&
+          i.id === config.providerInstance &&
+          i.enabled &&
+          i.available &&
+          (voice !== "discord" ||
+            (!!config.model && !!i.status?.version && Bun.semver.satisfies(i.status.version, ">=0.177.4"))),
+      )
+    );
+  });
+
+  if (core.role === "desktop")
+    candidates.sort(
+      (a, b) =>
+        Number(core.link.connections.get(b.id)?.hello.environmentKind === "desktop") -
+        Number(core.link.connections.get(a.id)?.hello.environmentKind === "desktop"),
+    );
+
+  return candidates[0]?.id || "";
+}
+
+export async function voiceBotWorker(core: GatewayCore, config: ModelInput["configuration"], discord: boolean) {
+  const workerId = await pickBotWorker(core, config, discord ? "discord" : "private");
+
+  if (!workerId) throw new Invalid("Connect a worker that supports Codex voice mode.");
+
+  return workerId;
+}
+
 async function botWorker(core: GatewayCore, input: ModelInput, turn: BotTurn, workerId: string): Promise<string> {
   let waited = false;
 
   while (!workerId) {
     input.signal.throwIfAborted();
-    const workers = await coreWorkers(core);
-
-    const candidates = workers.filter(
-      (w) =>
-        w.online &&
-        core.link.connections.get(w.id)?.hello.capabilities.includes("bot_harness_v1") &&
-        supportsServiceTier(
-          core.link.connections.get(w.id)?.hello.capabilities ?? [],
-          input.configuration.serviceTier,
-        ) &&
-        w.providerInstances.some(
-          (i) =>
-            i.harness === input.configuration.provider &&
-            i.id === input.configuration.providerInstance &&
-            i.enabled &&
-            i.available,
-        ),
-    );
-
-    if (core.role === "desktop")
-      candidates.sort(
-        (a, b) =>
-          Number(core.link.connections.get(b.id)?.hello.environmentKind === "desktop") -
-          Number(core.link.connections.get(a.id)?.hello.environmentKind === "desktop"),
-      );
-    workerId = candidates[0]?.id || "";
+    workerId = await pickBotWorker(core, input.configuration, false);
 
     if (!workerId) {
       core.bots.waiting(turn.id, true);
@@ -122,6 +154,13 @@ async function waitForBotInterrupt(core: GatewayCore, input: ModelInput, workerI
 function harnessReply(job: HarnessTurnRow): ModelReply {
   if (job.error_code === BOT_WORKER_REMOVED) throw new ProviderFailure("configuration", REMOVED_MESSAGE, "platform");
 
+  if (job.error_code === "vault_session_missing")
+    throw new ProviderFailure(
+      "vault_session_missing",
+      "Canopy saved your decision, but the bot couldn’t resume its session. Send a message to continue from chat history.",
+      "platform",
+    );
+
   if (job.outcome !== TurnOutcome.COMPLETED)
     throw new ProviderFailure(
       classifyFailure(job.reason, job.error_class || job.error_code || "HARNESS_ERROR"),
@@ -156,12 +195,22 @@ async function botTurnInput(core: GatewayCore, input: ModelInput, workerId: stri
   const messages = await withSlackBotInput(core, input, workerId, turn);
   const conversation = input.conversation;
 
-  const operationText =
-    input.sharedConversation && input.tools.some((t) => t.name === "read_bot_operation")
-      ? await core.bots.run((s) => s.operationRecoveryText(core[coreState].options.userId, turn))
-      : "";
+  const canRead = input.tools.some((t) => t.name === "read_bot_operation");
+  const checkReceipts = input.loginGrantId && input.withheldTools?.some((t) => t.name === "read_bot_operation");
 
-  const images = await botImageInput(core, turn, workerId, messages, conversation, operationText);
+  const receipts =
+    input.sharedConversation && (canRead || checkReceipts)
+      ? await core.bots.run((s) =>
+          s.operationRecovery(core[coreState].options.userId, turn, input.loginGrantId ? "login" : "history"),
+        )
+      : undefined;
+
+  // A restricted login can validate receipts already in the session, never bring them into a new prompt.
+  const images = await botImageInput(core, turn, workerId, messages, conversation, receipts?.text ?? "");
+
+  const loginContinuation = input.loginGrantId
+    ? { grantId: input.loginGrantId, operationFingerprints: receipts?.fingerprints ?? [] }
+    : undefined;
 
   if (
     (images.attachments.length || images.historyAttachments.length) &&
@@ -180,7 +229,8 @@ async function botTurnInput(core: GatewayCore, input: ModelInput, workerId: stri
 
   return {
     images,
-    operationKey: operationHistoryKey(operationText),
+    operationKey: receipts?.key ?? "",
+    loginContinuation,
     messages,
     conversation,
     sourceAttachments: turn.conversation_id
@@ -335,7 +385,7 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
     await readyToDispatch(core, input, workerId, turn);
     await run((s) => s.assignWorker(core[coreState].options.userId, turn.bot_id, workerId));
 
-    const { images, messages, sourceAttachments, conversation, operationKey } = await botTurnInput(
+    const { images, messages, sourceAttachments, conversation, operationKey, loginContinuation } = await botTurnInput(
       core,
       input,
       workerId,
@@ -350,6 +400,8 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
         ? (await run((s) => s.slackTurnContext(core[coreState].options.userId, turn))).background
         : (input.memoryContext ?? "");
 
+    if (input.voiceSessionId) input.signal.throwIfAborted();
+
     const command = await run((s) =>
       s.harnessCommand(
         turn,
@@ -362,6 +414,7 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
             value: {
               botId: turn.bot_id,
               turnId: turn.id,
+              voiceSessionId: input.voiceSessionId ?? "",
               provider: input.configuration.provider,
               profileId: input.configuration.providerInstance,
               model: input.configuration.model,
@@ -369,6 +422,14 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
               serviceTier: input.configuration.serviceTier,
               instructions: input.instructions,
               ...session,
+              ...(session.sharedSession &&
+                input.withheldTools && {
+                  sharedSession: {
+                    ...session.sharedSession,
+                    withheldTools: harnessTools(input.withheldTools),
+                    ...(loginContinuation && { loginContinuation }),
+                  },
+                }),
               memoryContext: [input.handoffContext, memory].filter(Boolean).join("\n\n"),
               // Each relay gets an isolated provider home and workspace, including on older conversation-aware workers.
               conversationId:
@@ -389,10 +450,17 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
 
   let lastStatus = "";
   let removedAt = 0;
+  let closingAt = 0;
 
   try {
     for (;;) {
-      input.signal.throwIfAborted();
+      // Stop tools and further delivery immediately. Allow the worker to flush its final transcript and outcome.
+      if (input.voiceSessionId && input.signal.aborted && !core.bots.stopping) {
+        // Allow for native shutdown, the usage snapshot and journal delivery.
+        closingAt ||= performance.now() + 7500;
+
+        if (performance.now() >= closingAt) input.signal.throwIfAborted();
+      } else input.signal.throwIfAborted();
       job = await run((s) => s.harnessTurn(turn.id));
 
       if (job?.outcome !== null && job?.outcome !== undefined) return harnessReply(job);
@@ -422,7 +490,12 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
   } finally {
     job = await run((s) => s.harnessTurn(turn.id));
 
-    if (input.signal.aborted && !core.bots.stopping && job?.outcome !== TurnOutcome.INTERRUPTED)
+    if (
+      input.signal.aborted &&
+      !core.bots.stopping &&
+      job?.outcome !== TurnOutcome.INTERRUPTED &&
+      (!input.voiceSessionId || job?.outcome === null)
+    )
       await coreDispatch(
         core,
         workerId,

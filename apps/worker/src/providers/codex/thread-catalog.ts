@@ -1,10 +1,12 @@
 import type { v2 } from "@canopy/codex-protocol";
-import type { ThreadSpec } from "@canopy/contracts";
-import { Effect } from "effect";
+import { PermissionMode, type ThreadSpec } from "@canopy/contracts";
+import { Effect, Semaphore } from "effect";
 import { pickDefaultEffort } from "../default-effort.ts";
-import { codexModel, codexProxyModels, proxyModels } from "../models.ts";
+import { codexModel } from "../models.ts";
+import { listCodexProxyModels } from "./proxy-models.ts";
 import type { TurnSettings } from "../turn-input.ts";
 import { codexTurnPermissions } from "./permissions.ts";
+import { expireModelCache, modelRefreshDetail, originalImageModels } from "./model-cache.ts";
 
 import { CodexThreadError, fail, type CodexThreadContext } from "./thread-types.ts";
 
@@ -12,9 +14,21 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
   const { options, codex } = ctx;
   // One instance process has its own account-aware catalog.
   let catalog: v2.Model[] | undefined;
+  const proxyDefaults = new Map<string, Map<string, string>>();
+  let originals = new Set<string>();
 
-  const loadCatalog = Effect.gen(function* () {
-    if (catalog) return catalog;
+  const mediaForModel = (model: string) => {
+    const modalities = catalog?.find((m) => (m.model || m.id) === model)?.inputModalities;
+
+    return {
+      audioInput: modalities?.includes("audio") === true,
+      originalImage: modalities?.includes("image") === true && originals.has(model),
+    };
+  };
+
+  const loading = Semaphore.makeUnsafe(1);
+
+  const readCatalog = Effect.gen(function* () {
     const models: v2.Model[] = [];
     let cursor: string | null = null;
 
@@ -28,10 +42,13 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
       cursor = page.nextCursor;
     } while (cursor);
 
+    originals = yield* Effect.promise(() => originalImageModels(options.launch.env["CODEX_HOME"]));
     catalog = models;
 
     return models;
   });
+
+  const loadCatalog = Effect.suspend(() => (catalog ? Effect.succeed(catalog) : readCatalog.pipe(loading.withPermit)));
 
   const configuredEffort = (profileId: string) => {
     const appEffort = options.profile(profileId)?.runtime.codexSettings?.model_reasoning_effort;
@@ -42,9 +59,11 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
   };
 
   return {
+    mediaForModel,
+    proxyDefault: (profileId: string, model: string) => proxyDefaults.get(profileId)?.get(model),
     loadCatalog,
     configuredEffort,
-    listModels: Effect.fn("CodexThreads.listModels")(function* (profileId: string) {
+    listModels: Effect.fn("CodexThreads.listModels")(function* (profileId: string, refresh = false) {
       const profile = options.profile(profileId);
 
       if (!profile)
@@ -53,18 +72,48 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
           operation: "model/list",
           message: `provider profile "${profileId || "native"}" is not available`,
         });
-      // A fresh list: model/list again, not the process's cached catalog.
-      catalog = undefined;
       const configured = yield* configuredEffort(profileId);
 
-      const models = (yield* loadCatalog.pipe(Effect.mapError(fail("", "model/list")))).map((m) =>
+      const { entries, detail } = yield* Effect.gen(function* () {
+        const cache =
+          refresh && profile.kind === "native"
+            ? yield* Effect.promise(() => expireModelCache(options.launch.env["CODEX_HOME"]))
+            : undefined;
+
+        const entries = yield* readCatalog.pipe(
+          Effect.tapError(() =>
+            Effect.sync(() => {
+              catalog = undefined;
+            }),
+          ),
+          Effect.mapError(fail("", "model/list")),
+        );
+
+        const detail = cache && (yield* Effect.promise(() => modelRefreshDetail(cache)));
+
+        return { entries, detail };
+      }).pipe(loading.withPermit);
+
+      const models = entries.map((m) =>
         codexModel(profile.kind === "cliproxyapi" ? { ...m, serviceTiers: [] } : m, configured),
       );
 
-      if (profile.kind !== "cliproxyapi") return { models };
+      if (profile.kind !== "cliproxyapi") return { models, ...(detail && { detail }) };
 
-      return yield* Effect.tryPromise(() => proxyModels(profile)).pipe(
-        Effect.map((served) => ({ models: codexProxyModels(models, served) })),
+      return yield* Effect.tryPromise(() => listCodexProxyModels(profile, models, codex.userAgent, configured)).pipe(
+        Effect.map((served) => ({ models: served })),
+        Effect.tapError(() => Effect.sync(() => proxyDefaults.delete(profileId))),
+        Effect.tap(({ models: served }) =>
+          Effect.sync(() => {
+            const defaults = new Map<string, string>();
+
+            for (const model of served) {
+              if (model.id && model.defaultEffort) defaults.set(model.id, model.defaultEffort);
+            }
+
+            proxyDefaults.set(profileId, defaults);
+          }),
+        ),
         Effect.catch((error) =>
           Effect.succeed({
             models,
@@ -78,7 +127,11 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
 
 export function threadTurnSettings(
   ctx: CodexThreadContext,
-  { loadCatalog, configuredEffort }: Pick<ReturnType<typeof threadCatalog>, "loadCatalog" | "configuredEffort">,
+  {
+    loadCatalog,
+    configuredEffort,
+    proxyDefault,
+  }: Pick<ReturnType<typeof threadCatalog>, "loadCatalog" | "configuredEffort" | "proxyDefault">,
 ) {
   const { options } = ctx;
 
@@ -102,6 +155,7 @@ export function threadTurnSettings(
             yield* configuredEffort(spec.providerProfileId),
             listed.defaultReasoningEffort,
           )) ||
+        proxyDefault(spec.providerProfileId, model) ||
         "";
 
       const serviceTier = settings?.serviceTier || spec.serviceTier || "default";
@@ -125,7 +179,9 @@ export function threadTurnSettings(
         // the name here would reload config sources after its effective policy was checked.
         ...(spec.sandboxProfile
           ? { approvalPolicy: "never" as const }
-          : codexTurnPermissions(settings?.permissionMode || spec.permissionMode)),
+          : codexTurnPermissions(
+              options.browser ? PermissionMode.READ_ONLY : settings?.permissionMode || spec.permissionMode,
+            )),
       };
     });
 

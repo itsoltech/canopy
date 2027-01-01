@@ -1,6 +1,8 @@
 import { runDatabase } from "./database-runner.ts";
 import { ServerSqliteMigration } from "./api/server-sqlite-migration.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 import { gatewayDatabaseEnvironment } from "./database-path.ts";
+import { prepareStartupSqlite } from "./sqlite-migrate.ts";
 import { readFileSync } from "node:fs";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { startGrpcServer } from "@canopy/transport";
@@ -11,7 +13,7 @@ import { initializeModuleExecution } from "./store/module-transitions.ts";
 import { offerGatewayOnboarding } from "./store/gateway-onboarding.ts";
 import { healthcheck } from "./healthcheck.ts";
 import { exposedProcessWarning, processHost } from "./process-listener.ts";
-import { ensureDevUser, gatewayRuntime, migrateDatabase, networkPort, webOrigin } from "./runtime.ts";
+import { ensureDevUser, gatewayRuntime, networkPort, webOrigin } from "./runtime.ts";
 import {
   awaitsStartup,
   installKind,
@@ -21,8 +23,7 @@ import {
   serviceSnippet,
   UPDATE_RESTART_EXIT_CODE,
 } from "@canopy/updater";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
+import { gatewayTurnsIdle } from "./store/gateway-idle.ts";
 import { lanUnavailable, multicastTransport } from "./computers/lan-transport.ts";
 import { ComputerStore } from "./computers/index.ts";
 import { startComputerLinks } from "./core/computer-links.ts";
@@ -34,7 +35,6 @@ import { loadSecretsKey } from "@canopy/db/secrets";
 import { gatewayRole } from "./role.ts";
 import { ReflectionJob } from "./memory/reflection-job.ts";
 import { DatabaseMaintenance } from "./maintenance/job.ts";
-import { databaseUrl } from "@canopy/db/database-credentials";
 import { installLogWriter, runtimeLogDirectory, registeredLogs } from "@canopy/logs";
 import { dirname } from "node:path";
 import { EMBEDDED_WEB } from "./web/embedded.ts";
@@ -99,16 +99,13 @@ const webClients = new WebClientVersions(CANOPY_VERSION, embeddedWeb !== undefin
 
 const secretsKey = loadSecretsKey(env);
 
-if (env["CANOPY_SQLITE_PATH"]) {
-  const { prepareGatewaySqlite, preparePublishedGatewaySqlite } = await import("./sqlite-migrate.ts");
-  const prepare = (env["CANOPY_MIGRATE"] ?? "1") === "1" ? prepareGatewaySqlite : preparePublishedGatewaySqlite;
-
-  try {
-    await prepare(env, env["CANOPY_SQLITE_PATH"]);
-  } catch {
-    console.error("Could not verify or prepare the SQLite database.");
-    process.exit(1);
-  }
+try {
+  await prepareStartupSqlite(env);
+} catch (error) {
+  console.error(
+    error instanceof DatabaseMigrationError ? error.message : "Could not verify or prepare the SQLite database.",
+  );
+  process.exit(1);
 }
 
 const runtime = gatewayRuntime(env);
@@ -116,7 +113,8 @@ const logDirectory = runtimeLogDirectory("gateway", env);
 
 installLogWriter("gateway", logDirectory, [
   serviceToken,
-  env["CANOPY_SQLITE_PATH"] ? (env["CANOPY_DATABASE_URL"] ?? "") : databaseUrl(env),
+  // Ignored by this release, but a migrated host can still pass the old credentials.
+  env["CANOPY_DATABASE_URL"] ?? "",
   env["CANOPY_SECRETS_KEY"] ?? "",
   env["CANOPY_PUSH_RELAY_BEARER"] ?? "",
 ]);
@@ -125,20 +123,12 @@ function startupRejected(error: Error): never {
   console.error(
     error instanceof StartupFenced
       ? error.message
-      : env["CANOPY_SQLITE_PATH"]
-        ? "Could not acquire the SQLite gateway lock or verify the relocation fence."
-        : "Could not verify the gateway relocation fence at startup. Check PostgreSQL and apply migration 0188.",
+      : "Could not acquire the SQLite gateway lock or verify the relocation fence.",
   );
   process.exit(1);
 }
 
 const relocation = await RelocationRuntime.open(env).catch(startupRejected);
-
-if ((env["CANOPY_MIGRATE"] ?? "1") === "1") {
-  const applied = await migrateDatabase(runtime, env);
-
-  if (applied.length > 0) console.info(`migrations applied: ${applied.join(", ")}`);
-}
 
 await relocation.assertReady().catch(startupRejected);
 
@@ -152,12 +142,13 @@ const managedPushOrigin = configuredManagedRelayOrigin(role, env);
 
 const core = new GatewayCore({
   role,
-  offerOnboarding: await runtime.runPromise(offerGatewayOnboarding(CANOPY_VERSION)),
+  offerOnboarding: await runtime.runPromise(offerGatewayOnboarding(CANOPY_VERSION, userId)),
   serverSqliteMigration: ServerSqliteMigration.open(role, env["CANOPY_SQLITE_PATH"]),
   runtime,
   relocation,
   ...(managedPushOrigin && { managedMobilePush: { origin: managedPushOrigin, secretsKey } }),
   relaySettingsKey: secretsKey,
+  browserMaskRoot: secretsKey,
   diagnosticsStorage: gatewayStorageOptions(env, {
     logs: logDirectory,
     spool: () => core.diagnostics.logs.directory,
@@ -166,20 +157,14 @@ const core = new GatewayCore({
     kind: installKind(),
   }),
   diagnosticsLogDirectory: dirname(logDirectory),
-  logSources: [
-    ...registeredLogs(
-      logDirectory,
-      env["CANOPY_LOG_SUPERVISED"] === "1" ? ["desktop", "gateway", "postgres", "web", "initdb"] : ["gateway"],
-    ),
-    ...(env["CANOPY_LOG_SUPERVISED"] !== "1" && env["CANOPY_POSTGRES_LOG_FILE"]
-      ? [{ source: "postgres" as const, file: env["CANOPY_POSTGRES_LOG_FILE"], rotationVerified: false }]
-      : []),
-  ],
+  logSources: registeredLogs(
+    logDirectory,
+    env["CANOPY_LOG_SUPERVISED"] === "1" ? ["desktop", "gateway", "web"] : ["gateway"],
+  ),
   instanceId: `${process.pid}@${Bun.env["HOSTNAME"] ?? "gateway"}`,
   userId,
   log: (m) => console.info(m),
   updates: {
-    sqlite: Boolean(env["CANOPY_SQLITE_PATH"]),
     ...(env["CANOPY_RELEASE_BASE_URL"] && { source: { baseUrl: env["CANOPY_RELEASE_BASE_URL"] } }),
     ...(env["CANOPY_UPDATE_CACHE_DIR"] && { cacheDir: env["CANOPY_UPDATE_CACHE_DIR"] }),
     channel: env["CANOPY_UPDATE_CHANNEL"] ?? "stable",
@@ -188,19 +173,7 @@ const core = new GatewayCore({
       await stop("updating");
       process.exit(exitCode);
     },
-    idle: () =>
-      runDatabase(
-        runtime,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          const rows = yield* sql<{
-            idle: boolean;
-          }>`SELECT NOT EXISTS (SELECT 1 FROM turns WHERE status = 'running') AND NOT EXISTS (SELECT 1 FROM bot_turns WHERE status = 'running') AS idle`;
-
-          return rows[0]?.idle ?? false;
-        }),
-      ),
+    idle: () => runDatabase(runtime, gatewayTurnsIdle),
     log: (message) => console.info(message),
     notice: () => [embeddedWeb?.notice, webClients.notice].filter(Boolean).join(" "),
   },
@@ -275,6 +248,8 @@ async function start(serviceToken: string): Promise<number | undefined> {
     return handover ? handover.intercept(maintenance) : maintenance;
   };
 
+  core.workerPools.store.tunnels.admission = admission;
+
   if (env["CANOPY_SQLITE_PATH"])
     core[coreState].externalMcp = new ExternalMcpService({
       ownerId: userId,
@@ -286,6 +261,7 @@ async function start(serviceToken: string): Promise<number | undefined> {
     });
 
   await settleInterruptedWorktreePreparations(core);
+  await core.automations.recover();
   await core.mobilePush.initialize(role === "server" ? () => pushRelayOptions(env) : undefined);
   await relocation.assertReady();
 
@@ -330,17 +306,13 @@ async function start(serviceToken: string): Promise<number | undefined> {
 
   if (exposed) console.warn(exposed);
 
-  // A candidate's web must answer before updates.start confirms this version.
-  const candidate = awaitsStartup(record) && record.version === CANOPY_VERSION;
-
   try {
-    await embeddedWeb?.start(candidate);
+    // A candidate's web must answer before updates.start confirms this version.
+    await embeddedWeb?.start(awaitsStartup(record) && record.version === CANOPY_VERSION);
   } catch (cause) {
     const reason = `The web app of ${CANOPY_VERSION} didn't start: ${cause instanceof Error ? cause.message : String(cause)}`;
     console.error(reason);
 
-    // After database cutover the previous binary requires fenced PostgreSQL. Let the service manager retry.
-    if (record?.state === "migrating_database") throw new Error(reason);
     await rollbackBinary(process.execPath, reason);
 
     return UPDATE_RESTART_EXIT_CODE;
@@ -365,6 +337,8 @@ function startIntake() {
   intake = "running";
   reflection.start();
   core.scheduler.start();
+  core.automations.start();
+  core.autoresearch.start();
   core.messengers.start();
   core.mobilePush.start();
   core.updateCenter.start();
@@ -404,7 +378,14 @@ async function checkRelocation() {
     if (intake === "running") {
       intake = "paused";
       core.updateCenter.stop();
-      await Promise.all([reflection.stop(), core.scheduler.stop(), core.messengers.stop(), core.mobilePush.pause()]);
+      await Promise.all([
+        reflection.stop(),
+        core.scheduler.stop(),
+        core.automations.stop(),
+        core.autoresearch.stop(),
+        core.messengers.stop(),
+        core.mobilePush.pause(),
+      ]);
 
       return;
     }
@@ -471,6 +452,8 @@ async function close(presence: string) {
     core.secrets.stop();
     await closeGatewayStep("memory reflection", () => reflection.stop());
     await closeGatewayStep("scheduler", () => core.scheduler.stop());
+    await closeGatewayStep("automations", () => core.automations.stop());
+    await closeGatewayStep("autoresearch", () => core.autoresearch.stop());
     await closeGatewayStep("database maintenance", () => maintenance.stop());
     await closeGatewayStep("background jobs", () => core.stopSweep());
     await closeGatewayStep("messengers", () => core.messengers.stop());

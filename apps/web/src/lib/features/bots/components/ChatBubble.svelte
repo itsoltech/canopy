@@ -1,15 +1,15 @@
 <script lang="ts">
   import MessageAttachments from "#lib/features/attachments/MessageAttachments.svelte";
   import type { ClassValue } from "svelte/elements";
-  import { MentionKind } from "@canopy/contracts";
+  import { MentionKind, type ui } from "@canopy/contracts";
   import ConnectorChip from "#lib/features/connectors/ConnectorChip.svelte";
   import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
+  import LinkIcon from "#lib/features/messages/LinkIcon.svelte";
   import Markdown from "#lib/shared/ui/markdown/Markdown.svelte";
   import { anchorOnly } from "#lib/shared/ui/Popover.svelte";
   import type { BotAction } from "../actions.ts";
-  import { formatLocalDateTime } from "#lib/shared/format.ts";
-  import { fullDateLabel } from "../chat-timeline.ts";
+  import { fullDateLabel, timeLabel } from "../chat-timeline.ts";
   import { contextMenu } from "../context-menu.ts";
   import { structuredMentionRanges } from "../mentions.ts";
   import { retainStreamWidth } from "../stream-width.ts";
@@ -18,11 +18,13 @@
   import BotChip from "./BotChip.svelte";
   import LinkChip from "./LinkChip.svelte";
   import MessageActions from "./MessageActions.svelte";
+  import MessengerPost from "./MessengerPost.svelte";
   import MessengerMessageHeader from "./MessengerMessageHeader.svelte";
   import { botReactionOptions } from "@canopy/domain/bot-reactions";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
   import MessageRow from "./MessageRow.svelte";
   import MessageQuotes from "#lib/features/quotes/MessageQuotes.svelte";
+  import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import CitationChip from "#lib/features/quotes/CitationChip.svelte";
   import WideMessagePreview from "#lib/features/messages/WideMessagePreview.svelte";
   import FindableMessagePanel from "#lib/features/threads/components/items/FindableMessagePanel.svelte";
@@ -33,15 +35,17 @@
    * on a dark background (light in dark mode). The corners facing the rest of the run are tighter, the avatar sits beside the last bubble and
    * the sender's name above the first (groups and watched chats). Actions (reply, copy, …) appear beside
    * the bubble on hover or focus; on touch screens a long press opens them as a menu. Slack, Telegram and
-   * Discord messages are folded to one line until opened, so they don't crowd the conversation.
+   * Discord messages open individually. Consecutive posts can share a destination heading.
    */
   let {
     message,
+    fileLabels,
     sender,
     side = "start",
     mine = false,
     first = true,
     last = true,
+    showTime = true,
     showName = false,
     gutter = true,
     replyToName,
@@ -54,11 +58,13 @@
     class: className,
   }: {
     message: ChatMessageView;
+    fileLabels?: ReadonlyMap<ui.Attachment, string>;
     sender: ParticipantView | undefined;
     side?: "start" | "end";
     mine?: boolean;
     first?: boolean;
     last?: boolean;
+    showTime?: boolean;
     /** The avatar column (group chats); a 1:1 chat has none. */
     gutter?: boolean;
     showName?: boolean;
@@ -90,13 +96,16 @@
     reactions && onreact ? (emoji: string, active: boolean) => onreact(message.id, emoji, active) : undefined,
   );
 
+  const hasText = $derived(Boolean(message.text.trim()));
+  const quoteDrafts = useQuoteDrafts();
+  const replyDisabled = $derived(Boolean(message.delivery) || !quoteDrafts.accepts(`bot:${conversationId}`));
   const reply = $derived(onreply ? () => onreply(message) : undefined);
   const copy = () => void navigator.clipboard?.writeText(message.text).catch(() => undefined);
 
   const touchItems = $derived<BotAction[]>([
     ...(react ? [{ label: "React", icon: "face-smile" as const, onselect: () => (pickerOpen = true) }] : []),
-    ...(reply ? [{ label: "Reply", icon: "arrow-uturn-left" as const, onselect: reply }] : []),
-    { label: "Copy text", icon: "copy" as const, onselect: copy },
+    ...(reply && !replyDisabled ? [{ label: "Reply", icon: "arrow-uturn-left" as const, onselect: reply }] : []),
+    ...(hasText ? [{ label: "Copy text", icon: "copy" as const, onselect: copy }] : []),
     ...more,
   ]);
 
@@ -112,6 +121,7 @@
   const streaming = $derived(message.id.startsWith("stream:"));
 
   const sentAt = $derived(message.delivery ? undefined : message.at);
+  const timestamp = $derived(sentAt && fullDateLabel(sentAt));
 
   const inline = $derived(
     [
@@ -132,6 +142,8 @@
   );
 
   const looseQuotes = $derived(message.quotes?.filter((q) => q.start === undefined) ?? []);
+  const hasBody = $derived(hasText || looseQuotes.length > 0 || streaming);
+  const hasExtras = $derived(Boolean(message.attachments?.length || message.links?.length));
 
   // Concentric with the run: the side facing a neighbour gets the small radius.
   const corners = $derived([
@@ -150,10 +162,11 @@
 
 {#snippet agentText()}
   <Markdown
+    linkIcon={LinkIcon}
     text={message.text}
     {streaming}
     animateProse={streaming}
-    class="min-w-0 [&_blockquote]:max-w-(--chat-prose-width) [&_ol]:max-w-(--chat-prose-width) [&_p]:max-w-(--chat-prose-width) [&_ul]:max-w-(--chat-prose-width)"
+    class="min-w-0 [&_blockquote]:max-w-(--chat-prose-width) [&_ol]:max-w-(--chat-prose-width) [&_p]:max-w-(--chat-prose-width) [&_ul]:max-w-(--chat-prose-width) max-sm:[&>.markdown-table]:mx-[calc(var(--theme-space)*-3)]"
     elements={inline.length > 0 ? { ranges: inline, render: mention } : undefined}
   />
 {/snippet}
@@ -168,6 +181,7 @@
   {/if}
   {#if message.attachments?.length}<MessageAttachments
       attachments={message.attachments}
+      {fileLabels}
       align={end ? "end" : "start"}
       class="w-full"
     />{/if}
@@ -190,6 +204,13 @@
     </p>{:else}<div bind:this={previewSource} data-quote-kind="agent_message" aria-busy={streaming || undefined}>
       {@render agentText()}
     </div>{/if}
+{/snippet}
+
+{#snippet messengerContent()}
+  {#if hasBody}{@render messageContent()}{/if}
+  {#if hasExtras}
+    <div class="grid min-w-0 gap-2" data-quote-skip>{@render supplementalContent()}</div>
+  {/if}
 {/snippet}
 
 <MessageRow
@@ -226,26 +247,43 @@
           class={[
             "min-w-[var(--chat-stream-width,0px)] wrap-anywhere select-text",
             messenger
-              ? "w-full max-w-[min(var(--chat-bubble-width),var(--chat-user-bubble-width))] overflow-clip rounded-xl border border-zinc-950/15 dark:border-white/15"
-              : [
-                  "px-[calc(var(--theme-space)*4)] py-[calc(var(--theme-space)*2)]",
-                  corners,
-                  mine
-                    ? "max-w-[min(100%,var(--chat-user-bubble-width))] bg-zinc-900 text-base/6 whitespace-pre-wrap text-white [--bot-chip-dark-target:black] [--bot-chip-light-target:white] sm:text-sm/6 dark:bg-zinc-100 dark:text-zinc-950"
-                    : "w-fit max-w-(--chat-bubble-width) bg-zinc-100 text-zinc-900 dark:bg-zinc-800/80 dark:text-zinc-100 [&_pre]:my-1 [&>div]:gap-2 [&>div]:text-base/6 sm:[&>div]:text-sm/6",
-                ],
-            message.delivery === "sending" && "opacity-60",
+              ? [
+                  "w-full max-w-[min(var(--chat-bubble-width),var(--chat-user-bubble-width))]",
+                  !message.publication && "overflow-clip rounded-xl border border-zinc-950/15 dark:border-white/15",
+                ]
+              : hasBody
+                ? [
+                    "px-[calc(var(--theme-space)*4)] py-[calc(var(--theme-space)*2)]",
+                    corners,
+                    mine
+                      ? "max-w-[min(100%,var(--chat-user-bubble-width))] bg-zinc-900 text-base/6 whitespace-pre-wrap text-white [--bot-chip-dark-target:black] [--bot-chip-light-target:white] sm:text-sm/6 dark:bg-zinc-100 dark:text-zinc-950"
+                      : "w-fit max-w-(--chat-bubble-width) bg-zinc-100 text-zinc-900 dark:bg-zinc-800/80 dark:text-zinc-100 [&_pre]:my-1 [&>div]:gap-2 [&>div]:text-base/6 sm:[&>div]:text-sm/6",
+                  ]
+                : ["flex max-w-full flex-col gap-2", end ? "items-end" : "items-start"],
           ]}
           data-quote-item={message.id}
           data-quote-thread={conversationId}
           data-quote-author={sender?.name || "Agent"}
-          data-quote-time={sentAt ? fullDateLabel(sentAt) : undefined}
+          data-quote-time={timestamp}
           {@attach streaming ? retainStreamWidth : undefined}
-          {@attach contextMenu(() => {
-            if (matchMedia("(pointer: coarse)").matches) touchMenuOpen = true;
-          })}
+          {@attach touchItems.length
+            ? contextMenu(() => {
+                if (matchMedia("(pointer: coarse)").matches) touchMenuOpen = true;
+              })
+            : undefined}
         >
-          {#if messenger}
+          {#if message.publication && sentAt}
+            <MessengerPost
+              publication={message.publication}
+              at={sentAt}
+              senderId={message.senderId}
+              label={message.messengerLabel}
+              id={messengerBodyId}
+              bind:expanded={messengerOpen}
+            >
+              {@render messengerContent()}
+            </MessengerPost>
+          {:else if messenger}
             <MessengerMessageHeader
               direction={messenger}
               label={message.messengerLabel}
@@ -254,32 +292,31 @@
               bind:expanded={messengerOpen}
             />
             <FindableMessagePanel id={messengerBodyId} bind:expanded={messengerOpen}>
-              {#if message.text || looseQuotes.length || message.links?.length || message.attachments?.length}
+              {#if hasBody || hasExtras}
                 <div class="grid min-w-0 grid-cols-1 gap-2 px-3 py-2 sm:px-4">
-                  {#if message.text || looseQuotes.length}{@render messageContent()}{/if}
-                  {#if message.links?.length || message.attachments?.length}
-                    <div class="grid min-w-0 gap-2" data-quote-skip>{@render supplementalContent()}</div>
-                  {/if}
+                  {@render messengerContent()}
                 </div>
               {/if}
             </FindableMessagePanel>
           {:else}<span class="sr-only" data-quote-skip>{mine ? "You" : (sender?.name ?? "Unknown")}:</span
-            >{@render messageContent()}{/if}
+            >{#if hasBody}{@render messageContent()}{:else}{@render supplementalContent()}{/if}{/if}
         </div>
       {/snippet}
       <ActionItems actions={touchItems} />
     </DropdownMenu>
     <MessageActions
       label="Actions for this message"
+      showTouchShortcut={last}
       {reactions}
       onreact={react}
       {reactionTriggerId}
       bind:pickerOpen
       onreply={reply}
-      text={message.text}
+      {replyDisabled}
+      text={hasText || streaming || message.publication ? message.text : undefined}
       {more}
     />
-    {#if !mine && !streaming}
+    {#if !mine && !streaming && hasText}
       <WideMessagePreview source={previewSource} text={message.text}>
         <div class="grid min-w-0 gap-3">
           {#if looseQuotes.length}<MessageQuotes quotes={looseQuotes} />{/if}
@@ -290,7 +327,7 @@
     {/if}
   </div>
   {#snippet after()}
-    {#if !messenger}{@render supplementalContent()}{/if}
+    {#if !messenger && hasBody}{@render supplementalContent()}{/if}
     {#if activeReactions.length}
       <ul
         role="list"
@@ -319,16 +356,18 @@
         {/each}
       </ul>
     {/if}
-    {#if sentAt}
+    {#if sentAt && !message.publication}
       <time
         datetime={sentAt.toISOString()}
+        title={timestamp}
+        aria-label={timestamp}
         data-quote-skip
         class={[
-          "max-w-full px-3 text-sm/5 wrap-anywhere text-zinc-500 sm:text-xs/5 dark:text-zinc-400",
+          showTime ? "max-w-full px-3 text-sm/5 text-muted tabular-nums sm:text-xs/4" : "sr-only",
           end && "text-right",
         ]}
       >
-        {formatLocalDateTime(sentAt)}
+        {timeLabel(sentAt)}
       </time>
     {/if}
     {#if message.delivery}
@@ -336,9 +375,10 @@
         role="status"
         class={message.delivery === "failed"
           ? "flex items-center gap-1 px-3 text-sm/5 text-rose-600 sm:text-xs/5 dark:text-rose-400"
-          : "sr-only"}
+          : "px-3 text-sm/5 text-muted sm:text-xs/4"}
       >
-        {#if message.delivery === "failed"}<Icon name="exclamation-circle" tone="inherit" class="size-3.5" />Not sent{:else}Sending…{/if}
+        {#if message.delivery === "failed"}<Icon name="exclamation-circle" tone="inherit" class="size-3.5" />Delivery
+          unconfirmed{:else}Sending…{/if}
       </p>
     {/if}
   {/snippet}

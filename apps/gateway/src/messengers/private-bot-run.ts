@@ -1,5 +1,6 @@
 import type { SqlClient, Statement } from "effect/sql";
 import { activeConversationSource, currentChannelEpoch, withdrawnChannelInput } from "./conversation-source.ts";
+import { CONNECTOR_SETUP_EVENT } from "./bot-activity.ts";
 import { ownerBotInput } from "./owner-input.ts";
 import { delegationCalls, requestPart, uuidPart } from "./shared-origin.ts";
 import { watchReturnGrant } from "./watch-return-grant.ts";
@@ -108,6 +109,46 @@ function automationParent(sql: SqlClient.SqlClient) {
           AND child.client_request_id='trigger:'||r.id||':'||x.id))))`;
 }
 
+/** Private history follows only a gateway-issued event and its consumed setup card. */
+function connectorParent(sql: SqlClient.SqlClient, id: Statement.Fragment) {
+  return sql`(SELECT card.turn_id FROM bot_messages card JOIN bot_turns src ON src.id=card.turn_id
+    WHERE card.id=${id} AND child.client_request_id='connector:'||card.id AND child.bot_id=card.bot_id
+      AND ${privateContinuationRoute(sql)} AND card.recipient_id='user' AND card.exchange_id IS NULL
+      AND m.sender_id='system' AND m.kind='event' AND card.sender_id='activity' AND card.kind='event'
+      AND src.bot_id=child.bot_id AND src.status='completed' AND src.hops=0
+      AND EXISTS (SELECT 1 FROM bot_tool_calls c WHERE c.turn_id=src.id AND c.status='completed'
+        AND c.tool->>'source'='platform' AND c.tool->>'name' IN ('add_connector','request_connector_sign_in')
+        AND c.result->>'status'='awaiting_owner'
+        AND card.message_key LIKE ${`activity:${CONNECTOR_SETUP_EVENT}:`}||(c.result->>'id')||':ready:%'))`;
+}
+
+/** Both the owner decision and the private history edge require the original platform receipt and card. */
+export function vaultReceipt(sql: SqlClient.SqlClient) {
+  return sql`FROM personal_vault_requests r
+    JOIN bots b ON b.id=r.bot_id AND b.owner_user_id=r.owner_user_id
+    JOIN bot_turns t ON t.id=r.turn_id AND t.bot_id=b.id
+    JOIN bot_messages card ON card.turn_id=t.id AND card.bot_id=b.id AND card.message_key='activity:vault:'||r.id
+      AND card.sender_id='activity' AND card.kind='event' AND card.recipient_id='user' AND card.exchange_id IS NULL
+    JOIN bot_tool_calls c ON c.turn_id=t.id AND c.status='completed' AND c.tool->>'source'='platform'
+      AND c.tool->>'name'=CASE WHEN r.operation='payment' THEN 'request_payment' ELSE 'request_vault_access' END
+      AND c.result->>'id'=r.id AND c.result->>'status'='awaiting_owner'`;
+}
+
+export function privateContinuationRoute(sql: SqlClient.SqlClient) {
+  return sql`child.hops=1 AND child.routine_id IS NULL AND child.resume_approval_id IS NULL
+    AND ${privateRoute(sql, sql`child`)}`;
+}
+
+// Keep historical provenance independent of later grant revocation. Live admission checks the grant separately.
+function vaultParent(sql: SqlClient.SqlClient, id: Statement.Fragment) {
+  if (!isSqlite(sql)) return sql`NULL`;
+
+  return sql`(SELECT t.id ${vaultReceipt(sql)} WHERE r.id=${id} AND r.bot_id=child.bot_id
+    AND child.client_request_id='vault:'||r.id AND ${privateContinuationRoute(sql)} AND m.sender_id='system' AND m.kind='event'
+    AND t.status='completed' AND t.hops=0 AND t.routine_id IS NULL AND ${privateRoute(sql, sql`t`)}
+    AND r.status IN ('granted','reported','declined'))`;
+}
+
 function parentId(sql: SqlClient.SqlClient, access?: Statement.Fragment, externalRoot?: Statement.Fragment) {
   const request = sql`child.client_request_id`;
   const id = uuidPart(sql, request, 2);
@@ -120,6 +161,8 @@ function parentId(sql: SqlClient.SqlClient, access?: Statement.Fragment, externa
         AND ${retryRoute(sql, sql`child`)} AND old.input=child.input AND old.hops=child.hops
         AND child.created_at>=old.finished_at AND m.created_at<child.created_at AND m.created_at<=old.finished_at AND NOT EXISTS (SELECT 1 FROM bot_messages src
           WHERE src.turn_id=old.id AND src.message_key IN ('input','reset-origin')))
+    WHEN ${source}='connector' THEN ${connectorParent(sql, id)}
+    WHEN ${source}='vault' THEN ${vaultParent(sql, id)}
     WHEN ${source}='parked' THEN (SELECT a.turn_id FROM bot_approvals a JOIN bot_tool_calls c ON c.id=a.id AND c.turn_id=a.turn_id
       JOIN bot_turns src ON src.id=a.turn_id WHERE a.id=${id} AND ${request}='parked:'||a.id AND a.parked
         AND child.conversation_id IS NULL AND a.bot_id=child.bot_id AND a.status IN ('approved','discarded','expired') AND src.hops=child.hops
@@ -147,8 +190,9 @@ export function privateBotRun(sql: SqlClient.SqlClient, delegationAccess?: State
 export function provenBotRun(
   sql: SqlClient.SqlClient,
   delegationAccess?: Statement.Fragment,
-  external?: { enabled: Statement.Fragment; root: Statement.Fragment; parent: Statement.Fragment },
+  origin?: "chat" | { enabled: Statement.Fragment; root: Statement.Fragment; parent: Statement.Fragment },
 ) {
+  const external = origin === "chat" ? undefined : origin;
   const relay = sql`(child.exchange_id IS NOT NULL OR child.reply_to_bot_id IS NOT NULL OR child.remote_recipient_ref IS NOT NULL)`;
   const root = external && sql`CASE WHEN ${external.enabled} THEN (${external.root}) ELSE false END`;
   const parent = parentId(sql, delegationAccess, root);
@@ -175,13 +219,21 @@ export function provenBotRun(
       SELECT t.id,t.bot_id UNION
       SELECT ${edge},s.bot_id FROM sources s JOIN bot_turns child ON child.id=s.id AND child.bot_id=s.bot_id
         LEFT JOIN bot_messages m ON m.turn_id=${receiptTurn(sql, sql`child`)} AND m.message_key IN ('input','reset-origin')
-      WHERE ${childRoute} AND ((child.routine_id IS NOT NULL AND m.turn_id IS NULL) OR (child.routine_id IS NULL AND m.bot_id=child.bot_id
+      WHERE ${childRoute}
+        ${
+          origin === "chat"
+            ? sql`AND child.routine_id IS NULL AND child.client_request_id NOT LIKE 'wakeup:%'
+          AND child.client_request_id NOT LIKE 'vault:%' AND m.message_key='input' AND m.messenger_label IS NULL`
+            : sql``
+        }
+        AND ((child.routine_id IS NOT NULL AND m.turn_id IS NULL) OR (child.routine_id IS NULL AND m.bot_id=child.bot_id
         AND m.recipient_id=CAST(child.bot_id AS TEXT) AND m.exchange_id IS NOT DISTINCT FROM child.exchange_id
         AND (m.message_key='input' OR child.status IN ('completed','failed','interrupted'))))
     ) SELECT 1 FROM sources s JOIN bot_turns t ON t.id=s.id AND t.bot_id=s.bot_id WHERE
       EXISTS (SELECT 1 FROM bot_messages m WHERE m.id=(
         SELECT orig.id FROM bot_messages orig WHERE orig.turn_id=${receiptTurn(sql, sql`t`)}
-          AND orig.message_key IN ('input','reset-origin') LIMIT 1) AND ${ownerBotInput(sql, true)})
+          AND orig.message_key IN ('input','reset-origin') LIMIT 1) AND ${ownerBotInput(sql, origin !== "chat")}
+        ${origin === "chat" ? sql`AND m.messenger_label IS NULL` : sql``})
       ${root ? sql`OR (${root})` : sql``}
   ))`;
 }

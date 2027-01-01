@@ -1,6 +1,39 @@
 # Pomiar wydajności klientów
 
-Status (2026-11-28). Web/desktop doczytuje starszą pracę w pobliżu widocznego obszaru
+Status (2026-12-28, kod źródłowy). Web i Desktop ograniczają koszt obsługi klawiatury,
+aktualizacji listy wątków i przeliczania stylów podczas nawigacji. Paleta poleceń
+przeszukuje duże listy wątków w Web Workerze i renderuje fragment długiego podmenu.
+Przy powrocie do rozmowy klient sprawdza zapamiętane wysokości wierszy i montuje
+mniej wiadomości poza widokiem. Wielkość kolejnej partii zależy od czasu
+dostępnego w przeglądarce. Zwinięty pasek boczny wstrzymuje uzupełnianie
+listy w tle. Sonda nawigacji rozdziela widoczność rozmowy i gotowość edytora.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). Telefon uzupełnia historię na liście oraz
+[podczas czytania rozmowy](mobile.md#synchronizacja-historii-wątków).
+W otwartej rozmowie ogranicza tę pracę do dwóch innych wątków i przerywa ją
+przy interakcji. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). W webie i Desktopie wskaźniki pracy i maskotki
+pozostają animowane w widocznym oknie także po przeniesieniu fokusu na drugi monitor.
+Ukrycie karty lub okna nadal wstrzymuje animacje. Bezczynne maskotki czekają na następny gest.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-17, kod źródłowy). BFF czeka na zwolnienie miejsca w buforze SSE
+podczas odtwarzania migawki i wyników odczytów. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-12, kod źródłowy). BFF odtwarza pamięć podręczną odczytów
+w tempie odbiorcy SSE i przerywa trwające RPC przy zamykaniu sesji.
+
+Status gałęzi rozwojowej (2026-12-12). Web i Desktop zwalniają zamknięte widoki
+niezależnie od czasu życia szkicu. BFF usuwa oczekujące odczyty po upływie ich
+terminu również podczas dłuższej awarii gatewaya.
+
+Web i Desktop pomijają budowanie zwiniętej
+historii źródłowej i ograniczają odczyty BFF przy zmianie wątku oraz edycji szkicu.
+Klienci stosują limity pamięci również po zakończeniu odczytu w tle i po resecie kursora.
+
+Web/desktop doczytuje starszą pracę w pobliżu widocznego obszaru
 i ogranicza pamięć podręczną rozwiniętych treści osi czasu. Klienci ponownie
 wykorzystują znany rozmiar historii przy opuszczaniu wątku.
 Web/desktop ma współdzielony model odczytu w pamięci BFF,
@@ -17,7 +50,9 @@ Szkice kompozytora są lokalne: zapis dyskowy jest ograniczony do 100 wpisów/4 
 i opóźniony o 250 ms. Synchronizacja publikuje po 1,5 s bez edycji, przy utracie
 fokusu, opuszczeniu kompozytora i przejściu w tło. Seria znaków daje jeden zapis,
 niezmieniona treść nie ponawia zapisu. Lista Drafts pobiera strony
-20 rekordów (serwer maksymalnie 50), a powiadomienia przenoszą tylko rewizję.
+20 rekordów (serwer maksymalnie 50), a powiadomienia przenoszą rewizję i opcjonalny identyfikator urządzenia.
+Web pomija odczyt dla znanej rewizji i pojedynczego własnego zapisu bez luki.
+Po zmianie listy sprawdza członkostwo w zbiorze ID przed aktualizacją znaczników.
 Web współdzieli jeden EventSource między zakładką kompozytora i znacznikami; mobile ma jedną
 subskrypcję na sesję. Oba zatrzymują strumień w tle. Nie dołączamy treści szkiców do
 overview, luster, diagnostyki ani snapshotów historii. Lista ma jeden współdzielony
@@ -52,12 +87,11 @@ zależności przez `bun install`. Zapisz commit, wersje Bun/przeglądarki, CPU,
 rozmiar viewportu i liczbę tur; przed i po zmianie używaj tych samych parametrów.
 Nie uruchamiaj równolegle kilku przeglądarek ani kilku eksportów Metro.
 
-`bun scripts/bench/client-stack.ts` uruchamia osobny PostgreSQL w Dockerze,
-gateway i developerski BFF. Porty można wskazać przez `CANOPY_BENCH_WEB_PORT`,
-`CANOPY_BENCH_GATEWAY_PORT`, `CANOPY_BENCH_PG_PORT`. Skrypt odrzuca porty
+`bun scripts/bench/client-stack.ts` uruchamia gateway z osobną bazą
+SQLite i developerski BFF. Porty można wskazać przez `CANOPY_BENCH_WEB_PORT`
+i `CANOPY_BENCH_GATEWAY_PORT`. Skrypt odrzuca porty
 zarezerwowane dla innych stosów. Zatrzymaj **proces skryptu** przez SIGINT/SIGTERM:
-sprząta wyłącznie uruchomione przez siebie procesy i kontener. Usuń swój katalog
-tymczasowy po zakończeniu pomiarów. Syntetyczny worker nie uruchamia CLI ani
+sprząta wyłącznie uruchomione przez siebie procesy i swój katalog z bazą. Syntetyczny worker nie uruchamia CLI ani
 inferencji: na wiadomość odpowiada 200 deltami po 25/s przez prawdziwe łącze.
 W nowej, prywatnej bazie tworzy 500 wątków projektu i 1000 tur z 7099 itemami
 w jednym z nich; wypisuje adres tego wątku. Do sprawdzania otwierania tworzy też wątek
@@ -79,10 +113,23 @@ długą odpowiedź poza standardowym pomiarem wielu tur.
 Na developerskim BFF zaimportuj w konsoli moduł
 `/src/lib/features/threads/dev/navigation.ts`. `probeThreadSnapshot(id, 20)`
 otwiera i zamyka prawdziwe EventSource i mierzy `JSON.parse` + dekoder protobuf +
-`ThreadState.apply` pierwszego snapshotu. `probeThreadNavigation('/threads/' + id)`
-mierzy nawigację SPA do drugiej klatki po zamontowaniu artykułów i gotowość fokusu
-kompozytora. Zacznij z innej strony, np. `/settings/general`. To proxy gotowości
-konkretnych kontrolek, nie browser TTI ani cold FCP. Aby powtórzyć cold FCP,
+`ThreadState.apply` pierwszego snapshotu.
+
+`probeThreadNavigation('/threads/' + id)` uruchamia nawigację SPA przez `goto`.
+Drugi argument `'sidebar'` uruchamia pomiar od programowego kliknięcia odnośnika
+na otwartym pasku bocznym. Zacznij z innej trasy i wybierz rozmowę z wiadomościami.
+
+- `firstFeedFrameMs` i `paintMs` wskazują dwie kolejne klatki, w których widać
+  artykuł w ustawionym widoku docelowej rozmowy nad rezerwą kompozytora.
+- `focusReadyMs` mierzy czas do przejęcia fokusu przez edytor tej rozmowy.
+  Sonda ustawia fokus bez przewijania. Jeśli po sekundzie od drugiej klatki
+  edytor nadal nie przyjmuje fokusu, np. w archiwum, wynik pozostaje pusty.
+- `frameIntervalsMs` zawiera odstępy między wywołaniami `requestAnimationFrame`
+  w czasie pomiaru. Zestawiaj je z okresem odświeżania ekranu. Czasy klatek
+  przybliżają gotowość interfejsu. Nie mierzą chwili wyświetlenia pikseli przez
+  kompozytor systemu ani TTI przeglądarki.
+
+Aby powtórzyć cold FCP,
 przeładuj stronę i odczytaj `performance.getEntriesByType('paint')`; zapisz,
 czy build był developerski czy produkcyjny i czy cache przeglądarki był ciepły.
 
@@ -93,6 +140,13 @@ bez renderowania; liczba wiadomości może być mniejsza niż 200 przez koalesce
 Podczas pomiaru można pozostawić zwykłą stronę wątku, by oglądać ten sam streaming.
 
 ## Web i renderer desktopu
+
+Po zakończeniu lub przerwaniu wysyłania obrazu kompozytor zwalnia lokalny URL
+i plik do dekodowania HEIC. Cofnięcie usunięcia znacznika nadal korzysta z danych
+przesłanego załącznika. W edytorze zwolnienie treści dokumentu usuwa też zapamiętany
+stan CodeMirror, nawet gdy zakładka pozostaje otwarta. Zmienione dokumenty pozostają
+chronione. Współdzielony cache odczytów stosuje limit 48 bezczynnych wpisów także
+po zakończeniu żądań, których obserwatorzy zdążyli opuścić ekran.
 
 Przy pracy w tle główny wątek ma pozostawać wolny dla wejścia użytkownika:
 
@@ -145,6 +199,12 @@ wiarygodnie odtworzyć z samej liczby zdarzeń `Animation` w cudzym śladzie.
 
 ### Strumieniowanie osi czasu
 
+Dla zwiniętej historii źródłowej odgałęzienia renderer zbiera identyfikatory
+wątków. Buduje ich wiersze dopiero po rozwinięciu. Przy zmianie stanu pracy
+mierzy położenie czytanych wierszy tylko wtedy, gdy coś się zwija.
+W kompozytorze zwykły tekst bez znaczników formatowania pomija tworzenie masek
+Markdown. Usuwanie formatowania nadal wymaga sprawdzenia istniejących elementów.
+
 W bezczynnym wątku gateway co około 5 s przesyła stan sekretów i harmonogramów
 oraz partię potwierdzającą kursor. Po pierwszym wczytaniu web/desktop aktualizuje
 z takiego stanu tylko sekrety i harmonogramy. Jeśli ich treść i kolejność są takie
@@ -189,6 +249,8 @@ Otwarcie z zachowaną historią zawsze wznawia własny kursor i dosyła brakują
 nie zastępuje wczytanych stron ogonem BFF. Zimne otwarcie może dostać ogon BFF
 jako pierwszy snapshot, po którym watch kontynuuje od jego kursora.
 Widoczny wątek nie jest usuwany z LRU.
+Historia pozostawiona po resecie kursora wlicza się do budżetu, ale trafia do
+pamięci podręcznej do wznowienia dopiero z prawidłowym kursorem.
 Po opuszczeniu wątku web, desktop i mobile sprawdzają rozmiar konkretnej
 wersji historii w pamięci podręcznej. Dołączenie starszych wiadomości tworzy
 nową wersję nawet przy tym samym kursorze. Jeśli trzeba ją zakodować, mobile
@@ -198,6 +260,11 @@ pochodna należy do efektu aktywnego przy jej utworzeniu i po jego zniszczeniu (
 z ekranu wątku) zwraca już tylko ostatnią wartość (`derived_inert`). Widok pokazywałby wtedy
 stare tury i stan pracy mimo działającego watcha. Takie pola to gettery nad `$state`
 z `lastResult` (`lib/shared/last-result.ts`).
+
+Szkic odczytuje limity załączników ze wspólnych ustawień bez zachowywania funkcji
+utworzonej w komponencie. Oczekującą wiadomość odczytuje przez getter. Po odłączeniu
+widoku historia przerywa odczyt strony i zwalnia kontroler oraz funkcję wznowienia.
+W ten sposób stan wątku może pozostać w LRU bez odwołań do zamkniętego edytora.
 
 Także callbacki gestów i operacje asynchroniczne mogą przeżyć swój widok.
 Nasłuchy na `window` usuwamy przy odmontowaniu oraz wymianie obsługiwanego stanu;
@@ -411,6 +478,34 @@ tych pomiarów; harness Bun ich nie zastępuje.
 
 ## Pasek boczny i indeks wątków na żywo
 
+Pasek korzysta z wątku obecnego w indeksie. Dodatkowy odczyt jest potrzebny,
+gdy go brakuje, np. przy bezpośrednim wejściu do archiwum. Lokalne filtrowanie
+działa od razu. Wyszukiwanie archiwum czeka 250 ms po zmianie tekstu, a usunięcie
+filtra działa natychmiast. Zmiana zapytania przerywa poprzedni odczyt aż do gRPC.
+Przy pierwszym otwarciu wątku panel czeka do 250 ms na historię, która i tak
+unieważnia indeks artefaktów. Jeśli strumień się opóźnia, panel pobiera indeks
+niezależnie. Powrót do zapamiętanej historii nadal odświeża indeks.
+
+Odczyt czekający na pierwsze dane overview ma własny limit 10 s. Ponowienie
+połączenia w tym czasie zachowuje pierwotny termin. Po jego upływie BFF usuwa
+oczekujący odczyt, nawet jeśli gateway nadal jest niedostępny.
+
+Po pierwszej migawce SSE BFF odtwarza wyniki wprost z pamięci podręcznej.
+Lista oczekujących wyników przechowuje słabe referencje. Pomija wyniki
+wycofane lub zastąpione podczas odtwarzania. W ten sposób migawka i wyniki
+odczytów mają niezależne limity 8 MiB. Bieżące zdarzenia czekają w ograniczonej
+kolejce. Zamknięcie sesji anuluje również odświeżenia i odczyty poza cache.
+Cofnięcie dostępu przerywa odczyty prywatne w danym zakresie. Odłączenie jednej
+karty pozostawia współdzielone RPC dostępne dla pozostałych kart.
+
+Próg kolejki SSE wynosi domyślnie 1 MiB zakodowanych danych. Pojedyncza ramka
+może przekroczyć próg. BFF czeka wtedy do 3 s na zwolnienie miejsca przez
+odbiorcę (`pull`). W tym czasie nie pobiera kolejnej ramki i pomija heartbeat.
+Po przekroczeniu czasu zamyka strumień i anuluje jego subskrypcję. Anulowanie
+żądania lub odczytu przerywa oczekiwanie od razu. Przy diagnozie powtórnych
+połączeń sprawdź w logach BFF `Event stream stalled` oraz [limity buforów
+overview](ui-api.md#współdzielone-odczyty).
+
 BFF współdzieli jeden `WatchOverview(includeSnapshot: true)` między oknami i kartami
 danego procesu oraz celu gatewaya. Materializuje overview, indeks wątków i ustawienia;
 frontend dostaje gotowy snapshot i zmiany przez SSE. Do 32 headów steruje jedną
@@ -446,14 +541,31 @@ do końca wyświetlania. Po usunięciu z cache ponowne rozwinięcie pobiera go p
 Reset historii wątku usuwa jego wyniki i anuluje odczyty w toku. Wyczyszczenie sesji
 obejmuje wszystkie wątki.
 
-Mobile wybiera 10 ostatnich korzeni, ogranicza zestaw do 16 i rozdziela starty
-o 5 s (najwyżej 12 odczytów/min); używa istniejącego cache trwałego po restarcie.
+Na ekranie głównym telefon wybiera 4 ostatnie korzenie, ogranicza cały zestaw
+do 6 wątków i rozdziela starty o 10 s (do 6 odczytów na minutę).
+Po 5 s bezczynności w widocznej, zsynchronizowanej rozmowie ta sama kolejka
+może pobrać zmiany w dwóch innych wątkach. Starty dzieli co najmniej 30 s
+(do 2 odczytów na minutę). Wybór wątków, przetwarzanie kolejnych partii i
+kodowanie wyniku korzystają z `requestIdleCallback`. W tym trybie telefon
+pomija lokalne kopie powyżej 128 KiB i przerywa kodowanie po przekroczeniu
+tego limitu. Rozmiar odpowiedzi sieciowej mierz osobno.
+
+Przy profilowaniu porównaj pierwsze otwarcie, powrót z dysku, spokojne czytanie
+i ciągły napływ wiadomości. Wywołaj zmianę w innym wątku i sprawdź, czy
+`WatchOverview` i `WatchThread` otwartej rozmowy pozostają połączone.
+Sprawdź anulowanie odczytu po dotyku oraz brak dodatkowych odczytów historii
+podczas pisania i trwającej odpowiedzi. Porównaj liczbę wybudzeń, transfer
+i zużycie energii na urządzeniu z pomiarem bez zmian w innych wątkach.
+W trakcie strumienia sprawdź opóźnienie obsługi dotyku również podczas
+okresowego zapisu historii. Koder może przechować do 4 MiB bloków ostatniej
+wersji poza LRU. Po restarcie telefon korzysta z istniejącego cache na dysku.
 Retencja mobilnych widoków korzysta z tego samego `RetainedThreads`: 12 wątków /
 12 MiB protobuf oprócz cache, z ochroną zamontowanego ekranu. Zachowuje strony,
 kursor i ręczne wybory foldów/grup; dalekie okno dogrzewania trafia do osobnej kopii,
 a powrót wznawia kursor widoku przez partie rekordów. Wysokości komórek `FlatList`
 nie są zachowywane między ekranami; wymagają weryfikacji na urządzeniu.
-Szczegóły foreground i wykrywania Low Power Mode: [mobile.md](mobile.md).
+Warunki działania i wykrywanie Low Power Mode opisuje
+[synchronizacja historii wątków](mobile.md#synchronizacja-historii-wątków).
 
 Jedno zadanie dogrzewania może działać naraz; starty w BFF są oddalone
 o co najmniej 2 s (najwyżej 30 dodatkowych odczytów gRPC na minutę, łącznie dla wszystkich
@@ -488,15 +600,72 @@ otrzymuje checkpoint z cache. Zapisz liczbę dodatkowych odczytów na minutę,
 payload LRU i heap. `CANOPY_BENCH_CONTAINER` pozwala nadać prywatnemu kontenerowi
 pomiarowemu nazwę z prefiksem `canopy-`; istniejący kontener o tej nazwie nie jest
 usuwany, jeżeli uruchomienie nowego się nie powiodło.
-Dev probe `probeThreadNavigation` zwraca zgodność cache z headem przed otwarciem,
-bajty i licznik żądań oraz pierwszą i drugą klatkę feedu. Startuj z innej trasy.
+Sonda `probeThreadNavigation` rozróżnia zachowany widok z historią (`retained`)
+i potwierdzoną zgodność kursora z overview (`cacheCurrent`). Rejestruje też rozmiar
+cache i licznik żądań przed otwarciem. Przy serii powrotów porównaj medianę i p95
+z osobnymi wynikami pierwszych otwarć. Co kilka cykli wróć do tej samej rozmowy
+i porównaj po odśmiecaniu wielkość sterty JS, liczbę węzłów DOM i nasłuchów.
 `threadWarmingUsage` z tego samego modułu pozwala porównać licznik po 60 s;
 różnica to żądania/min bez kasowania agregatów Diagnostics.
 
-Każde zdarzenie overview zastępuje indeks wątków (`OverviewState.threads`), więc wszystko,
+Przy pomiarze nawigacji rozróżnij liczbę wierszy w DOM i rozmiar indeksu.
+Pojedynczy widoczny wątek może mieć tysiące archiwalnych agentów. Sprawdź osobno
+pisanie w edytorze, przełączanie już odwiedzonych rozmów i aktualizacje innego
+wątku w tle. Czas synchronicznej obsługi `keydown` nie obejmuje rysowania znaku.
+
+- Zwykłe pisanie w edytorze pomija przegląd poleceń po sprawdzeniu skrótu palety.
+  Przy obsłudze pozostałych klawiszy lista celów nawigacji po wątkach i projektach
+  powstaje tylko dla pasującego skrótu użytkownika. Paleta i ustawienia skrótów nadal
+  korzystają z pełnej listy. Zmiana tekstu wyszukiwania w palecie filtruje bieżący poziom.
+- Przy co najmniej 512 wątkach na bieżącym poziomie palety dopasowania wątków liczy
+  Web Worker. Pierwsze zapytanie przekazuje tytuły i słowa kluczowe, kolejne tylko
+  zmienione pozycje i nowy rozmiar indeksu. Zmiana kolejności może zmienić wiele pozycji.
+  Zamknięcie palety zwalnia worker. Mierz osobno start, czas zajęcia głównego wątku
+  przez `postMessage`, czas do odpowiedzi i czas do wyświetlenia wyników.
+  Sprawdź też liczbę opcji w DOM po wejściu do projektu i skoku na koniec listy.
+- Zwinięta karta Thread details montuje zawartość dopiero przy pierwszym otwarciu
+  w danej rozmowie. Zachowuje ją podczas zamykania i ponownego otwarcia. Porównuj
+  przełączenia wątków osobno ze zwiniętą i rozwiniętą kartą.
+- Przy śledzeniu końca `VirtualFeed` utrzymuje zapas wierszy tylko nad widokiem.
+  Początkowy zapas wynosi 240 px. Gdy przeglądarka zgłasza co najmniej 4 ms
+  wolnego czasu, zapas nad końcem rośnie o 360 px na wywołanie. Przy krótszej
+  przerwie, po upływie terminu, bez `requestIdleCallback` i przy dopełnianiu
+  obu stron widoku krok wynosi 120 px. Docelowy zapas pozostaje taki sam.
+  Porównaj liczbę zamontowanych artykułów po otwarciu i po uzupełnieniu zapasu
+  w bezczynności. Przy ruchu w górę sprawdź też pierwszy gest kółka, powrót do
+  wpisu z zachowaniem przesunięcia i płynny skok do najnowszej wiadomości.
+  Zmiany szerokości paska przewijania trafiają bezpośrednio do nakładek,
+  a wysokość widoku wątku ustawia zmienną CSS tylko na odtwarzaczu wideo.
+- Ukryta karta przeglądarki wstrzymuje uzupełnianie zapasu, montowanie
+  kolejnych partii listy wątków i pobieranie pierwszej strony archiwum na zapas.
+  Dwa ostatnie zadania czekają też na otwarcie paska bocznego. Na wąskim
+  ekranie decyduje widoczność szuflady. Zapis historii przy opuszczaniu
+  wątku działa także w tle.
+- Podczas zmiany szerokości paska bocznego tylko jego kolumna i kolumny
+  rozmowy odczytują docelową szerokość i czas przejścia. Te właściwości CSS
+  nie są dziedziczone. `ResizeObserver` odczytuje pozycję listy i szerokość
+  paska przewijania przed korektą przewinięcia. Do następnej klatki trafia
+  ostatni pomiar. W śladzie sprawdź wymuszone przeliczenia układu podczas
+  zwijania, rozwijania i przeciągania paska.
+- Zmiana liczby subagentów może zmienić szerokość przycisku szczegółów. Miejsce
+  na przycisk wyliczają tylko kolumny wiadomości, kompozytora i jego akcji.
+  Wysokość zarezerwowaną na kompozytor odczytują bezpośrednio kontener przewijania
+  i otwarty podgląd 3D. Dzięki temu zmiany obu wymiarów nie wymuszają dziedziczenia
+  nowych zmiennych CSS przez wszystkie wiadomości.
+- Przywracanie panelu plików wyłącza przejścia bezpośrednio na wybranych elementach.
+  Zmiana dziedziczonego czasu przejścia wymuszała przeliczenie stylów całej rozmowy.
+  Przy analizie CSS w Chromium sprawdź też reguły z `:has()` i ogólnym selektorem
+  potomka, np. `button`. Stan przeciągania okna i obsługi wskaźnika w odtwarzaczu
+  dziedziczą teraz kontrolki wewnątrz odpowiedniego paska.
+
+Zdarzenie zmiany wątku w overview zastępuje indeks wątków (`OverviewState.threads`), więc wszystko,
 co czyta cały indeks, przelicza się przy każdym zdarzeniu. Koszt ma rosnąć z liczbą
 zmienionych wierszy, nie z liczbą wątków:
 
+- Lista i dobór wątków do dogrzania korzystają z mapy overview do odczytu rodziców.
+  Osobna mapa powstaje przy izolacji wątków Autoresearch. Tylko aktywne wątki objęte
+  filtrami wymagają sprawdzenia uśpienia. Wyszukiwanie po tytule archiwalnego agenta
+  nadal odnajduje jego wątek główny.
 - Wiersz długiej listy nie czyta indeksu, mapy wpisów ani wspólnych tablic. Lista trzyma
   stabilną tablicę kluczy (zmienia się tylko przy zmianie kolejności), a każdy wiersz czyta
   własny slot `Keyed` (`#lib/shared/keyed.svelte.ts`), synchronizowany w `$effect.pre` przed
@@ -537,8 +706,22 @@ zmienionych wierszy, nie z liczbą wątków:
   odświeżeniu ekranu (do 120 Hz). Ciągłe pętle tła używają `runningAnimation` do
   wstrzymywania poza widokiem, a shimmer etykiet (`LiveText`, `BotStatusLine`,
   rozwinięty Activity notch) przesuwa warstwy wyłącznie przez `transform`, bez
-  animowania `mask-position` ani `background-position`; w głównym oknie `focusedAnimation`
-  zdejmuje warstwy `mask-image`, gdy okno Canopy traci fokus, więc w tle nie obciążają GPU.
+  animowania `mask-position` ani `background-position`. Przy wstrzymaniu animacji
+  `LiveText` i `BotStatusLine` ukrywają warstwę z maską. Obserwowany kontener
+  zachowuje rozmiar, dzięki czemu powrót do widoku wznawia animację.
+- Maskotki w webie i Desktopie współdzielą jeden zegar. Po ustaleniu pozy i kierunku
+  wzroku zegar czeka do następnego mrugnięcia, spojrzenia lub końca reakcji na kursor.
+  Ruch kursora, zmiana stanu i ponowne pokazanie karty budzą go od razu. Podczas pisania,
+  oczekiwania, gestów i w podglądzie wyglądu klatki nadal wyznacza przeglądarka.
+  Aktywna postać nie wymusza obliczania macierzy SVG dla uśpionych sąsiadów.
+  W stanie pracy po zakończeniu sprężystego przejścia `MascotWave` porusza
+  trzema kontenerami HTML przez `transform` i `opacity`. Po zmianie stanu
+  wspólny zegar wznawia rysowanie SVG od bieżącej fazy fali.
+  Przy pisaniu i oczekiwaniu `MascotLayers` rozdziela postać, powieki i źrenice.
+  Te same macierze sterują ruchem warstw, więc przeglądarka może wykorzystać
+  gotowy obraz cieniowanej postaci przy zmianie spojrzenia. Wskazówka
+  `will-change: transform` dotyczy tylko tych trzech małych warstw. Znikają
+  po zakończeniu animacji, ukryciu karty lub wyjściu postaci poza widok.
 - Mobile: wiersze FlatList są w `memo` z komparatorem obejmującym dane wiersza.
   Status i wiek subskrybują jeden zegar przez `useTimeLabel`; snapshotem jest gotowy
   tekst, więc tyknięcie bez zmiany etykiety nie renderuje nawet komponentu statusu.

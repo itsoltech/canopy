@@ -9,6 +9,7 @@ import type {
   AgentBusStore,
   BackgroundTaskStore,
   PrCheckWatchStore,
+  ProcessWatchdogStore,
   GatewayStore,
   GoalStore,
   Ingest,
@@ -32,6 +33,7 @@ export type CoreServices =
   | AttachmentStore
   | BackgroundTaskStore
   | PrCheckWatchStore
+  | ProcessWatchdogStore
   | BotStore
   | MessengerStore
   | ConnectorStore

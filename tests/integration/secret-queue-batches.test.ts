@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ThreadSecretReceiptSchema } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore, encryptSecret } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("durable secret queue batches", () => {
+describe("durable secret queue batches", () => {
   let gateway: TestGateway;
   let threadId = "";
   const turnId = Bun.randomUUIDv7();
@@ -33,13 +32,18 @@ describe.skipIf(!dockerAvailable)("durable secret queue batches", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO turns(id,thread_id,ordinal,status,trigger,input,first_seq,last_seq,author_user_id)
-          VALUES(${turnId}::uuid,${threadId}::uuid,1,'completed','user','{}',1,1,${gateway.userId}::uuid)`;
-        yield* sql`INSERT INTO thread_secrets(id,thread_id,turn_id,call_id,label,description,status,
-          ciphertext,key_id,expires_at,revision,applied_revision,file_path)
-          SELECT md5('batch-secret-'||n)::uuid,${threadId}::uuid,${turnId}::uuid,
-            md5('batch-call-'||n)::uuid,'Synthetic','Synthetic','saved',
-            ${encryptSecret(gateway.secretsKey, "synthetic")},'env-v1',now()+interval '1 day',1,1,'/old/file'
-          FROM generate_series(1,600)n`;
+          VALUES(${turnId},${threadId},1,'completed','user','{}',1,1,${gateway.userId})`;
+        const ciphertext = encryptSecret(gateway.secretsKey, "synthetic");
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            for (let n = 1; n <= 600; n++) {
+              yield* sql`INSERT INTO thread_secrets(id,thread_id,turn_id,call_id,label,description,status,
+                ciphertext,key_id,expires_at,revision,applied_revision,file_path)
+                VALUES(${crypto.randomUUID()},${threadId},${turnId},${crypto.randomUUID()},'Synthetic','Synthetic','saved',
+                  ${ciphertext},'env-v1',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 day'),1,1,'/old/file')`;
+            }
+          }),
+        );
       }),
     );
   }, 60_000);
@@ -51,14 +55,14 @@ describe.skipIf(!dockerAvailable)("durable secret queue batches", () => {
   test("reconnect resumes its sweep after restart and missing receipts cannot starve later grants", async () => {
     const first = await poll(true);
     expect(first).toHaveLength(64);
-    expect(await query("SELECT count(*)::int AS n FROM thread_secrets WHERE applied_revision=0")).toEqual([{ n: 256 }]);
+    expect(await query("SELECT count(*) AS n FROM thread_secrets WHERE applied_revision=0")).toEqual([{ n: 256 }]);
     const ids = await query<{ id: string }>("SELECT id FROM thread_secrets ORDER BY id");
     const last = ids.at(-1)!.id;
     const state = () => gateway.runtime.runPromise(GatewayStore.use((s) => s.secretResult(threadId, last)));
     expect(await state()).toMatchObject({ status: "pending", delivery: "waiting_for_worker" });
 
     const storage = {
-      pg: gateway.pg,
+      db: gateway.db,
       secretsKey: gateway.secretsKey,
       workerId: gateway.workerId,
       workerCredential: gateway.workerCredential,
@@ -102,7 +106,9 @@ describe.skipIf(!dockerAvailable)("durable secret queue batches", () => {
 
   test("expiry drains bounded owner-scoped batches and keeps request metadata", async () => {
     await gateway.runtime.runPromise(
-      SqlClient.SqlClient.use((sql) => sql`UPDATE thread_secrets SET expires_at=now()-interval '1 minute'`),
+      SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE thread_secrets SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute')`,
+      ),
     );
     const expire = (owner: string) => gateway.runtime.runPromise(GatewayStore.use((s) => s.expireSecrets(owner)));
     expect(await expire(Bun.randomUUIDv7())).toEqual([]);
@@ -112,11 +118,11 @@ describe.skipIf(!dockerAvailable)("durable secret queue batches", () => {
 
     expect(sizes).toEqual([256, 256, 88, 0]);
     expect(
-      await query("SELECT count(*)::int AS n FROM thread_secrets WHERE status='expired' AND ciphertext IS NULL"),
+      await query("SELECT count(*) AS n FROM thread_secrets WHERE status='expired' AND ciphertext IS NULL"),
     ).toEqual([{ n: 600 }]);
-    expect(await query("SELECT count(*)::int AS n FROM thread_secrets WHERE label='Synthetic' AND revision=2")).toEqual(
-      [{ n: 600 }],
-    );
+    expect(await query("SELECT count(*) AS n FROM thread_secrets WHERE label='Synthetic' AND revision=2")).toEqual([
+      { n: 600 },
+    ]);
   });
 
   test("concurrent polling advances one durable cursor and another worker gets no deliveries", async () => {

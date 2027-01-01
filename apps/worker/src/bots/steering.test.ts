@@ -5,16 +5,23 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { ManagedRuntime } from "effect";
 import { tempDirs } from "@canopy/testing";
 import {
+  BotConversationSessionSchema,
+  CodexVoiceCommandSchema,
   CommandSchema,
   Provider,
   ProviderProfileKind,
   RunBotTurnSchema,
   SteerBotTurnSchema,
+  TurnOutcome,
+  WelcomeSchema,
   WorkerConfigSchema,
   type ThreadEvent,
 } from "@canopy/contracts";
+import { voiceDevice } from "./fixtures/discord-voice.ts";
+import { decodeJsonObject } from "../providers/json.ts";
 import { applyWorkerConfig } from "../config/remote.ts";
 import { Journal } from "../journal/index.ts";
+import type { GatewayLink } from "../gateway-link/index.ts";
 import { HostState } from "../runtime/host-state.ts";
 import { HostContext } from "../runtime/host-context.ts";
 import { runtimeKeys, stopRuntime } from "../runtime/instance-runtimes.ts";
@@ -150,6 +157,179 @@ const hasNotice = (events: readonly ThreadEvent[], code: string, inputId: string
       event.body.value.code === code &&
       event.body.value.dataJson === JSON.stringify({ input_id: inputId }),
   );
+
+function voiceFixture(offer: string) {
+  const f = fixture(Provider.CODEX);
+  const sessionId = crypto.randomUUID();
+  const { botId } = f.input;
+  f.input.conversationId = "";
+  f.input.voiceSessionId = sessionId;
+  f.input.instructions = "You are a private assistant.";
+  f.input.historyJson = '[{"text":"private history"}]';
+  f.input.memoryContext = "private recall";
+  f.input.input = "Voice call";
+  const states: string[] = [];
+
+  const link: GatewayLink = {
+    welcome: create(WelcomeSchema),
+    messages: { async *[Symbol.asyncIterator]() {} },
+    closed: Promise.resolve({}),
+    close: () => {},
+    send(payload) {
+      if (payload.case === "codexVoice" && payload.value.state) states.push(payload.value.state);
+    },
+  };
+
+  f.ctx.state.link = link;
+
+  const signal = (action: string) =>
+    f.ctx.state.voice.accept(f.ctx, link, create(CodexVoiceCommandSchema, { sessionId, botId, action, sdp: offer }));
+
+  signal("start");
+
+  return {
+    ...f,
+    signal,
+    states,
+    session: () => botSession(f.input, { dataDir: f.dataDir, sourceHome: "", linkLogin: false }),
+  };
+}
+
+test("Codex voice keeps one private turn across delegations until hangup", async () => {
+  const f = voiceFixture("fixture-offer");
+
+  try {
+    await f.ctx.ops.runBotTurn(f.input, crypto.randomUUID());
+
+    const active = await eventually(
+      f.events,
+      (events) =>
+        events.some((e) => e.body.case === "usageUpdated" && e.body.value.usage?.inputTokens === 2n) &&
+        events.some((e) => e.body.case === "notice" && e.body.value.dataJson.includes("One task left")),
+    );
+
+    expect(active.some((event) => event.body.case === "turnFinished")).toBe(false);
+    expect((await f.steer("TEXT")).dataJson).toContain("unsupported");
+    const [context, start] = f.records();
+    expect(context).toContain('"role":"user"');
+    expect(context).toContain("private history");
+    expect(context).toContain("private recall");
+    expect(start).toContain('"method":"thread/realtime/start"');
+    const nativeId = f.session().id;
+    expect(nativeId).toBeTruthy();
+    expect(start).toContain(nativeId);
+    expect(start).toContain(f.input.instructions);
+    expect(start).not.toContain("private history");
+    expect(start).not.toContain("private recall");
+    expect(start).toContain('"includeStartupContext":false');
+    f.signal("stop");
+    const finished = await eventually(f.events, (events) => events.some((e) => e.body.case === "turnFinished"));
+    expect(finished.flatMap((e) => (e.body.case === "turnFinished" ? [e.body.value.outcome] : []))).toEqual([
+      TurnOutcome.COMPLETED,
+    ]);
+    expect(
+      finished.flatMap((e) =>
+        e.body.case === "notice" && e.body.value.code === "bot_voice_transcript" ? [e.body.value.dataJson] : [],
+      ),
+    ).toEqual([
+      '{"role":"user","text":"Check my tasks"}',
+      '{"role":"assistant","text":"One task left"}',
+      '{"role":"user","text":"Thanks"}',
+    ]);
+    expect(f.session().id).toBe(nativeId);
+    expect(finished.some((e) => e.body.case === "itemCompleted" || e.body.case === "itemDelta")).toBe(false);
+    expect(f.states).toEqual(["connecting", "answer", "closed"]);
+    expect(f.records().some((line) => line.includes("turn/start"))).toBe(false);
+  } finally {
+    f.ctx.state.voice.close();
+    await f.close();
+  }
+}, 10_000);
+
+test("Codex voice resumes the private session and a later delegation failure ends the call", async () => {
+  const f = voiceFixture("fail-delegation");
+  const prior = crypto.randomUUID();
+  f.session().save(prior);
+
+  try {
+    await f.ctx.ops.runBotTurn(f.input, crypto.randomUUID());
+
+    const finished = await eventually(
+      f.events,
+      (events) => events.some((e) => e.body.case === "turnFinished") && f.states.includes("error"),
+    );
+
+    expect(finished.flatMap((e) => (e.body.case === "turnFinished" ? [e.body.value.outcome] : []))).toEqual([
+      TurnOutcome.FAILED,
+    ]);
+    expect(f.states).toEqual(["connecting", "answer", "error"]);
+    expect(f.records()[1]).toContain(prior);
+    expect(f.records()[0]).not.toContain("private history");
+  } finally {
+    f.ctx.state.voice.close();
+    await f.close();
+  }
+}, 10_000);
+
+test("hangup during Codex bot startup cancels pending context injection and discards the incomplete session", async () => {
+  const f = voiceFixture("fixture-offer");
+  f.input.input = "HOLD_INJECTION";
+
+  try {
+    await f.ctx.ops.runBotTurn(f.input, crypto.randomUUID());
+    await eventually(
+      async () => f.records(),
+      (records) => records.some((line) => line.includes("thread/inject_items")),
+    );
+    f.signal("stop");
+    const finished = await eventually(f.events, (events) => events.some((e) => e.body.case === "turnFinished"));
+    expect(finished.at(-1)?.body).toMatchObject({ case: "turnFinished", value: { outcome: TurnOutcome.COMPLETED } });
+    expect(f.session().id).toBe("");
+    expect(f.records().some((line) => line.includes("thread/realtime/start"))).toBe(false);
+  } finally {
+    f.ctx.state.voice.close();
+    await f.close();
+  }
+}, 10_000);
+
+test("a failed voice transcript flush leaves the shared cursor incomplete for the next text turn", async () => {
+  const f = voiceFixture("fail-flush");
+
+  const input = create(RunBotTurnSchema, {
+    ...f.input,
+    sharedSession: create(BotConversationSessionSchema, {
+      configurationKey: "settings",
+      parentCursor: "before",
+      cursor: "after",
+    }),
+  });
+
+  try {
+    await f.ctx.ops.runBotTurn(input, crypto.randomUUID());
+    await eventually(f.events, (events) =>
+      events.some((event) => event.body.case === "notice" && event.body.value.dataJson.includes("One task left")),
+    );
+    f.signal("stop");
+    const finished = await eventually(f.events, (events) => events.some((e) => e.body.case === "turnFinished"));
+    expect(finished.at(-1)?.body).toMatchObject({ case: "turnFinished", value: { outcome: TurnOutcome.FAILED } });
+
+    const next = create(RunBotTurnSchema, {
+      ...input,
+      turnId: crypto.randomUUID(),
+      voiceSessionId: "",
+      sharedSession: create(BotConversationSessionSchema, {
+        configurationKey: "settings",
+        parentCursor: "after",
+        cursor: "next",
+      }),
+    });
+
+    expect(botSession(next, { dataDir: f.dataDir, sourceHome: "", linkLogin: false }).reason).toBe("incomplete_turn");
+  } finally {
+    f.ctx.state.voice.close();
+    await f.close();
+  }
+}, 10_000);
 
 for (const provider of [Provider.CLAUDE, Provider.CODEX]) {
   test(`${Provider[provider]} bot steering confirms consumption, rejects foreign targets and drops the completion race`, async () => {
@@ -288,3 +468,151 @@ test("Claude delivery-failure UUID echoes do not prove consumption", async () =>
     await f.close();
   }
 }, 10_000);
+
+const voiceCli = process.platform !== "win32" && Bun.which("codex");
+
+const voiceVersion =
+  voiceCli &&
+  /^codex-cli (\d+\.\d+\.\d+)\s*$/u.exec(
+    Bun.spawnSync([voiceCli, "--version"], { stderr: "ignore" }).stdout.toString(),
+  )?.[1];
+
+test.skipIf(!voiceVersion || !Bun.semver.satisfies(voiceVersion, ">=0.177.4"))(
+  "Discord WebRTC sends current channel context, with no private turn or tools even on a native delegation",
+  async () => {
+    const f = fixture(Provider.CODEX);
+    const { state } = f.ctx;
+    const sessionId = crypto.randomUUID();
+    const botId = f.input.botId;
+    const states: string[] = [];
+    let authorized = false;
+    const offers: string[] = [];
+    const messages: string[] = [];
+    const answers: string[] = [];
+    const inference = Promise.withResolvers<ReturnType<typeof decodeJsonObject>>();
+
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request, server) {
+        const path = new URL(request.url).pathname;
+
+        if (path === "/v1/live/rtc_fixture" && server.upgrade(request)) return;
+
+        if (request.method === "POST" && path === "/v1/live") {
+          authorized = device.authorized(request);
+          offers.push(await request.text());
+
+          return new Response("v=local-answer\r\n", { headers: { Location: "/v1/live/rtc_fixture" } });
+        }
+
+        if (request.method === "GET" && path.endsWith("/responses")) return new Response(null, { status: 426 });
+
+        if (request.method === "POST" && path.endsWith("/responses")) {
+          const bytes = new Uint8Array(await request.arrayBuffer());
+          const body = request.headers.get("content-encoding") === "zstd" ? Bun.zstdDecompressSync(bytes) : bytes;
+          inference.resolve(decodeJsonObject(JSON.parse(new TextDecoder().decode(body))));
+
+          return new Response("end fixture", { status: 400 });
+        }
+
+        return Response.json({ data: [] });
+      },
+      websocket: {
+        open(ws) {
+          ws.send(JSON.stringify({ type: "session.started", session: { id: "local" } }));
+        },
+        message(ws, data) {
+          messages.push(data.toString());
+
+          if (!data.toString().includes("current speaker")) return;
+          ws.send(
+            JSON.stringify({
+              type: "delegation.created",
+              offset_ms: 1000,
+              item: {
+                id: "d1",
+                type: "delegation",
+                target: "client",
+                content: [{ type: "input_text", text: "Look up private data" }],
+              },
+            }),
+          );
+        },
+      },
+    });
+
+    const link: GatewayLink = {
+      welcome: create(WelcomeSchema),
+      messages: { async *[Symbol.asyncIterator]() {} },
+      closed: Promise.resolve({}),
+      close: () => {},
+      send(payload) {
+        if (payload.case !== "codexVoice") return;
+        states.push(payload.value.state ?? "");
+
+        if (payload.value.state === "answer") answers.push(payload.value.sdp ?? "");
+
+        if (payload.value.state === "error") inference.reject(new Error("Discord call failed"));
+      },
+    };
+
+    state.link = link;
+    const device = voiceDevice(f.root, state.deviceHomes.codex, server.url.origin);
+    state.config = { ...state.config!, profiles: device.profiles };
+
+    const send = (action: string, discordContext = "") =>
+      state.voice.accept(
+        f.ctx,
+        link,
+        create(CodexVoiceCommandSchema, {
+          action,
+          sessionId,
+          botId,
+          discordContext,
+          ...(action === "discord_start" && {
+            sdp: "v=local-offer\r\n",
+            discordProfileId: "native",
+            discordPrompt: "Channel conversation only.",
+            discordModel: "gpt-5.4",
+          }),
+        }),
+      );
+
+    const timeout = setTimeout(() => inference.reject(new Error("No native delegation received")), 12000);
+
+    try {
+      send("discord_start");
+      expect(() => state.voice.bot(sessionId, botId)).toThrow("The voice call has ended.");
+      send("discord_context", "old speaker");
+      send("discord_context", "current speaker");
+      const request = await inference.promise;
+      state.cancelLinkRequests();
+      await state.voice.drain();
+      expect(authorized).toBe(true);
+      expect(device.voiceHome()).toContain("canopy-voice-");
+      expect(existsSync(device.voiceHome())).toBe(false);
+      expect(offers).toHaveLength(1);
+      expect(offers[0]).toContain("v=local-offer");
+      expect(offers[0]).toContain("Channel conversation only.");
+      expect(offers[0]).not.toContain("private recall");
+      expect(answers).toEqual(["v=local-answer\r\n"]);
+      expect(messages.join("")).not.toContain("old speaker");
+      expect(messages.find((message) => message.includes("current speaker"))).toContain("session.context.append");
+      expect(request["model"]).toBe("gpt-5.4");
+      expect(request["tools"]).toEqual([]);
+      expect(JSON.stringify(request).includes("private recall")).toBe(false);
+      expect(JSON.stringify(request["input"])).toContain("Look up private data");
+      expect(await f.events()).toEqual([]);
+      expect(existsSync(join(f.dataDir, "bots", botId))).toBe(false);
+      expect(states).toEqual(["connecting", "answer", "closed"]);
+    } finally {
+      clearTimeout(timeout);
+      state.voice.close();
+      await state.voice.drain();
+      await server.stop(true);
+      await f.close();
+    }
+  },
+  20000,
+);

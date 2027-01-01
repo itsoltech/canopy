@@ -4,20 +4,24 @@
   import { onMount } from "svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
+  import DiscordVoice from "./DiscordVoice.svelte";
   import MessengerRouteEditor from "./MessengerRouteEditor.svelte";
   import { messengerAccounts, messengerRoutes, deleteMessengerRoute, messengerStatus } from "./api.ts";
   import { providerCopy, providerOf } from "./providers.ts";
 
-  let { botId }: { botId: string } = $props();
+  let { botId, voiceEnabled }: { botId: string; voiceEnabled: boolean } = $props();
   let catalog = $state(create(ui.ListMessengerAccountsResponseSchema));
-  let routes = $state<ui.BotMessengerRoute[]>([]);
+  let listing = $state.raw<ui.ListBotMessengerRoutesResponse>();
+  const routes = $derived(listing?.routes ?? []);
   let loading = $state(true);
-  let loaded = $state(false);
+  let revision = 0;
   let busy = $state(false);
   let error = $state("");
   let status = $state("");
   let editRoute = $state<ui.BotMessengerRoute | "new">();
   let remove = $state<string>();
+
+  const discordAccounts = $derived(catalog.accounts.filter((account) => account.provider === "discord"));
 
   const availableAccounts = $derived(
     catalog.accounts.filter(
@@ -29,18 +33,21 @@
   );
 
   async function reload() {
+    const current = ++revision;
     error = "";
     loading = true;
 
     try {
       const [accounts, response] = await Promise.all([messengerAccounts(), messengerRoutes(botId)]);
+
+      if (current !== revision) return;
       catalog = accounts;
-      routes = response.routes;
-      loaded = true;
+      listing = response;
     } catch {
+      if (current !== revision) return;
       error = "Could not load messengers. Try loading them again.";
     } finally {
-      loading = false;
+      if (current === revision) loading = false;
     }
   }
 
@@ -85,21 +92,31 @@
 </script>
 
 <div class="grid min-w-0 gap-4 text-base/6 sm:text-sm/6">
-  <p class="text-zinc-500 dark:text-zinc-400">You can manage routes in your private conversation with this bot.</p>
-  {#if loading}<p role="status" class="text-zinc-500 dark:text-zinc-400">Loading messengers…</p>{/if}
+  {#if loading && !listing}<p role="status" class="text-zinc-500 dark:text-zinc-400">Loading messengers…</p>{/if}
   {#if error}
     <Alert tone="error">{error}</Alert>
     <div><Button disabled={loading || busy} onclick={reload}>Reload messengers</Button></div>
   {/if}
-  {#if !loading && loaded}
+  <!-- Keep keyed routes mounted during status refreshes, including focus after switching to Discord. -->
+  {#if listing}
     <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-      <a href="/connectors#topic-messaging" class="font-medium underline underline-offset-4"
+      <a data-guide="route-accounts" href="/connectors#topic-messaging" class="font-medium underline underline-offset-4"
         >Manage messenger accounts</a
       >
-      <Button size="sm" disabled={busy || !!editRoute} onclick={reload}>Refresh status</Button>
+      <Button size="sm" disabled={loading || busy || !!editRoute} onclick={reload}>Refresh status</Button>
     </div>
+    {#if voiceEnabled && listing.discordAccessAvailable}
+      {#each discordAccounts as account (account.id)}
+        <DiscordVoice {botId} {account} available={listing.discordVoiceAvailable} />
+      {/each}
+    {/if}
     <div class="grid min-w-0 gap-3">
-      <h4 class="font-medium">Message routes</h4>
+      <div>
+        <h4 class="font-medium">Message routes</h4>
+        <p class="text-zinc-500 dark:text-zinc-400">
+          You can manage routes in your private conversation with this bot.
+        </p>
+      </div>
       {#each routes as route (route.id)}
         {@const account = catalog.accounts.find((item) => item.id === route.accountId)}
         <div class="grid min-w-0 gap-2 rounded-lg bg-zinc-950/3 p-3 dark:bg-white/5">
@@ -119,19 +136,29 @@
           <div class="flex flex-wrap gap-2">
             <Button
               size="sm"
-              disabled={!!editRoute || busy}
+              disabled={loading || !!editRoute || busy}
+              data-guide={account && providerOf(account) === "slack" ? "route-edit" : undefined}
               onclick={() => {
                 editRoute = route;
                 remove = undefined;
               }}>Edit route</Button
             >
-            <Button size="sm" disabled={busy} onclick={() => (remove = route.id)}>Remove route</Button>
+            <Button size="sm" disabled={loading || busy} onclick={() => (remove = route.id)}>Remove route</Button>
           </div>
+          {#if voiceEnabled && !listing.discordAccessAvailable && listing.discordVoiceAvailable && account?.provider === "discord"}
+            <DiscordVoice
+              {botId}
+              {route}
+              {account}
+              disabled={loading || busy || (editRoute !== "new" && editRoute?.id === route.id) || remove === route.id}
+            />
+          {/if}
         </div>
       {/each}
       {#if editRoute}
         {#key editRoute}<MessengerRouteEditor
             {botId}
+            discordAccessAvailable={listing.discordAccessAvailable}
             route={editRoute === "new" ? undefined : editRoute}
             accounts={editRoute === "new" ? availableAccounts : catalog.accounts}
             onsaved={saved}
@@ -141,6 +168,8 @@
         {#if !routes.length}<p class="text-zinc-500 dark:text-zinc-400">No message routes yet.</p>{/if}
         <div>
           <Button
+            data-guide={availableAccounts.some((account) => providerOf(account) === "slack") ? "route-add" : undefined}
+            disabled={loading || busy}
             onclick={() => {
               editRoute = "new";
               remove = undefined;

@@ -8,7 +8,7 @@
   const date = $derived(new Date(Number(display.sampledAtMs)));
 </script>
 
-<div class="grid min-w-0 gap-2 p-4">
+<div class="@container grid min-w-0 gap-2 p-4">
   <div class="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
     <div class="min-w-0 flex-1 basis-40">
       <h4 class="font-medium wrap-anywhere">{component.name}</h4>
@@ -33,7 +33,9 @@
     </p>
   {/if}
   {#if display.categories.length}
-    <dl class="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 text-sm tabular-nums sm:grid-cols-3 lg:grid-cols-5">
+    <dl
+      class="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 text-sm tabular-nums @sm:grid-cols-3 @2xl:grid-cols-[repeat(auto-fit,minmax(6rem,1fr))]"
+    >
       {#each display.categories as [label, value] (label)}
         <div class="min-w-0">
           <dt class="text-muted">{label}</dt>

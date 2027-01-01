@@ -67,8 +67,8 @@
     link?: { href: string; label: string } | undefined;
     footer?: Snippet | undefined;
     query?: string;
-    /** Single-line ungrouped lists; grouped/disabled lists use the standard Combobox. */
-    virtual?: boolean;
+    /** Fixed-height rows. Use "two-line" for PickerRow with a detail. Grouped/disabled lists use Combobox. */
+    virtual?: boolean | "two-line";
   } = $props();
 
   const multiple = $derived(selectedKeys !== undefined);
@@ -94,6 +94,7 @@
     {#if virtual && !groupOf && !disabled && !multiple}
       <VirtualCombobox
         {items}
+        twoLine={virtual === "two-line"}
         {key}
         {text}
         {value}

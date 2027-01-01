@@ -8,6 +8,7 @@ import { readDesktopOverlay } from "./desktop-overlay.ts";
 import { showMacDesktopPointer } from "./desktop-pointer-macos.ts";
 import { DesktopPointerPreferences } from "./desktop-pointer-preferences.ts";
 import type { DesktopPointerStyle } from "./desktop-pointer-types.ts";
+import { sameDesktopWindow, type WindowIdentity } from "./desktop-window.ts";
 import type { ToolEnv } from "./paths.ts";
 import { serializeAgentTool } from "./queue.ts";
 
@@ -81,8 +82,8 @@ const nativeDisabled = z.object({
 });
 
 interface Marker {
-  sample: DesktopCursorSample;
-  controller: AbortController;
+  identity: WindowIdentity;
+  panel: NonNullable<ReturnType<typeof showMacDesktopPointer>>;
 }
 
 export class DesktopPointerPresentation {
@@ -90,7 +91,10 @@ export class DesktopPointerPresentation {
   readonly #markers = new Map<string, Marker>();
   readonly #changes = new Set<{ session: string; controller: AbortController }>();
 
-  constructor(dataDir: string) {
+  constructor(
+    dataDir: string,
+    private readonly openPanel = showMacDesktopPointer,
+  ) {
     this.#preferences = new DesktopPointerPreferences(dataDir);
   }
 
@@ -179,52 +183,59 @@ export class DesktopPointerPresentation {
     return { content: [{ type: "text", text: JSON.stringify(response) }], structuredContent: response };
   }
 
-  show(session: string, sample: DesktopCursorSample): void {
-    if (process.platform !== "darwin") return;
-    const style = this.settings(session);
+  show(session: string, identity: WindowIdentity, sample?: DesktopCursorSample): void {
+    try {
+      const style = sample && sameDesktopWindow(identity, sample.identity) && this.settings(session);
 
-    if (!style) return;
-    const previous = this.#markers.get(session)?.sample;
-    this.hide(session);
-    const controller = new AbortController();
-    this.#markers.set(session, { sample, controller });
+      const cursor =
+        sample && style
+          ? { width: sample.width, height: sample.height, x: sample.x, y: sample.y, click: sample.click, style }
+          : undefined;
 
-    const sameWindow =
-      previous?.identity.id === sample.identity.id &&
-      previous.identity.pid === sample.identity.pid &&
-      previous.identity.process_instance === sample.identity.process_instance;
+      const active = this.#markers.get(session);
 
-    void showMacDesktopPointer(
-      {
-        windowId: sample.identity.id,
-        pid: sample.identity.pid,
-        processInstance: sample.identity.process_instance,
-        width: sample.width,
-        height: sample.height,
-        x: sample.x,
-        y: sample.y,
-        click: sample.click,
-        style,
-        ...(sameWindow && { from: { x: previous.x, y: previous.y } }),
-      },
-      controller.signal,
-    ).catch(() => {});
+      if (active && sameDesktopWindow(identity, active.identity)) {
+        active.panel.update(cursor);
+
+        return;
+      }
+
+      this.clear(session);
+
+      // Only one panel can be adjacent to a window. Hand it to the most recent session.
+      for (const [other, marker] of this.#markers) if (marker.identity.id === identity.id) this.clear(other);
+
+      const panel = this.openPanel(identity, cursor);
+
+      if (!panel) return;
+      this.#markers.set(session, { identity, panel });
+      void panel.closed.then(() => {
+        if (this.#markers.get(session)?.panel === panel) this.#markers.delete(session);
+      });
+    } catch {
+      // Presentation failures cannot change the disposition of a native action.
+      this.clear(session);
+    }
   }
 
   hide(session: string): void {
-    this.#markers.get(session)?.controller.abort();
+    this.#markers.get(session)?.panel.update(null);
+  }
+
+  clear(session: string): void {
+    this.#markers.get(session)?.panel.close();
     this.#markers.delete(session);
   }
 
   end(session: string): void {
     for (const change of this.#changes) if (change.session === session) change.controller.abort();
-    this.hide(session);
+    this.clear(session);
     this.#preferences.clear(session);
   }
 
   close(): void {
     for (const change of this.#changes) change.controller.abort();
 
-    for (const session of this.#markers.keys()) this.hide(session);
+    for (const session of this.#markers.keys()) this.clear(session);
   }
 }

@@ -46,7 +46,10 @@ export class HistorySummary {
   readonly #corrections: Excerpt[] = [];
   readonly #turns = new Set<string>();
   #payloadBytes: number;
-  constructor(readonly budget: number) {
+  constructor(
+    readonly budget: number,
+    readonly purpose: "switch" | "fork" = "switch",
+  ) {
     // JSON envelopes and normalized deltas can be larger than the rendered text.
     this.#payloadBytes = Math.max(128 * 1024, budget * 6);
   }
@@ -103,7 +106,12 @@ export class HistorySummary {
     if (!this.#count && !this.omitted) return "";
 
     if (!this.omitted && this.#total <= this.budget && this.#full.length) return this.#full.join("\n");
-    const header = `Quoted history excerpts. Use read_provider_history to page the complete records, search a phrase or path, or select a turn_id or item_id. Check the current state before repeating any action with an unconfirmed outcome.`;
+
+    const header =
+      this.purpose === "fork"
+        ? "Excerpts from the inherited conversation."
+        : `Quoted history excerpts. Use read_provider_history to page the complete records, search a phrase or path, or select a turn_id or item_id. Check the current state before repeating any action with an unconfirmed outcome.`;
+
     let remaining = this.budget - Buffer.byteLength(header);
 
     if (remaining <= 0) return utf8Prefix(header, this.budget);

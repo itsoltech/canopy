@@ -34,6 +34,7 @@
   type="button"
   aria-label="Edit access for {account.name}, {type.name}"
   aria-describedby="{id}-status {id}-activity"
+  data-guide={account.status === "connected" ? `account-${type.id}-${expanded ? "access" : "details"}` : undefined}
   aria-expanded={expanded}
   {onclick}
   class={[

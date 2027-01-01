@@ -12,7 +12,6 @@ import type { JsonObject } from "@canopy/domain";
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
@@ -80,7 +79,7 @@ const jsonl = (path: string) =>
       }
     });
 
-describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)(
+describe.skipIf(!LIVE || !proxyUrl || !proxyKey)(
   "worker killed mid-turn, settled from the harness transcript (live)",
   () => {
     const dir = tempDir("canopy-live-durable-");
@@ -350,7 +349,7 @@ describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)(
         const turn = settled.turns[0]!;
 
         const [row] = await query<{ provider_turn_ref: string | null; provider_thread_id: string }>(
-          "SELECT u.provider_turn_ref, t.provider_thread_id FROM turns u JOIN threads t ON t.id = u.thread_id WHERE u.id = $1::uuid",
+          "SELECT u.provider_turn_ref, t.provider_thread_id FROM turns u JOIN threads t ON t.id = u.thread_id WHERE u.id = $1",
           turn.id,
         );
 

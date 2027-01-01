@@ -40,7 +40,7 @@ function useUserSettingsSync() {
       const version = requests.current;
 
       try {
-        const response = await client.api.getSettings({}, { ...(signal && { signal }) });
+        const response = await client.api.getSettings({}, { ...(signal && { signal }), timeoutMs: 12_000 });
 
         if (!signal?.aborted && requests.current === version) loaded(response);
       } catch {
@@ -178,7 +178,6 @@ function useAppearanceState() {
   const sidebar = useMemo(
     () =>
       deviceSidebarSettings(userSidebar, {
-        ...view,
         projectIds,
         groupByProject,
         projectOrder,
@@ -195,13 +194,18 @@ function useAppearanceState() {
     [projects],
   );
 
-  const modulesReady = Boolean(user || savedModuleOrder || error || !online);
+  // Once the offline workspace opens, a network change must not unmount its settings or sheets.
+  const [startedOffline, setStartedOffline] = useState(!online);
+
+  if (!online && !startedOffline) setStartedOffline(true);
+  const modulesReady = Boolean(user || savedModuleOrder || error || startedOffline);
 
   return useMemo(
     () => ({
       user,
       modules,
       modulesReady,
+      tipsEnabled: user?.general?.tipsAndExamples === true,
       threadsEnabled: modules.includes("threads"),
       botsEnabled: modules.includes("bots"),
       sidebar,

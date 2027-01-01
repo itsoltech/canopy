@@ -68,7 +68,7 @@ function GeneralDeviceSettings() {
         />
       </View>
       <TimeSettings />
-      <UsagePingSettings />
+      <UsagePingSettings paired />
     </View>
   );
 }

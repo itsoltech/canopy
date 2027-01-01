@@ -1,7 +1,15 @@
 import { isEntityId } from "@canopy/domain/computers";
 import { rendererDestinations } from "@canopy/domain/design/renderer-destinations";
 
-const moduleRoutes = new Set<string>(["/pull-requests", "/issues", ...rendererDestinations.map(({ href }) => href)]);
+const moduleRoutes = new Set<string>([
+  "/pull-requests",
+  "/issues",
+  "/automations",
+  "/explore",
+  "/today",
+  ...rendererDestinations.map(({ href }) => href),
+]);
+
 const detailPrefix = /^\/(?:projects|pull-requests)\//;
 
 /** Exact conversation routes accepted by the activity notch. */

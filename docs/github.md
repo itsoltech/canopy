@@ -1,5 +1,46 @@
 # Konto GitHub i pull requesty
 
+Status (2026-12-29, kod źródłowy). [Wykrywanie PR-ów z gałęzi](#5-wykrywanie-i-reguły-powiązań)
+działa wyłącznie dla jednoznacznego aktywnego właściciela dedykowanego worktree zarządzanego przez Canopy.
+Współdzielony checkout workspace’u, zewnętrzne worktree oraz worktree używane przez kilka aktywnych
+rodzin wątków nadal obsługują powiązania z wyniku narzędzia, tworzenia PR z wątku, `link_pull_request`
+i ręcznego **Link pull request**. Istniejące automatyczne obserwacje powiązań wyłącznie z gałęzi
+w niejednoznacznych checkoutach kończą się bez budzenia agenta, zachowując powiązania i tombstone’y.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). [Automatyczne powiadomienia o PR-ach](#10-powiązania-z-istniejącymi-funkcjami)
+trafiają raz do głównego agenta, także gdy PR wykryto u subagenta.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). W webie i Desktopie [odświeżanie PR-a w tle](#polling-bez-webhooków)
+pozostawia menu akcji dostępne i nie włącza animacji przycisku odświeżania.
+
+Status (2026-12-20, kod źródłowy). [Archiwizacja po merge](#automatyczna-archiwizacja-po-merge)
+czeka też na zakończenie pracy w samodzielnych wątkach uruchomionych przez wątek
+źródłowy na tym samym gatewayu. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Gateway [sprawdza zmiany obserwowanych PR-ów](#polling-bez-webhooków)
+jednym odczytem wersji między terminami odświeżeń. [Logowanie kodem](#device-flow)
+planuje kolejne sprawdzenie według terminów oczekujących prób.
+
+Status (2026-12-17, kod źródłowy). Gateway odświeża powiązania wątków z PR-ami
+partiami i pomija usunięte wątki. W SQLite przy sprawdzaniu limitu cache odczytuje
+rozmiar zapisanego JSON bez konwersji kolumny tekstowej. Limity i retencja pozostają bez zmian.
+
+Status (2026-12-14, kod źródłowy). [Automations](#pull-requesty-w-automations)
+obsługuje zmiany stanu pull requestów, wyników CI i review w projektach właściciela.
+
+Status (2026-12-13, kod źródłowy). Na iOS i Androidzie w menu **Tools**
+można przeglądać zgłoszenia i pull requesty projektów, otworzyć powiązany
+wątek lub zacząć nowy. [Listy na telefonie](#listy-na-telefonie)
+
+Status (2026-12-12, kod źródłowy). Issues pokazuje powiązane z wątkiem pull requesty i ich CI. Odczyt historii nie uruchamia wykrywania PR-ów.
+
+Status gałęzi rozwojowej (2026-12-12). Listy Pull requests i Issues
+odtwarzają strony GraphQL z SQLite, również po restarcie gatewaya. Starsze
+wyniki można przeglądać podczas odświeżania w tle.
+[Lista pull requestów projektów](#lista-pull-requestów-projektów)
+
 Status gałęzi rozwojowej (2026-12-11). **Retry** w selektorze **Link pull
 request** sprawdza aktualny dostęp w GitHub. Otwarty selektor robi to też po
 powrocie z **Manage access**. [Selektor repozytorium](#picker-repozytorium-przy-linkowaniu)
@@ -268,6 +309,9 @@ bez próby innym kontem ani ponowienia zapisu.
 
 Próba należy do właściciela, domu i uwierzytelnionego klienta; ma TTL z odpowiedzi GitHub,
 jednego pollera i atomowe zakończenie. Restart gatewaya wznawia tylko niewygasłą próbę.
+Po starcie gateway odczytuje najbliższy termin odpytania, wygaśnięcia kodu lub
+dzierżawy. Nowa próba może przyspieszyć pobudkę. Po obsłużeniu ostatniej próby
+gateway przestaje cyklicznie sprawdzać tabelę logowań.
 Nie ma callbacku, listenera logowania, przekierowania przez statyczną stronę ani nowego deep linku.
 Istniejące `connectors/sign-in.ts` i `oauth.ts` pozostają adapterami MCP PKCE.
 Adapter device flow działa
@@ -371,7 +415,7 @@ Konfiguracja i pilotaż:
    odświeżenie, Disconnect i revoke. Test opt-in uruchamia maintener z root:
    `CANOPY_LIVE=1 bun test tests/integration/github-accounts.live.test.ts`.
    Wypisuje wyłącznie URL weryfikacji i publiczny kod użytkownika, po czym czeka na jego ręczne wpisanie
-   w przeglądarce, do zakończenia lub expiry (około 15 min). Wymaga lokalnego PostgreSQL testowego;
+   w przeglądarce, do zakończenia lub expiry (około 15 min). Używa osobnej bazy testowej;
    nie pokazuje tokenów i odłącza konto testowe po odczycie katalogu. Pełne revoke wykonuje maintener na GitHub.
 5. Przy każdej późniejszej zmianie permissions uzyskać zgodę instalacji przed włączeniem akcji.
    Maintener zarządza rejestracją aplikacji; właściciel gatewaya zarządza swoimi kontami.
@@ -384,8 +428,11 @@ Ręczne link/unlink, Summary i pełne stronicowane szczegóły korzystają ze ws
 klienta REST/GraphQL, dzierżaw SQL i budżetu. Summary zawiera najwyżej pierwsze
 100 elementów każdego źródła; `partial` wskazuje niepełny wynik, a szczegóły mają
 własną paginację. Watch/polling aktualizuje widoczne PR bez pobierania całej historii.
-PostgreSQL weryfikuje każdy odczyt, a LRU RAM do 32 MiB ogranicza ponowne parsowanie
-tej samej generacji JSON. Trwały cache ma retencję i kwoty z §4.
+Gateway potwierdza w bazie dostęp przy każdym odczycie, a LRU w RAM do 32 MiB
+ogranicza ponowne parsowanie tej samej generacji JSON. Zapis czasu ostatniego
+odczytu w trwałym cache ma rozdzielczość minuty. Odpowiedź HTTP 304 odnawia
+metadane tylko dla tej samej dzierżawy, generacji i rewizji dostępu. Treść
+pozostaje bez zmian. Retencję i limity opisuje §4.
 Autodetekcja wyróżnia PR bieżącej gałęzi przed historią; w każdej grupie obowiązuje
 data utworzenia PR, nie data linku. Web/desktop i mobile pokazują Auto/Manual
 oraz Current branch/History. Unlink zachowuje trwały tombstone.
@@ -395,6 +442,15 @@ wiersza otwiera menu PR. **Open on GitHub** otwiera PR w przeglądarce. **Refres
 pobiera aktualny stan PR i checków. **Unlink from thread** usuwa powiązanie wybranego PR
 z tym wątkiem i blokuje ponowne automatyczne powiązanie tej pary. **Link pull request**
 pozwala ją przywrócić ręcznie.
+
+W [historii pracy przy zgłoszeniu](threads.md#historia-pracy-przy-zgłoszeniu)
+gateway czyta wyłącznie aktywne relacje `thread_pull_requests`. Wymaga
+bieżącego przypisania repozytorium, potwierdzonego dostępu przez instalację
+lub PAT i podsumowania z cache tego konta dla bieżącej rewizji dostępu.
+Sprawdza też tożsamość repozytorium i PR-a. Po upływie terminu ważności
+podsumowania widok oznacza wynik jako `(cached)`. Po utracie dostępu lub
+braku zweryfikowanego podsumowania pomija PR. Otwarcie PR-a prowadzi do
+jego szczegółów w wątku.
 
 Lista powiązanych PR nie zależy wyłącznie od cache bieżącej rewizji dostępu: rotacja tokenu
 (co 8 h) i retencja go unieważniają. Gateway zapisuje ostatnie znane podsumowanie (tytuł, stan,
@@ -448,7 +504,7 @@ Poprawnie autoryzowane 304 nie zużywa podstawowego limitu REST, ale nadal koszt
 i może podlegać limitom wtórnym. GraphQL POST nie dostaje fikcyjnego ETag.
 [Warunkowe odczyty](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests).
 
-Cache PostgreSQL jest współdzielony przez UI, autodetekcję i procesy tego gatewaya;
+Trwały cache w bazie jest wspólny dla UI i autodetekcji tego gatewaya;
 mały LRU RAM ogranicza deserializację. Klucz zawiera owner, dom, account, rewizję dostępu,
 repository ID, PR, parametry strony i SHA. Nigdy nie współdzielimy prywatnej treści między
 właścicielami ani kontami. Single-flight i krótka dzierżawa SQL deduplikują odczyt;
@@ -563,7 +619,10 @@ jest wyjaśniany dopiero w pickerze, wraz z właściwą akcją.
 ### Lista pull requestów projektów
 
 Gateway odczytuje repozytoria GitHub zapisane jako origin aktywnych
-workspace’ów właściciela. Workspace z odłączonym workerem nadal uczestniczy w
+workspace’ów właściciela. Gdy kilka projektów używa tego samego katalogu
+na tym samym workerze, przy okresowej aktualizacji origin wystarcza jedno
+polecenie `readWorkspaceOrigin` dla tego katalogu. Gateway zapisuje wykrytą
+zmianę osobno w każdym workspace. Workspace z odłączonym workerem nadal uczestniczy w
 liście. Archiwizacja projektu, workspace’u lub workera oraz cofnięcie workera
 wyłączają ten workspace. Kilka workspace’ów tego samego repozytorium
 współdzieli odczyt. GitHub App korzysta z uprawnień instalacji, a PAT wymaga
@@ -625,6 +684,21 @@ pierwszą stronę, jeśli już jest, albo stan `refreshing`. Przejściowy błąd
 (limit, termin, sieć, zajęty planer) zachowuje poprzednie dane z diagnozą i
 blokuje ponowną próbę co najmniej na 5 s lub do `retry_at`. Utrata dostępu
 usuwa wpis tego zakresu.
+
+Po utracie wpisu w pamięci gateway odtwarza natywne strony GraphQL z
+`github_pr_cache`. Odczyt zbiorczy korzysta z kluczy używanych przy zapisie,
+zachowuje czas weryfikacji i obejmuje strony sprzed najwyżej 24 godzin.
+Wymaga bieżącej rewizji połączonego konta właściciela, aktualnego dostępu
+do repozytorium i ważnego katalogu GitHub App lub powiązania PAT. Po zmianie
+dostępu poprzednie dane nie wracają. Gdy w tle trwa zapis kolejnych stron,
+gateway zachowuje dla list Issues i Pull requests ostatni pełny wynik, o ile
+dostęp pozostaje ważny. Przy braku strony kontynuacji PR w zapisanych danych
+gateway uruchamia zwykły odczyt. [Zasady dla Issues](connectors.md#filtry-i-odświeżanie-listy-zgłoszeń)
+
+Odświeżenia starszych danych mają priorytet `background`. Planer wstrzymuje
+tło poniżej 20% pozostałego budżetu, sprawdza też lokalny limit godzinowy
+i termin ponowienia podany przez GitHub. Klienci czekający na ten sam odczyt
+współdzielą pracę gatewaya. [Odświeżanie w widoku](ui-api.md#wspólny-układ-list-pull-requests-i-issues)
 
 Status źródła (`ModuleSourceState`) zawiera do ośmiu ustrukturyzowanych
 diagnoz `ModuleSourceDiagnostic` uporządkowanych według pilności, z
@@ -713,6 +787,19 @@ Gdy GitHub potwierdzi konflikt z gałęzią bazową, gateway powiadamia agenta n
 Jawny watch wtedy się kończy. Automatyczne powiadomienia śledzą PR po rozwiązaniu konfliktu.
 Wiele kart/urządzeń i watchy agenta współdzieli najszybszy potrzebny harmonogram.
 
+Po zerwaniu strumienia aktualizacji panel w webie i Desktopie ponownie odczytuje
+podsumowanie PR-a w tle. Jeśli kolejne połączenia zrywają się przed upływem 10 s
+od sygnału `ready`, odstęp między próbami rośnie do maksymalnie 30 s. Panel
+pomija nieznane pola aktualizacji, tak jak przy odczycie podsumowania przez HTTP.
+Ręczne odświeżenie nadal pokazuje postęp i blokuje powtórzenie akcji.
+
+Co 5 s gateway sprawdza zamknięcie wątku, odpięcie PR-a i termin obserwacji.
+Między odczytami GitHuba i zaplanowanymi ocenami CI porównuje zbiorczo wersje
+podsumowań, kont i przypisań repozytoriów dla właściciela. Zmiana w bazie,
+brak wpisu lub utrata aktualności katalogu wymagają ponownego sprawdzenia
+dostępu. Zgodność wersji pozwala jedynie pominąć pracę. Wysyłka zaległych
+powiadomień i potwierdzanie końcowych wyników CI mają własne terminy.
+
 | Widoczność | Harmonogram startowy | Zakres |
 | --- | --- | --- |
 | Otwarty PR, zakończone checki | Metadata PR na każdym ticku co 60 s oraz jedna rotacyjna strona check-runs/legacy statuses | Edycje komentarzy wykrywane po około 60–66 s; najwyżej 10 warunkowych żądań w 5 min po inicjalizacji |
@@ -751,7 +838,18 @@ PR, rewizja listy rośnie również we wątku, którego pasek boczny pokazuje no
 Sama zmiana czasu weryfikacji starszego PR nie zwiększa tej rewizji. Gateway ponownie
 odczytuje powiązania po uzyskaniu blokady każdego zmienianego wątku, dzięki czemu
 równoczesne odpięcie PR pozostaje widoczne po odświeżeniu.
-Zmiana dostępu do repozytorium lub konta nadal obejmuje cały odpowiedni zakres wątków.
+Po zmianie katalogu konta gateway sprawdza tylko wątki z PR-ami repozytoriów
+przypisanych do tego konta. Dla zmiany wyboru konta w repozytorium i błędu
+odczytu pojedynczego PR zakres ogranicza się odpowiednio do repozytorium i PR.
+Gateway pomija usunięte wątki nawet wtedy, gdy po wyczyszczeniu treści pozostały
+powiązania. Dostępne wątki w archiwum nadal otrzymują zmiany.
+
+Gateway sprawdza do 16 wątków na stronę i oddaje sterowanie pętli zdarzeń między
+partiami. Publikuje zmienione nagłówki, w tym rewizje podniesione już w transakcji
+wyboru lub odłączenia konta, nawet gdy podsumowanie PR wygląda tak samo.
+Unieważnienie prywatnych danych repozytorium pozostaje atomowe. Powiadomienia
+po zatwierdzeniu tej transakcji także trafiają do odbiorców partiami.
+
 Metadata nie bierze udziału w rotacji stron CI: każda wolna iteracja pyta o `updated_at`,
 które GitHub zmienia także po edycji komentarza. Bez zmian dodatkowy probe kończy się
 304 i nie zużywa podstawowego limitu REST; nadal obowiązują budżety, backoff,
@@ -901,19 +999,31 @@ zmiana pełnego HEAD rozpoczyna nowy przebieg, bez ponownego użycia cache puste
 Brak dopasowań cache'ujemy 5 min. Dla forków pytamy bazowe repo o head właściciela forka,
 nie o gałąź właściciela bazy; niedostępny/usunięty fork nie usuwa istniejących powiązań.
 
-Wyzwalacze: otwarcie wątku/panelu, zmiana `GitHeads`, potwierdzone SwitchThreadBranch,
-wynik rozpoznanego push/utworzenia PR, koniec tury i polling aktywnych repo.
+Wyzwalacze wykrywania z gałęzi: otwarcie wątku/panelu, zmiana `GitHeads`, potwierdzone
+SwitchThreadBranch, przeniesienie wątku, start gatewaya, koniec tury i okresowy odczyt
+aktywnego worktree. Wykrywanie z gałęzi (`evidence=branch`) działa **wyłącznie** dla
+jednoznacznego aktywnego właściciela dedykowanego worktree zarządzanego przez Canopy
+(`worktree_id` bez flagi `external`, nieusuniętego): gdy w tym samym worktree działa wątek
+główny wraz z jego wątkami bocznymi lub subagentami, PR z gałęzi podpina się wyłącznie do
+wątku głównego; samodzielny wątek boczny we własnym dedykowanym worktree jest jego właścicielem;
+gdy worktree współdzieli kilka aktywnych rodzin wątków, żaden z nich nie podpina PR z gałęzi.
+Współdzielony checkout workspace’u (`worktree_id IS NULL`) oraz zewnętrzne worktree nie uruchamiają
+automatycznego podpinania z gałęzi; aktywne tury nadal zapisują kontekst Git na potrzeby
+wykrywania z wyniku narzędzia (`tool_output`), a tworzenie PR z wątku (`product_create`),
+`link_pull_request` (`agent_tool`) i ręczne **Link pull request** działają bez ograniczeń.
+Archiwizacja wątku kończy zaplanowaną detekcję, unieważnia jej dzierżawę i blokuje spóźniony
+zapis kontekstu lub powiązania; `saveGitHead` pomija wątki zarchiwizowane i usunięte.
 Obecnie nie ma niezawodnego zdarzenia push; wynik narzędzia jest wskazówką, a okresowy
-odczyt kontekstu aktywnego checkoutu wykrywa zmianę SHA również poza agentem.
-Nie parsujemy polecenia powłoki jako dowodu udanego push. Jeden checkout z wieloma wątkami
-współdzieli wykrycie, ale każdy link i tombstone należą do konkretnego wątku.
+odczyt kontekstu dedykowanego worktree wykrywa zmianę SHA również poza agentem.
+Nie parsujemy polecenia powłoki jako dowodu udanego push.
 
-Zmiana gałęzi zachowuje wcześniejsze PR w sekcji historycznej i wykrywa nowe dla bieżącej.
-Ponowne użycie nazwy gałęzi nie przyciąga dawnych merged PR bez dowodu SHA/epizodu.
-Wiele PR z tego samego head do różnych baz można powiązać równocześnie.
+Zmiana gałęzi zachowuje wcześniejsze PR w sekcji historycznej i wykrywa nowe dla bieżącej
+w dedykowanym worktree. Ponowne użycie nazwy gałęzi nie przyciąga dawnych merged PR bez dowodu
+SHA/epizodu. Wiele PR z tego samego head do różnych baz można powiązać równocześnie.
 Stos z różnymi head refs wymaga ręcznego linku albo dowodu utworzenia PR w tym wątku;
 nie dołączamy wszystkich PR bazowej gałęzi. Fork/side thread nie kopiuje ręcznych linków
-ani tombstone'ów, ale może niezależnie wykryć PR wspólnego checkoutu.
+ani tombstone'ów; jeśli dzieli worktree z wątkiem głównym, wykrywanie z gałęzi pozostaje
+po stronie wątku głównego.
 Przeniesienie wątku zachowuje tożsamości linków/tombstone'y, wymaga mapowania konta w nowym domu
 i nie przenosi tokenu; domy bez capability nie przyjmują migracji zawierającej te dane.
 
@@ -1037,13 +1147,14 @@ instalacji albo zapisany błąd odczytu blokują archiwizację. Dane i decyzje z
 pozostają w zakresie właściciela.
 
 Transakcja ponownie sprawdza politykę i linki pod blokadą wątku oraz ustawień.
-Archiwizacja używa istniejącego lifecycle i jego kaskady na bezpośrednie wątki
-boczne. Odkłada ją do kolejnego sweepu, jeśli którykolwiek objęty wątek tworzy
+Gateway sprawdza [całą otwartą rodzinę](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków),
+łącznie z kolejnymi poziomami `start_thread` i wątkami bocznymi.
+Odkłada archiwizację do kolejnego sprawdzenia, jeśli którykolwiek objęty wątek tworzy
 sesję, ma turę running/queued, zadanie w tle, oczekującą interakcję lub wejście,
 aktywny/proponowany cel albo rewind. Nie przerywa pracy i nie usuwa historii ani
 plików workera. Po odłożeniu warunki są wyliczane od nowa z trwałego stanu.
 
-Główny obiekt decyzji dostaje `archived_by=merge`, dzieci `cascade`, a audyt
+Wątek źródłowy i samodzielne wątki dostają `archived_by=merge`, boczne `cascade`, a audyt
 `thread.auto_archive_on_merge` wskazuje źródło systemowe i powód. Odtworzenie
 wątku z `archived_by=merge` ustawia `auto_archive_on_merge=false` także dla
 przywracanych dzieci jego kaskady. Wątek pozostaje dostępny do dalszej pracy;
@@ -1653,6 +1764,41 @@ przechowuje credential Canopy. Przy kolejnych zmianach możliwość aktualizacji
 zależy od zgodności runtime i fingerprintu natywnego; zmiana natywna wymaga nowego buildu.
 Poller działa w gatewayu; aplikacja mobilna w tle nie utrzymuje odpytywania.
 
+### Listy na telefonie
+
+**Tools → Browse issues** i **Tools → Browse pull requests** otwierają
+arkusze nad bieżącym ekranem. Telefon czyta listę przez Connect ze sparowanego
+gatewaya i maksymalnie czterech dostępnych połączonych komputerów.
+Każdy komputer ma osobny kursor. **Load more** pobiera następną stronę
+z każdego komputera, który ma dalsze wyniki. Zmiana filtrów lub wyszukiwania
+anuluje poprzedni odczyt. Telefon zapamiętuje filtry w pamięci podręcznej
+osobno dla parowania, bez zapytania i historii pracy. **Check status**
+pokazuje problemy z dostępem oraz źródła, z których brakuje wyników.
+
+Szczegóły zgłoszenia pokazują dostępne konta i workspace’y, a w **Linked
+threads** także stan pracy, gałąź i powiązane PR-y z wynikiem CI.
+**Continue** wraca do rozmowy, a **View thread** otwiera wątek archiwalny.
+**Start thread** dopisuje do szkicu nowego wątku wzmiankę przez konto
+dopasowane do workspace’u. Gdy nie ma dopasowania, **Choose project**
+wstawia edytowalny tekst. Powiązanie ze zgłoszeniem powstaje po wysłaniu
+wzmianki. [Historia pracy przy zgłoszeniu](threads.md#historia-pracy-przy-zgłoszeniu)
+
+Po wybraniu PR-u telefon wywołuje `ResolveProjectPullRequest`. Dla pozycji
+z konektora MCP proponuje **Open on GitHub**, a dla natywnej pokazuje
+ekran PR-u w arkuszu. **Open thread** pozwala przejść do powiązanej
+rozmowy. **Review in thread** otwiera szkic w wybranym workspace’ie
+repozytorium. Dla lokalnego PR-u z kontem wstawia wzmiankę, w pozostałych
+przypadkach adres. Zamiar powiązania PR-u jest zapisany przy lokalnych
+szkicach parowania i wygasa po dobie. Po potwierdzeniu utworzenia wątku,
+także przy odzyskiwaniu wysyłki, telefon linkuje PR tylko wtedy, gdy zgadza
+się szkic, identyfikator żądania i workspace repozytorium, a wysłana wiadomość
+nadal zawiera wzmiankę lub dokładny adres PR-u. Błąd linkowania nie cofa
+utworzenia wątku. Można wtedy użyć **Link pull request** w panelu wątku.
+
+Przy wyłączonym module Threads obie listy pozostają dostępne. Szczegóły PR-u
+mają wtedy podsumowanie, opis, checki i odnośnik do GitHuba. Telefon nie
+otwiera strumienia PR-u ani akcji zapisu.
+
 ## 9. Bezpieczeństwo i audyt
 
 | Zagrożenie | Granica i wymagany dowód |
@@ -1707,13 +1853,26 @@ Testy obejmują również echo tokenu w odpowiedzi serwera i redakcję przed cac
 ## 10. Powiązania z istniejącymi funkcjami
 
 **Automatyczne powiadomienia GitHub** domyślnie obejmują nowe powiązania utworzone w panelu,
-przez `link_pull_request`, przez wykrycie z gałęzi lub podczas tworzenia PR. Włącznik
+przez `link_pull_request`, z wyniku narzędzia, podczas tworzenia PR oraz przez wykrycie z gałęzi
+u jednoznacznego właściciela dedykowanego worktree (§5). Włącznik
 **Notify agent about pull requests** znajduje się w **Settings → Threads → Conversation**
 w web/desktopie oraz w **Settings → Threads** na telefonie. Zakładka **Threads** w ustawieniach
 projektu w web/desktopie lub szczegóły projektu na telefonie pozwalają dziedziczyć wybór globalny
-albo wymusić **On** lub **Off**. Ustawienie dotyczy wątku, do którego
-podlinkowano PR, również przy kilku wątkach korzystających z tego samego PR. Wyłączenie zatrzymuje
-automatyczną obserwację w tym zakresie. Jawne `watch_pr_checks` pozostaje dostępne.
+albo wymusić **On** lub **Off**. Wyłączenie zatrzymuje automatyczną obserwację w tym zakresie.
+Starsze automatyczne obserwacje oparte wyłącznie na powiązaniu `evidence=branch` w niejednoznacznym
+checkoucie (np. współdzielonym checkoucie workspace’u) kończą się i anulują czekające notatki
+bez usuwania samego linku; ręczne ponowne podlinkowanie lub `link_pull_request` potwierdza
+powiązanie i wznawia obserwację.
+
+Wątek główny i jego lokalni subagenci (`spawn_thread`) mają jedną automatyczną obserwację
+danego PR-a. Nawet jeśli PR jest podlinkowany tylko u subagenta, powiadomienie dostaje
+główny agent. To on decyduje, czy przekazać je dalej. Listy PR-ów w wątkach pozostają osobne.
+Odpięcie PR-a w wątku głównym wyłącza też powiadomienia z powiązań subagentów.
+Gdy PR powiązano wyłącznie u subagentów, obserwacja trwa do zamknięcia ostatniego
+takiego wątku lub odpięcia ostatniego powiązania. Samodzielne wątki i wątki boczne
+utworzone przez użytkownika zachowują własne obserwacje. Jawne `watch_pr_checks`
+wysyła wynik do wątku, który zlecił obserwację.
+
 Przed automatyczną archiwizacją po merge gateway sprawdza, czy ma jeszcze końcowy wynik CI
 do dostarczenia. Tura uruchomiona przez notatkę może się zakończyć przed archiwizacją wątku.
 
@@ -1811,3 +1970,37 @@ GitHub CI, lokalny zakres określa [AGENTS.md](../AGENTS.md#testing-policy).
 5. **Auth release fallback — zaakceptowane.** Po indeksie CDN scalonym w #486 można użyć
    konta gatewaya; bez konta aktualizacje nadal działają. Ustawienie: domyślnie on,
    z widocznym wyłączeniem i wyborem własnego konta (§10), bez dodatkowego opt-in.
+
+## Pull requesty w Automations
+
+[Gateway](../apps/gateway/src/core/flow-pulls.ts) sprawdza co 2 minuty źródła
+z listy **Pull requests** wybranego projektu. Pierwszy odczyt każdego źródła
+ustala stan początkowy. Dotyczy to także repozytoriów dodanych później.
+
+- **Opened** obejmuje nowo zauważone otwarte PR-y, także szkice.
+  **Ready for review** wymaga zmiany ze szkicu na otwarty PR.
+  **Reopened** wymaga ponownego otwarcia zamkniętego PR-a.
+  **Closed** i **Merged** rozróżniają zamknięcie bez scalenia i scalenie.
+- **Checks failed** reaguje na `failure` lub `error`, **Checks passed** na `success`.
+  **Approved** i **Changes requested** sprawdzają decyzję z review.
+  Te wyzwalacze wykrywają przejście do danego stanu również przy pierwszym
+  pojawieniu się PR-a po ustaleniu stanu początkowego.
+- **Review requested** reaguje na dodanie recenzenta. Zmiana kolejności lub
+  usunięcie recenzenta nie uruchamia przepływu.
+
+Warunki i szablony mają dostęp do numeru (`key`, np. `#42`), repozytorium,
+tytułu, adresu, autora, przypisanych osób, statusu PR-a, CI (`checks`), decyzji
+(`review`) i recenzentów (`reviewers`). Natywny GitHub podaje też gałąź źródłową
+(`branch`). Wątki tworzone w tym samym projekcie można wskazać w innych
+[przepływach](ui-api.md#automations) dotyczących tego PR-a.
+
+Natywne połączenie w dużym repozytorium śledzi 60 ostatnio aktualizowanych
+PR-ów. Gateway akceptuje takie okno tylko przy dwóch pełnych stronach
+i gdy jedyną przyczyną skrócenia jest limit stron. Nowy wpis musi mieć datę
+utworzenia późniejszą niż najstarsza aktualizacja w poprzednim oknie.
+Inne niepełne wyniki, w tym skrócona lista GitHub MCP, brak wymaganych
+metadanych lub nieaktualne dane wstrzymują przesuwanie kursora.
+Między odczytami można przeoczyć krótkie zmiany lub PR-y spoza okna.
+Gateway obsługuje do 10 zdarzeń na przepływ w jednym odczycie, od najstarszych.
+Pozostałe sprawdza ponownie z aktualnymi uprawnieniami. Zmiana lub zniknięcie
+oczekującego wpisu powoduje pominięcie starego zdarzenia i komunikat w widoku.

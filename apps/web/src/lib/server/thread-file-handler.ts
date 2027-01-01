@@ -3,7 +3,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { failWith, gateway } from "./gateway.ts";
 import { FILE_TRANSFER_UPDATE, threadFileStream } from "./thread-file-stream.ts";
 
-export function threadFileHandler(mode: "video" | "download"): RequestHandler<{ threadId: string }> {
+export function threadFileHandler(mode: "video" | "download" | "model"): RequestHandler<{ threadId: string }> {
   return async ({ params, url, request, setHeaders }) => {
     setHeaders({ "cache-control": "private, no-store" });
     const path = url.searchParams.get("path") ?? "";
@@ -20,6 +20,7 @@ export function threadFileHandler(mode: "video" | "download"): RequestHandler<{ 
         { threadId: params.threadId, path, itemId },
         request,
         check ? "check" : mode,
+        url.searchParams,
       );
     } catch (cause) {
       if (request.signal.aborted) return new Response(null, { status: 499 });

@@ -15,8 +15,6 @@ export interface GatewayUpdatesOptions {
   /** The desktop app's bundled gateway (desktop role): it and its own worker update with the app. */
   bundled?: boolean;
   binaryPath?: string;
-  /** The installed gateway can roll back a later software update on this same SQLite database. */
-  sqlite?: boolean;
   restart?(exitCode?: number): Promise<void>;
   departure?(state: "updating" | "restarting", target?: string): Promise<void>;
   recovered?(state: string, reason: string, target?: string): Promise<void>;

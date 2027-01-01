@@ -1,3 +1,5 @@
+import { vaultSessionTurn } from "./vault-continuation.ts";
+import { browserReportTurn } from "./browser-report.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { ownerModule } from "../store/module-access.ts";
@@ -39,6 +41,7 @@ function captureTurns(sql: SqlClient.SqlClient, bot: string, reset: string) {
       AND (t.input<>'' OR coalesce(t.checkpoint->'messages',t.checkpoint)<>'[]' OR EXISTS (
         SELECT 1 FROM bot_messages m WHERE m.turn_id=t.id AND m.message_key<>'reset-origin'))
       AND (t.reaction_input OR t.handoff_configuration IS NOT NULL OR ${sharedBotTurn(sql)}
+        OR ${vaultSessionTurn(sql)} OR ${browserReportTurn(sql)}
         OR t.id=(SELECT history_generation FROM bots WHERE id=t.bot_id)
         OR EXISTS(SELECT 1 FROM bot_messages m WHERE m.turn_id=t.steer_target_id AND m.bot_id=t.bot_id
           AND m.sender_id='user' AND m.message_key='steer:'||t.id))`;

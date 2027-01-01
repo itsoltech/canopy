@@ -103,7 +103,10 @@ export async function memoryChannel(f: HarnessBots, botId: string) {
   );
 
   const lease = (await run((s) => s.claimAccount(userId, account.id, "fixture", new Date())))!;
-  await f.query("UPDATE messenger_accounts SET lease_until=now()+interval '1 day' WHERE id=$1", [account.id]);
+  await f.query(
+    "UPDATE messenger_accounts SET lease_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 day') WHERE id=$1",
+    [account.id],
+  );
   const channelId = "CMEMORY";
   const authorId = "UMEMORY";
 

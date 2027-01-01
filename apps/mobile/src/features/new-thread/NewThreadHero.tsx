@@ -1,3 +1,4 @@
+import { usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { Pressable, Text, View } from "react-native";
 import { compactModelName } from "@canopy/domain/model-name";
 import { advisorCopy } from "@canopy/ui/advisor";
@@ -20,7 +21,7 @@ export function NewThreadHero({
   state: State;
   writing: SharedValue<number>;
   hidden: boolean;
-  onOpenAgentOptions: () => void;
+  onOpenAgentOptions: (anchor: PickerAnchor) => void;
   agentOptionsDisabled: boolean;
 }) {
   const effectiveAdvisor = state.advisor ?? state.inheritedAdvisor;
@@ -78,19 +79,21 @@ function SummaryTag({
   accessibilityLabel: string;
   warning?: boolean;
   disabled: boolean;
-  onPress: () => void;
+  onPress: (anchor: PickerAnchor) => void;
 }) {
+  const anchor = usePickerAnchor();
   const c = useColors();
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityHint="Opens agent options."
+      accessibilityHint="Opens advanced options."
       accessibilityState={{ disabled }}
       disabled={disabled}
       hitSlop={{ top: 8, bottom: 8 }}
-      onPress={onPress}
+      ref={anchor}
+      onPress={() => onPress(anchor)}
       style={({ pressed }) => [
         styles.row,
         {

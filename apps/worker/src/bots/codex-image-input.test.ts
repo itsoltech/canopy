@@ -1,11 +1,17 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { AgentToolResultSchema, Provider, RunBotTurnSchema } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { Schema } from "effect";
 import sharp from "sharp";
-import { forModel } from "../images/normalize.ts";
+import { attachmentPath } from "@canopy/domain";
+import { AttachmentFiles } from "../attachments/files.ts";
+import { silentWav } from "./fixtures/audio.ts";
+import { botImages } from "./images.ts";
+import { codexTextCatalog } from "../providers/generate-text.ts";
 import { resolveProfiles } from "../providers/profiles.ts";
 import { botConnectorMcp } from "./connector-mcp.ts";
 import { runCodexBot } from "./codex.ts";
@@ -102,7 +108,7 @@ function imageImportModel() {
 }
 
 test.skipIf(!Bun.which("codex"))(
-  "official Codex passes bot images from the user message and the connector result to the model",
+  "official Codex passes bot images and audio from the user message and the connector result to the model",
   async () => {
     const dir = temp("canopy-codex-image-");
 
@@ -112,7 +118,20 @@ test.skipIf(!Bun.which("codex"))(
       .png()
       .toBuffer();
 
-    const normalized = await forModel(png);
+    const files = new AttachmentFiles(dir);
+    const botId = crypto.randomUUID();
+    const wav = silentWav();
+
+    const audio = {
+      attachmentId: crypto.randomUUID(),
+      name: "voice.wav",
+      kind: "file",
+      mimeType: "application/octet-stream",
+      sha256: createHash("sha256").update(wav).digest("hex"),
+      sizeBytes: BigInt(wav.length),
+    };
+
+    const audioInput = { type: "input_audio", audio_url: `data:audio/wav;base64,${wav.toString("base64")}` };
 
     const attachment = {
       attachmentId: crypto.randomUUID(),
@@ -124,10 +143,14 @@ test.skipIf(!Bun.which("codex"))(
     };
 
     const input = create(RunBotTurnSchema, {
-      botId: crypto.randomUUID(),
+      botId,
+      attachments: [attachment, audio].map((file) => ({
+        ...file,
+        path: attachmentPath(files.root, process.platform, botId, file.attachmentId, file.name),
+      })),
       turnId: crypto.randomUUID(),
       provider: Provider.CODEX,
-      model: "gpt-6.1-sol",
+      model: "fixture-with-audio",
       instructions: "Use the import tool to get the image.",
       input: "Import the image",
       historyJson: "[]",
@@ -140,12 +163,16 @@ test.skipIf(!Bun.which("codex"))(
     const mcp = botConnectorMcp(
       {
         callTool: async (call) =>
-          create(AgentToolResultSchema, { callId: call.callId, content: "Image imported", attachments: [attachment] }),
+          create(AgentToolResultSchema, {
+            callId: call.callId,
+            content: "Image imported",
+            attachments: [attachment, audio],
+          }),
         fetchBlob: async (botId, sha, turnId) => {
           if (!turnId) throw new Error("The connector download requires the bot turn ID");
           blobReads.push([botId, sha, turnId]);
 
-          return png;
+          return sha === audio.sha256 ? wav : png;
         },
       },
       input,
@@ -161,25 +188,41 @@ test.skipIf(!Bun.which("codex"))(
 
       if (!profile) throw new Error("Could not resolve the loopback model profile");
 
+      // Feed the official CLI a stable declaration independent of its bundled model names.
+      const session = botSession(input, { dataDir: dir, sourceHome: dir, linkLogin: false });
+      const catalog = codexTextCatalog(input.model, "low", true);
+      catalog.models[0]!.input_modalities.push("audio");
+      const file = join(session.home, "fixture.json");
+      writeFileSync(file, JSON.stringify(catalog));
+      writeFileSync(join(session.home, "config.toml"), `model_catalog_json=${JSON.stringify(file)}\n`);
+
       await runCodexBot({
         input,
         profile,
         executable: "codex",
         clientVersion: "test",
         signal,
-        session: botSession(input, { dataDir: dir, sourceHome: dir, linkLogin: false }),
-        mcp: { url: mcp.server.url, headers: Object.fromEntries(mcp.server.headers.map((h) => [h.name, h.value])) },
+        session,
+        media: mcp.media,
+        mcp: {
+          url: mcp.server.url,
+          headers: Object.fromEntries(mcp.server.headers.map((h) => [h.name, h.value])),
+        },
         record: async () => {},
         noteHarness: async () => {},
-        content: async () => ({ text: input.input, images: [normalized], documents: [] }),
+        content: (resumed) =>
+          botImages(input, resumed, files, async (sha) => (sha === audio.sha256 ? wav : png), mcp.media),
       });
 
-      expect(blobReads).toEqual([[input.botId, attachment.sha256, input.turnId]]);
+      expect(blobReads).toEqual([
+        [input.botId, attachment.sha256, input.turnId],
+        [input.botId, audio.sha256, input.turnId],
+      ]);
       expect(requests[0]?.input).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             role: "user",
-            content: expect.arrayContaining([expect.objectContaining({ type: "input_image" })]),
+            content: expect.arrayContaining([expect.objectContaining({ type: "input_image" }), audioInput]),
           }),
         ]),
       );
@@ -190,6 +233,7 @@ test.skipIf(!Bun.which("codex"))(
 
       expect(result?.output).toEqual(
         expect.arrayContaining([
+          audioInput,
           expect.objectContaining({ type: "input_text", text: "Image imported" }),
           expect.objectContaining({
             type: "input_image",

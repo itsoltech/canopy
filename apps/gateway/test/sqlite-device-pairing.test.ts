@@ -14,6 +14,12 @@ import type { CoreRuntime } from "../src/core/core-context.ts";
 
 const temp = tempDirs();
 
+const networkStatus = () =>
+  create(ui.NetworkAccessSchema, {
+    addresses: [{ origin: "https://127.0.0.1:1" }],
+    fingerprint: "a".repeat(64),
+  });
+
 test("two SQLite connections exchange a Desktop pairing once and enforce owner and revocation through restart", async () => {
   const path = join(temp("canopy-device-pairing-"), "gateway.sqlite");
   await bootstrapSqlite({ sqlitePath: path });
@@ -32,7 +38,7 @@ test("two SQLite connections exchange a Desktop pairing once and enforce owner a
       runtime,
       userId,
       publish: () => {},
-      network: () => ({ origins: () => ["https://127.0.0.1:1"], fingerprint: "a".repeat(64) }),
+      networkStatus,
     });
 
   const a = devices(first, owner);
@@ -109,7 +115,7 @@ test("one client address exhausting its pairing budget does not block another ad
     runtime,
     userId: owner,
     publish: () => {},
-    network: () => ({ origins: () => ["https://127.0.0.1:1"], fingerprint: "a".repeat(64) }),
+    networkStatus,
     now: () => now,
   });
 
@@ -182,7 +188,7 @@ test("cached device authentication skips repeated reads and a revoke wins over r
       runtime: counted,
       userId: owner,
       publish: () => {},
-      network: () => ({ origins: () => ["https://127.0.0.1:1"], fingerprint: "a".repeat(64) }),
+      networkStatus,
     });
 
   const devices = fresh();

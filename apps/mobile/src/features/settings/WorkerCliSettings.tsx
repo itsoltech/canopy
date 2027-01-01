@@ -4,7 +4,7 @@ import { ui } from "@canopy/contracts";
 import { CliUpdatesSummary } from "./CliUpdatesSummary";
 import { CliProblem } from "./CliProblem";
 import { useCliActions } from "./useCliActions";
-import { cliRowKey } from "@canopy/domain/release/cli-updates";
+import { cliInventory, cliRowKey } from "@canopy/domain/release/cli-updates";
 import { updateCheckChoices } from "@canopy/domain/update-checks";
 import { useAppearance } from "../../state/appearance";
 import { Button, Notice } from "../../ui/components";
@@ -36,6 +36,8 @@ export function WorkerCliSettings({
   const check = actions.outcomes[`check/${worker?.id ?? ""}`];
   const current = overview.workers.find((w) => w.id === worker?.id) ?? worker;
 
+  const inventory = current ? cliInventory(current) : [];
+
   const interval = worker
     ? current?.cliUpdateCheckMinutes === undefined
       ? "inherit"
@@ -63,7 +65,7 @@ export function WorkerCliSettings({
             detail={check?.detail}
           />
           {check?.note && <Notice>{check.note}</Notice>}
-          {current.cliTools
+          {inventory
             .filter((item) => item.tool)
             .map((item) => (
               <WorkerCliRow
@@ -74,7 +76,7 @@ export function WorkerCliSettings({
                 actions={actions}
               />
             ))}
-          {!current.cliTools.length && (
+          {!inventory.length && (
             <SettingsRow
               title={
                 current.online

@@ -1,0 +1,27 @@
+@import "tailwindcss" source(none);
+@import "../../../shared/ui/scale.css";
+@import "../../../shared/ui/scroll.css";
+@import "../../../shared/ui/motion.css";
+@import "../../settings/themes.css";
+@import "../../settings/device-appearance.css";
+
+@source "../../../shared/ui";
+@source "../model";
+@source "../../attachments/VideoSlider.svelte";
+
+@custom-variant field-focus (&:focus);
+@custom-variant dark (&:where(.dark, .dark *));
+
+@utility focus-ring {
+  @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  @apply bg-panel font-sans text-ink;
+  overflow-wrap: anywhere;
+}

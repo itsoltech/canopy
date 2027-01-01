@@ -1,4 +1,6 @@
 import type { ui } from "@canopy/contracts";
+import { visibleInThreadList } from "@canopy/client-state/sidebar-threads";
+import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
 import type { OverviewState } from "#lib/features/overview/overview-state.svelte.ts";
 import { webSettingsSections } from "#lib/features/settings/sections.ts";
 import type { SettingsState } from "#lib/features/settings/settings-state.svelte.ts";
@@ -20,6 +22,8 @@ import { destinationCommands, viewCommands } from "./view-commands.ts";
 import type { GatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
 import type { AddProjectState } from "#lib/features/projects/add/add-project.svelte.ts";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
+import { exploreCommands } from "#lib/features/explore/commands.ts";
+import { keybindings } from "./keybindings.svelte.ts";
 
 /** New thread in the current project (Mod+N and Mod+Shift+N belong to the browser: new window, private window). */
 export const NEW_THREAD_HOTKEY = "Mod+Shift+O";
@@ -208,9 +212,12 @@ function currentThreadCommands(context: AppCommandContext, thread: ui.Thread | u
         thread,
         overview.project(thread.projectId)?.name ?? "project",
         settings.sidebar.pinnedThreadIds.includes(thread.id),
+        devicePreferences.view.automaticSection,
         Boolean(thread.nodeId && awayReason(overview.computer(thread.nodeId))),
       )
-        .filter((a) => ["pin", "rename", "archive", "delete", "read", "filter", "snooze", "wake"].includes(a.id))
+        .filter((a) =>
+          ["pin", "grouping", "rename", "archive", "delete", "read", "filter", "snooze", "wake"].includes(a.id),
+        )
         .map((a) => ({
           id: `thread-action:${a.id}`,
           title: a.label,
@@ -222,19 +229,25 @@ function currentThreadCommands(context: AppCommandContext, thread: ui.Thread | u
     : [];
 }
 
-function threadModuleCommands(context: AppCommandContext): Command[] {
-  const { overview, settings } = context;
-  const currentThreadId = context.currentThreadId();
+function threadDestinations(
+  overview: OverviewState,
+  currentThreadId: string | undefined,
+  event?: KeyboardEvent,
+): Command[] {
+  // Individual threads and project menus (including their children) only have user-assigned shortcuts.
+  // Keep the full menu when one matches, including the threads the user can then choose from.
+  if (
+    event &&
+    !Object.keys(keybindings.overrides).some(
+      (id) => (id.startsWith("thread:") || id.startsWith("project:")) && keybindings.matches(event, id),
+    )
+  )
+    return [];
 
-  const project =
-    overview.projectChoice(context.currentProjectId() ?? "") ??
-    defaultProject({
-      projects: overview.projectChoices,
-      threads: overview.threads.values(),
-      defaultWorkspaceId: settings.threadDefaults.workspaceId,
-    });
+  const threads = [...overview.threads.values()]
+    .filter((thread) => visibleInThreadList(thread, devicePreferences.view.includeAutoresearch))
+    .sort(byActivity);
 
-  const threads = [...overview.threads.values()].sort(byActivity);
   let suggested = 0;
 
   const recent = threads.map((thread) => {
@@ -249,17 +262,40 @@ function threadModuleCommands(context: AppCommandContext): Command[] {
     return threadCommand(overview, thread, show);
   });
 
+  return [...recent, ...projectCommands(overview, threads)];
+}
+
+function threadModuleCommands(context: AppCommandContext, event?: KeyboardEvent): Command[] {
+  const { overview, settings } = context;
+  const currentThreadId = context.currentThreadId();
+
+  const project =
+    overview.projectChoice(context.currentProjectId() ?? "") ??
+    defaultProject({
+      projects: overview.projectChoices,
+      threads: overview.threads.values(),
+      defaultWorkspaceId: settings.threadDefaults.workspaceId,
+    });
+
   return [
     ...currentThreadCommands(context, overview.threads.get(currentThreadId ?? "")),
     ...threadCreationCommands(context, project),
-    ...recent,
-    ...projectCommands(overview, threads),
+    {
+      id: "view:today",
+      title: "Go to Today",
+      group: "actions",
+      icon: "calendar-days",
+      keywords: "daily plan running completed attention upcoming scheduled tasks pending decisions priorities dzisiaj",
+      href: "/today",
+      suggested: false,
+    },
+    ...threadDestinations(overview, currentThreadId, event),
   ];
 }
 
 /** Available actions, hotkeys and settings follow the modules enabled on the owner account. */
 export function appCommands(context: AppCommandContext): CommandSource {
-  return () => {
+  return (event) => {
     const { settings, capabilities } = context;
 
     const sections: Command[] = webSettingsSections(settings.enabledModules, capabilities).map((section) => ({
@@ -273,9 +309,10 @@ export function appCommands(context: AppCommandContext): CommandSource {
 
     return [
       ...appActions(context),
-      ...viewCommands(settings),
+      ...exploreCommands(context.currentProjectId(), settings.tipsEnabled),
+      ...viewCommands(settings, capabilities),
       ...destinationCommands(capabilities),
-      ...(settings.moduleEnabled("threads") ? threadModuleCommands(context) : []),
+      ...(settings.moduleEnabled("threads") ? threadModuleCommands(context, event) : []),
       ...sections,
     ];
   };

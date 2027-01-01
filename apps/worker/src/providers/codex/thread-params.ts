@@ -1,4 +1,5 @@
-import type { ThreadSpec } from "@canopy/contracts";
+import { browserInstructions } from "./browser-only.ts";
+import { PermissionMode, type ThreadSpec } from "@canopy/contracts";
 import { realpathSync } from "node:fs";
 import { checkCodexPlugins, codexThreadProvider } from "./launch.ts";
 import { codexPermissions } from "./permissions.ts";
@@ -21,7 +22,8 @@ export function threadParams(ctx: CodexThreadContext, spec: ThreadSpec, sandboxP
 
   if (!profile) throw new Error(`provider profile "${spec.providerProfileId || "native"}" is not available`);
 
-  const cwd = sandboxProfile?.cwd ?? codexThreadCwd(spec.cwd);
+  const browser = ctx.options.browser;
+  const cwd = browser?.cwd ?? sandboxProfile?.cwd ?? codexThreadCwd(spec.cwd);
 
   return {
     cwd,
@@ -29,15 +31,17 @@ export function threadParams(ctx: CodexThreadContext, spec: ThreadSpec, sandboxP
     serviceTier: spec.serviceTier || "default",
     // Scratch sessions must not discover instructions above their isolated directory.
     config: {
-      ...(spec.scratch && { project_root_markers: [] }),
+      ...((spec.scratch || browser) && { project_root_markers: [] }),
+      ...(browser && { project_doc_max_bytes: 0 }),
       ...ctx.connectorMcp?.config(spec),
       ...sandboxProfile?.config,
     },
     ...(spec.model && { model: spec.model }),
-    developerInstructions: threadInstructions(spec.instructions),
+    ...(browser && { baseInstructions: "You are a browser assistant in Canopy. Work only on the delegated task." }),
+    developerInstructions: browser ? browserInstructions : threadInstructions(spec.instructions),
     ...(sandboxProfile
       ? { approvalPolicy: "never" as const, permissions: sandboxProfile.id }
-      : codexPermissions(spec.permissionMode)),
+      : codexPermissions(browser ? PermissionMode.READ_ONLY : spec.permissionMode)),
     ...codexThreadProvider(profile),
   };
 }

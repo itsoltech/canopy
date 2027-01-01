@@ -1,6 +1,7 @@
 import { supportedServiceTier } from "#lib/features/models/service-tier.ts";
 import type { ModelOption } from "#lib/features/models/catalog.ts";
 import type { BotAppearance } from "../mascot.ts";
+import type { BotStarter } from "./starters.ts";
 
 export { nameError, appearanceError } from "@canopy/client-state/bot-draft";
 
@@ -29,7 +30,10 @@ export interface BotModelDraft {
   serviceTier?: string | undefined;
 }
 
-export interface CreateBotDraft extends BotAppearanceDraft, BotModelDraft {}
+export interface CreateBotDraft extends BotAppearanceDraft, BotModelDraft {
+  instructions: string;
+  starter: BotStarter["slug"];
+}
 
 export interface MascotGenerationInput {
   prompt: string;

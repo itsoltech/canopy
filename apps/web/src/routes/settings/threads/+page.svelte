@@ -8,6 +8,7 @@
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import ThreadDefaultsFields from "#lib/features/settings/ThreadDefaultsFields.svelte";
   import AdvisorDefaultsFields from "#lib/features/settings/AdvisorDefaultsFields.svelte";
+  import { threadListSettingsKeywords } from "@canopy/ui/settings";
   import { advisorCopy } from "@canopy/ui/advisor";
   import ThreadListSettings from "#lib/features/settings/ThreadListSettings.svelte";
   import AccountConfigNotices from "#lib/features/computers/AccountConfigNotices.svelte";
@@ -34,7 +35,7 @@
   defaultTopic={route.url.hash === "#sandbox-profiles" ? "permissions" : undefined}
   topics={[
     { id: "new-threads", label: "New threads", content: newThreads },
-    { id: "thread-list", label: "Thread list", keywords: "sidebar grouping sorting worktree", content: threadList },
+    { id: "thread-list", label: "Thread list", keywords: threadListSettingsKeywords, content: threadList },
     { id: "conversation", label: "Conversation", content: conversation },
     {
       id: "permissions",

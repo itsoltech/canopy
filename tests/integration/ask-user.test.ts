@@ -6,10 +6,11 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { claudeBusServer, BUS_TIMEOUT_MS } from "../../apps/worker/src/providers/claude/bus.ts";
 import { AgentToolCallSchema, Provider, TurnOutcome, ui, type AgentToolResult } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
+import { parseObject } from "@canopy/domain/json";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { followThread } from "./support/thread-watch.ts";
 
 const questions = [
   {
@@ -27,7 +28,7 @@ const answerJson = JSON.stringify({ answers: [{ id: "auth", kind: "choice", labe
 const json = (result: AgentToolResult) =>
   JSON.parse(result.content) as { status: string; question_set_id: string; answers: unknown[] };
 
-describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => {
+describe("ask_user (gateway + scripted worker)", () => {
   let gw: TestGateway;
   let projectId = "";
   let workspaceId = "";
@@ -43,7 +44,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
 
   const turns = (id: string) =>
     query<{ id: string; status: string; trigger: string; hops: number; text: string }>(
-      "SELECT id, status, trigger, hops, input->>'text' AS text FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+      "SELECT id, status, trigger, hops, input->>'text' AS text FROM turns WHERE thread_id = $1 ORDER BY ordinal",
       id,
     );
 
@@ -83,7 +84,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
   };
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startTestGateway({ watchProbeMs: 100 });
     projectId = (await gw.api.createProject({ name: "Questions" })).project!.id;
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo", label: "" }))
       .workspace!.id;
@@ -132,17 +133,17 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     });
     const again = await gw.worker.callTool({ ...source, callId, tool: "ask_user", args: { questions, wait: true } });
     expect(json(again)).toEqual(json(await waiting));
-    expect(await query("SELECT status, answer_delivery FROM interaction_requests WHERE id = $1::uuid", callId)).toEqual(
-      [{ status: "answered", answer_delivery: "consumed" }],
-    );
+    expect(await query("SELECT status, answer_delivery FROM interaction_requests WHERE id = $1", callId)).toEqual([
+      { status: "answered", answer_delivery: "consumed" },
+    ]);
 
-    const items = await query<{ content: { interactionPrompt: object } }>(
-      "SELECT content FROM thread_items WHERE thread_id = $1::uuid AND type = 'interaction_prompt'",
+    const items = await query<{ content: string }>(
+      "SELECT content FROM thread_items WHERE thread_id = $1 AND type = 'interaction_prompt'",
       source.threadId,
     );
 
     expect(items).toHaveLength(1);
-    expect(items[0]?.content.interactionPrompt).toMatchObject({
+    expect(parseObject(items[0]!.content)["interactionPrompt"]).toMatchObject({
       outcome: "answered",
       answeredByUserId: gw.userId,
       responseJson: answerJson,
@@ -209,7 +210,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
       await expect(gw.api.answerInteraction({ requestId: callId, answerJson })).rejects.toMatchObject({
         code: Code.FailedPrecondition,
       });
-      expect(await query("SELECT status, response FROM interaction_requests WHERE id = $1::uuid", callId)).toEqual([
+      expect(await query("SELECT status, response FROM interaction_requests WHERE id = $1", callId)).toEqual([
         { status: "expired", response: null },
       ]);
     } finally {
@@ -304,7 +305,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     const rows = await eventually(
       () =>
         query<{ status: string; hops: number; text: string }>(
-          "SELECT status, hops, input->>'text' AS text FROM turn_steers WHERE thread_id = $1::uuid",
+          "SELECT status, hops, input->>'text' AS text FROM turn_steers WHERE thread_id = $1",
           source.threadId,
         ),
       (r) => r[0]?.status === "delivered",
@@ -325,7 +326,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     gw.worker.finish(parent.threadId, parent.turnId);
   });
 
-  test("async answer after the turn ends starts a new turn; skipped answers remain explicit", async () => {
+  test("a late async answer inherits the last used model and keeps skipped answers explicit", async () => {
     const source = await start();
     const result = json(await gw.worker.callTool({ ...source, tool: "ask_user", args: { questions, wait: false } }));
     gw.worker.finish(source.threadId, source.turnId);
@@ -338,6 +339,20 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     // The agent stopped: its open async question now waits for the user (Input required).
     expect((await gw.api.getThread({ threadId: source.threadId })).thread?.pendingInteractions).toBe(1);
     gw.worker.holdTurns = false;
+    await gw.api.sendMessage({
+      threadId: source.threadId,
+      clientRequestId: crypto.randomUUID(),
+      text: "Continue on another model",
+      model: "gpt-5.5",
+      effort: "high",
+    });
+
+    const continued = await eventually(
+      () => turns(source.threadId),
+      (r) => r[1]?.status === "completed",
+    );
+
+    expect(continued[1]?.status).toBe("completed");
     await gw.api.answerInteraction({
       requestId: result.question_set_id,
       answerJson: JSON.stringify({ answers: [{ id: "auth", kind: "skipped" }] }),
@@ -345,15 +360,16 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
 
     const next = await eventually(
       () => turns(source.threadId),
-      (r) => r.length === 2 && r[1]?.status === "completed",
+      (r) => r.length === 3 && r[2]?.status === "completed",
     );
 
-    expect(next[1]).toMatchObject({ trigger: "agent_bus", hops: 1, text: expect.stringContaining('"kind":"skipped"') });
+    expect(next[2]).toMatchObject({ trigger: "agent_bus", hops: 1, text: expect.stringContaining('"kind":"skipped"') });
+    expect(gw.worker.turnSettings.get(next[2]!.id)).toEqual({ model: "gpt-5.5", effort: "high" });
     // The UI shows it as your answer, not as a message from the asking thread itself.
-    const answerTurn = await uiTurn(source.threadId, next[1]!.id);
+    const answerTurn = await uiTurn(source.threadId, next[2]!.id);
     expect(answerTurn).toMatchObject({ sourceKind: "answer", sourceThreadId: "", botId: "" });
     await gw.core.bus.deliverAnswers();
-    expect(await turns(source.threadId)).toHaveLength(2);
+    expect(await turns(source.threadId)).toHaveLength(3);
   });
 
   test("a bot answering on the user's behalf is named on the answer turn", async () => {
@@ -361,7 +377,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO bots(id, owner_user_id, client_request_id, configuration, provider, provider_instance) VALUES (${botId}::uuid, ${gw.userId}::uuid, ${botId}, '{}'::jsonb, 'codex', 'none')`;
+        yield* sql`INSERT INTO bots(id, owner_user_id, client_request_id, configuration, provider, provider_instance) VALUES (${botId}, ${gw.userId}, ${botId}, '{}', 'codex', 'none')`;
       }),
     );
     const source = await start();
@@ -393,7 +409,11 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     const source = await start();
     gw.worker.steerMode = "not_running";
     const result = json(await gw.worker.callTool({ ...source, tool: "ask_user", args: { questions, wait: false } }));
-    await gw.api.answerInteraction({ requestId: result.question_set_id, answerJson });
+    await gw.api.answerInteraction({
+      requestId: result.question_set_id,
+      answerJson,
+      answerSelection: { provider: Provider.CODEX, providerProfileId: "native", model: "gpt-5.5", effort: "high" },
+    });
 
     const next = await eventually(
       () => turns(source.threadId),
@@ -409,17 +429,30 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     gw.worker.steerMode = "accept";
     gw.worker.holdTurns = false;
     gw.worker.finish(source.threadId, source.turnId);
-    await eventually(
+
+    const finished = await eventually(
       () => turns(source.threadId),
       (r) => r.every((t) => t.status === "completed"),
     );
+
+    expect(finished[1]?.status).toBe("completed");
+    expect(gw.worker.turnSettings.get(next[1]!.id)).toEqual({ model: "gpt-5.5", effort: "high" });
   });
 
   test("an accepted async steer dropped by the harness is delivered as a new turn", async () => {
     const source = await start();
     gw.worker.steerMode = "drop";
     const result = json(await gw.worker.callTool({ ...source, tool: "ask_user", args: { questions, wait: false } }));
-    await gw.api.answerInteraction({ requestId: result.question_set_id, answerJson });
+    await gw.api.answerInteraction({
+      requestId: result.question_set_id,
+      answerJson,
+      answerSelection: {
+        provider: Provider.CODEX,
+        providerProfileId: "another-profile",
+        model: "gpt-5.5",
+        effort: "high",
+      },
+    });
 
     const next = await eventually(
       () => turns(source.threadId),
@@ -435,10 +468,14 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     gw.worker.steerMode = "accept";
     gw.worker.holdTurns = false;
     gw.worker.finish(source.threadId, source.turnId);
-    await eventually(
+
+    const finished = await eventually(
       () => turns(source.threadId),
       (r) => r.every((t) => t.status === "completed"),
     );
+
+    expect(finished[1]?.status).toBe("completed");
+    expect(gw.worker.turnSettings.get(next[1]!.id)).toEqual(gw.worker.turnSettings.get(source.turnId));
   });
 
   test("an unanswered sync request expires at turn end; an accepted answer survives a crash during delivery", async () => {
@@ -505,7 +542,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
       content: "This request expired.",
     });
 
-    const rows = await query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1::uuid", callId);
+    const rows = await query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1", callId);
     expect(rows).toEqual([{ status: "expired" }]);
     expect(json(await gw.worker.callTool(call)).status).toBe("expired");
     expect(await pending(source.threadId)).toEqual([]);
@@ -561,7 +598,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     });
 
     const forward = await eventually(
-      () => query<{ hops: number }>("SELECT hops FROM turns WHERE interaction_request_id = $1::uuid", callId),
+      () => query<{ hops: number }>("SELECT hops FROM turns WHERE interaction_request_id = $1", callId),
       (r) => r.length === 1,
     );
 
@@ -586,27 +623,45 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
       }),
     );
 
-    await gw.api.answerInteraction({ requestId: second.question_set_id, answerJson });
-    expect(
-      await query("SELECT answered_by FROM interaction_requests WHERE id = $1::uuid", second.question_set_id),
-    ).toEqual([{ answered_by: gw.userId }]);
-
+    const abort = new AbortController();
     const finalCallId = Bun.randomUUIDv7();
 
-    const finalQuestion = gw.worker.callTool({
-      threadId: child.thread_id,
-      turnId: child.turn_id,
-      callId: finalCallId,
-      tool: "ask_user",
-      args: { questions, wait: true },
-    });
-
-    await eventually(
-      () => pending(child.thread_id),
-      (r) => r.some((q) => q.requestId === finalCallId),
+    const parent = await followThread(
+      gw.api.watchThread({ threadId: source.threadId, sequence: true, pageSize: 24 }, { signal: abort.signal }),
+      abort,
     );
-    gw.worker.finish(child.thread_id, child.turn_id);
-    expect(json(await finalQuestion).status).toBe("expired");
+
+    const forwarded = (snapshot: ui.ThreadSnapshot, id: string) =>
+      snapshot.turns.find((turn) => turn.interactionRequestId === id);
+
+    try {
+      expect(forwarded(parent.state, callId)?.withdrawn).toBe("consumed");
+      expect(forwarded(parent.state, second.question_set_id)).toMatchObject({ status: "queued", withdrawn: "" });
+      await gw.api.answerInteraction({ requestId: second.question_set_id, answerJson });
+      await parent.until((snapshot) => forwarded(snapshot, second.question_set_id)?.status === "cancelled");
+      expect(forwarded(parent.state, second.question_set_id)?.withdrawn).toBe("consumed");
+      expect(parent.state.turns.find((turn) => turn.id === source.turnId)?.status).toBe("running");
+
+      const finalQuestion = gw.worker.callTool({
+        threadId: child.thread_id,
+        turnId: child.turn_id,
+        callId: finalCallId,
+        tool: "ask_user",
+        args: { questions, wait: true },
+      });
+
+      await parent.until((snapshot) => forwarded(snapshot, finalCallId)?.status === "queued");
+      gw.worker.finish(child.thread_id, child.turn_id);
+      expect(json(await finalQuestion).status).toBe("expired");
+      await parent.until((snapshot) => forwarded(snapshot, finalCallId)?.status === "cancelled");
+      expect(forwarded(parent.state, finalCallId)?.withdrawn).toBe("consumed");
+    } finally {
+      await parent.close();
+    }
+
+    expect(await query("SELECT answered_by FROM interaction_requests WHERE id = $1", second.question_set_id)).toEqual([
+      { answered_by: gw.userId },
+    ]);
 
     const lateParentAnswer = await gw.worker.callTool({
       ...source,
@@ -615,7 +670,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     });
 
     expect(lateParentAnswer.isError).toBe(true);
-    expect(await query("SELECT status, response FROM interaction_requests WHERE id = $1::uuid", finalCallId)).toEqual([
+    expect(await query("SELECT status, response FROM interaction_requests WHERE id = $1", finalCallId)).toEqual([
       { status: "expired", response: null },
     ]);
     gw.worker.holdTurns = false;

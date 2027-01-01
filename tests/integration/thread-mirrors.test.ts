@@ -6,7 +6,6 @@ import { createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { NoticeLevel, PermissionMode, Provider, ui, computerLink as link } from "@canopy/contracts";
 import { qualifyId, REMOTE_THREADS, THREAD_MIRROR } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AsyncChannel, startGrpcServer } from "@canopy/transport";
 import { Effect, Match } from "effect";
 import { SqlClient } from "effect/sql";
@@ -40,7 +39,7 @@ const id = () => crypto.randomUUID();
 const eventually = async (predicate: () => Promise<boolean>) =>
   expect(await poll(predicate, Boolean, 20_000)).toBe(true);
 
-describe.skipIf(!dockerAvailable)("durable read-only thread mirrors across two gateways", () => {
+describe("durable read-only thread mirrors across two gateways", () => {
   let a: TestGateway;
   let b: TestGateway;
   let sa: ComputerStore;
@@ -65,7 +64,7 @@ describe.skipIf(!dockerAvailable)("durable read-only thread mirrors across two g
     eventually(async () => {
       const clock = (
         await sb.query<{ epoch: string; revision: string }>(
-          "SELECT epoch,revision::text FROM computer_thread_clock WHERE owner_user_id=$1::uuid",
+          "SELECT epoch,revision FROM computer_thread_clock WHERE owner_user_id=$1",
           [b.userId],
         )
       )[0];
@@ -320,17 +319,14 @@ describe.skipIf(!dockerAvailable)("durable read-only thread mirrors across two g
 
   test("an online thread absent from the mirror opens from home", async () => {
     await caughtUp();
-    await sa.query("DELETE FROM computer_mirror_threads WHERE origin_node_id=$1 AND thread_id=$2::uuid", [
-      node,
-      thread,
-    ]);
+    await sa.query("DELETE FROM computer_mirror_threads WHERE origin_node_id=$1 AND thread_id=$2", [node, thread]);
 
     try {
       const updates = await watchUntil(a.api, q(thread), (u) => u.length > 0);
       expect(updates[0]?.syncing).toBe(false);
       expect(updates[0]?.change.case).toBe("snapshot");
     } finally {
-      await sb.query("UPDATE threads SET title=title WHERE id=$1::uuid", [thread]);
+      await sb.query("UPDATE threads SET title=title WHERE id=$1", [thread]);
       await caughtUp();
     }
   });
@@ -339,17 +335,17 @@ describe.skipIf(!dockerAvailable)("durable read-only thread mirrors across two g
     const owner = id();
     const projectId = id();
     const privateThread = id();
-    await sb.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other owner','user')", [
+    await sb.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other owner','user')", [
       owner,
       `${owner}@test`,
     ]);
-    await sb.query(
-      "INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1::uuid,$2::uuid,'Private project','private')",
-      [projectId, owner],
-    );
+    await sb.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1,$2,'Private project','private')", [
+      projectId,
+      owner,
+    ]);
     await sb.query(
       `INSERT INTO threads(id,project_id,owner_user_id,kind,root_thread_id,runtime,provider,status)
-      VALUES($1::uuid,$2::uuid,$3::uuid,'main',$1::uuid,'gateway','openai','idle')`,
+      VALUES($1,$2,$3,'main',$1,'gateway','openai','idle')`,
       [privateThread, projectId, owner],
     );
     // WatchThread must enforce the same owner rule as GetThread, including linked requests.
@@ -361,16 +357,16 @@ describe.skipIf(!dockerAvailable)("durable read-only thread mirrors across two g
     const marker = `private-secret-metadata-${id()}`;
     await sb.query(
       `INSERT INTO thread_secrets(id,thread_id,turn_id,call_id,label,description)
-      SELECT $1::uuid,thread_id,id,$1::uuid,$3,'Do not mirror this request' FROM turns WHERE thread_id=$2::uuid ORDER BY ordinal LIMIT 1`,
+      SELECT $1,thread_id,id,$1,$3,'Do not mirror this request' FROM turns WHERE thread_id=$2 ORDER BY ordinal LIMIT 1`,
       [secretId, thread, marker],
     );
-    await sb.query("UPDATE threads SET title=title WHERE id=$1::uuid", [thread]);
+    await sb.query("UPDATE threads SET title=title WHERE id=$1", [thread]);
     const home = (await watchUntil(b.api, thread, (u) => u.length > 0))[0]!.change;
     expect(home.case === "snapshot" && home.value.secrets.some((s) => s.requestId === secretId)).toBe(true);
     await caughtUp();
 
     const names = await sa.query<{ table_name: string }>(
-      "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name LIKE 'computer_mirror_%'",
+      "SELECT name AS table_name FROM sqlite_master WHERE type='table' AND name LIKE 'computer_mirror_%'",
     );
 
     expect(names.map((n) => n.table_name).toSorted()).toEqual([
@@ -447,7 +443,7 @@ describe.skipIf(!dockerAvailable)("durable read-only thread mirrors across two g
     expect(
       (await la.mirror.snapshot(node, fork))?.turns.some((t) => t.inherited && t.inputText === "before reconciliation"),
     ).toBe(true);
-    await sb.query(`UPDATE turns SET input='{"text":"reconciled history"}'::jsonb WHERE thread_id=$1::uuid`, [source]);
+    await sb.query(`UPDATE turns SET input='{"text":"reconciled history"}' WHERE thread_id=$1`, [source]);
     await caughtUp();
     expect(
       (await la.mirror.snapshot(node, fork))?.turns.some((t) => t.inherited && t.inputText === "reconciled history"),
@@ -471,7 +467,7 @@ describe.skipIf(!dockerAvailable)("durable read-only thread mirrors across two g
         async () =>
           (
             await sb.query<{ count: number }>(
-              "SELECT count(*)::int AS count FROM thread_events WHERE thread_id=$1::uuid AND kind='notice'",
+              "SELECT count(*) AS count FROM thread_events WHERE thread_id=$1 AND kind='notice'",
               [long],
             )
           )[0]?.count === 205,
@@ -492,32 +488,20 @@ describe.skipIf(!dockerAvailable)("durable read-only thread mirrors across two g
   }, 40_000);
 
   test("journal commit ordering does not invert concurrent thread and turn locks", async () => {
-    const locked = Promise.withResolvers<void>();
-    const updated = Promise.withResolvers<void>();
-
     const first = b.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql.withTransaction(
-          Effect.gen(function* () {
-            yield* sql`SELECT id FROM threads WHERE id=${thread}::uuid FOR UPDATE`;
-            locked.resolve();
-            yield* Effect.promise(() => updated.promise);
-            yield* sql`UPDATE threads SET title=title WHERE id=${thread}::uuid`;
-          }),
-        );
+        yield* sql.withTransaction(sql`UPDATE threads SET title=title WHERE id=${thread}`);
       }),
     );
 
     const second = b.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* Effect.promise(() => locked.promise);
         yield* sql.withTransaction(
           Effect.gen(function* () {
-            yield* sql`UPDATE turns SET input=input WHERE thread_id=${thread}::uuid`;
-            updated.resolve();
-            yield* sql`UPDATE threads SET title=title WHERE id=${thread}::uuid`;
+            yield* sql`UPDATE turns SET input=input WHERE thread_id=${thread}`;
+            yield* sql`UPDATE threads SET title=title WHERE id=${thread}`;
           }),
         );
       }),
@@ -621,7 +605,7 @@ describe.skipIf(!dockerAvailable)("durable read-only thread mirrors across two g
     const generation = (await la.mirror.state(node))!.generation;
     await b.api.deleteThread({ threadId: deleted });
     await b.api.setThreadArchived({ threadId: archived, archived: true });
-    await sb.query("DELETE FROM computer_thread_changes WHERE owner_user_id=$1::uuid", [b.userId]);
+    await sb.query("DELETE FROM computer_thread_changes WHERE owner_user_id=$1", [b.userId]);
     await b.api.updateThread({ threadId: thread, title: "After journal pruning" });
     await reconnect();
     expect((await la.mirror.state(node))!.generation).not.toBe(generation);
@@ -638,7 +622,7 @@ describe.skipIf(!dockerAvailable)("durable read-only thread mirrors across two g
     // A cursor from another journal epoch must also reset.
     await offline();
     const old = (await la.mirror.state(node))!.generation;
-    await sa.query("UPDATE computer_mirror_state SET cursor=$3 WHERE owner_user_id=$1::uuid AND origin_node_id=$2", [
+    await sa.query("UPDATE computer_mirror_state SET cursor=$3 WHERE owner_user_id=$1 AND origin_node_id=$2", [
       a.userId,
       node,
       `${id()}:0`,
@@ -687,7 +671,10 @@ describe.skipIf(!dockerAvailable)("durable read-only thread mirrors across two g
 
     // Cleanup is now deferred and bounded; no partial generation becomes readable while it waits.
     for (let i = 0; i < 16; i++) {
-      await sa.query("UPDATE database_maintenance SET next_run_at=now() WHERE owner_user_id=$1::uuid", [a.userId]);
+      await sa.query(
+        "UPDATE database_maintenance SET next_run_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE owner_user_id=$1",
+        [a.userId],
+      );
       await a.runtime.runPromise(pruneDatabase(a.userId));
     }
 

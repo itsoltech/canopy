@@ -21,7 +21,11 @@ export class FeedEntrances {
   }
 
   /** Classifies new keys and returns the header whose rows are expanding, if any. */
-  update(keys: readonly string[], inserted: (at: number) => "unfold" | "reveal" | undefined): string | undefined {
+  update(
+    keys: readonly string[],
+    inserted: (at: number) => "unfold" | "reveal" | undefined,
+    replacesTail?: (at: number) => boolean,
+  ): string | undefined {
     if (keys.length === 0) return;
     const disclosure = this.disclosure;
     this.disclosure = undefined;
@@ -35,6 +39,7 @@ export class FeedEntrances {
       });
       let order = 0;
       let unfolding = false;
+      let replaced = false;
 
       keys.forEach((rowKey, at) => {
         if (known.has(rowKey)) {
@@ -48,8 +53,11 @@ export class FeedEntrances {
         if (unfolding && kind === "unfold") {
           this.entering.set(rowKey, { kind: "expand", order: 0 });
           expanded = disclosure;
-        } else if (at > last) this.entering.set(rowKey, { kind: "rise", order: 0 });
-        else if (kind) this.entering.set(rowKey, { kind, order: order++ });
+        } else if (at > last) {
+          // A separator may precede the replacement, and more rows may follow it.
+          if (!replaced && replacesTail?.(at)) replaced = true;
+          else this.entering.set(rowKey, { kind: "rise", order: 0 });
+        } else if (kind) this.entering.set(rowKey, { kind, order: order++ });
       });
     }
 

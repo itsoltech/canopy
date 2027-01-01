@@ -1,15 +1,19 @@
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import { AgentTool, type AgentPreviewInput, type AgentPreviewTarget } from "@canopy/contracts";
+import { Pressable, Text, TurboModuleRegistry, View } from "react-native";
+import { AgentTool, type AgentPreviewTarget } from "@canopy/contracts";
 import type { IconName } from "@canopy/ui/icons";
 import { Button, IconButton } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { PickerSheet } from "../../ui/Picker";
+import { usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { Segmented } from "../../ui/Segmented";
 import { styles, useColors } from "../../ui/theme";
+import { CloseBrowserTab } from "./CloseBrowserTab";
 import { PreviewEditor, type PreviewEditorKind } from "./PreviewEditor";
 import { previewCommands, sendPreviewInputs } from "./preview-commands";
 import type { useAgentPreview } from "./useAgentPreview";
+
+const supportsReport = TurboModuleRegistry.get("RNCWebViewModule") !== null;
 
 const sources = [
   { value: String(AgentTool.BROWSER), label: "Browser", icon: "globe-alt" },
@@ -48,6 +52,8 @@ export function PreviewToolbar({
 }) {
   const c = useColors();
   const [sheet, setSheet] = useState<"source" | "commands">();
+  const sourceAnchor = usePickerAnchor();
+  const commandsAnchor = usePickerAnchor();
   const browser = tool === AgentTool.BROWSER;
   const target = preview.targets.find((entry) => entry.id === targetId);
   const closeSheet = () => setSheet(undefined);
@@ -89,6 +95,8 @@ export function PreviewToolbar({
             live={live}
             compact={compact}
             sourceOpen={sheet === "source"}
+            sourceAnchor={sourceAnchor}
+            commandsAnchor={commandsAnchor}
             onSource={() => setSheet("source")}
             onMore={() => setSheet("commands")}
             onEdit={onEdit}
@@ -96,6 +104,7 @@ export function PreviewToolbar({
         )}
       </View>
       <PickerSheet
+        anchor={sourceAnchor}
         title="Preview source"
         visible={visible && sheet === "source"}
         onClose={closeSheet}
@@ -111,6 +120,9 @@ export function PreviewToolbar({
               value: entry.id,
               label: entry.label,
               description: entry.platform || entry.app,
+              accessory: browser && live && (
+                <CloseBrowserTab target={entry} input={preview.input} onClose={closeSheet} />
+              ),
               disabled: !live,
             })),
           },
@@ -119,8 +131,9 @@ export function PreviewToolbar({
         onSelect={chooseTarget}
       />
       <PreviewCommandSheet
+        anchor={commandsAnchor}
         tool={tool}
-        input={preview.input}
+        preview={preview}
         live={live}
         visible={visible && sheet === "commands"}
         onClose={closeSheet}
@@ -130,14 +143,16 @@ export function PreviewToolbar({
 }
 
 function PreviewCommandSheet({
+  anchor,
   tool,
-  input,
+  preview,
   live,
   visible,
   onClose,
 }: {
+  anchor: PickerAnchor;
   tool: AgentTool;
-  input: (value: AgentPreviewInput) => void;
+  preview: ReturnType<typeof useAgentPreview>;
   live: boolean;
   visible: boolean;
   onClose: () => void;
@@ -146,10 +161,16 @@ function PreviewCommandSheet({
 
   return (
     <PickerSheet
+      anchor={anchor}
       title="More controls"
       visible={visible}
       onClose={onClose}
       sections={[
+        {
+          options: supportsReport
+            ? [{ value: "report", label: "Report a bug", icon: "pencil-square", disabled: !live || !preview.canReport }]
+            : [],
+        },
         {
           options: more.map((command) => ({
             value: command.label,
@@ -160,9 +181,10 @@ function PreviewCommandSheet({
         },
       ]}
       onSelect={(label) => {
+        if (live && label === "report") return preview.startReport();
         const command = more.find((entry) => entry.label === label);
 
-        if (live && command) sendPreviewInputs(input, command.inputs);
+        if (live && command) sendPreviewInputs(preview.input, command.inputs);
       }}
     />
   );
@@ -175,6 +197,8 @@ function PreviewToolbarRows({
   live,
   compact,
   sourceOpen,
+  sourceAnchor,
+  commandsAnchor,
   onSource,
   onMore,
   onEdit,
@@ -185,6 +209,8 @@ function PreviewToolbarRows({
   live: boolean;
   compact: boolean;
   sourceOpen: boolean;
+  sourceAnchor: PickerAnchor;
+  commandsAnchor: PickerAnchor;
   onSource: () => void;
   onMore: () => void;
   onEdit: (value: PreviewEditorKind) => void;
@@ -197,6 +223,7 @@ function PreviewToolbarRows({
     <View style={compact ? [styles.row, { gap: 12 }] : { gap: 2 }}>
       <View style={[styles.row, { gap: 6, minWidth: 0, flex: compact ? 1 : undefined }]}>
         <ToolbarField
+          ref={sourceAnchor}
           label="Choose preview source"
           value={browser ? source.label : targetLabel || source.label}
           icon={source.icon}
@@ -263,7 +290,13 @@ function PreviewToolbarRows({
         </View>
         <View style={[styles.row, { gap: 4 }]}>
           <IconButton icon="keyboard" label="Type text" disabled={!live} onPress={() => onEdit("text")} />
-          <IconButton icon="ellipsis-horizontal" label="Show more controls" disabled={!live} onPress={onMore} />
+          <IconButton
+            ref={commandsAnchor}
+            icon="ellipsis-horizontal"
+            label="Show more controls"
+            disabled={!live}
+            onPress={onMore}
+          />
         </View>
       </View>
     </View>
@@ -271,6 +304,7 @@ function PreviewToolbarRows({
 }
 
 function ToolbarField({
+  ref,
   label,
   value,
   icon,
@@ -280,6 +314,7 @@ function ToolbarField({
   disabled,
   onPress,
 }: {
+  ref?: PickerAnchor;
   label: string;
   value: string;
   icon?: IconName;
@@ -293,6 +328,7 @@ function ToolbarField({
 
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={`${label}, ${value}`}
       accessibilityState={{ disabled, expanded }}

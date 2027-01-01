@@ -1,4 +1,4 @@
-import { rowLock, databaseNow } from "./storage-sql.ts";
+import { rowLock } from "./storage-sql.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { messageTimestamp, timestampParam } from "../sql-values.ts";
 import { ui, type ThreadSecretDelivery, type ThreadSecretReceipt } from "@canopy/contracts";
@@ -8,6 +8,7 @@ import type { SqlClient, SqlError } from "effect/sql";
 import type { CallSource } from "./agent-bus.ts";
 import { Invalid, NotFound } from "./errors.ts";
 import { encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
+import { manualSecretExpiry, secretMaintenance } from "./secret-maintenance.ts";
 import { secretDeliveries } from "./secret-deliveries.ts";
 import type { ProjectSecretLease } from "./project-lease-queries.ts";
 import type { LoginDecision } from "./project-login-leases.ts";
@@ -38,6 +39,7 @@ export interface ThreadSecretsStore {
   secretResult(threadId: string, requestId: string): Fx<JsonValue>;
   answerSecret(ownerId: string, requestId: string, value: string, decline: boolean, ttlMs: number): Fx<ThreadSecretRow>;
   revokeSecret(ownerId: string, requestId: string): Fx<ThreadSecretRow>;
+  secretMaintenance(ownerId: string): ReturnType<typeof secretMaintenance>;
   expireSecrets(ownerId: string): Fx<readonly ThreadSecretRow[]>;
   secretDeliveries(workerId: string, reset?: boolean): Fx<ThreadSecretDelivery[]>;
   secretReceipt(workerId: string, receipt: ThreadSecretReceipt): Fx<void>;
@@ -241,12 +243,11 @@ export function threadSecretsStore(sql: SqlClient.SqlClient, key: Buffer): Threa
           return rows[0]!;
         }),
       ),
+    secretMaintenance: (ownerId) => secretMaintenance(sql, ownerId),
     expireSecrets: (ownerId) => sql<ThreadSecretRow>`UPDATE thread_secrets SET status = 'expired', ciphertext = NULL,
       key_id = NULL, file_path = NULL, revision = revision + 1 WHERE id IN (
         SELECT s.id FROM thread_secrets s JOIN threads t ON t.id=s.thread_id
-        WHERE t.owner_user_id=${ownerId} AND
-        ((s.status = 'saved' AND s.expires_at <= ${databaseNow(sql)}) OR (s.status IN ('saved', 'pending')
-          AND (t.deleted_at IS NOT NULL OR t.archived_at IS NOT NULL OR t.provider='acp')))
+        WHERE t.owner_user_id=${ownerId} AND ${manualSecretExpiry(sql)}
         ORDER BY s.id LIMIT 256 ${rowLock(sql, sql`FOR UPDATE OF s SKIP LOCKED`)}) RETURNING *`,
     secretDeliveries: (workerId, reset = false) => secretDeliveries(sql, key, workerId.toLowerCase(), reset),
     secretReceipt: (workerId, receipt) =>

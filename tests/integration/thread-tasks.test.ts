@@ -6,20 +6,20 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { Client } from "@connectrpc/connect";
 import { ItemSchema, ItemStatus, PermissionMode, Provider, TurnOrigin, TurnOutcome, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-let gw: TestGateway;
+let gw: ScriptedTestGateway;
 let api: Client<typeof ui.GatewayService>;
 
 type Content = NonNullable<MessageInitShape<typeof ItemSchema>["content"]>;
 
-describe.skipIf(!dockerAvailable)("thread task list (gateway)", () => {
+describe("thread task list (gateway)", () => {
   let projectId = "";
   let workspaceId = "";
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     api = gw.api;
     projectId = (await api.createProject({ name: "Tasks" })).project!.id;
     workspaceId = (await api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo/a" })).workspace!.id;

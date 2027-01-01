@@ -35,6 +35,7 @@ function UserTurnInput({ turn }: { turn: ui.Turn }) {
     <View style={{ gap: 16 }}>
       <UserMessageView
         sentAt={turn.queuedAt}
+        shortcuts={turn.playfulShortcuts}
         onEdit={
           !turn.inherited && !turn.rewindId && turn.startedAt && directory.editFrom
             ? () => directory.editFrom?.(turn)
@@ -93,7 +94,8 @@ export function TurnInput({ turn, entries }: { turn: ui.Turn; entries: readonly 
 function TurnInputContent({ turn }: { turn: ui.Turn }) {
   const origin = turnOrigin(turn);
 
-  if (origin.kind === "background_task" || origin.kind === "pr_checks") return <PlatformNoteRow origin={origin} />;
+  if (origin.kind === "background_task" || origin.kind === "pr_checks" || origin.kind === "watchdog")
+    return <PlatformNoteRow origin={origin} />;
 
   if (origin.kind === "user") return <UserTurnInput turn={turn} />;
 

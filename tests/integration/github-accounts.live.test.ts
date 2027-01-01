@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { dockerAvailable } from "@canopy/db/testing";
 import { startTestGateway } from "./support/gateway.ts";
 
 const enabled = process.env["CANOPY_LIVE"] === "1";
 
-test.skipIf(!enabled || !dockerAvailable)(
+test.skipIf(!enabled)(
   "live GitHub App device authorization (interactive)",
   async () => {
     const gw = await startTestGateway();

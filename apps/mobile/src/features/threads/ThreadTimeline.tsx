@@ -1,3 +1,5 @@
+import { policyReports, policyReviewText } from "@canopy/client-state/failure-presentation";
+import { isPlatformNote } from "@canopy/client-state/steer-note";
 import { providerLoginCommand } from "@canopy/domain/provider-accounts";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LayoutChangeEvent } from "react-native";
@@ -13,11 +15,25 @@ import type { useFloatingComposer } from "../composer/useFloatingComposer";
 import { TimelineDirectoryProvider, type TimelineDirectory } from "../timeline/directory";
 import { TimelineTurn, type TurnContext } from "../timeline/TimelineTurn";
 import { newDays } from "./thread-turns";
-import { TimelineEntries } from "./timeline-entries";
+import {
+  loadedTimelineRows,
+  TimelineEntries,
+  timelineRowKey,
+  timelineRows,
+  type TimelineRow,
+} from "./timeline-entries";
+import { StandaloneMessageView } from "../timeline/TimelineBodyRow";
 import type { ThreadState } from "./ThreadScreen";
+import { canQuoteThread } from "./canQuoteThread";
 import { mobileFeedLayout } from "../settings/client-diagnostics";
-import { ThreadScrollItems, ThreadScrollParent, ThreadScrollTarget } from "../../ui/thread-scroll-items";
-import { scrollTurnKey, useThreadScrollMemory } from "./useThreadScrollMemory";
+import {
+  ThreadScrollItems,
+  ThreadScrollParent,
+  ThreadScrollTarget,
+  ThreadScrollHighlight,
+} from "../../ui/thread-scroll-items";
+import { useThreadScrollMemory } from "./useThreadScrollMemory";
+import { useProjectMessageJump } from "./project-message-jump";
 import { useThreadHistoryScroll } from "./useThreadHistoryScroll";
 import { RewindGroup, useRewindTimeline } from "./rewind-timeline";
 import { useThreadSeen } from "./useThreadSeen";
@@ -48,16 +64,18 @@ function useTimelineData(state: ThreadState) {
       ? providerLoginCommand("antigravity", instance?.account, worker?.os ?? "")
       : "";
 
-  const canQuote = !state.blocked && thread?.import?.mode !== "history" && !state.draftLocked;
+  const canQuote = canQuoteThread(state);
 
   const addQuote = canQuote ? state.addQuote : undefined;
   const quoteAction = useRef(addQuote);
   const quote = useCallback((value: ui.Quote) => quoteAction.current?.(value), []);
   const editAction = useRef(state.rewind.open);
+  const composer = useRef(state.settings);
   useLayoutEffect(() => {
     quoteAction.current = addQuote;
     editAction.current = state.rewind.open;
-  }, [addQuote, state.rewind.open]);
+    composer.current = state.settings;
+  }, [addQuote, state.rewind.open, state.settings]);
   const editFrom = useCallback((turn: ui.Turn) => editAction.current(turn), []);
   const away = state.home.away;
   const { foldChoices, groupChoices } = state.view;
@@ -69,6 +87,7 @@ function useTimelineData(state: ThreadState) {
 
   const canEdit = Boolean(
     !away &&
+    !state.requests.quoting &&
     thread?.runtime === "worker" &&
     thread.provider !== Provider.ANTIGRAVITY &&
     thread.provider !== Provider.ACP &&
@@ -85,6 +104,7 @@ function useTimelineData(state: ThreadState) {
   const directory = useMemo<TimelineDirectory>(
     () => ({
       currentId,
+      forkSelection: () => composer.current.modelSelection,
       quote: canQuote ? quote : undefined,
       editFrom: canEdit ? editFrom : undefined,
       readOnly,
@@ -110,13 +130,43 @@ function useTimelineData(state: ThreadState) {
     [provider, loginCommand, proxy, foldChoices, groupChoices],
   );
 
-  return { directory, context, lookup };
+  const pausedId = thread?.policyPausedTurnId;
+  const turns = pausedId ? snapshot?.turns : undefined;
+  const { steers } = lookup;
+
+  const review = useMemo(
+    () => (pausedId && turns ? policyReviewText(turns, steers, pausedId) : ""),
+    [turns, steers, pausedId],
+  );
+
+  const earlier =
+    pausedId && !review && (snapshot?.historyHasMore || snapshot?.historyItemsHasMore) ? state.history : undefined;
+
+  const { lockedTurnId } = state;
+
+  const contextFor = useMemo(() => {
+    const locked = { ...context, locked: true };
+
+    const paused = turns
+      ? { ...context, policyReview: { text: review, earlier, reports: policyReports(turns) } }
+      : context;
+
+    return (turn: TimelineRow) => {
+      if ("item" in turn || turn.inherited || turn.rewindId) return context;
+
+      if (turn.id === lockedTurnId) return locked;
+
+      return turn.id === pausedId ? paused : context;
+    };
+  }, [context, review, earlier, pausedId, turns, lockedTurnId]);
+
+  return { directory, contextFor, lookup };
 }
 
 /** Native anchoring/follow-state changes may update the list wrapper without rendering unchanged turns. */
 const TimelineCell = memo(
   function TimelineCell({
-    turn,
+    row,
     entries,
     notices,
     steers,
@@ -125,36 +175,44 @@ const TimelineCell = memo(
     directory,
     newDay,
     historical,
+    highlight,
     entering,
   }: {
-    turn: ui.Turn;
+    row: TimelineRow;
     entries: readonly ui.TimelineItem[];
     notices: readonly (ui.ThreadNotice & NoticeState)[];
     steers: readonly ui.Steer[];
     tasks: ReadonlyMap<string, Item>;
     context: TurnContext;
     directory: TimelineDirectory;
-    newDay: boolean;
+    newDay: ui.Turn["startedAt"];
     historical: boolean;
+    highlight: string | undefined;
     entering: ReturnType<typeof useMotion>["rise"]["entering"];
   }) {
-    const sourceId = turn.fromThreadId || directory.currentId;
+    const sourceId = row.fromThreadId || directory.currentId;
     const cellDirectory = useMemo(() => ({ ...directory, sourceId }), [directory, sourceId]);
 
     return (
       <ArrivingCell entering={entering}>
         <TimelineDirectoryProvider value={cellDirectory}>
-          <ThreadScrollParent.Provider value={scrollTurnKey(turn)}>
-            <TimelineTurn
-              turn={turn}
-              entries={entries}
-              notices={notices}
-              steers={steers}
-              tasks={tasks}
-              context={context}
-              newDay={newDay}
-              historical={historical}
-            />
+          <ThreadScrollParent.Provider value={timelineRowKey(row)}>
+            <ThreadScrollHighlight.Provider value={highlight}>
+              {"item" in row ? (
+                <StandaloneMessageView row={row} newDay={newDay} />
+              ) : (
+                <TimelineTurn
+                  turn={row}
+                  entries={entries}
+                  notices={notices}
+                  steers={steers}
+                  tasks={tasks}
+                  context={context}
+                  newDay={Boolean(newDay)}
+                  historical={historical}
+                />
+              )}
+            </ThreadScrollHighlight.Provider>
           </ThreadScrollParent.Provider>
         </TimelineDirectoryProvider>
       </ArrivingCell>
@@ -162,7 +220,7 @@ const TimelineCell = memo(
   },
   // Entrance presets only apply on mount; consuming an arrival must not render settled history again.
   (before, after) =>
-    before.turn === after.turn &&
+    before.row === after.row &&
     before.entries === after.entries &&
     before.notices === after.notices &&
     before.steers === after.steers &&
@@ -170,30 +228,47 @@ const TimelineCell = memo(
     before.context === after.context &&
     before.directory === after.directory &&
     before.newDay === after.newDay &&
+    before.highlight === after.highlight &&
     before.historical === after.historical,
 );
 
 const EMPTY_ENTRIES: readonly ui.TimelineItem[] = [];
 
-function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof useFloatingComposer<ui.Turn>>) {
-  const { turns, following, snapshot, creation } = state;
+export function releasePreparation(creation: ThreadState["creation"]) {
+  if (creation) creation.preparationAnchor = undefined;
+}
+
+function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof useFloatingComposer<TimelineRow>>) {
+  const { turns, following, snapshot, initialTurn, prompt: creation } = state;
   const first = turns.find((turn) => turn.ordinal > 0);
   const staging = first ? undefined : creation;
-  const initial = Boolean(creation && !turns.some((turn) => turn.ordinal > 1));
-  const contentStyle = useThreadTimelineStyle(initial, composer.height);
+  const contentStyle = useThreadTimelineStyle(initialTurn);
 
   const [contentOffset] = useState(() =>
     creation?.preparationAnchor ? { x: 0, y: following.initialOffset } : undefined,
   );
 
-  const { directory, context, lookup } = useTimelineData(state);
+  const { directory, contextFor, lookup } = useTimelineData(state);
   const anchor = useFeedAnchor(following);
   const rewind = useRewindTimeline(turns);
-  const latestFirst = useMemo(() => (staging ? [] : [...rewind.shown].reverse()), [rewind.shown, staging]);
+
+  const [entryIndex] = useState(() => new TimelineEntries());
+  const boundary = lookup.historyBoundary();
+
+  const { latestFirst, days, entries, parents } = useMemo(() => {
+    const items = snapshot?.items ?? EMPTY_ENTRIES;
+    const { rows: all, parents } = timelineRows(rewind.shown, items);
+    const entries = entryIndex.build(items, parents);
+    const rows = loadedTimelineRows(all, entries, boundary);
+    const days = newDays(rows, entries);
+
+    return { latestFirst: staging ? [] : [...rows].reverse(), days, entries, parents };
+  }, [rewind.shown, snapshot?.items, boundary, staging, entryIndex]);
 
   const memory = useThreadScrollMemory(
     state.id,
     latestFirst,
+    parents,
     Boolean(snapshot && !staging),
     following,
     composer.listProps.onScroll,
@@ -201,32 +276,30 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
     Boolean(creation?.preparationAnchor),
   );
 
-  useThreadSeen(state, memory.positioned);
+  const jump = useProjectMessageJump(state, latestFirst, parents, memory, composer.restoreReading);
+  const positioned = memory.positioned && !jump.pending;
+  useThreadSeen(state, positioned);
+  const canPage = positioned && state.threadVisible && state.stream.connection === "live";
 
   const onScroll = useThreadHistoryScroll(memory.onScroll, () => {
-    if (memory.positioned && !following.anchoring.get()) void state.history.load();
+    if (canPage && !following.anchoring.get()) void state.history.load();
   });
 
-  const preparation = usePreparationAnchor(initial ? creation : undefined, following, onScroll, Boolean(staging));
+  const preparation = usePreparationAnchor(initialTurn ? creation : undefined, following, onScroll, Boolean(staging));
   const visible = staging || memory.positioned || (creation && !memory.target);
 
   useEffect(() => {
-    if (!initial && creation) creation.preparationAnchor = undefined;
+    if (!initialTurn || jump.pending) releasePreparation(creation);
 
-    return () => {
-      if (creation) creation.preparationAnchor = undefined;
-    };
-  }, [creation, initial]);
+    return () => releasePreparation(creation);
+  }, [creation, initialTurn, jump.pending]);
 
-  const turnKeys = useMemo(() => latestFirst.map(scrollTurnKey), [latestFirst]);
-  const arrival = useArrivals(turnKeys, Boolean(snapshot), { newestFirst: true });
-  const days = useMemo(() => newDays(rewind.shown), [rewind.shown]);
-  const [entryIndex] = useState(() => new TimelineEntries());
-  const entries = useMemo(() => entryIndex.build(snapshot?.items ?? []), [entryIndex, snapshot?.items]);
+  const rowKeys = useMemo(() => latestFirst.map(timelineRowKey), [latestFirst]);
+  const arrival = useArrivals(rowKeys, Boolean(snapshot), { newestFirst: true });
 
-  // Platform notes about CI checks are not messages waiting to join the turn.
   const steering = useMemo(
-    () => snapshot?.steers.filter((s) => ["pending", "accepted"].includes(s.status) && s.prChecks.length === 0) ?? [],
+    () =>
+      snapshot?.steers.filter((s) => (s.status === "pending" || s.status === "accepted") && !isPlatformNote(s)) ?? [],
     [snapshot?.steers],
   );
 
@@ -235,12 +308,14 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
     contentStyle,
     contentOffset,
     directory,
-    context,
+    contextFor,
     lookup,
     anchor,
     rewind,
     latestFirst,
     memory,
+    jump,
+    canPage,
     preparation,
     visible,
     arrival,
@@ -255,12 +330,13 @@ export function ThreadTimeline({
   composer,
 }: {
   state: ThreadState;
-  composer: ReturnType<typeof useFloatingComposer<ui.Turn>>;
+  composer: ReturnType<typeof useFloatingComposer<TimelineRow>>;
 }) {
   const { turns, following, snapshot, creation } = state;
   const model = useTimelineListModel(state, composer);
-  const { staging, directory, context, lookup, rewind, entries, days, arrival, preparation, memory } = model;
+  const { staging, directory, contextFor, lookup, rewind, entries, days, arrival, preparation, memory } = model;
   const snapshotThreadId = snapshot?.thread?.id;
+  const { highlight } = model.jump;
 
   const handleLayout = useCallback(
     (event: LayoutChangeEvent) => {
@@ -285,40 +361,48 @@ export function ThreadTimeline({
   const listStyle = useMemo(() => [styles.fill, { opacity: model.visible ? 1 : 0 }], [model.visible]);
 
   const renderItem = useCallback(
-    ({ item, index }: { item: ui.Turn; index: number }) => (
-      <RewindGroup turn={item} turns={turns} rewind={rewind} actions={state.rewind} readOnly={directory.readOnly}>
+    ({ item, index }: { item: TimelineRow; index: number }) => {
+      const key = timelineRowKey(item);
+      const turn = "item" in item ? undefined : item;
+
+      const cell = (
         <TimelineCell
-          turn={item}
-          entries={entries.get(scrollTurnKey(item)) ?? EMPTY_ENTRIES}
-          notices={lookup.noticesFor(item.id)}
+          row={item}
+          entries={entries.get(key) ?? EMPTY_ENTRIES}
+          notices={lookup.noticesFor(turn?.id ?? "")}
           steers={lookup.steers}
           tasks={lookup.tasks}
-          context={context}
+          context={contextFor(item)}
           directory={directory}
-          newDay={days.has(item)}
+          newDay={days.get(item)}
           historical={index !== 0}
-          entering={creation && item.ordinal === 1 ? undefined : arrival(scrollTurnKey(item))}
+          highlight={highlight?.parent === key ? highlight.row : undefined}
+          entering={creation && turn?.ordinal === 1 ? undefined : arrival(key)}
         />
-      </RewindGroup>
-    ),
-    [turns, rewind, state.rewind, directory, entries, lookup, context, days, creation, arrival],
+      );
+
+      return turn ? (
+        <RewindGroup turn={turn} turns={turns} rewind={rewind} actions={state.rewind} readOnly={directory.readOnly}>
+          {cell}
+        </RewindGroup>
+      ) : (
+        cell
+      );
+    },
+    [turns, rewind, state.rewind, directory, entries, lookup, contextFor, days, creation, arrival, highlight],
   );
 
   const listEmpty = useMemo(() => (staging ? <ThreadPreparationRow job={staging} /> : undefined), [staging]);
 
-  const listFooter = useMemo(
-    () => (
-      <TimelineHead
-        hasMore={Boolean(snapshot?.historyHasMore || snapshot?.historyItemsHasMore)}
-        history={state.history}
-        hasSnapshot={Boolean(snapshot)}
-        hasThread={Boolean(snapshot?.thread)}
-        hasTurns={turns.length > 0}
-        archived={state.archived}
-        staging={Boolean(staging)}
-      />
-    ),
-    [snapshot, state.history, turns.length, state.archived, staging],
+  const listFooter = (
+    <TimelineHead
+      ready={model.canPage}
+      snapshot={snapshot}
+      history={state.history}
+      hasTurns={model.latestFirst.length > 0}
+      archived={state.archived}
+      staging={Boolean(staging)}
+    />
   );
 
   const listHeader = useMemo(
@@ -334,18 +418,27 @@ export function ThreadTimeline({
             <FeedAnchorProvider value={model.anchor}>
               <TimelineList
                 {...composer.listProps}
+                // Each cell can mount a whole turn of Markdown and tools. Keep the scroll window, fill it in smaller batches.
+                initialNumToRender={4}
+                maxToRenderPerBatch={3}
                 CellRendererComponent={FeedAnchorCell}
                 contentOffset={model.contentOffset}
                 onScroll={preparation.onScroll}
-                onTouchStart={preparation.onTouchStart}
-                onScrollToIndexFailed={memory.onScrollToIndexFailed}
+                onTouchStart={model.jump.pending ? model.jump.cancel : preparation.onTouchStart}
+                onScrollToIndexFailed={
+                  model.jump.pending
+                    ? ({ index, averageItemLength }) =>
+                        following.list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })
+                    : memory.onScrollToIndexFailed
+                }
                 onViewableItemsChanged={memory.onViewableItemsChanged}
                 composerInset={following.composerInset}
+                reserveInList={following.reserveInList}
                 followingEnd={following.atBottom}
                 onLayout={handleLayout}
                 onContentSizeChange={handleContentSizeChange}
                 data={model.latestFirst}
-                keyExtractor={scrollTurnKey}
+                keyExtractor={timelineRowKey}
                 style={listStyle}
                 contentContainerStyle={model.contentStyle}
                 maintainVisibleContentPosition={preparation.maintainVisibleContentPosition}

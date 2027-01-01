@@ -3,7 +3,6 @@ import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { computerLink as link, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { linkedComputers } from "./support/computers.ts";
@@ -22,7 +21,7 @@ const input = (i: ModelInput) => i.messages.findLast((m) => m.role === "user")?.
  * Stage 8 of docs/linked-computers.md: moving threads and bots between three real gateways with their
  * own databases and keys (A: the old laptop, C: the new one, B: a third computer that mirrors both).
  */
-describe.skipIf(!dockerAvailable)("moving things between linked computers", () => {
+describe("moving things between linked computers", () => {
   let a: TestGateway;
   let b: TestGateway;
   let c: TestGateway;
@@ -116,7 +115,7 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     (
       await sql<{ n: number }>(
         gw,
-        "SELECT count(*)::int AS n FROM threads WHERE id=$1::uuid AND deleted_at IS NULL AND moved_to IS NULL",
+        "SELECT count(*) AS n FROM threads WHERE id=$1 AND deleted_at IS NULL AND moved_to IS NULL",
         [threadId],
       )
     )[0]!.n;
@@ -298,7 +297,7 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     }
 
     expect(
-      (await sql<{ status: string }>(a, "SELECT status FROM schedules WHERE id=$1::uuid", [schedule.id]))[0]?.status,
+      (await sql<{ status: string }>(a, "SELECT status FROM schedules WHERE id=$1", [schedule.id]))[0]?.status,
     ).toBe("cancelled");
     // The agent continues on C's worker in the new workspace, with a handoff note instead of the old session.
     const created = c.worker.created.find((x) => x.threadId === t)!;
@@ -350,23 +349,18 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     expect(
       await eventually(
         async () =>
-          (
-            await sql(b, "SELECT 1 FROM computer_mirror_threads WHERE origin_node_id=$1 AND thread_id=$2::uuid", [
-              aNode,
-              t,
-            ])
-          ).length,
+          (await sql(b, "SELECT 1 FROM computer_mirror_threads WHERE origin_node_id=$1 AND thread_id=$2", [aNode, t]))
+            .length,
         (n) => n === 0,
         15000,
       ),
     ).toBe(0);
     // Both sides audit the move.
     expect(
-      (await sql(a, "SELECT 1 FROM audit_log WHERE action='computer.move.thread.sent' AND target_id=$1::uuid", [t]))
-        .length,
+      (await sql(a, "SELECT 1 FROM audit_log WHERE action='computer.move.thread.sent' AND target_id=$1", [t])).length,
     ).toBe(1);
     expect(
-      (await sql(c, "SELECT 1 FROM audit_log WHERE action='computer.move.thread.received' AND target_id=$1::uuid", [t]))
+      (await sql(c, "SELECT 1 FROM audit_log WHERE action='computer.move.thread.received' AND target_id=$1", [t]))
         .length,
     ).toBe(1);
 
@@ -449,10 +443,10 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     const account = id();
     await sql(
       a,
-      `INSERT INTO connector_accounts (id, owner_user_id, connector_type, name, namespace, url, transport, auth_kind, status) VALUES ($1::uuid,$2::uuid,'github','Work GitHub','gh','https://example.invalid/mcp','http','headers','connected')`,
+      `INSERT INTO connector_accounts (id, owner_user_id, connector_type, name, namespace, url, transport, auth_kind, status) VALUES ($1,$2,'github','Work GitHub','gh','https://example.invalid/mcp','http','headers','connected')`,
       [account, a.userId],
     );
-    await sql(a, "INSERT INTO connector_bot_grants (account_id, bot_id) VALUES ($1::uuid,$2::uuid)", [account, bot]);
+    await sql(a, "INSERT INTO connector_bot_grants (account_id, bot_id) VALUES ($1,$2)", [account, bot]);
     await sql(
       a,
       `INSERT INTO bot_skills(bot_id,name,description,instructions,revision) VALUES
@@ -462,24 +456,40 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     // A routine and a reminder that are due while the bot moves: exactly one home runs each, once.
     const [routine, reminder, trigger] = [id(), id(), id()];
     await a.core.bots.stop();
-    await sql(
-      a,
-      // An event trigger names this computer's resources, so it arrives turned off.
-      `WITH t AS (INSERT INTO bot_routines (id, bot_id, kind, title, instructions, schedule_text, hops, event, filter) VALUES ($3::uuid,$2::uuid,'trigger','Failed','Explain','',1,'thread.turn_finished','{"scope":{},"where":{},"exclude_own":true,"coalesce_seconds":300,"max_turns_per_hour":4}'))
-       INSERT INTO bot_routines (id, bot_id, title, instructions, cron, timezone, schedule_text, next_run_at, hops) VALUES ($1::uuid,$2::uuid,'Daily digest','Summarize','0 9 * * *','UTC','Every day at 9:00', now() - interval '1 minute', 1)`,
-      [routine, bot, trigger],
-    );
-    const turn = (await sql<{ id: string }>(a, "SELECT id FROM bot_turns WHERE bot_id=$1::uuid LIMIT 1", [bot]))[0]!.id;
+    // An event trigger names this computer's resources, so it arrives turned off.
+    const turn = (await sql<{ id: string }>(a, "SELECT id FROM bot_turns WHERE bot_id=$1 LIMIT 1", [bot]))[0]!.id;
     // With a finished continuation of an approved parked card: it names a card that arrives after the turns.
     const [card, continuation] = [id(), id()];
-    await sql(
-      a,
-      `WITH c AS (INSERT INTO bot_tool_calls (id, turn_id, call_key, tool, arguments, status) VALUES ($1::uuid,$3::uuid,'remind','{}','{}','completed'), ($4::uuid,$3::uuid,'parked','{}','{}','completed')),
-       w AS (INSERT INTO bot_wakeups (id, bot_id, prompt, run_at, hops) VALUES ($1::uuid,$2::uuid,'Water the plants',now() - interval '1 minute',1)),
-       p AS (INSERT INTO bot_approvals (id, bot_id, turn_id, kind, prompt, status, parked) VALUES ($4::uuid,$2::uuid,$3::uuid,'approval','Run it','approved',true))
-       INSERT INTO bot_turns (id, bot_id, client_request_id, input, status, resume_approval_id) VALUES ($5::uuid,$2::uuid,'parked:'||$4,'Continue','completed',$4::uuid)`,
-      [reminder, bot, turn, card, continuation],
-    );
+    const oneMinAgo = "strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute')";
+    const triggerFilter = '{"scope":{},"where":{},"exclude_own":true,"coalesce_seconds":300,"max_turns_per_hour":4}';
+
+    for (const [text, params] of [
+      [
+        `INSERT INTO bot_routines (id, bot_id, kind, title, instructions, schedule_text, hops, event, filter) VALUES ($1,$2,'trigger','Failed','Explain','',1,'thread.turn_finished',$3)`,
+        [trigger, bot, triggerFilter],
+      ],
+      [
+        `INSERT INTO bot_routines (id, bot_id, title, instructions, cron, timezone, schedule_text, next_run_at, hops) VALUES ($1,$2,'Daily digest','Summarize','0 9 * * *','UTC','Every day at 9:00',${oneMinAgo},1)`,
+        [routine, bot],
+      ],
+      [
+        `INSERT INTO bot_tool_calls (id, turn_id, call_key, tool, arguments, status) VALUES ($1,$2,'remind','{}','{}','completed'),($3,$2,'parked','{}','{}','completed')`,
+        [reminder, turn, card],
+      ],
+      [
+        `INSERT INTO bot_wakeups (id, bot_id, prompt, run_at, hops) VALUES ($1,$2,'Water the plants',${oneMinAgo},1)`,
+        [reminder, bot],
+      ],
+      [
+        `INSERT INTO bot_approvals (id, bot_id, turn_id, kind, prompt, status, parked) VALUES ($1,$2,$3,'approval','Run it','approved',1)`,
+        [card, bot, turn],
+      ],
+      [
+        `INSERT INTO bot_turns (id, bot_id, client_request_id, input, status, resume_approval_id) VALUES ($1,$2,'parked:'||$3,'Continue','completed',$3)`,
+        [continuation, bot, card],
+      ],
+    ] as const)
+      await sql(a, text, [...params]);
 
     const preview = await a.api.previewMove({ nodeId: cNode, items: [{ kind: "bot", id: bot }] });
     expect(preview.items[0]!.blocked).toBe("");
@@ -498,9 +508,7 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     expect(
       await eventually(
         async () =>
-          (
-            await sql<{ n: number }>(c, "SELECT count(*)::int AS n FROM bot_turns WHERE routine_id=$1::uuid", [routine])
-          )[0]!.n,
+          (await sql<{ n: number }>(c, "SELECT count(*) AS n FROM bot_turns WHERE routine_id=$1", [routine]))[0]!.n,
         (n) => n === 1,
         10000,
       ),
@@ -508,7 +516,9 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     expect(
       await eventually(
         async () =>
-          (await sql<{ d: boolean }>(c, "SELECT delivered AS d FROM bot_wakeups WHERE id=$1::uuid", [reminder]))[0]?.d,
+          Boolean(
+            (await sql<{ d: number }>(c, "SELECT delivered AS d FROM bot_wakeups WHERE id=$1", [reminder]))[0]?.d,
+          ),
         Boolean,
         10000,
       ),
@@ -521,7 +531,7 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
       { name: "old", description: null, instructions: null, revision: 5 },
       { name: "triage", description: "Report triage", instructions: "Check known incidents first.", revision: 3 },
     ]);
-    expect(await sql(c, "SELECT enabled FROM bot_routines WHERE id=$1", [trigger])).toEqual([{ enabled: false }]);
+    expect(await sql(c, "SELECT enabled FROM bot_routines WHERE id=$1", [trigger])).toEqual([{ enabled: 0 }]);
     expect(await sql(c, "SELECT resume_approval_id AS r FROM bot_turns WHERE id=$1", [continuation])).toEqual([
       { r: card },
     ]);
@@ -534,11 +544,10 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     await a.core.bots.tick();
     await Bun.sleep(300);
     expect(
-      (await sql<{ n: number }>(a, "SELECT count(*)::int AS n FROM bot_turns WHERE routine_id=$1::uuid", [routine]))[0]!
-        .n,
+      (await sql<{ n: number }>(a, "SELECT count(*) AS n FROM bot_turns WHERE routine_id=$1", [routine]))[0]!.n,
     ).toBe(0);
     expect(
-      (await sql<{ d: boolean }>(a, "SELECT delivered AS d FROM bot_wakeups WHERE id=$1::uuid", [reminder]))[0]?.d,
+      Boolean((await sql<{ d: number }>(a, "SELECT delivered AS d FROM bot_wakeups WHERE id=$1", [reminder]))[0]?.d),
     ).toBe(false);
     // The conversation continues on C; the account to connect again is shown there.
     const moved = (await c.api.getBot({ botId: bot })).bot!;
@@ -669,7 +678,7 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     ).toBe("aborted");
     expect(await homes(crashed)).toEqual({ a: 1, c: 0 });
     expect(
-      (await sql(c, "SELECT payload FROM computer_moves WHERE id=$1::uuid AND payload IS NOT NULL", [moveId])).length,
+      (await sql(c, "SELECT payload FROM computer_moves WHERE id=$1 AND payload IS NOT NULL", [moveId])).length,
     ).toBe(0);
     await a.api.sendMessage({ threadId: crashed, text: "still mine", clientRequestId: id() });
     expect(
@@ -696,9 +705,8 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     expect(
       await eventually(
         async () =>
-          (
-            await sql<{ state: string }>(c, "SELECT state FROM computer_moves WHERE id=$1::uuid", [third.moves[0]!.id])
-          )[0]?.state,
+          (await sql<{ state: string }>(c, "SELECT state FROM computer_moves WHERE id=$1", [third.moves[0]!.id]))[0]
+            ?.state,
         (s) => s === "aborted",
         15000,
       ),
@@ -720,8 +728,7 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     const id1 = first.moves[0]!.id;
     expect(
       await eventually(
-        async () =>
-          (await sql<{ state: string }>(a, "SELECT state FROM computer_moves WHERE id=$1::uuid", [id1]))[0]?.state,
+        async () => (await sql<{ state: string }>(a, "SELECT state FROM computer_moves WHERE id=$1", [id1]))[0]?.state,
         (s) => s === "committed",
       ),
     ).toBe("committed");
@@ -750,15 +757,14 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     const id2 = second.moves[0]!.id;
     expect(
       await eventually(
-        async () =>
-          (await sql<{ state: string }>(c, "SELECT state FROM computer_moves WHERE id=$1::uuid", [id2]))[0]?.state,
+        async () => (await sql<{ state: string }>(c, "SELECT state FROM computer_moves WHERE id=$1", [id2]))[0]?.state,
         (s) => s === "committed",
       ),
     ).toBe("committed");
     hooks.delete(c);
-    expect(
-      (await sql<{ state: string }>(a, "SELECT state FROM computer_moves WHERE id=$1::uuid", [id2]))[0]?.state,
-    ).toBe("committed");
+    expect((await sql<{ state: string }>(a, "SELECT state FROM computer_moves WHERE id=$1", [id2]))[0]?.state).toBe(
+      "committed",
+    );
     await restart(c);
     expect(await linked()).toBe(true);
     expect(
@@ -772,15 +778,14 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     // The thread shows on C before C finishes applying the move (redirects, then its own record).
     expect(
       await eventually(
-        async () =>
-          (await sql<{ state: string }>(c, "SELECT state FROM computer_moves WHERE id=$1::uuid", [id2]))[0]?.state,
+        async () => (await sql<{ state: string }>(c, "SELECT state FROM computer_moves WHERE id=$1", [id2]))[0]?.state,
         (s) => s === "done",
         15000,
       ),
     ).toBe("done");
 
     // Repeating every message changes nothing: one thread, one history, one decision.
-    const row = (await sql<{ payload: Uint8Array }>(a, "SELECT 1 FROM computer_moves WHERE id=$1::uuid", [id2])).length;
+    const row = (await sql<{ payload: Uint8Array }>(a, "SELECT 1 FROM computer_moves WHERE id=$1", [id2])).length;
     expect(row).toBe(1);
     const decide = link.ComputerMoveService.method.decideMove;
     expect(
@@ -794,15 +799,9 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     );
 
     expect(prepare).toMatchObject({ state: "prepared" });
-    expect((await sql<{ n: number }>(c, "SELECT count(*)::int AS n FROM threads WHERE id=$1::uuid", [t2]))[0]!.n).toBe(
-      1,
-    );
+    expect((await sql<{ n: number }>(c, "SELECT count(*) AS n FROM threads WHERE id=$1", [t2]))[0]!.n).toBe(1);
     expect(
-      (
-        await sql<{ n: number }>(c, "SELECT count(*)::int AS n FROM computer_moved_threads WHERE thread_id=$1::uuid", [
-          t2,
-        ])
-      )[0]!.n,
+      (await sql<{ n: number }>(c, "SELECT count(*) AS n FROM computer_moved_threads WHERE thread_id=$1", [t2]))[0]!.n,
     ).toBe(1);
     // A different computer cannot decide C's move.
     expect(
@@ -815,7 +814,7 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     const other = (
       await sql<{ id: string }>(
         a,
-        "INSERT INTO users (id, email, display_name, role) VALUES ($1::uuid,'other@localhost','Other','admin') RETURNING id",
+        "INSERT INTO users (id, email, display_name, role) VALUES ($1,'other@localhost','Other','admin') RETURNING id",
         [id()],
       )
     )[0]!.id;
@@ -823,7 +822,7 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     const foreign = id();
     await sql(
       a,
-      `INSERT INTO bots (id, owner_user_id, client_request_id, configuration, provider, provider_instance) VALUES ($1::uuid,$2::uuid,'x','{"name":"Theirs"}','codex','bot-fixture')`,
+      `INSERT INTO bots (id, owner_user_id, client_request_id, configuration, provider, provider_instance) VALUES ($1,$2,'x','{"name":"Theirs"}','codex','bot-fixture')`,
       [foreign, other],
     );
     expect((await a.api.previewMove({ nodeId: cNode, items: [{ kind: "bot", id: foreign }] })).items[0]!.blocked).toBe(
@@ -835,7 +834,7 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     await sql(
       a,
       `INSERT INTO threads (id, root_thread_id, project_id, owner_user_id, kind, runtime, provider, title, status)
-       VALUES ($1::uuid,$1::uuid,$2::uuid,$3::uuid,'main','gateway','anthropic','Their private thread','idle')`,
+       VALUES ($1,$1,$2,$3,'main','gateway','anthropic','Their private thread','idle')`,
       [foreignThread, aProject, other],
     );
     const refusedThread = await move([{ kind: "thread", id: foreignThread }]);
@@ -844,8 +843,8 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
 
     for (const result of [refused, refusedThread])
       expect(history.moves.find((m) => m.id === result.moves[0]!.id)).toMatchObject({ state: "aborted", title: "" });
-    expect((await sql(c, "SELECT 1 FROM threads WHERE id=$1::uuid", [foreignThread])).length).toBe(0);
-    expect((await sql(c, "SELECT 1 FROM bots WHERE id=$1::uuid", [foreign])).length).toBe(0);
+    expect((await sql(c, "SELECT 1 FROM threads WHERE id=$1", [foreignThread])).length).toBe(0);
+    expect((await sql(c, "SELECT 1 FROM bots WHERE id=$1", [foreign])).length).toBe(0);
     expect(await failure(a.api.startMove({ nodeId: "f".repeat(64), items: [{ kind: "bot", id: foreign }] }))).toContain(
       "directly linked",
     );
@@ -881,11 +880,11 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
 
     expect(all.filter((m) => m.state !== "done").map((m) => `${m.title}: ${m.error}`)).toEqual([]);
     expect(
-      (await sql(a, "SELECT 1 FROM threads WHERE owner_user_id=$1::uuid AND deleted_at IS NULL", [a.userId])).length,
+      (await sql(a, "SELECT 1 FROM threads WHERE owner_user_id=$1 AND deleted_at IS NULL", [a.userId])).length,
     ).toBe(0);
-    expect(
-      (await sql(a, "SELECT 1 FROM bots WHERE owner_user_id=$1::uuid AND deleted_at IS NULL", [a.userId])).length,
-    ).toBe(0);
+    expect((await sql(a, "SELECT 1 FROM bots WHERE owner_user_id=$1 AND deleted_at IS NULL", [a.userId])).length).toBe(
+      0,
+    );
     expect(
       await eventually(
         async () => (await c.api.getMoves({})).moves.filter((m) => m.batchId === batch && m.state !== "done").length,

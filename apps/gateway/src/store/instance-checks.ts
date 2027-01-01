@@ -39,6 +39,7 @@ export const MAX_ARGS = 64;
 export const ACCENT = /^#[0-9a-f]{6}$/;
 
 export interface WorkerRow {
+  pool_key: string | null;
   acp_agents: boolean;
   acp_identities: readonly ReportedAcpIdentity[];
   owner_user_id: string | null;
@@ -51,10 +52,11 @@ export interface WorkerRow {
 }
 
 export interface ConfigRow {
+  pool_key: string | null;
   owner_user_id: string | null;
   worker_id: string;
   /** jsonb: WorkerConfig in protobuf JSON form (see worker-config-json.ts). */
-  config: { version?: string; profiles?: JsonValue[]; [key: string]: JsonValue | undefined };
+  config: { version?: string; profiles?: JsonValue[]; [key: string]: JsonValue };
   version: bigint | number;
 }
 
@@ -206,7 +208,7 @@ export const toUi = (
 
       return create(ui.InstanceOnWorkerSchema, {
         workerId: w.id,
-        enabled: enabledOn(row, assignment),
+        enabled: w.pool_key !== null || enabledOn(row, assignment),
         explicit: assignment?.enabled !== null && assignment?.enabled !== undefined,
         overrides: {
           userConfiguration: userConfigurationMessage(row.harness, o.userConfiguration),

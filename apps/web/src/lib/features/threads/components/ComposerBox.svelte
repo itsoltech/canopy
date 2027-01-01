@@ -1,4 +1,9 @@
 <script lang="ts">
+  import ComposerAside from "#lib/features/playful/ComposerAside.svelte";
+  import PromptEffect from "#lib/features/playful/PromptEffect.svelte";
+  import { briefLine } from "#lib/features/playful/aside.svelte.ts";
+  import { promptAnimation } from "#lib/features/playful/prompt.svelte.ts";
+  import { idleDelay } from "@canopy/client-state/playful";
   import type { Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import type { ClassValue } from "svelte/elements";
@@ -22,6 +27,7 @@
   import ComposerActions from "./ComposerActions.svelte";
   import ComposerFold from "./ComposerFold.svelte";
   import type { ComposerActivity } from "./composer-compaction.ts";
+  import { useConversationStop } from "#lib/features/desktop/conversation-stop.svelte.ts";
   import { tick } from "svelte";
   import type { github } from "@canopy/contracts";
   import { composerPending } from "@canopy/client-state/composer-pending";
@@ -103,16 +109,21 @@
     queueNext = false,
     controls,
     context,
+    header,
     drafts,
     meta,
     draft,
     sources,
     fileThreadId,
+    idleSince,
+    casualPlaceholder = false,
     elements,
     elementCount = 0,
     quoteKey,
     allowEmpty = false,
     sendLabel = "Send",
+    newThread = false,
+    answer = false,
     progressHref,
     secret = false,
     shell = false,
@@ -149,17 +160,23 @@
     queueNext?: boolean;
     controls?: Snippet;
     context?: Snippet;
+    header?: Snippet;
     drafts?: Snippet;
     meta?: Snippet;
     draft?: AttachmentDraft | undefined;
     sources?: MentionSources | undefined;
     /** Workspace file drags may only mention files from this thread. */
     fileThreadId?: string | undefined;
+    idleSince?: number | undefined;
+    casualPlaceholder?: boolean;
     elements?: Snippet;
     elementCount?: number;
     quoteKey?: string;
     allowEmpty?: boolean;
     sendLabel?: string;
+    /** A new thread keeps the send action in the toolbar so its full label can wrap with the model controls. */
+    newThread?: boolean;
+    answer?: boolean;
     progressHref?: string | undefined;
     secret?: boolean;
     /** Owner thread composers only; bots and other text inputs keep their existing semantics. */
@@ -218,9 +235,11 @@
     deliveryBlocker ??
       (hasContent
         ? undefined
-        : oncancel
-          ? "Write a message or add an attachment to save."
-          : "Write a message or add an attachment to send."),
+        : answer
+          ? "Add an answer to submit."
+          : oncancel
+            ? "Write a message or add an attachment to save."
+            : "Write a message or add an attachment to send."),
   );
 
   /** Files become badges at the caret (`point`: where they were dropped). */
@@ -246,7 +265,26 @@
   /** A paste brings back only badges of files this draft has. */
   const acceptChip = (m: MentionData) => m.kind !== MentionKind.ATTACHMENT || Boolean(draft?.file(m.name));
 
+  const editablePrompt = $derived(shell && !secret && !answer && !disabled && !readonly && !compact);
+  const available = $derived(editablePrompt && !oncancel);
+  const emptyPrompt = $derived(available && !value && !hasContent && !onstop && !deliveryBlocker);
+
+  const animation = promptAnimation(
+    () => editablePrompt && !shellMode,
+    () => editor?.root,
+  );
+
+  const example = briefLine(() =>
+    emptyPrompt && (casualPlaceholder || (idleSince !== undefined && Date.now() < idleSince + idleDelay))
+      ? "placeholder"
+      : undefined,
+  );
+
   const stopMode = $derived(Boolean(onstop) && !hasContent);
+
+  useConversationStop(() =>
+    onstop && !stopDisabled ? { label: "Stop the turn", run: onstop, busy: stopping } : undefined,
+  );
 
   const steerMode = $derived(Boolean(onqueue) && !stopMode && hasContent);
   let dragging = $state(false);
@@ -336,10 +374,30 @@
   // From its observer, after layout: `bind:clientWidth` also reads the width as it mounts, which forces a
   // layout of the whole page in the middle of rendering it (the observer still reports before the first paint).
   const followSendWidth: Attachment<HTMLElement> = (node) => {
-    const observer = new ResizeObserver(() => (sendWidth = node.clientWidth));
+    let frame = 0;
+
+    const observer = new ResizeObserver(() => {
+      const width = node.clientWidth;
+
+      // When the floating editor unfolds, changing the Send inset can rewrap its toolbar and resize
+      // the footer being measured in this same observer pass.
+      if (!window.canopyConversation) {
+        sendWidth = width;
+
+        return;
+      }
+
+      cancelAnimationFrame(frame);
+
+      if (width) frame = requestAnimationFrame(() => (sendWidth = width));
+    });
+
     observer.observe(node);
 
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   };
 
   let editor = $state<EditorControls>();
@@ -377,9 +435,14 @@
 </script>
 
 <div class={["@container/composer relative grid grid-cols-1", className]}>
-  {#if drafts}<div class="relative h-8" data-drafts-slot>{@render drafts()}</div>{/if}
+  {#if drafts}<div
+      class={["relative h-8", window.canopyConversation && "[&:not(:has([data-drafts-tab]))]:h-0"]}
+      data-drafts-slot
+    >
+      {@render drafts()}
+    </div>{/if}
   <div
-    data-feed-edge
+    data-feed-edge={!answer || undefined}
     class={[
       "group/composer relative isolate rounded-2xl [--composer-send-width:--spacing(9)] sm:[--composer-send-width:--spacing(8)]",
       disabled && (!stopMode || stopDisabled) && "*:opacity-70",
@@ -387,6 +450,7 @@
     bind:this={box}
     onbeforeinput={() => onexpand?.("typing")}
     onpointerdown={(event) => {
+      if (event.target instanceof Element && event.target.closest("[data-keeps-compact]")) return;
       // Keep Send/Stop under the pointer until click; focusing them would start the overlay's resize.
       if (compact && (event.target as Element).closest("button")) {
         event.preventDefault();
@@ -420,6 +484,7 @@
             : "ring-zinc-950/10 group-has-focus-visible/composer:ring-accent dark:ring-white/10",
       ]}
     ></div>
+    {@render header?.()}
     <ComposerFold open={!compact}>
       {@render elements?.()}
     </ComposerFold>
@@ -448,7 +513,7 @@
           bind:mentions
           bind:editor
           {quoteKey}
-          {placeholder}
+          placeholder={(emptyPrompt && example()) || placeholder}
           {hint}
           disabled={disabled || readonly}
           {autofocus}
@@ -459,7 +524,7 @@
           {onpaste}
           {acceptChip}
           singleLine={compact}
-          containerClass="min-w-0 flex-1"
+          containerClass="min-w-0 flex-1 @max-[32rem]/composer:[&_.t-composer-hint]:text-sm/5"
           suggestionsClass="order-first min-w-0 basis-full"
           class={["text-base/6 sm:text-sm/6", shellMode && "font-mono", disabled && "cursor-not-allowed"]}
         />
@@ -473,14 +538,28 @@
       />{/if}
     <ComposerFold open={!compact} class="t-composer-tools">
       {#if shell}
-        <p class="min-h-5 px-4 text-xs/5 text-rose-700 dark:text-rose-300" role="status">
-          {#if shellMode}{shellUnavailable ?? "Runs as a shell command when delivered."}{/if}
-        </p>
+        <div class="min-h-5 min-w-0 px-4 text-xs/5">
+          <p class="text-rose-700 dark:text-rose-300" role="status">
+            {#if shellMode}{shellUnavailable ?? "Runs as a shell command when delivered."}{/if}
+          </p>
+          {#if animation.current}
+            <PromptEffect kind={animation.current} />
+          {:else if !shellMode && available && fileThreadId}
+            <ComposerAside
+              threadId={fileThreadId}
+              idleSince={emptyPrompt ? idleSince : undefined}
+              onfocus={() => editor?.focus()}
+            />
+          {/if}
+        </div>
       {/if}
       <div
-        class="flex min-h-13 flex-wrap items-center gap-2 p-2.5 pr-[calc(var(--composer-send-width)+--spacing(5))] pl-3 @max-[24rem]/composer:gap-1"
+        class={[
+          "flex min-h-13 flex-wrap items-center gap-2 p-2.5 pl-3 @max-[24rem]/composer:gap-1",
+          !newThread && "pr-[calc(var(--composer-send-width)+--spacing(5))]",
+        ]}
       >
-        {#if onfiles || sources || ongoal}
+        {#if onfiles || sources || ongoal || (answer && draft)}
           <ComposerPlusMenu
             {onfiles}
             {ongoal}
@@ -499,33 +578,41 @@
         {/if}
         {@render context?.()}
         {@render controls?.()}
+        {#if newThread}{@render send()}{/if}
       </div>
     </ComposerFold>
-    <div class="t-composer-send absolute right-2.5 bottom-2.5 flex items-center gap-1" {@attach followSendWidth}>
-      {#if deliveryNotice}<HintIcon label="Message delivery information" text={deliveryNotice} />{/if}
-      <ComposerActions
-        {sendLabel}
-        {sendBlocker}
-        {deliveryBlocker}
-        {sending}
-        {stopping}
-        {stopDisabled}
-        {progressHref}
-        onstop={stopMode ? onstop : undefined}
-        oncontinue={hasContent || shellMode ? undefined : oncontinue}
-        save={Boolean(oncancel)}
-        queue={queueNext && hasContent}
-        split={steerMode && onqueue
-          ? {
-              primary,
-              onsteer: primary === "queue" ? (onalternate ?? submit) : submit,
-              onqueue: primary === "queue" ? submit : onqueue,
-            }
-          : undefined}
-        {primaryShortcut}
-        {alternateShortcut}
-      />
-    </div>
+    {#if !newThread}{@render send()}{/if}
+    {#snippet send()}
+      <div
+        class={["t-composer-send flex items-center gap-1", newThread ? "ml-auto" : "absolute right-2.5 bottom-2.5"]}
+        {@attach followSendWidth}
+      >
+        {#if deliveryNotice}<HintIcon label="Message delivery information" text={deliveryNotice} />{/if}
+        <ComposerActions
+          {sendLabel}
+          sendToAgent={newThread && !shellMode}
+          {sendBlocker}
+          {deliveryBlocker}
+          {sending}
+          {stopping}
+          {stopDisabled}
+          {progressHref}
+          onstop={stopMode ? onstop : undefined}
+          oncontinue={hasContent || shellMode ? undefined : oncontinue}
+          save={Boolean(oncancel)}
+          queue={queueNext && hasContent}
+          split={steerMode && onqueue
+            ? {
+                primary,
+                onsteer: primary === "queue" ? (onalternate ?? submit) : submit,
+                onqueue: primary === "queue" ? submit : onqueue,
+              }
+            : undefined}
+          {primaryShortcut}
+          {alternateShortcut}
+        />
+      </div>
+    {/snippet}
   </div>
   {#each draft?.attached.filter((file) => file.contextScope) ?? [] as file (file.key)}
     <p role="status" class="px-1 pt-2 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400">

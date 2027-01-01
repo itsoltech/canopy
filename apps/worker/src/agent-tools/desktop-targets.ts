@@ -5,11 +5,14 @@ import { cursorCommand, desktopActionReport } from "./desktop-cursor-observation
 import { desktopObservation, desktopScreenshotScope, type DesktopObservation } from "./desktop-observation.ts";
 import { DesktopObservationStore } from "./desktop-observation-store.ts";
 import {
+  continuedCommandTarget,
+  continuedRefTarget,
   continuesDesktopScope,
-  describes,
   desktopResultProof,
   fromRef,
   scopeProof,
+  unscopedKeyReport,
+  unsentDesktopAction,
   windowOperations,
 } from "./desktop-target-evidence.ts";
 import {
@@ -21,6 +24,7 @@ import {
   type DesktopTarget,
   type DesktopWindow,
   type DesktopWindowProof,
+  type WindowIdentity,
   verifiedDesktopWindow,
 } from "./desktop-window.ts";
 import type { ToolEnv } from "./paths.ts";
@@ -36,6 +40,8 @@ export class DesktopTargets {
   readonly #observations = new DesktopObservationStore((session) => this.#notify(session));
   readonly #sessions = new Map<string, Session>();
   readonly #watches = new Set<{ session: string; changed: () => void }>();
+
+  constructor(private readonly invalidate?: (session: string) => void) {}
 
   current(session: string) {
     const slot = this.#sessions.get(session);
@@ -81,6 +87,8 @@ export class DesktopTargets {
     const changed = slot.current !== target;
     slot.current = target;
 
+    if (changed && !target) this.invalidate?.(session);
+
     if (visual) this.#observations.set(session, visual.image, visual.signal);
 
     if (changed || hadImage || visual) this.#notify(session);
@@ -124,6 +132,7 @@ export class DesktopTargets {
     signal: AbortSignal,
     native: DesktopNativeCall,
     invoke: DesktopNativeCall,
+    confirmed?: (identity: WindowIdentity) => void,
   ) {
     const command = params.name.slice("desktop_".length).replaceAll("_", "-");
     const args = params.arguments;
@@ -149,15 +158,18 @@ export class DesktopTargets {
     // MCP image is always superseded, including when the new observation uses that very same scope.
     const current = () => this.#sessions.get(session) === slot && slot.order === order;
 
-    const compatibleRef =
-      describes(source, slot.current) &&
-      (!scope?.app || scope.app === slot.current?.app) &&
-      (!scope?.id || scope.id === slot.current?.identity.id);
+    const passive = timedWait || command === "status";
+    let continued: DesktopTarget | undefined;
 
-    const sameScope = windowSurface && observing && args["root"] == null && continuesDesktopScope(scope, slot.current);
-    const waitingInWindow = timedWait && (!scope || continuesDesktopScope(scope, slot.current));
-    const keepWindow = windowSurface && ((windowCommand && compatibleRef) || sameScope || waitingInWindow);
-    this.#replace(session, slot, keepWindow ? slot.current : undefined);
+    if (windowSurface && slot.current) {
+      if (windowCommand && source) continued = continuedRefTarget(source, slot.current, scope);
+      else if (passive && (!scope || continuesDesktopScope(scope, slot.current))) continued = slot.current;
+      else if (observing && args["root"] == null && continuesDesktopScope(scope, slot.current))
+        continued = slot.current;
+      else if (args["ref_id"] == null) continued = continuedCommandTarget(command, scope, slot.current);
+    }
+
+    this.#replace(session, slot, continued);
 
     const before =
       observing && (scope || command === "snapshot") && !source && windowSurface
@@ -187,7 +199,7 @@ export class DesktopTargets {
     }
 
     if (data === undefined || !result) {
-      this.#replace(session, slot, undefined);
+      if (!unsentDesktopAction(command, result)) this.#replace(session, slot, undefined);
 
       return result;
     }
@@ -208,7 +220,8 @@ export class DesktopTargets {
         )
       : {};
 
-    let target = timedWait ? slot.current : proof && (await this.#resolve(proof, before, native, signal));
+    const keep = passive || (command === "press" && delivery && unscopedKeyReport(data));
+    let target = keep ? slot.current : proof && (await this.#resolve(proof, before, native, signal));
 
     if (!current() || signal.aborted) return result;
 
@@ -229,6 +242,9 @@ export class DesktopTargets {
     if (command === "screenshot" && result.content.some((block) => block.type === "image") && !image?.target)
       target = undefined;
     this.#replace(session, slot, target, image ? { image, signal } : undefined);
+
+    // Repeated reads renew the native indicator. Preview polling and passive waits never do.
+    if (target && !passive && current() && !signal.aborted) confirmed?.(target.identity);
 
     if (saveSnapshot && target) {
       slot.snapshots.delete(saveSnapshot);

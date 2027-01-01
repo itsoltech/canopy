@@ -1,5 +1,36 @@
 # Wykonanie wątku: tury, praca w tle, subagenci, interakcje
 
+Status (2026-12-29, kod źródłowy). Agenci mogą zakładać [watchdogi procesów](#watchdogi-procesów)
+(`create_watchdog`, `list_watchdogs`, `cancel_watchdog`) dla istniejących zadań w tle (`task_id`),
+uruchamianych komend (`command`) oraz procesów OS (`pid`) z wybudzaniem po zakończeniu procesu,
+dopasowaniu tekstu/regexa lub zmianie stdout. Aktywne watchdogi są widoczne w chipie nad kompozytorem
+oraz w szczegółach wątku na web/Desktop i mobile. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-29, kod źródłowy). Nowa tura po [odpowiedzi na pytanie](#6-interakcje-z-użytkownikiem)
+używa modelu z kompozytora lub ostatniej rozpoczętej tury.
+Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-28, kod źródłowy). [`thread_shell`](#stała-powłoka-wątku)
+i [`ssh_shell`](#stała-sesja-ssh) zachowują osobne katalogi i zmienne między
+poleceniami i turami wątku. W Codexie hooki ochrony sekretów Canopy
+nie blokują tych narzędzi po kompakcji kontekstu. Na Windows lokalna sesja PowerShell działa także
+z osobnym procesem konsoli systemowej i obsługuje krótkie nazwy katalogów (8.3).
+Przed każdym poleceniem SSH worker sprawdza cel,
+identyfikator sesji i oczekiwany katalog na serwerze.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Przy aktualizacji Desktopu zadania w tle kończą się z powodem `worker_update`. Dostępność zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). Odpowiedzi na pytania wątków mogą zawierać [cytaty i pliki](ui-api.md#pytania-nad-kompozytorem).
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-13, kod źródłowy). Gateway zapisuje [pauzę po odrzuceniu prośby](#pauza-po-odrzuceniu-prośby)
+i czeka na nową wiadomość właściciela. Raporty wątków bocznych pozostają dostępne.
+
+Status (2026-12-13, kod źródłowy). W webie i Desktopie oraz na iOS i Androidzie **Decisions** zbiera
+otwarte pytania i zgody skierowane do właściciela, również z wątków bocznych
+i prywatnych rozmów z botami. W webie i Desktopie widoczność kolejki zależy od ustawień urządzenia.
+
 Status (2026-12-04, kod źródłowy). Po aktualizacji binarnego workera wątek otrzymuje wpis systemowy z powodem zatrzymania jego zadań w tle.
 
 Status: **częściowo zaimplementowane** (2026-11-20). Gateway może raz wznowić rozmowę po potwierdzonym OOM usługi workera. Wyłączenie modułu Threads zatrzymuje wykonanie wątków właściciela. Na `dev` notatki zadań w tle
@@ -89,6 +120,182 @@ Worker zna tylko pochodzenie tury (`TurnStarted.origin`: `COMMAND`, `PROVIDER`, 
 - Oczekujący start korzysta ze stanu `ThreadLifecycle`: worker sprawdza zamknięcie wątku po oczekiwaniu i ponownie przed wejściem do harnessu. Przerwanie wysłanego już startu zostawia trwałą blokadę tej tury, także po ponownym otwarciu wątku i restarcie workera.
 - Wejście użytkownika w trakcie tury domyślnie czeka jako następna tura. **Wstrzyknięcie do tury w toku** to świadoma akcja (`SteerTurn`): Claude dokleja wiadomość do strumienia wejścia, Codex `turn/steer`.
 
+### Stała powłoka wątku
+
+Agent może przekazać krótkie polecenie bezpośrednio w polu `command` narzędzia
+`thread_shell`. Worker uruchamia powłokę przy pierwszym wywołaniu, w katalogu
+roboczym wątku. Na Unixie wybiera zgodną powłokę użytkownika (np. Bash lub zsh,
+awaryjnie `/bin/sh`), a na Windows PowerShell. Sesja jest nieinteraktywna.
+Worker pomija profile użytkownika. Przekazuje wybrane zmienne systemowe,
+ustawienia języka i ścieżki narzędzi. Odrzuca względne katalogi w `PATH`
+i wpisy prowadzące do workspace’u.
+Po `cd src` i `export MODE=test` kolejne polecenia w tej sesji widzą nowy katalog
+i zmienną. Inny wątek, także wątek boczny w tym samym katalogu, ma osobny proces.
+Natywne narzędzia agenta i polecenia właściciela z kompozytora zachowują własne środowiska.
+Po `cd` ich katalog może być inny niż w stałej sesji. Aby sprawdzić bieżący katalog
+lokalnego terminala, agent powinien wywołać `pwd` (na Windows `Get-Location`) w `thread_shell`.
+
+Worker wiąże dostęp z aktywną turą przyjętą przez `StartTurn`. O uprawnieniach
+decyduje tryb tej tury wraz z potwierdzonymi zmianami w trakcie pracy.
+
+| Tryb | Codex | Claude, Grok, Antigravity i konfigurowalny ACP w obsługiwanych trybach |
+|---|---|---|
+| Full access | Bez sandboxa i pytań o zgodę | Bez sandboxa i pytań o zgodę |
+| Full auto | Zapis w sandboxie projektu bez pytań | Zapis w sandboxie projektu bez pytań |
+| Accept edits | Zapis w sandboxie projektu bez pytań | Osobna zgoda na każde polecenie w sandboxie projektu |
+| Ask | Sandbox tylko do odczytu | Osobna zgoda na każde polecenie w sandboxie projektu |
+| Read only | Sandbox tylko do odczytu | Brak narzędzia, zgodnie z ograniczeniem powłoki przez agenta |
+
+W trybach z sandboxem worker wymaga na Linuksie lub macOS skonfigurowanego
+i włączonego Codex CLI z obsługą `codex sandbox` i nazwanych profili.
+To lokalny mechanizm izolacji również dla pozostałych agentów. Worker tworzy
+prywatny `CODEX_HOME` i profil dziedziczący po `:read-only` lub `:workspace`
+z wyłączoną siecią. Profil odmawia dostępu do pliku konfiguracji workera,
+jego magazynu sekretów i dziennika SQLite, domyślnych katalogów sesji
+agentów Canopy oraz `~/.ssh`. Sandbox pozwala czytać również pliki spoza
+projektu. Inne położenia kluczy i konfiguracji mogą być dostępne.
+Przy prawie zapisu sesja ma własny zapisywalny `TMPDIR` zamiast prawa zapisu
+w całym `/tmp`. Zmiana katalogu przez `cd` nie przesuwa granicy zapisu.
+Awaria sandboxa kończy próbę. Worker nigdy nie powtarza jej poza sandboxem.
+Na natywnym Windows stała powłoka jest dostępna w Full access.
+W Full access polecenia mają prawa konta systemowego workera, w tym dostęp
+do jego plików i sieci. Używaj tego trybu tylko na zaufanym workerze
+i z zaufanym kodem.
+
+Przy wymaganej zgodzie gateway dostaje `PERMISSION` dla jednego wywołania.
+Karta pokazuje polecenie i znany katalog. Wcześniejsze polecenia mogą np. zdefiniować
+funkcję o nazwie programu. Worker traktuje katalog zgłoszony przez powłokę wyłącznie
+jako informację pomocniczą. Zgoda wygasa najpóźniej po dwóch minutach.
+Po odpowiedzi worker sprawdza ponownie turę, sesję i uprawnienia.
+Przed poleceniem na Unixie powłoka porównuje katalog fizyczny z ostatnim
+wynikiem, a na Windows PowerShell sprawdza bieżącą ścieżkę i jej istnienie.
+Na Windows worker rozwija krótkie nazwy (8.3) w ścieżce katalogu roboczego
+i przy sprawdzaniu, czy wpisy w `PATH` prowadzą do workspace’u.
+Na Windows podmiana katalogu pod tą samą ścieżką może pozostać niewykryta.
+Agent ACP może dodatkowo poprosić o własną zgodę na wywołanie MCP.
+Operacje wymagające szerszych uprawnień, wejścia interaktywnego, sekretów
+lub pracy w tle pozostają przy narzędziach natywnych. Odmowa użytkownika
+obowiązuje także przy wyborze innego narzędzia.
+
+Wątki z własnym profilem Sandbox, ograniczeniem narzędzi roli lub trybem
+tylko przeglądarki oraz tury ograniczone do podsumowania recenzji nie dostają
+stałej powłoki. Worker zamyka sesje przed zapisem prywatnego pliku
+sekretu dla wątku i blokuje kolejne wywołania do czasu usunięcia pliku.
+Adapter może odmówić wykonania także z powodu reguł dostawcy. Codex wymaga
+jednoznacznego przypisania do aktywnej tury, lokalnego środowiska oraz
+potwierdzenia konfiguracji uprawnień i hooków. Własne hooki Canopy są dozwolone
+tylko przy [potwierdzonej ochronie bieżącej tury](codex-adapter.md#sekrety-projektu).
+Claude sprawdza pochodzenie
+wywołania i [ustawienia sesji](claude-adapter.md#uprawnienia).
+Adapter ACP blokuje wywołania w zgłoszonym trybie Plan.
+
+W jednej sesji może trwać jedno polecenie. Drugie równoczesne wywołanie
+dostaje informację o zajętości. Limit `timeout_ms` wynosi domyślnie 30 s,
+maksymalnie 120 s, licząc od rozpoczęcia wykonania. Wynik w historii zawiera
+polecenie, kod zakończenia, jeśli jest znany, i połączone wyjście do 64 KiB
+z zachowaniem początku i końca. Na Unixie powłoka czeka na własne zadania
+uruchomione przez `&`. Do zatrzymania procesów worker używa grupy procesów
+i dostępnego mechanizmu śledzenia potomków lub Windows Job Object.
+Na Windows worker przekazuje polecenia PowerShell i dane do uruchomienia
+klienta SSH dopiero po przypisaniu procesu do Job Object.
+Przed pierwszym poleceniem lokalnym worker czeka na gotowość PowerShella
+i zapamiętuje uchwyty powłoki oraz jej konsoli, jeśli Windows uruchomił
+systemowy `conhost.exe` w tej samej grupie. Po każdym poleceniu worker sprawdza,
+czy w grupie działają tylko te same procesy. Jeśli polecenie zostawiło proces
+w tle lub worker nie może potwierdzić składu grupy, zamyka całą sesję.
+Na Unixie bez wydzielonej cgroup proces, który odłączył się od grupy
+i rodzica przed wykryciem, może przeżyć zamknięcie powłoki.
+
+Opcja `reset: true` rozpoczyna nową sesję przed wykonaniem polecenia.
+Proces wygasa po 15 minutach bezczynności. Sesję kończy też przekroczenie
+limitu, przerwanie lub błąd tury, zmiana uprawnień, dostawcy albo workspace’u,
+cofnięcie historii, zwolnienie wątku, utrata połączenia z gatewayem lub
+wyłączenie workera. Po `exit`, `exec` lub awarii wynik może pozostać nieznany.
+Worker nie odtwarza procesu ani nie ponawia polecenia.
+Dopóki wątek jest załadowany, po utracie procesu trzeba jawnie użyć
+`reset: true`, najlepiej z poleceniem sprawdzającym katalog. Po zwolnieniu
+wątku lub restarcie workera pierwsze polecenie znów startuje w katalogu wątku.
+W ramach tej samej tury worker odrzuca powtórzone identyfikatory wywołań.
+
+### Stała sesja SSH
+
+Agent może otworzyć jedno połączenie SSH na wątek. Osobna, nieinteraktywna
+powłoka na serwerze zachowuje m.in. `cd` i `export`. Lokalna powłoka wątku
+i sesja SSH wykonują polecenia pojedynczo. Historia oznacza polecenia zdalne
+przez `SSH` i pokazuje ich cel i katalog.
+
+| Akcja `ssh_shell` | Parametry i wynik |
+|---|---|
+| `open` | `target` ma postać `user@host`, `user@host:2222` lub `user@[IPv6]:2222`. Domyślny port to 22. Worker sprawdza konto i zwraca cel, losowy `session_id`, nazwę użytkownika, nazwę maszyny oraz fizyczną ścieżkę `expected_cwd`. |
+| `status` | Bez parametrów. Zwraca ostatnie potwierdzone dane sesji bez wysyłania polecenia na serwer. |
+| `run` | Agent podaje `command` oraz dokładne `target`, `session_id` i `expected_cwd` z ostatniego wyniku. Odpowiedź zawiera kod zakończenia, zaktualizowane dane sesji i wyjście polecenia. Opcjonalny `timeout_ms` ma te same limity co w `thread_shell`. |
+| `close` | Wymaga `session_id`. Przed zmianą serwera lub rozpoczęciem pracy w czystej powłoce agent zamyka poprzednią sesję i ponownie wywołuje `open`. |
+
+Worker wymaga systemowego OpenSSH i znanego klucza hosta w `known_hosts`.
+Uwierzytelnia się domyślnym kluczem konta systemowego workera lub za pomocą
+lokalnego `ssh-agent`. Nie przyjmuje haseł, ścieżek do kluczy ani opcji SSH od
+modelu. Pomija pliki konfiguracyjne SSH, w tym aliasy, polecenia lokalne
+i reguły proxy. Wyłącza przekazywanie portów, agenta SSH i X11.
+Serwer musi obsługiwać `/bin/sh -s`, `id -un`, `uname -n`, `/bin/pwd -P` i `test -ef`.
+
+W **Ask** i **Accept edits** otwarcie połączenia i każde polecenie wymagają
+oddzielnej zgody właściciela na pracę poza lokalnym sandboxem. Decyzję można
+podjąć w aplikacji połączonej bezpośrednio z gatewayem, który prowadzi wątek.
+Wątek nadrzędny, bot ani inny gateway nie mogą jej podjąć. Starszy gateway
+bez `Welcome.ssh_owner_approval_v1` wyklucza SSH w obu tych trybach.
+Konfigurowalny klient ACP
+może dodatkowo poprosić o własną zgodę. W **Full access** Canopy nie pyta.
+**Read only** i **Full auto** nie pozwalają na taką eskalację, więc agent
+nie dostaje `ssh_shell`. Dostępność SSH jest niezależna od lokalnego Codex CLI.
+Obowiązują wyłączenia dla profili Sandbox, ograniczonych ról, sesji
+przeglądarki, podsumowań recenzji i prywatnych plików sekretów.
+
+Gdy agent poda błędny cel, identyfikator lub katalog, worker nie wysyła
+polecenia. Po uzyskaniu zgody zdalna powłoka sprawdza fizyczną ścieżkę
+i porównuje bieżący katalog z obiektem pod oczekiwaną ścieżką. Jeśli np.
+ktoś zmienił nazwę katalogu, pomija polecenie i zwraca aktualną ścieżkę.
+Gdy ścieżka fizyczna się zgadza, powłoka uzgadnia z nią również `$PWD`.
+Agent powinien wykonać `cd` osobno i potwierdzić nowy katalog przed zmianami.
+Worker odrzuca proste ciągi poleceń z dalszą pracą po `cd` oraz typowe
+próby masowego usuwania, np. `rm -rf .`, `rm -rf *` i `rm -rf "$PWD"/*`.
+Te kontrole chronią przed pomyłkami. Nie analizują dowolnego skryptu ani
+zmian katalogu wewnątrz polecenia. Stan powłoki, w tym funkcje zdefiniowane
+wcześniej, może zmienić działanie polecenia. Korzystaj z zaufanego serwera
+i konta o możliwie wąskich uprawnieniach. Zdalny serwer ma kontrolę nad
+zwracaną nazwą maszyny, katalogiem i wynikami poleceń.
+
+Sesja wygasa po 15 minutach bezczynności. Zamykają ją też zdarzenia kończące
+lokalną powłokę wątku oraz utrata połączenia SSH. Po przerwaniu lub przekroczeniu
+limitu zdalny proces może nadal działać. Worker nigdy nie łączy się ponownie
+ani nie powtarza polecenia samodzielnie. Przed kolejną próbą trzeba sprawdzić
+skutki poprzedniego wywołania.
+
+### Pauza po odrzuceniu prośby
+
+Jeśli harness odrzuci start tury lub zakończy ją błędem z powodu zasad dostawcy
+(`policy_rejection`), gateway SQLite zapisuje w tej samej transakcji identyfikator
+odrzuconej tury w `threads.policy_paused_turn_id`. Tura pozostaje w historii jako
+`failed`. Samo `other`, `Invalid prompt`, HTTP 400 lub 403 nie wystarcza do pauzy.
+Zwykła odpowiedź modelu i ostrzeżenia w trakcie tury nie zmieniają stanu kolejki.
+
+Pauza dotyczy kolejki tego wątku. Przeżywa restart gatewaya. Wątki boczne mogą
+dokończyć pracę. Raporty, pobudki platformy i wcześniejsze wiadomości pozostają
+w kolejce. Gateway nie ponawia odrzuconej prośby ani nie wybiera innego modelu.
+Po cofnięciu historii obejmującym odrzuconą turę gateway usuwa jej pauzę.
+
+Nowa wiadomość tekstowa właściciela dostaje pod blokadą wątku identyfikator
+bieżącej pauzy w `input.policyResumeOf` i pierwszeństwo przed oczekującą pracą.
+Jeśli przed odmową użytkownik zakolejkował zmianę dostawcy, najpierw musi usunąć
+ją z kolejki, żeby nowa wiadomość nie trafiła do innego dostawcy niż wybrany.
+Powtórne dostarczenie starej wiadomości, komenda powłoki i wiadomość od agenta
+nie wznawiają kolejki. Gateway sprawdza uprawnienie do wznowienia przy wyborze
+tury i ponownie przed jej uruchomieniem. Zdejmuje pauzę przy trwałym zapisie
+`StartTurn`. W tej samej transakcji dołącza oczekujące raporty jako notatki
+platformy przed tekstem właściciela i wycofuje ich osobne tury jako `consumed`.
+Dołącza całe raporty w kolejności kolejki do 32 000 znaków treści. Nadmiarowe
+raporty i pozostałe wejścia czekają na zwykłe dostarczenie po wznowieniu.
+[Widok użytkownika](ui-api.md#wstrzymanie-pracy-po-odmowie-dostawcy)
+
 ### Przerwanie
 
 - `InterruptTurn` przerywa **tylko turę**. Subagenci pierwszoplanowi kończą się z nią (`interrupted`).
@@ -174,6 +381,16 @@ Zaimplementowane (2026-11-02). Codex nigdy nie budzi się sam, a Claude tylko po
 - **UI:** tura `background_task` i steer notatki to zwarty wpis systemowy na osi czasu (`BackgroundNoteRow`), nie wiadomość; `ui.Turn.background_item_ids`, `ui.Steer.background_item_ids`. Pierwsza linia podaje status (np. „Background task stopped: worker restarted for a deploy”), druga nazwę zadania. Długa nazwa lub komenda jest ucinana wielokropkiem w jednej linii; komenda bez opisu ma font monospace. Cały wpis otwiera pełny output i komendę w karcie zadania, bez wieloliniowego, podkreślonego linku w historii. Bez dostępnej akcji otwarcia pozostaje zwykłym tekstem. Panel zadań pokazuje powód słowami i czas końca.
 - Testy: `tests/integration/background-task-notes.test.ts` (skryptowany worker), `background-task-notes.live.test.ts` (Codex i Claude przez CLIProxyAPI: restart workera w trakcie zadania, notatka po restarcie, agent odpowiada, co się stało).
 
+### Watchdogi procesów
+
+Agent może zamiast szacować czas działania przez `schedule_wakeup` utworzyć watchdog (`create_watchdog`, [agent-bus.md](agent-bus.md#watchdogi-procesów)):
+
+- **`task_id`** — obserwuje działające zadanie w tle wątku po stronie gatewaya na strumieniu `itemDelta(OUTPUT)` i `itemCompleted`. Aktywny watchdog z warunkiem `exit` przejmuje pobudkę w tej samej transakcji i wycisza duplikat `background_task_notes`.
+- **`command`** — uruchamia polecenie w tle na workerze (`StartWatchdog`, capability `process_watchdogs_v1`) z polityką uprawnień, sandboxem `codex sandbox`, aprobatą właściciela w trybach wymagających zgody, redakcją sekretów i czyszczeniem drzewa procesów przy anulowaniu, archiwizacji lub zamknięciu workera.
+- **`pid`** — obserwuje zakończenie istniejącego procesu OS na workerze (wyłącznie warunek `exit`, z weryfikacją tożsamości startu procesu i rozróżnieniem `EPERM` od `ESRCH`; anulowanie nigdy nie zabija zewnętrznego procesu). Dostępne w Full access albo po jawnej zgodzie właściciela w Ask / Accept edits.
+- **Wyzwalacze:** `exit`, `stdout_match` (podciąg lub bezpieczny regex z obsługą granic chunków), `stdout_change` (z `debounce_ms` i sufitem przy ciągłym wyjściu). Domyślnie jednorazowy (`max_triggers = 1`), z opcjonalnym powtarzaniem dla stdout (`max_triggers` ≤ 50, `cooldown_seconds`).
+- **Dostarczanie i UI:** notatki trafiają jako steer do bieżącej tury albo nowa tura (`source_kind = watchdog`, `ui.Turn.watchdogs`, `ui.Steer.watchdogs`). Aktywne watchdogi pokazują chip „N watching” nad kompozytorem i sekcję „Watchdogs” w szczegółach wątku (Web/Desktop i Mobile) z podglądem ogona wyjścia i akcją `CancelWatchdog`. Po restarcie workera `Hello.active_watchdog_ids` uzgadnia utracone watchdogi jako `worker_restart`.
+
 ## 5. Subagenci
 
 Domyślnie wyłączeni w obu harnessach; delegowanie idzie przez szynę agentów ([agent-bus.md](agent-bus.md)). Poniższe dotyczy agentów z włączonym `native_subagents`.
@@ -196,14 +413,52 @@ Domyślnie wyłączeni w obu harnessach; delegowanie idzie przez szynę agentów
 
 - Adresat zależy od `threads.interaction_route`: użytkownik albo, dla wątków bocznych tworzonych przez agenta, agent wątku głównego ([agent-bus.md](agent-bus.md#4-interakcje-w-wątkach-bocznych)). Użytkownik może odpowiedzieć zawsze.
 - Gateway zapisuje `interaction_requests`, dodaje item `interaction_prompt` na oś czasu i powiadamia UI. Odpowiedź (kto, kiedy, co) trafia do tabeli i na oś czasu.
-- Czas oczekiwania: zgody, pytania i formularze nie mają własnego terminu odpowiedzi ani automatycznej odmowy po upływie czasu. Czekają do odpowiedzi albo zakończenia tury lub zatrzymania wątku. Limity wykonania harnessu są odrębne (np. Grok ACP ma domyślnie 30 minut na cały `session/prompt`).
+- Natywne interakcje bez terminu odpowiedzi czekają do odpowiedzi, zakończenia tury lub zatrzymania wątku. Jeśli źródło przekazuje termin, gateway sprawdza go przy zapisie odpowiedzi. Limity wykonania harnessu są odrębne (np. Grok ACP ma domyślnie 30 minut na cały `session/prompt`).
 - Zerwanie sieci nie kończy oczekującej interakcji, gdy tura nadal działa w tym samym procesie workera, także podczas długiej przerwy i po sweep/settle gateway. Worker przechowuje prośbę w pamięci i ponawia ją po `Welcome` z tym samym `request_id`. Gateway deduplikuje prośbę i item osi czasu; zapisaną odpowiedź odsyła ponownie, a worker stosuje ją raz. Dotyczy to także odpowiedzi udzielonej podczas rozłączenia i utraconej przed doręczeniem.
 - Po restarcie workera oczekujące **natywne** interakcje zabitego procesu dostają `expired`. Jeśli dostawca wznowi turę (`recovery`), zapyta ponownie. Pytania platformy pozostają `pending`; odpowiedź trafia do wznowionego wywołania albo nowej tury `agent_bus`, także po długim wyłączeniu workera.
 - `ask_user` przyjmuje 1–4 pytania z chipem tematu, tekstem, rodzajem (jedna/wiele opcji lub tekst), opisami opcji i opcjonalną rekomendacją. Odpowiedź na każde pytanie to wybrane etykiety, własny tekst albo jawne pominięcie. Odrzucenie całego zestawu synchronicznego daje `dismissed`.
 - **Sync (`wait: true`)** czeka na odpowiedź. Nieodpowiedziany zestaw wygasa po 120 s, anulowaniu wywołania lub zakończeniu pytającej tury. Natywne `AskUserQuestion` i Codex `request_user_input` również są dostępne. [Limity oczekiwania](agent-bus.md#pytania-platformy-ask_user-i-get_answers).
 - **Async (`wait: false`):** model dostaje od razu id zestawu i pracuje dalej. Odpowiedź jest steerem do trwającej tury lub nową turą, gdy poprzednia się skończyła; `hops` tury pytającej + 1. Trwały outbox i fallback steera chronią odpowiedź przed restartem. `get_answers` pozwala sprawdzić stan we własnym wątku.
 - Ten sam formularz obsługuje `request_user_input_async` Codexa. Użytkownik może wybrać sugerowaną odpowiedź, wpisać własną lub pominąć pytanie. W aplikacji mobilnej otwiera formularz przez **Answer questions** nad polem wiadomości. Gateway wiąże go z identyfikatorem wiadomości i tury, a odpowiedź dostarcza tak samo jak dla `ask_user(wait: false)`.
+- Gdy odpowiedź właściciela rozpoczyna nową turę, [gateway wybiera model](agent-bus.md#pytania-platformy-ask_user-i-get_answers) z kompozytora pytającego wątku. Bez tego wyboru, np. w **Open decisions**, korzysta z ostatniej rozpoczętej tury tego wątku. Odpowiedź nie przełącza konta ani uprawnień.
+- Własną odpowiedź można złożyć z tekstu, cytatów i plików. Pliki trafiają do pytającego wątku wraz z odpowiedzią. Pominięte kroki nie wysyłają swoich szkiców. [Dostarczanie plików](protocol.md#pliki-w-odpowiedziach-na-pytania)
 - UI ma wspólny panel pytań nad kompozytorem (także dla pytań natywnych). Sync włącza „Needs input”, async wyświetla informację o dalszej pracy i przełącznik między odpowiedzią a zwykłą wiadomością. Oś czasu zachowuje pytania, odpowiedzi i ich autora.
+
+### Kolejka decyzji właściciela
+
+W webie i Desktopie **Open decisions** na dole paska nawigacji lub w palecie
+poleceń (Mod+K) otwiera listę bieżących spraw. Na iOS i Androidzie tę samą
+listę otwiera **Tools → Open decisions** na pasku bocznym.
+
+**Blocking work** zbiera zgody, formularze i pytania, na które czeka wykonawca.
+**Starts a new run** zawiera [zaparkowane karty botów](bots.md#parkowane-pytania-i-zgody).
+**Optional questions** to pytania wątków z `wait: false`. W obrębie grupy pierwszeństwo
+ma najbliższy termin, a potem najdłuższe oczekiwanie. Przy braku terminu UI pokazuje
+tylko czas oczekiwania.
+
+W webie i Desktopie kolejka jest domyślnie ukryta. Włącz **Decisions** w
+**Settings → Appearance → Navigation → Optional tools**, aby otwierać ją na tym urządzeniu. Niezależnie od tego ustawienia można odpowiadać
+bezpośrednio w wątkach i rozmowach z botami.
+
+Okno sprawdza adresata każdej prośby. Interakcje skierowane do rodzica pozostają
+w jego panelu. Obowiązują bieżące uprawnienia i stan modułów. Wyniki pracy,
+powiadomienia i stan przeczytania są niezależne od tej listy. Osobne formularze
+przekazywania sekretów pozostają w wątku.
+
+**Review next** przechodzi do następnej sprawy bez wysyłania odpowiedzi.
+**Open thread** i **Open chat** prowadzą do źródła. Po wysłaniu, wygaśnięciu,
+odwołaniu lub odpowiedzi na innym urządzeniu formularz znika i użytkownik sam
+wybiera kolejną sprawę. Każda decyzja dotyczy jednej prośby. Reguły bota
+i zgody obejmujące całą turę, sesję lub wątek pozostają dostępne w źródle.
+
+Arkusz mobilny korzysta ze wspólnego przeglądu wątków i listy botów. Pobiera
+pierwszy stan `WatchThread(requests_only)` oraz karty `GetBot(include_pending_approvals)`
+z najwyżej czterech źródeł naraz. Formularze wątków wysyłają `AnswerInteraction`,
+a karty botów `AnswerBotApproval` z `bot_approvals_only`. Na karcie zgody bota
+**Edit → Send edits** odrzuca proponowaną akcję i zwraca botowi poprawki.
+Zmiana sprawy w otwartym arkuszu zachowuje szkic. Po utracie dostępu do źródła
+arkusz ukrywa jego formularze.
+W tle i po zamknięciu arkusza telefon przestaje odświeżać kolejkę.
 
 ## 7. Limity i zasoby
 
@@ -227,6 +482,9 @@ Uzupełnienie [durability.md](durability.md#33-zatrzymanie-łagodne-drain-sigter
   na interakcję. Po weryfikacji binarki worker daje zadaniom w tle do 30 s
   na zatrzymanie. Zdarzenia z powodem `worker_update` są odtwarzane po ponownym
   połączeniu i tworzą zwykłe trwałe notatki wątków. [Przebieg aktualizacji](updates.md#wymiana-restart-i-rollback)
+- **[Aktualizacja Desktopu](updates.md#zdalna-aktualizacja-aplikacji-desktopowej)** korzysta
+  z tego samego mechanizmu zatrzymania zadań i odtwarzania zdarzeń. Czas na łagodne
+  zakończenie zadań w tle wynosi 3 s.
 - **Restart po awarii:** zadania w tle i subagenci zabitego procesu dostają `interrupted` (`worker_lost`: proces nie zapisał zatrzymania; czas końca = chwila, w której nowy proces to stwierdził). Zaimplementowane dla zadań w tle: dziennik workera śledzi otwarte zadania w tej samej transakcji co ich zdarzenia (tabela `background_tasks`); przy starcie (`WorkerHost.recover`) i po zatrzymaniu runtime'u dostawcy (zmiana konfiguracji) worker zamyka te, których już nikt nie prowadzi. Tury są rozliczane z transkryptu harnessu (tabela `open_turns` i `turn_harness`; bez zapisanego końca `turn_finished` z powodem `worker restarted mid-turn`, przerwanie przez system; [durability.md](durability.md#35-rekoncyliacja-z-transkryptu-harnessu)), a gateway kończy też tury, których worker w `Hello.running_turns` nie zgłasza ([durability.md](durability.md#34-start-po-awarii)). Claude ma natywne automatyczne wznowienie przerwanej tury (`CLAUDE_CODE_RESUME_INTERRUPTED_TURN`, `resume_reason`); jeśli działa z lokalnym SDK, worker raportuje ją jako turę `recovery`. Obsługa wznowienia zależy od wersji SDK.
 - Procesów w tle nie da się przenieść przez restart. Wznowiona tura dostaje informację, które zadania zostały przerwane.
 

@@ -1,3 +1,4 @@
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
 import { Text, View } from "react-native";
@@ -16,6 +17,7 @@ function Location({ thread, home, onClose }: { thread: ui.Thread; home?: string;
   const openSettingsSection = useOpenSettingsSection();
   const c = useColors();
   const type = useTypography();
+  const anchor = usePickerAnchor();
   const [open, setOpen] = useState(false);
   const worktree = thread.worktree;
   const shown = placementPath(thread.cwd, home);
@@ -24,6 +26,7 @@ function Location({ thread, home, onClose }: { thread: ui.Thread; home?: string;
   return (
     <>
       <ThreadPanelLine
+        ref={anchor}
         icon="folder"
         trailing="ellipsis-horizontal"
         label={`${title} ${thread.cwd}`}
@@ -43,6 +46,7 @@ function Location({ thread, home, onClose }: { thread: ui.Thread; home?: string;
         }
       />
       <PickerSheet
+        anchor={anchor}
         title={title}
         note={thread.cwd}
         visible={open}

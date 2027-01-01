@@ -1,3 +1,4 @@
+import { restoreSpeechOrder } from "./voice-order.ts";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { ItemStatus } from "@canopy/contracts";
 import type { ui } from "@canopy/contracts";
@@ -9,13 +10,14 @@ import type { IconName } from "@canopy/ui/icons";
 import { blank } from "./work-segments.ts";
 import {
   foldId,
+  isCompacting,
   isPublishedReply,
   turnProgress,
   workSegments,
   type BodyRow,
   type WorkSegment,
 } from "@canopy/domain/work-fold";
-import { recoverFoldRows } from "./work-history.ts";
+import { compactGoalGaps, recoverFoldRows, type WorkHistoryGaps } from "./work-history.ts";
 
 /**
  * Each turn's work under a stable "Working for …" / "Worked for …" row:
@@ -53,6 +55,7 @@ export type FoldedRow =
       readonly turn: ui.Turn;
       readonly open: boolean;
       readonly summary: WorkSummary;
+      readonly compacting: boolean;
     }
   | {
       readonly kind: "work-group";
@@ -136,10 +139,11 @@ export function foldTurns(
   rows: readonly TimelineRow[],
   isOpen: (fold: string) => boolean,
   groupOpen: (key: string) => boolean = () => false,
-  gaps: ReadonlySet<string> = new Set(),
+  gaps: WorkHistoryGaps = new Map(),
   report: (count: number) => void = (count) => console.warn("Timeline recovery", { reason: "fold_derivation", count }),
   threadTitle?: ThreadTitle,
 ): FoldedRow[] {
+  rows = compactGoalGaps(rows, gaps);
   // A background task owns its source command's lifecycle after the turn ends. System stops can
   // finish the task without another source-item update; tasks can also arrive outside the turn.
   const tasksBySource = new Map<string, TimelineEntry>();
@@ -256,7 +260,7 @@ export function foldTurns(
     if (end) out.push({ kind: "row", row: end, work: false });
   }
 
-  return out;
+  return restoreSpeechOrder(out);
 }
 
 /** A segment's leading steers (as the conversation shows them), its fold, the open fold's rows and its answer slot. */
@@ -283,6 +287,8 @@ function segmentRows(
     fold: id,
     turn,
     open,
+    compacting:
+      rows.length === segment.inputs && rows.some((row) => row.kind === "item" && isCompacting(row.node.entry.item)),
     summary: summarize(work, tasksBySource, segmentTimes(fold, index), threadTitle),
   });
 

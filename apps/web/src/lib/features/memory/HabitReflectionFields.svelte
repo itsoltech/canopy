@@ -7,6 +7,7 @@
   import Switch from "#lib/shared/ui/Switch.svelte";
   import HabitModelControls from "./HabitModelControls.svelte";
   import HabitProjectPicker from "./HabitProjectPicker.svelte";
+  import NoteReviewSettings from "./NoteReviewSettings.svelte";
   import { habitReportedCost } from "./habits-format.ts";
 
   let {
@@ -14,6 +15,7 @@
     draft = $bindable(),
     projects,
     models,
+    noteReview,
     usage,
     disabled,
     valid = $bindable(false),
@@ -22,6 +24,7 @@
     draft: ui.MemoryReflectionSettings;
     projects: ui.MemoryReflectionProject[];
     models: ui.MemoryReflectionModel[];
+    noteReview?: ui.MemoryNoteReview | undefined;
     usage?: ui.MemoryReflectionUsage | undefined;
     disabled: boolean;
     valid?: boolean;
@@ -52,6 +55,7 @@
 
   const lastCheck = $derived(checkStates.get(settings.lastRunState));
   const showNext = $derived(settings.enabled && !!settings.nextRunAt);
+  const frequency = $derived(noteReview ? "Check frequency" : "Check for habits");
 
   const missingProject = $derived(draft.projectIds.some((id) => !projects.some((project) => project.id === id)));
 
@@ -66,7 +70,8 @@
   );
 
   $effect(() => {
-    valid = !draft.enabled || (!!draft.projectIds.length && !missingProject && modelValid);
+    const projectsValid = !draft.enabled || (!!draft.projectIds.length && !missingProject);
+    valid = projectsValid && (!(draft.enabled || draft.reviewNotes) || modelValid);
   });
 </script>
 
@@ -84,20 +89,28 @@
     />
   {/snippet}
 </SettingsRow>
-<SettingsRow title="Projects" description={projectHint}>
-  {#snippet control()}
-    <HabitProjectPicker
-      {projects}
-      value={draft.projectIds}
-      {disabled}
-      onchange={(projectIds) => (draft = { ...draft, projectIds })}
-    />
-  {/snippet}
-</SettingsRow>
-<SettingsRow title="Check for habits">
+{#if !noteReview || draft.enabled || projects.length || draft.projectIds.length}
+  <SettingsRow title={noteReview ? "Projects for habits" : "Projects"} description={projectHint}>
+    {#snippet control()}
+      <HabitProjectPicker
+        {projects}
+        value={draft.projectIds}
+        {disabled}
+        onchange={(projectIds) => (draft = { ...draft, projectIds })}
+      />
+    {/snippet}
+  </SettingsRow>
+{/if}
+{#if noteReview}
+  <NoteReviewSettings review={noteReview} {settings} bind:draft {disabled} />
+{/if}
+<SettingsRow
+  title={frequency}
+  description={noteReview ? "Habit checks and note reviews share the same schedule and model." : undefined}
+>
   {#snippet control()}
     <Select
-      aria-label="Check for habits"
+      aria-label={frequency}
       options={intervals}
       value={String(draft.intervalMinutes)}
       {disabled}
@@ -109,11 +122,12 @@
 {#if showNext || settings.lastRunAt || lastCheck}
   <div class="settings-row flex flex-wrap gap-x-4 gap-y-1 px-4 py-3 text-sm/5 text-muted" role="status">
     {#if showNext}<span
-        >Next check <time datetime={isoDateTime(settings.nextRunAt)}>{formatDateTime(settings.nextRunAt)}</time></span
+        >Next habit check <time datetime={isoDateTime(settings.nextRunAt)}>{formatDateTime(settings.nextRunAt)}</time
+        ></span
       >{/if}
     {#if settings.lastRunAt || lastCheck}
       <span>
-        Last check
+        Last habit check
         {#if settings.lastRunAt}<time datetime={isoDateTime(settings.lastRunAt)}
             >{formatDateTime(settings.lastRunAt)}</time
           >{/if}

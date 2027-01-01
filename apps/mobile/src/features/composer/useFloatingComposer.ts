@@ -71,8 +71,7 @@ export function useFloatingComposer<Item>(
   const opening = useSharedValue(false);
   const guarded = useSharedValue(protectedDraft);
   const writing = useSharedValue(writingIntent ? 1 : 0);
-  const room = useSharedValue(0);
-  // The controls folding away for writing, or coming back.
+  // The writing transition also spans keyboard dismissal.
   const shifting = useSharedValue(false);
   const measured = useRef(initialHeight);
   const accessoryMeasured = useRef(0);
@@ -133,13 +132,12 @@ export function useFloatingComposer<Item>(
     [reset],
   );
 
-  // Keep the environment folded while the send or its menu dismisses the keyboard. An empty
-  // compact dock retains that state until it opens again, so the environment cannot briefly reappear.
+  // Hold the writing transition while sending or choosing a delivery dismisses the keyboard.
   useComposerWriting(writingIntent, writing, shifting, settle);
 
   const composerMotion = useMemo(
-    () => ({ progress, writing, room, focused, onFocus, holding, compact, onSendMenu: setSendMenu }),
-    [progress, writing, room, focused, onFocus, holding, compact],
+    () => ({ progress, writing, focused, onFocus, holding, onSendMenu: setSendMenu }),
+    [progress, writing, focused, onFocus, holding],
   );
 
   useEffect(() => {

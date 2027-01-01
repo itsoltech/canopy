@@ -11,7 +11,7 @@ import {
   type Item,
   type ThreadEvent,
 } from "@canopy/contracts";
-import { eventItemId, reduceItem } from "@canopy/domain";
+import { eventItemId, reduceItem, type JsonObject } from "@canopy/domain";
 import { ClaudeEventMapper, startsTurn, toolContent } from "./mapping.ts";
 import { goalVerdictOf } from "./threads.ts";
 
@@ -62,31 +62,90 @@ const summary = (items: Item[]) =>
     }
   });
 
-describe("Claude event mapping on recorded turns", () => {
-  test.each([
-    ["Exit code 1\nLint found a problem", ItemStatus.COMPLETED, 1],
-    ["Shell tool could not start", ItemStatus.FAILED, undefined],
-    ["Exit code 130\n[Request interrupted by user for tool use]", ItemStatus.INTERRUPTED, 130],
-  ])("maps a Bash tool result of %s", (output, status, exitCode) => {
-    const notifications = fixture("tools-turn").map((notification): SDKMessage => {
-      if (
-        notification.type !== "user" ||
-        notification.message.role !== "user" ||
-        !Array.isArray(notification.message.content)
-      )
-        return notification;
-
+function replayCommand(name: string, input: JsonObject, output: string, failed: boolean) {
+  const notifications = fixture("tools-turn").map((notification): SDKMessage => {
+    if (notification.type === "assistant") {
       const content = notification.message.content.map((block) =>
-        block.type === "tool_result" && block.content === "hi" ? { ...block, content: output, is_error: true } : block,
+        block.type === "tool_use" && block.name === "Bash" ? { ...block, name, input } : block,
       );
 
       return { ...notification, message: { ...notification.message, content } };
-    });
+    }
 
-    const { items } = replay(notifications);
-    const command = items.find((item) => item.content.case === "commandExecution");
-    expect(command).toMatchObject({ status, content: { value: { output } } });
+    if (
+      notification.type !== "user" ||
+      notification.message.role !== "user" ||
+      !Array.isArray(notification.message.content)
+    )
+      return notification;
+
+    const content = notification.message.content.map((block) =>
+      block.type === "tool_result" && block.content === "hi" ? { ...block, content: output, is_error: failed } : block,
+    );
+
+    return { ...notification, message: { ...notification.message, content } };
+  });
+
+  const { items } = replay(notifications);
+
+  return items.find((item) => item.content.case === "commandExecution");
+}
+
+describe("Claude event mapping on recorded turns", () => {
+  test.each([
+    ["Bash", "Exit code 1\nLint found a problem", true, ItemStatus.COMPLETED, 1],
+    ["Bash", "Shell tool could not start", true, ItemStatus.FAILED, undefined],
+    ["Bash", "Exit code 130\n[Request interrupted by user for tool use]", true, ItemStatus.INTERRUPTED, 130],
+    ["Bash", "Exit code 42\nprinted by command", false, ItemStatus.COMPLETED, undefined],
+    ["mcp__canopy__thread_shell", "Exit code 0\nStarted bash\nhi", false, ItemStatus.COMPLETED, 0],
+    ["mcp__canopy__thread_shell", "Permission denied", true, ItemStatus.FAILED, undefined],
+    [
+      "mcp__canopy__thread_shell",
+      "[Request interrupted by user for tool use]",
+      true,
+      ItemStatus.INTERRUPTED,
+      undefined,
+    ],
+  ] as const)("maps a %s tool result of %s", (name, output, failed, status, exitCode) => {
+    const command = replayCommand(name, { command: "cat hello.txt" }, output, failed);
+    expect(command).toMatchObject({ status, content: { value: { command: "cat hello.txt", output } } });
     expect(command?.content.case === "commandExecution" && command.content.value.exitCode).toBe(exitCode);
+  });
+
+  test("keeps the SSH destination and directory visible and distinguishes a denied connection from a remote exit", () => {
+    const name = "mcp__canopy__ssh_shell";
+    const target = "ops@worker.example";
+    const denied = replayCommand(name, { action: "open", target }, "Permission denied", true);
+    expect(denied).toMatchObject({
+      status: ItemStatus.FAILED,
+      content: { value: { command: "SSH open ops@worker.example", output: "Permission denied" } },
+    });
+    expect(denied?.content.case === "commandExecution" && denied.content.value.exitCode).toBeUndefined();
+
+    const invalid = replayCommand(
+      name,
+      { action: "open", target: "ops:invalid@worker.example" },
+      "Invalid target",
+      true,
+    );
+
+    expect(invalid?.content.value).toMatchObject({ command: "SSH (invalid request)" });
+
+    const input = {
+      action: "run",
+      target,
+      session_id: "fixture-session",
+      expected_cwd: "/srv/web app",
+      command: "cat hello.txt",
+    };
+
+    for (const exitCode of [0, 3]) {
+      const output = `Exit code ${exitCode}\nSSH ops@worker.example\nremote result`;
+      expect(replayCommand(name, input, output, exitCode !== 0)).toMatchObject({
+        status: ItemStatus.COMPLETED,
+        content: { value: { command: 'SSH ops@worker.example "/srv/web app" $ cat hello.txt', output, exitCode } },
+      });
+    }
   });
 
   test("a resumed session's zero-turn task-notification result does not finish the pending input", () => {

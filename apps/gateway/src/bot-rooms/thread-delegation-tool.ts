@@ -30,6 +30,8 @@ export function restrictRoomWorkspaceTools(
     spec.nativeSubagents = false;
     spec.nativeScheduling = false;
     spec.localMcpTools = [];
+    spec.remoteDesktopTools = false;
+    spec.remoteDesktopMcp = false;
     spec.remoteDeviceTools = false;
     spec.connectorTools = [];
     spec.projectSecretsConfigured = false;
