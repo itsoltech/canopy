@@ -155,7 +155,7 @@ export function interruptRemoteCalls(sql: SqlClient.SqlClient, turnId: string) {
     result='{"error":"interrupted: gateway restarted during remote call; outcome unknown; do not retry without user confirmation"}'
     WHERE turn_id=${turnId} AND status='running'
       AND (tool->>'source'='mcp' OR linked_remote
-        OR (tool->>'source'='platform' AND tool->>'name' IN ('use_desktop','use_browser','use_device', 'write_file', 'delete_file', 'preview_skill', ${SLACK_SUBSCRIPTION_POST_TOOL}, ${TELEGRAM_SUBSCRIPTION_POST_TOOL}, ${DISCORD_SUBSCRIPTION_POST_TOOL})))`;
+        OR (tool->>'source'='platform' AND tool->>'name' IN ('edit_slack_message','edit_telegram_message','edit_discord_message','use_desktop','use_browser','use_device', 'write_file', 'delete_file', 'preview_skill', ${SLACK_SUBSCRIPTION_POST_TOOL}, ${TELEGRAM_SUBSCRIPTION_POST_TOOL}, ${DISCORD_SUBSCRIPTION_POST_TOOL})))`;
 }
 
 export function platformActions(sql: SqlClient.SqlClient, core: BotCore) {

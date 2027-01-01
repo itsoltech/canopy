@@ -57,6 +57,7 @@ export function clearResetHistory(sql: SqlClient.SqlClient, owner: string, bot: 
     // Retain the terminal fence so a late journal frame is acknowledged without recreating raw events.
     yield* sql`UPDATE bot_harness_turns SET items='{}',text='',reason='',events_pruned_at=${databaseNow(sql)},
       outcome=coalesce(outcome,${TurnOutcome.INTERRUPTED}) WHERE turn_id IN (${members}) AND bot_id=${bot}`;
+    yield* sql`DELETE FROM messenger_posts WHERE bot_call_id IN (${calls}) AND owner_user_id=${owner}`;
     yield* sql`DELETE FROM connector_executions WHERE id IN (${calls}) AND owner_user_id=${owner} AND bot_id=${bot}`;
     yield* sql`DELETE FROM bot_handoff_notes WHERE turn_id IN (${members}) AND bot_id=${bot}`;
     yield* sql`DELETE FROM bot_approvals WHERE turn_id IN (${members}) AND bot_id=${bot}`;

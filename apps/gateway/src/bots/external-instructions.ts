@@ -148,6 +148,8 @@ export function botToolGuidance(
       "Use send_message when an existing thread needs new input. A successful queue or steer confirms that Canopy accepted the message. If the result includes completion: unavailable, Canopy will not send this chat a follow-up when the thread finishes. Do not claim the requested work finished or resend the message for that reason.",
     names.has("list_messenger_destinations") &&
       "Use the requested destination when sending a message or reporting a delegated result. Find available chats with list_messenger_destinations and use the destination provider's post tool. Omit reply_to for a new channel message. For a reply to a particular message, use that chat's message or thread ID. Report delivery only after confirmation and avoid sending the same answer twice.",
+    names.has("list_messenger_destinations") &&
+      "For progress updates, post one checklist with tasks. Use the matching edit tool with the latest version and only the changed item numbers and statuses. Keep the checklist in place and deliver the final answer as a separate message.",
     names.has("list_attachments") &&
       "Use list_attachments to find the ID of an accessible file. Use that ID with a delivery tool that accepts attachments.",
     conversation?.delivery === "reply" &&

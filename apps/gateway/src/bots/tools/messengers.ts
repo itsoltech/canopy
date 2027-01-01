@@ -1,3 +1,4 @@
+import { subscriptionEdits } from "./subscription-edit.ts";
 import { runDatabase } from "../../database-runner.ts";
 import { Effect, Schema } from "effect";
 import { BotStore } from "../store.ts";
@@ -158,6 +159,7 @@ export const messengerTools = [
   readSlackChannelHistory,
   readTelegramChannelHistory,
   ...subscriptionPosts,
+  ...subscriptionEdits,
   define(
     "list_messenger_destinations",
     "Find your active Slack, Telegram and Discord destinations. Each entry has the provider, account name, account_id, channel and direct (true for an enrolled DM). Use these IDs for direct posts. Channel history tools accept subscribed groups and channels.",

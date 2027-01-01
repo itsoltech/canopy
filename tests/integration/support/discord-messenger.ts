@@ -38,6 +38,7 @@ export function discordMessengerFixture(options: { closeOnIdentify?: number; hea
   const sockets = new Set<ServerWebSocket>();
   const dispatched: { s: number; t: string; d: Schema.Json }[] = [];
   const sent: { channel: string; body: Record<string, Schema.Json> }[] = [];
+  const edited: { channel: string; messageId: string; body: Record<string, Schema.Json> }[] = [];
   const resumes: { session_id: string; seq: number | null }[] = [];
   const heartbeats: (number | null)[] = [];
   let nextSendResponse: Response | undefined;
@@ -68,19 +69,22 @@ export function discordMessengerFixture(options: { closeOnIdentify?: number; hea
       if (path === `/api/v10/channels/${discordThread}`)
         return Response.json({ id: discordThread, type: 11, parent_id: discordChannel });
 
-      const messages = /^\/api\/v10\/channels\/(\d+)\/messages$/.exec(path);
+      const messages = /^\/api\/v10\/channels\/(\d+)\/messages(?:\/(\d+))?$/.exec(path);
 
-      if (messages && request.method === "POST") {
+      if (messages && request.method === (messages[2] ? "PATCH" : "POST")) {
         const channel = messages[1]!;
+        const messageId = messages[2];
         const body = await messageBody(request);
-        sent.push({ channel, body });
+
+        if (messageId) edited.push({ channel, messageId, body });
+        else sent.push({ channel, body });
 
         const files = Schema.decodeUnknownSync(Schema.Array(Schema.String))(body["files"] ?? []);
 
         const result =
           nextSendResponse ??
           Response.json({
-            id: String(++nextMessage),
+            id: messageId ?? String(++nextMessage),
             channel_id: channel,
             attachments: files.map(() => ({ id: String(++nextMessage) })),
           });
@@ -143,6 +147,7 @@ export function discordMessengerFixture(options: { closeOnIdentify?: number; hea
   return {
     transport,
     sent,
+    edited,
     resumes,
     /** Sequence numbers acknowledged by the client's heartbeats, in arrival order. */
     heartbeats,

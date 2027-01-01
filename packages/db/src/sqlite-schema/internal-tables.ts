@@ -39,6 +39,8 @@ const internal = new Set([
   // Discord verification stays local to the gateway that paired the account.
   "discord_account_owners",
   "messenger_display_names",
+  // Authority to edit a remote post stays with the gateway that sent it.
+  "messenger_posts",
   // Review settings, attempts and decisions stay with the owner on this gateway.
   "memory_note_reviews",
   "memory_note_review_runs",

@@ -2,8 +2,9 @@ import { runDatabase } from "../../database-runner.ts";
 import { isSqlite, rowLock, uuidSet } from "../storage.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { messengerLabel, type MessengerProvider } from "../../messengers/provider.ts";
+import { editRuleKinds, messengerLabel, type MessengerProvider } from "../../messengers/provider.ts";
 import { MessengerStore } from "../../messengers/store.ts";
+import { requireReservedEdit, type PreparedPostEdit } from "../../messengers/store-posts.ts";
 import { lockModuleAdmission } from "../../store/module-access.ts";
 import { Invalid } from "../../store/errors.ts";
 import { botHasFullAccess } from "../approval-admission.ts";
@@ -17,6 +18,7 @@ export interface PostDestination {
   channelId: string;
   threadId: string;
   attachmentIds: readonly string[];
+  edit?: PreparedPostEdit;
 }
 
 function authorizePost(
@@ -30,6 +32,7 @@ function authorizePost(
     const { userId } = c.host;
     const { accountId, channelId, attachmentIds } = message;
     const scoped = c.call.tool.sourceSlackReply;
+    const kinds = message.edit ? editRuleKinds(provider, message.edit.next.tasks.length > 0) : [`${provider}_post`];
     const label = messengerLabel(provider);
 
     if (scoped || attachmentIds.length) yield* lockModuleAdmission(sql, userId);
@@ -61,6 +64,8 @@ function authorizePost(
 
     if (current !== revision) return yield* Effect.fail(new Invalid(`The ${label} account changed. Try again.`));
 
+    if (message.edit) yield* requireReservedEdit(sql, message.edit, c.call.id);
+
     const args = JSON.stringify(c.args);
     const matchesArgs = isSqlite(sql) ? sql`canopy_json_equal(t.arguments, ${args})` : sql`t.arguments=${args}::jsonb`;
 
@@ -69,7 +74,7 @@ function authorizePost(
         AND (CASE WHEN ${!!scoped} THEN a.allowed_by_rule IS NULL AND a.answered_at IS NOT NULL ELSE
           a.allowed_by_rule IS NULL OR EXISTS (SELECT 1 FROM bot_approval_rules r
           WHERE (r.id || '')=a.allowed_by_rule->>'id' AND r.revoked_at IS NULL
-            AND r.owner_user_id=${userId} AND r.bot_id=a.bot_id AND r.kind=${`${provider}_post`}
+            AND r.owner_user_id=${userId} AND r.bot_id=a.bot_id AND r.kind IN ${sql.in(kinds)}
             AND r.target_id=${accountId.toLowerCase()} AND r.tool_name=${channelId}) END) END AS approved
       FROM bot_tool_calls t LEFT JOIN bot_approvals a ON a.id=t.id
       WHERE t.id=${c.call.id} AND t.turn_id=${turn.id}
@@ -80,7 +85,7 @@ function authorizePost(
     const allowed =
       row?.approved === null && !scoped ? yield* botHasFullAccess(sql, userId, turn.bot_id) : Boolean(row?.approved);
 
-    if (!allowed) return yield* Effect.fail(new Invalid(`This ${label} post requires approval.`));
+    if (!allowed) return yield* Effect.fail(new Invalid(`This ${label} action needs approval. Request it again.`));
 
     yield* postFileRows(sql, c, provider, attachmentIds);
   });

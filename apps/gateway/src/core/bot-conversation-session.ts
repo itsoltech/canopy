@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { sharedHistoryCursor } from "../bots/shared-history-cursor.ts";
 import { ownerContextKey } from "../bots/conversation-access-key.ts";
 import { botApprovalContext } from "../bots/approval-context.ts";
-import { SLACK_POST_ACTION } from "../connectors/slack-post-tool.ts";
+import { slackWrite } from "../connectors/slack-post-action.ts";
 import type { ModelInput, BotTurn } from "../bots/types.ts";
 import { externalInstructions } from "../bots/external-instructions.ts";
 import type { ConversationContext } from "../messengers/types.ts";
@@ -96,7 +96,7 @@ export function botConversationSession(
   const catalog = input.withheldTools ? [...input.tools, ...input.withheldTools] : input.tools;
 
   const grants = catalog
-    .filter((tool) => tool.source === "mcp" && tool.remoteName !== SLACK_POST_ACTION)
+    .filter((tool) => tool.source === "mcp" && !slackWrite(tool.remoteName))
     .map(({ name, description, parameters, repositoryAccessRevision }) => ({
       name,
       description,

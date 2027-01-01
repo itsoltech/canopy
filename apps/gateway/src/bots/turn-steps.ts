@@ -16,7 +16,7 @@ import type { ModelToolCall, ModelMessage, ToolResult, ToolSpec, BotTurn, Stored
 import type { bots } from "@canopy/contracts";
 import type { BotRuntimeOptions } from "./runtime.ts";
 import { logBotToolResult } from "./diagnostics.ts";
-import { SLACK_POST_ACTION } from "../connectors/slack-post-tool.ts";
+import { slackWrite, SLACK_EDIT_ACTION } from "../connectors/slack-post-action.ts";
 import { SLACK_DOWNLOAD_ACTION } from "../connectors/slack-download-tool.ts";
 import { parkedResult } from "./parked.ts";
 import { botThreadConnectionEnabled, BOT_THREADS_DISCONNECTED } from "../store/module-access.ts";
@@ -241,7 +241,8 @@ async function callConnector(
         accountId: call.tool.serverId!,
         ...(call.tool.repositoryAccessRevision && { repositoryAccessRevision: call.tool.repositoryAccessRevision }),
         ...((tool.remoteName === SLACK_DOWNLOAD_ACTION ||
-          (tool.remoteName === SLACK_POST_ACTION && call.arguments["attachment_ids"] !== undefined)) && {
+          (slackWrite(tool.remoteName) &&
+            (call.arguments["attachment_ids"] !== undefined || call.tool.remoteName === SLACK_EDIT_ACTION))) && {
           turnId: turn.id,
           botLease: turn.lease_token,
         }),
@@ -255,7 +256,7 @@ async function callConnector(
       call.arguments,
       abort.signal,
       replayOnly,
-      call.tool.ownerAccessRequired || tool.remoteName === SLACK_POST_ACTION
+      call.tool.ownerAccessRequired || slackWrite(tool.remoteName)
         ? async () => {
             await ctx.run((s) => s.checkCallOrigin(ctx.options.userId, turn, call));
           }

@@ -34,7 +34,12 @@ export async function sendDirectSlackPost(
 
     const url = `https://app.slack.com/archives/${sent.channelId}/p${sent.messageId.replace(".", "")}`;
 
-    return { confirmation: `Posted in Slack as Canopy. ${url}`, url };
+    return {
+      confirmation: `Posted in Slack as Canopy. ${url}`,
+      url,
+      channel_id: sent.channelId,
+      message_id: sent.messageId,
+    };
   } catch (error) {
     if (!(error instanceof SlackMessengerError) || error.kind === "unknown_write") throw error;
 

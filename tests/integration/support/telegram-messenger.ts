@@ -189,6 +189,18 @@ export function telegramMessengerFixture(options: { webhook?: string } = {}) {
 
       if (method === "sendMessage") return sendMessage({ method, ...body });
 
+      if (method === "editMessageText" && request.method === "POST") {
+        sent.push({ method, ...body });
+
+        const receipt = receipts.find(
+          (r) => r.chat.id === Number(body["chat_id"]) && r.message_id === Number(body["message_id"]),
+        );
+
+        return receipt
+          ? reply(receipt)
+          : Response.json({ ok: false, error_code: 400, description: "Message to edit not found" }, { status: 400 });
+      }
+
       return Response.json({ ok: false, error_code: 404 }, { status: 404 });
     },
   });

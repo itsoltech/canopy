@@ -1,8 +1,9 @@
+import { subscriptionEditTools } from "../messengers/provider.ts";
 import { Predicate, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { mcpResultTooLarge } from "./mcp-result.ts";
 import { isSqlite, jsonObjectFunction } from "./storage.ts";
-import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
+import { SLACK_POST_ACTION, SLACK_EDIT_ACTION } from "../connectors/slack-post-action.ts";
 import type { ToolResult, ToolSpec } from "./types.ts";
 
 type OperationTool = Pick<ToolSpec, "name" | "source" | "readOnly" | "remoteName">;
@@ -56,6 +57,7 @@ const platformReceipts = [
   receipt(["post_slack_message"], "performed", {
     confirmation: Schema.String.check(Schema.isPattern(slackConfirmation)),
   }),
+  receipt(subscriptionEditTools, "performed", { channel_id: id, message_id: id, version: Schema.Int }),
   receipt(["post_telegram_message", "post_discord_message"], "performed", { channel_id: id, message_id: id }),
   receipt(
     ["add_connector", "request_connector_sign_in", "create_bot", "create_project", "rename_project"],
@@ -150,6 +152,8 @@ export function classifyBotOperation(tool: OperationTool, status: string, result
     return platformReceipts.find((rule) => rule.names.includes(tool.name) && rule.matches(r))?.outcome ?? "unknown";
 
   if (tool.source === "mcp" && Array.isArray(blocks)) {
+    if (tool.remoteName === SLACK_EDIT_ACTION && text === "Edited the Slack message.") return "performed";
+
     if (tool.remoteName === SLACK_POST_ACTION && Predicate.isString(text) && slackConfirmation.test(text))
       return "performed";
     const receipt = r["structuredContent"];

@@ -1,5 +1,9 @@
 # Boty
 
+Status (2027-01-01, kod źródłowy). W Slacku, Telegramie i Discordzie bot może
+[aktualizować listę zadań i poprawiać własne wiadomości](#edycja-wiadomości-i-postęp-pracy).
+Wynik pracy wysyła osobno. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
 Status (2026-12-31, kod źródłowy). W [obserwowanym kanale Slack](#odbiór-i-kolejka-wiadomości)
 gateway zachowuje kolejność wiadomości z kanału głównego także wtedy, gdy autorzy
 piszą na zmianę i bot odpowiada im w różnych wątkach. Dostępność w kanałach
@@ -1154,6 +1158,67 @@ Gateway ustala uprawnienia z zapisanej tury, konta i subskrypcji. Dopuszczony
 autor wiadomości w komunikatorze może poprosić bota o działanie w przyznanym
 zakresie. Właściciel zarządza kontami, ustawieniami i nasłuchiwaniem w Canopy oraz wybiera zakres działań dostępny dla rozmówców danego bota.
 Gateway osobno sprawdza prawo do odczytu notatek i użycia plików.
+
+### Edycja wiadomości i postęp pracy
+
+Gdy bot ma pokazywać postęp, wywołuje `post_slack_message`, `post_telegram_message`
+lub `post_discord_message` z nagłówkiem w `message` i listą w `tasks`. Samo rozpoczęcie
+pracy nie publikuje statusu. Poniższy przykład dotyczy Slacka.
+
+```json
+{
+  "account_id": "43ad76ec-99a2-4257-8fd2-f3b7c8eeb40d",
+  "channel": "CTEAM",
+  "message": "Sprawdzam",
+  "tasks": ["Odtworzyć błąd", "Sprawdzić poprawkę"]
+}
+```
+
+Nagłówek i każda z 1–20 pozycji zajmują po jednym wierszu do 200 znaków.
+Cały wpis musi zmieścić się w limicie komunikatora. Po potwierdzeniu bot dostaje
+`message_id` i `version` równą 1. Do `edit_slack_message`, `edit_telegram_message`
+lub `edit_discord_message` przekazuje ten sam adres, identyfikator wpisu, ostatnią
+wersję i tylko zmienione pozycje. Numeracja zaczyna się od 1.
+
+```json
+{
+  "account_id": "43ad76ec-99a2-4257-8fd2-f3b7c8eeb40d",
+  "channel": "CTEAM",
+  "message_id": "1700000000.000012",
+  "expected_version": 1,
+  "updates": [{"item": 1, "status": "completed"}, {"item": 2, "status": "in_progress"}]
+}
+```
+
+Gateway składa wiadomość z zapisanej treści, oblicza licznik i edytuje ten sam wpis.
+Po tej zmianie zwraca wersję 2. W rozmowie pozostaje jeden wpis z aktualnym stanem zadań.
+
+```text
+Sprawdzam · 1/2
+✅ Odtworzyć błąd
+⏳ Sprawdzić poprawkę
+```
+
+Pozycja może czekać (`pending`), być w toku (`in_progress`), zakończona
+(`completed`) lub zablokowana (`blocked`). W poście z listą można zmieniać
+wyłącznie stany pozycji. Bot wysyła wynik w nowej wiadomości. W trasie `reply`
+gateway dostarcza odpowiedź końcową nawet wtedy, gdy jest identyczna z nagłówkiem listy.
+
+W zwykłym poście tekstowym bot może na przykład przesunąć termin z piątku na środę.
+Zamiast `updates` podaje wtedy pola `"find": "w piątek"` i `"replace": "w środę"`.
+Szukany fragment musi wystąpić dokładnie raz.
+Edycja obejmuje własne potwierdzone posty z tej rozmowy, wysłane tym samym
+narzędziem publikacji. Właściciel może też prywatnie zlecić botowi korektę
+jego ogłoszenia z rutyny. Poza zakresem są posty z plikami, automatyczne
+odpowiedzi końcowe i jednorazowe odpowiedzi z prywatnego raportu do wątku Slacka.
+
+Zgoda na publikowanie nie obejmuje edycji. Karta pokazuje proponowaną treść.
+Przy aktualizacji listy **Always allow** pozwala zezwolić wyłącznie na zmiany
+stanów zadań albo na wszystkie edycje własnych postów tego bota na danym koncie
+i kanale. Bez pasującej reguły bot potrzebuje zgody na każdą zmianę,
+chyba że ma **Full access**. Gateway sprawdza aktualny dostęp i [wersję wpisu](data-model.md#edycja-postów-w-komunikatorach).
+Po utracie potwierdzenia blokuje kolejne zmiany tego wpisu. Sprawdź wtedy rozmowę
+w komunikatorze. Wersja uwzględnia tylko edycje wykonane przez Canopy.
 
 ### Odbiór i kolejka wiadomości
 

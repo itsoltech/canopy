@@ -7,8 +7,8 @@ import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { trustedBotRun } from "../messengers/trusted-bot-run.ts";
-import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
-import { PLAN_SLACK_REPLY_RETRY, SKIP_SLACK_REPLY } from "../messengers/provider.ts";
+import { slackWrite } from "../connectors/slack-post-action.ts";
+import { PLAN_SLACK_REPLY_RETRY, SKIP_SLACK_REPLY, subscriptionEditTools } from "../messengers/provider.ts";
 import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts";
 import { TELEGRAM_SUBSCRIPTION_POST_TOOL } from "../messengers/telegram-text.ts";
 import { DISCORD_SUBSCRIPTION_POST_TOOL } from "../messengers/discord-text.ts";
@@ -86,6 +86,7 @@ export const messagingTools = new Set([
   "read_slack_channel_history",
   "read_telegram_channel_history",
   "list_messenger_destinations",
+  ...subscriptionEditTools,
   SLACK_SUBSCRIPTION_POST_TOOL,
   TELEGRAM_SUBSCRIPTION_POST_TOOL,
   DISCORD_SUBSCRIPTION_POST_TOOL,
@@ -95,7 +96,7 @@ export const messagingTools = new Set([
 export function ownerToolRequired(turn: BotTurn, tool: ToolSpec) {
   if (tool.ownerAccessRequired) return true;
 
-  if (tool.source === "mcp") return tool.remoteName === SLACK_POST_ACTION;
+  if (tool.source === "mcp") return slackWrite(tool.remoteName);
 
   if (
     batchToolNames.has(tool.name) ||

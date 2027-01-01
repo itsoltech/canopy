@@ -1,3 +1,5 @@
+import { postContent, renderPost } from "./post-content.ts";
+import { savePost } from "./store-posts.ts";
 import { isSqlite, readStrings, confirmedPost, inboundMessageOrder } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -127,7 +129,8 @@ export function confirmedDirectPosts(sql: SqlClient.SqlClient) {
       EXISTS(SELECT 1 FROM bot_channel_routes r CROSS JOIN bot_channel_conversations c
         WHERE c.route_id=r.id AND r.owner_user_id=b.owner_user_id AND r.bot_id=t.bot_id AND r.account_id=a.id
           AND c.channel_id=x.arguments->>'channel' AND c.direct) AS direct,
-      coalesce(x.arguments->>'message','') AS body,coalesce(x.arguments->'attachment_ids','[]') AS files
+      x.result->>'message_id' AS message_id,x.arguments->'tasks' AS tasks,
+      x.tool->>'sourceSlackReply' AS scoped,coalesce(x.arguments->>'message','') AS body,coalesce(x.arguments->'attachment_ids','[]') AS files
     FROM bot_tool_calls x JOIN bot_turns t ON t.id=x.turn_id JOIN bots b ON b.id=t.bot_id
     JOIN messenger_accounts a ON ${isSqlite(sql) ? sql`a.id` : sql`CAST(a.id AS TEXT)`}=lower(x.arguments->>'account_id')
       AND a.owner_user_id=b.owner_user_id
@@ -139,12 +142,35 @@ export function confirmedDirectPosts(sql: SqlClient.SqlClient) {
 export function recordDirectPost(sql: SqlClient.SqlClient, turnId: string, callId: string) {
   return Effect.gen(function* () {
     const [post] = yield* sql<
-      Source & { body: string; owner: string; files: string[] | string }
+      Source & {
+        body: string;
+        owner: string;
+        files: string[] | string;
+        account_id: string;
+        message_id: string | null;
+        tasks: string | null;
+        scoped: boolean | null;
+      }
     >`SELECT * FROM (${confirmedDirectPosts(sql)}) p WHERE p.call_id=${callId} AND p.turn_id=${turnId}`;
 
     if (!post) return;
 
     const ids = readStrings(post.files);
+    const content = postContent(post.body, post.tasks ? readStrings(post.tasks) : undefined);
+
+    if (post.message_id && !ids.length && !post.scoped)
+      yield* savePost(
+        sql,
+        {
+          owner: post.owner,
+          accountId: post.account_id,
+          channelId: post.channel,
+          messageId: post.message_id,
+          callId,
+          connector: false,
+        },
+        content,
+      );
 
     const files = ids.length
       ? yield* sql<AttachmentRow>`SELECT ${attachmentFields(sql)} FROM
@@ -159,7 +185,7 @@ export function recordDirectPost(sql: SqlClient.SqlClient, turnId: string, callI
       `activity:post:${callId}`,
       "channel",
       destination(post),
-      post.body.trim() ? post.body : "",
+      post.body.trim() ? renderPost(content) : "",
       files.map(storedBotImage),
     );
   });

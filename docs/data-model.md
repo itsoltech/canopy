@@ -1,5 +1,9 @@
 # Model danych gatewaya
 
+Status (2027-01-01, kod źródłowy). [Schemat 45](../packages/db/src/sqlite-schema/v45-messenger-posts.sql)
+zapisuje treść i wersję [edytowalnych postów w komunikatorach](#edycja-postów-w-komunikatorach).
+Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
 Status (2026-12-28, kod źródłowy). Od [schematu 43](../packages/db/src/sqlite-schema/v43-show-timeline.sql)
 gateway zapisuje żądania [`show_timeline`](agent-bus.md#oś-czasu-show_timeline) w `agent_bus_calls`.
 Manifest, nagranie i dane warstw [podglądu Creative](./creative.md) pozostają na workerze.
@@ -698,6 +702,28 @@ jest opt-in: `0` lub brak = wyłączone. Po upływie ustawionej liczby dni od
 rekordy relacji, deduplikacji i ACK. Przywracanie nie odtwarza wyczyszczonych danych.
 Zależności historii forków i aktywne operacje odraczają kwalifikację;
 szczegóły: [database-retention.md](database-retention.md).
+
+### Edycja postów w komunikatorach
+
+`messenger_posts` wiąże konto właściciela, kanał i identyfikator wiadomości
+z potwierdzeniem w `bot_tool_calls` albo `connector_executions`. Zawiera tekst,
+[pozycje i stany listy](bots.md#edycja-wiadomości-i-postęp-pracy) oraz numer wersji.
+Rekord pozostaje w gatewayu, który wysłał wiadomość. Reset historii usuwa kopie
+z objętych nim tur. Usunięcie konta lub zmiana jego tożsamości usuwa powiązania.
+
+Aktualizacja starszej bazy odtwarza wersję 1 dla jednoznacznych potwierdzeń
+tekstowych wysyłek przez Messages. Dla Telegrama i Discorda sprawdza identyfikator
+czatu z potwierdzenia, a dla Slacka odtwarza znacznik czasu z linku do wpisu
+w tym samym kanale. Pomija zduplikowane adresy, posty z plikami i wcześniejsze
+wysyłki przez konektor, dla których brakuje pełnej treści.
+
+Przed wywołaniem API gateway atomowo rezerwuje oczekiwaną wersję w `pending_edit`.
+Tylko wywołanie z tą rezerwacją może zatwierdzić zmianę. Po potwierdzeniu
+kanału i identyfikatora wiadomości gateway zapisuje nową treść, zwiększa wersję
+i zwalnia rezerwację. W Messages aktualizuje też istniejący wpis w rozmowie bota.
+Odmowa dostępu lub jednoznaczne odrzucenie edycji zwalnia rezerwację bez zmiany
+wersji. Przy nieznanym wyniku, także po restarcie w trakcie zapisu, rezerwacja
+pozostaje i chroni wpis przed nadpisaniem starszą treścią.
 
 ## Automatyzacje
 

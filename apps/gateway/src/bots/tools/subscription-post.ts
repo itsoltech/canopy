@@ -1,14 +1,17 @@
+import {
+  postContent,
+  postLimits,
+  postLength,
+  renderPost,
+  taskParameters,
+  progressHint,
+} from "../../messengers/post-content.ts";
 import { runDatabase } from "../../database-runner.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import {
-  MAX_DIRECT_SLACK_POST_LENGTH,
-  sendDirectSlackPost,
-  SLACK_SUBSCRIPTION_POST_TOOL,
-} from "../../messengers/direct-slack-post.ts";
+import { sendDirectSlackPost, SLACK_SUBSCRIPTION_POST_TOOL } from "../../messengers/direct-slack-post.ts";
 import {
   DISCORD_SUBSCRIPTION_POST_TOOL,
-  MAX_DISCORD_TEXT_LENGTH,
   sendDirectDiscordPost,
   validDiscordSnowflake,
 } from "../../messengers/discord-text.ts";
@@ -26,7 +29,6 @@ import {
 } from "../../messengers/provider.ts";
 import {
   MAX_TELEGRAM_CAPTION_LENGTH,
-  MAX_TELEGRAM_TEXT_LENGTH,
   sendDirectTelegramPost,
   TELEGRAM_SUBSCRIPTION_POST_TOOL,
   validTelegramMessageId,
@@ -44,8 +46,6 @@ const posts = {
     channel: (id: string) => slackChannelId.test(id),
     reply: (id: string) => slackTimestamp.test(id),
     replyHint: "For a thread reply, pass the first message's Slack timestamp as reply_to.",
-    limit: MAX_DIRECT_SLACK_POST_LENGTH,
-    length: (message: string) => message.length,
     send: sendDirectSlackPost,
   },
   telegram: {
@@ -53,8 +53,6 @@ const posts = {
     channel: (id: string) => /^-?[1-9]\d{0,15}$/.test(id) && Number.isSafeInteger(Number(id)),
     reply: validTelegramMessageId,
     replyHint: "For a reply, pass the Telegram message ID in this chat as reply_to.",
-    limit: MAX_TELEGRAM_TEXT_LENGTH,
-    length: (message: string) => Array.from(message).length,
     send: sendDirectTelegramPost,
   },
   discord: {
@@ -62,8 +60,6 @@ const posts = {
     channel: validDiscordSnowflake,
     reply: validDiscordSnowflake,
     replyHint: "For a reply, pass the Discord message ID in this channel as reply_to.",
-    limit: MAX_DISCORD_TEXT_LENGTH,
-    length: (message: string) => message.length,
     send: sendDirectDiscordPost,
   },
 };
@@ -73,10 +69,14 @@ function postMessage(c: ToolContext, provider: MessengerProvider) {
   const channelId = c.optional("channel");
   const threadId = c.optional("reply_to");
   const input = c.optional("message");
-  const text = input.trim() ? input : "";
+  const content = postContent(input.trim() ? input : "", c.args["tasks"]);
+  const text = renderPost(content);
   const attachmentIds = forwardingIds(c.args).map((id) => id.toLowerCase());
   const spec = posts[provider];
   const label = messengerLabel(provider);
+
+  if (content.tasks.length && (attachmentIds.length || c.call.tool.sourceSlackReply))
+    throw new Invalid("Send progress as a separate text post.");
 
   if (c.call.tool.sourceSlackReply && (attachmentIds.length || !threadId))
     throw new Invalid("Send a text reply to the original Slack thread.");
@@ -89,11 +89,13 @@ function postMessage(c: ToolContext, provider: MessengerProvider) {
   if (new Set(attachmentIds).size !== attachmentIds.length || attachmentIds.length > MAX_REPLY_FILES)
     throw new Invalid(`Choose up to ${MAX_REPLY_FILES} distinct attachments from list_attachments.`);
 
-  if (provider === "telegram" && attachmentIds.length && spec.length(text) > MAX_TELEGRAM_CAPTION_LENGTH)
+  const length = postLength(provider, text, content.tasks.length);
+
+  if (provider === "telegram" && attachmentIds.length && length > MAX_TELEGRAM_CAPTION_LENGTH)
     throw new Invalid(`Enter a Telegram caption of up to ${MAX_TELEGRAM_CAPTION_LENGTH} characters.`);
 
-  if ((!text && !attachmentIds.length) || spec.length(text) > spec.limit)
-    throw new Invalid(`Enter a ${label} message of up to ${spec.limit} characters or attach a file.`);
+  if ((!text && !attachmentIds.length) || length > postLimits[provider])
+    throw new Invalid(`Enter a ${label} message of up to ${postLimits[provider]} characters or attach a file.`);
 
   return { id: c.call.id, accountId, channelId, threadId, text, attachmentIds };
 }
@@ -147,9 +149,13 @@ async function sendPost(c: ToolContext, provider: MessengerProvider) {
           )
         : posts[provider].send(credentials, outbound, signal, messengerTransport);
 
-    return send.catch(() => ({
-      error: `${label} delivery could not be confirmed. Check the conversation before resending.`,
-    }));
+    return send
+      .then((result) =>
+        !files.length && !c.call.tool.sourceSlackReply && result.confirmation ? { ...result, version: 1 } : result,
+      )
+      .catch(() => ({
+        error: `${label} delivery could not be confirmed. Check the conversation before resending.`,
+      }));
   });
 }
 
@@ -157,13 +163,14 @@ function postSpec(provider: MessengerProvider, files: boolean) {
   const label = messengerLabel(provider);
 
   return {
-    description: `Send one post as the subscribed ${label} bot to a channel or an enrolled DM. Find account_id and channel in list_messenger_destinations. ${posts[provider].replyHint}${files ? " To send files, pass attachment_ids from list_attachments in posting order and an optional message." : ""} Canopy handles approval. Report delivery only when confirmed. Check the conversation before resending an unconfirmed post.`,
+    description: `Send one post as the subscribed ${label} bot to a channel or an enrolled DM. Find account_id and channel in list_messenger_destinations. ${posts[provider].replyHint}${files ? " To send files, pass attachment_ids from list_attachments in posting order and an optional message." : ""} Canopy handles approval. Report delivery only when confirmed. Check the conversation before resending an unconfirmed post.${progressHint} Use edit_${provider}_message for changes.`,
     parameters: object(
       {
         account_id: str,
         channel: str,
         reply_to: str,
         message: str,
+        tasks: taskParameters,
         ...(files && {
           attachment_ids: {
             type: "array",
@@ -198,6 +205,21 @@ function subscriptionPost(provider: MessengerProvider) {
       }
 
       await c.host.messengers.run((s) => s.postRevision(c.host.userId, c.turn, accountId, channelId, provider));
+
+      if (c.args["tasks"])
+        return {
+          requireApproval: true,
+          prompt: approvalPrompt(
+            c.call.tool,
+            {
+              account_id: accountId,
+              channel: channelId,
+              ...(message.threadId && { reply_to: message.threadId }),
+              message: message.text,
+            },
+            phrase,
+          ),
+        };
 
       if (!attachmentIds.length) return { requireApproval: true };
 

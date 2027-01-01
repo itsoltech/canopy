@@ -1,8 +1,10 @@
+import { editRuleKinds, messengerProviders, messengerLabel, type MessengerProvider } from "../messengers/provider.ts";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
 import { Predicate } from "effect";
 import type { ToolSpec } from "./types.ts";
+import { SLACK_EDIT_ACTION } from "../connectors/slack-post-action.ts";
 import { SLACK_POST_ACTION, slackPostChannel } from "../connectors/slack-post-tool.ts";
 import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts";
 import { DISCORD_SUBSCRIPTION_POST_TOOL } from "../messengers/discord-text.ts";
@@ -37,8 +39,22 @@ export function ruleOptions(tool: ToolSpec, args: JsonObject, phrase: string): b
 
   const text = (key: string) => (Predicate.isString(args[key]) ? args[key] : "");
 
+  const editChoices = (provider: MessengerProvider, id: string, account: string) => {
+    const channel = text("channel");
+
+    if (!id || !channel) return [];
+
+    return editRuleKinds(provider, Array.isArray(args["updates"])).map((kind) => {
+      const action = kind.endsWith("_progress") ? "updating task statuses" : "editing this bot’s messages";
+
+      return choice(kind, `${action} in ${account} (${channel})`, id, channel);
+    });
+  };
+
   if (tool.source === "mcp" && tool.serverId && tool.remoteName) {
     const account = tool.serverName || "this connected account";
+
+    if (tool.remoteName === SLACK_EDIT_ACTION) return editChoices("slack", tool.serverId, account);
 
     if (tool.remoteName === SLACK_POST_ACTION) {
       const channel = slackPostChannel(args);
@@ -55,6 +71,9 @@ export function ruleOptions(tool: ToolSpec, args: JsonObject, phrase: string): b
   }
 
   if (tool.source !== "platform") return [];
+  const editing = messengerProviders.find((provider) => tool.name === `edit_${provider}_message`);
+
+  if (editing) return editChoices(editing, text("account_id").toLowerCase(), messengerLabel(editing));
 
   if (
     [SLACK_SUBSCRIPTION_POST_TOOL, TELEGRAM_SUBSCRIPTION_POST_TOOL, DISCORD_SUBSCRIPTION_POST_TOOL].includes(tool.name)

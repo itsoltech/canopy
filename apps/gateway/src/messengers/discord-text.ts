@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { Option, Schema } from "effect";
+import type { DirectMessageEdit } from "./direct-message-edit.ts";
 import {
   discordForm,
   DISCORD_FILES_PER_MESSAGE,
@@ -22,6 +23,33 @@ const SentMessage = Schema.Struct({
     Schema.Array(Schema.Struct({ id: Schema.String.check(Schema.makeFilter(validDiscordSnowflake)) })),
   ),
 });
+
+export async function editDiscordText(
+  credentials: MessengerCredentials,
+  { channelId, messageId, text }: DirectMessageEdit,
+  signal: AbortSignal,
+  transport?: MessengerTransport,
+) {
+  if (!validDiscordSnowflake(channelId) || !validDiscordSnowflake(messageId))
+    throw discordError("configuration", "invalid_message_target");
+
+  const response = await discordRequest(
+    `channels/${channelId}/messages/${messageId}`,
+    credentials.botToken,
+    signal,
+    transport,
+    {
+      method: "PATCH",
+      write: true,
+      body: { content: text, allowed_mentions: { parse: [] } },
+    },
+  );
+
+  const edited = Option.getOrUndefined(Schema.decodeUnknownOption(SentMessage)(response));
+
+  if (!edited || edited.channel_id !== channelId || edited.id !== messageId)
+    throw discordError("unknown_write", "invalid_edit_response");
+}
 
 /** Discord identifies a native thread as a child channel and an ordinary reply by its message ID. */
 export function discordMessageTarget(message: Pick<OutboundMessage, "channelId" | "threadId">) {

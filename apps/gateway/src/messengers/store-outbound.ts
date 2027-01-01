@@ -52,7 +52,7 @@ function alreadyDelivered(sql: SqlClient.SqlClient, turn: BotTurn, context: Conv
           AND m.message_key='user:' || CAST(bot_tool_calls.id AS TEXT) AND m.text=${text.trim()})`
       : sql`tool->>'name'=${`post_${context.provider}_message`} AND ${confirmedPost(sql, sql`result`)} AND lower(arguments->>'account_id')=${context.accountId}
         AND arguments->>'channel'=${target.channel} AND coalesce(arguments->>'reply_to','')=${target.reply}
-        AND arguments->>'message'=${text}`;
+        AND arguments->'tasks' IS NULL AND arguments->>'message'=${text}`;
 
   return sql`SELECT id FROM bot_tool_calls WHERE turn_id=${turn.id} AND status='completed'
     AND tool->>'source'='platform' AND ${match} LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
