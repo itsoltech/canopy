@@ -1,5 +1,6 @@
 import { SLACK_POST_ACTION, SLACK_EDIT_ACTION, slackEditName, slackWrite } from "./slack-post-action.ts";
-import { slackEditTool, connectorEdit, prepareSlackEdit } from "./slack-edit-tool.ts";
+import { prepareSlackEdit } from "./slack-edit-dispatch.ts";
+import { slackEditTool, connectorEdit } from "./slack-edit-tool.ts";
 import type { PreparedPostEdit } from "../messengers/store-posts.ts";
 import { Invalid } from "../store/errors.ts";
 import { ordinaryTools, reservedRemote } from "./batch-tools.ts";
