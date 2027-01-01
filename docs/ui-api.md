@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status (2027-01-01, kod źródłowy). [Proponowane odpowiedzi](#proponowane-odpowiedzi)
+wyróżniają skróty Playful mode przed wysłaniem. Po wyborze propozycji gateway
+przekazuje agentowi te same wskazówki co przy ręcznym wpisaniu wiadomości.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-29, kod źródłowy). `UpdateThread` zapisuje [odłączenie wątku](threads.md#odłączanie-wątku)
 w gatewayu. Lista i szczegóły wątku zwracają tę samą decyzję właściciela.
 Dostępność zależy od [wydania](release.md).
@@ -962,6 +967,12 @@ Model, wysiłek, szybkość i uprawnienia wynikają z [wyborów następnej tury]
 tak samo jak przy ręcznym wysłaniu wiadomości. Jeśli użytkownik wybrał inną instancję,
 `SwitchThreadProvider` wysyła propozycję razem ze zmianą profilu lub dostawcy.
 Tekst, załączniki i cytaty szkicu pozostają w kompozytorze.
+
+Przy włączonym [Playful mode](#wskazówki-dla-agenta) aktywne przyciski wyróżniają
+skróty, np. `Zerg it`. Kliknięcie w dowolnym miejscu przycisku wysyła oryginalną
+etykietę i stan `playful_mode` z chwili wyboru. Gateway sprawdza treść propozycji
+i zapisuje wyróżnienia w wysłanej wiadomości. Wskazówki dopisuje tylko do tekstu
+dla workera. Wybór propozycji nadal nie oznacza, że jej tekst napisał właściciel.
 
 Wybór natychmiast blokuje pozostałe przyciski. Po niepewnym wyniku klient ponawia
 to samo żądanie z pierwotnymi ustawieniami i kluczem idempotencji. Każda kolejna wiadomość,

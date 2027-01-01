@@ -6,7 +6,7 @@ type Input = TurnRow["input"];
 
 export const hintPrefix = "\n\n[canopy] ";
 
-/** Only the original composer text can request a hint. Keep authorship and permissions independent. */
+/** Match only the submitted text, before platform notes. Keep authorship and permissions independent. */
 export function withPlayfulHint<T extends Input | undefined>(input: T, message: string, enabled: boolean) {
   if (!enabled || input?.shellCommand !== undefined) return input;
 

@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2027-01-01, kod źródłowy). [Proponowane odpowiedzi](ui-api.md#proponowane-odpowiedzi)
+wyróżniają skróty [Playful mode](#playful-mode) i przekazują stan przełącznika
+z chwili wyboru. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-30, kod źródłowy). Oś wątku pokazuje [zdarzenia watchdogów procesów](execution.md#watchdogi-procesów)
 jako wpisy systemowe na początku nowej tury lub między grupami pracy trwającej tury.
 Podczas dostarczania tych zdarzeń aplikacja pomija status wysyłania wiadomości użytkownika.
@@ -1599,7 +1603,9 @@ więc po wyłączeniu trybu nie pojawiają się one przy następnym starcie.
 [wspólne reguły losowania i przerw](ui-api.md#playful-mode). Czasy przerw
 pozostają w pamięci bieżącej sesji, bez zapisu na dysk przy pisaniu.
 
-Przy wysyłce kompozytor przekazuje stan przełącznika razem z tekstem.
+Przy wysyłce z kompozytora lub po dotknięciu propozycji odpowiedzi aplikacja
+przekazuje stan przełącznika razem z tekstem. Na aktywnym przycisku propozycji
+skróty mają kolory i podkreślenie. Dotknięcie skrótu wysyła całą propozycję.
 Do czasu odczytu ustawień pomija wskazówki. `swarm it` i `zerg it` proszą
 o pracę równoległą, `orchestrate` o delegowanie i nadzór, `ultrathink` o ocenę
 założeń i alternatyw, a `megacook` o dokładną analizę i weryfikację.

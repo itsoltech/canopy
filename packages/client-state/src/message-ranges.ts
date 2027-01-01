@@ -21,8 +21,8 @@ export function rangesOf({ mentions, quotes = [] }: InlineContent) {
   ].sort((a, b) => a.start - b.start);
 }
 
-/** Only the local creation preview precedes the gateway's stored ranges. */
-export function pendingShortcuts(text: string, content: InlineContent) {
+/** Preview unsent text. Suggested replies have no inline mentions or quotes. */
+export function pendingShortcuts(text: string, content: InlineContent = { mentions: [] }) {
   return previewShortcuts(promptShortcuts(text, rangesOf(content)));
 }
 

@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { suggestedReplyMessage } from "@canopy/client-state/composer-choices";
 import { ui } from "@canopy/contracts";
 import type { PendingMessage } from "#lib/features/drafts/pending-message.ts";
+import { playful } from "#lib/features/playful/mode.ts";
 import { HttpError } from "#lib/shared/http.ts";
 import { sendComposerMessage } from "./send-composer-message.ts";
 import type { ComposerSelection } from "./thread-directory.ts";
@@ -43,7 +44,7 @@ export class ReplySuggestionsState {
 
     if (!choice.pending) {
       const message = suggestedReplyMessage(
-        { threadId, itemId, text, clientRequestId: crypto.randomUUID() },
+        { threadId, itemId, text, clientRequestId: crypto.randomUUID(), playfulMode: playful.enabled },
         selection.override,
       );
 
