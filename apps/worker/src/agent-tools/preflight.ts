@@ -12,7 +12,7 @@ export interface ToolReadiness {
   readonly ready: boolean;
   readonly detail: string;
   readonly browserExecutable?: string;
-  readonly needsMacDesktopPermissions?: boolean;
+  readonly macPermissionPane?: "Privacy_Accessibility" | "Privacy_ScreenCapture";
   readonly needsDevice?: boolean;
 }
 
@@ -55,7 +55,7 @@ const emptyInventory = z.object({
   code: z.never().optional(),
 });
 
-function desktopReady(stdout: string, platform: NodeJS.Platform): ToolReadiness {
+function desktopReady(stdout: string, platform: NodeJS.Platform, sourceEnv: ToolEnv): ToolReadiness {
   const status = desktopStatus.safeParse(JSON.parse(stdout));
 
   if (!status.success) return { ready: false, detail: "Desktop status did not confirm an accessibility session" };
@@ -85,12 +85,15 @@ function desktopReady(stdout: string, platform: NodeJS.Platform): ToolReadiness 
       .filter(Boolean)
       .join(" and ");
 
-    if (missing)
+    if (missing) {
+      const app = sourceEnv["CANOPY_DESKTOP_APP_PATH"] ? "Canopy" : "the app that started the worker";
+
       return {
         ready: false,
-        detail: `Allow ${missing} in System Settings on the Mac running this worker. Then select Check tools.`,
-        needsMacDesktopPermissions: true,
+        detail: `Allow ${missing} in System Settings on the Mac running this worker. Add ${app} if it’s missing from the list. Then select Check tools.`,
+        macPermissionPane: accessibility ? "Privacy_ScreenCapture" : "Privacy_Accessibility",
       };
+    }
   }
 
   if (!accessibility)
@@ -205,7 +208,7 @@ async function checkRuntime(
 
     const readiness =
       spec.tool === AgentTool.DESKTOP
-        ? desktopReady(result.stdout, platform)
+        ? desktopReady(result.stdout, platform, sourceEnv)
         : spec.tool === AgentTool.BROWSER
           ? browserReady(result.stdout)
           : deviceReady(result.stdout);
@@ -214,7 +217,7 @@ async function checkRuntime(
       ready: result.code === 0 && readiness.ready,
       detail:
         result.code !== 0 && readiness.ready ? `${spec.label} preflight failed` : redactLine(readiness.detail, secrets),
-      ...(result.code === 0 && readiness.needsMacDesktopPermissions && { needsMacDesktopPermissions: true }),
+      ...(result.code === 0 && readiness.macPermissionPane && { macPermissionPane: readiness.macPermissionPane }),
       ...((result.code === 0 || result.code === 1) && readiness.needsDevice && { needsDevice: true }),
     };
   } catch (error) {

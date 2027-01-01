@@ -1,5 +1,9 @@
 # Narzędzia automatyzacji agentów
 
+Status (2027-01-01, kod źródłowy). Przy [konfiguracji Agent Desktop](#wykrywanie-instalacja-i-gotowość)
+na macOS worker otwiera Ustawienia systemowe bez pływającego panelu.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2027-01-01, kod źródłowy). Na macOS Agent Desktop
 [oznacza okno używane przez agenta](#kursor-agenta) obrysem i nazwą aplikacji.
 W Canopy Desktop można [zostawić rozmowę na wierzchu](desktop.md#okna-i-sesja).
@@ -169,9 +173,6 @@ na pulpicie workera i w podglądzie wybranego okna. Automatyczny mini Preview
 pokazuje zrzut otrzymany przez agenta, a podczas pracy w oknie może odświeżać
 obraz również przy wyłączonym kursorze. Katalog narzędzi informuje
 agenta, kiedy kliknięcie może poruszyć wskaźnikiem użytkownika. [Kursor agenta](#kursor-agenta)
-
-Aktualizacja (2026-11-25). Instalacja i naprawa Agent Desktop na macOS otwierają
-kreator brakujących uprawnień na komputerze workera.
 
 Status (2026-11-23): **Settings → Agent tools na iOS i Androidzie obsługuje dostęp, instalacje i ustawienia nowych sesji**.
 
@@ -364,14 +365,19 @@ się dopiero po sprawdzeniu wersji i gotowości runtime'u.
 Instalator dopuszcza skrypt instalacyjny wyłącznie wybranego pakietu przez
 `--allow-scripts=<package>`; obsługuje też politykę skryptów npm 11.
 
-Jeśli na macOS brakuje Accessibility lub Screen Recording, worker uruchamia
-`agent-desktop permissions --guide`. Kreator otwiera odpowiedni panel Ustawień
-systemowych w sesji graficznej workera i wskazuje użytkownikowi aplikację, której
-trzeba udzielić dostępu. W Canopy zainstalowane narzędzie ma stan **Needs setup**.
-**Repair tool** lub **Retry install** po wcześniejszej nieudanej instalacji
-ponawia uruchomienie kreatora na zgodnej, zainstalowanej wersji.
-Użytkownik może też nadać uprawnienia w Ustawieniach systemowych na tym Macu.
-Po nadaniu uprawnień **Check tools** potwierdza gotowość.
+Na macOS instalacja, aktualizacja lub naprawa Agent Desktop otwiera na Macu
+workera sekcję Ustawień systemowych dla pierwszego brakującego uprawnienia.
+Pierwszeństwo ma Accessibility, potem Screen Recording. Worker nie uruchamia
+pływającego panelu, który mógłby przejąć fokus podczas potwierdzania zgody.
+Jeśli nie uda się otworzyć ustawień, przejdź do **System Settings → Privacy & Security**.
+
+Włącz każde wymienione uprawnienie dla Canopy w trybie Local lub dla aplikacji,
+która uruchomiła samodzielny worker. Jeśli aplikacji nie ma na liście, dodaj ją
+przyciskiem **+**. Gdy brakuje obu zgód, po pierwszej przejdź do Screen Recording
+ręcznie albo wybierz **Repair tool**. Naprawa lub **Retry install** po nieudanej
+instalacji ponownie sprawdza uprawnienia i korzysta ze zgodnej wersji narzędzia.
+Do czasu uzyskania zgód narzędzie ma stan **Needs setup**. **Check tools**
+sprawdza gotowość bez otwierania okien.
 
 Gotowość jest raportowana przez `agent-tools` na podstawie rzeczywistego stanu
 runtime'u:
