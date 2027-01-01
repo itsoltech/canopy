@@ -23,16 +23,7 @@ export function showMacDesktopPointer(
     !/^macos-proc-v1:\d+:\d+$/.test(processInstance)
   )
     return;
-
-  const initial = JSON.stringify({
-    windowId,
-    pid,
-    processInstance,
-    glyph: agentCursor,
-    cursor,
-    idleMs,
-    diagnostics: diagnostics === "inherit",
-  });
+  const initial = JSON.stringify({ windowId, pid, processInstance, glyph: agentCursor, cursor, idleMs });
 
   // Like other interactive processes, a renderer can outlive many calls. Leave short utility slots for Preview.
   const child = governNodeSpawn("harness", () =>
@@ -41,25 +32,14 @@ export function showMacDesktopPointer(
     }),
   );
 
-  const started = Date.now();
-
-  const trace = (step: string) => {
-    if (diagnostics === "inherit") process.stderr.write(`Window indicator (${Date.now() - started} ms) ${step}\n`);
-  };
-
   if (diagnostics === "inherit") {
-    child.once("spawn", () => trace("spawned"));
-    child.once("close", (code, signal) => trace(`closed with ${signal ?? code}`));
-    child.once("error", (error) => trace(error.name));
-    child.stdin.once("error", (error) => trace(`input error ${error.name}`));
-    child.stdin.once("finish", () => trace("finished writing"));
+    child.once("close", (code, signal) => {
+      if (code !== 0) process.stderr.write(`Window indicator exited with ${signal ?? code}\n`);
+    });
   }
 
   const close = () => {
-    if (child.pid && child.exitCode === null && child.signalCode === null && !child.killed) {
-      trace("stopping renderer");
-      child.kill("SIGKILL");
-    }
+    if (child.pid && child.exitCode === null && child.signalCode === null && !child.killed) child.kill("SIGKILL");
   };
 
   const idle = setTimeout(close, idleMs);
