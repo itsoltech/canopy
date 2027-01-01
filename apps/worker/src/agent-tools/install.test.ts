@@ -415,13 +415,15 @@ writeFileSync(join(pkg, "bin", "agent-desktop"), ${JSON.stringify(`#!/usr/bin/en
   await expect(installAgentTool(input)).rejects.toThrow(`expected version 1.3.1 (found ${Bun.version})`);
 });
 
-test("macOS desktop install opens only the first missing pane and probes stay passive until access is granted", async () => {
+test("macOS desktop install reveals the app before the first missing pane and probes stay passive", async () => {
   const f = fixture();
   const npm = installer(f);
   const tool = AgentTool.DESKTOP;
   const install = command(tool);
   const lines: string[] = [];
   const finished = Promise.withResolvers<AgentToolInfo>();
+
+  const bundle = join(f.dir, "Canopy Nightly.app");
 
   const paths = new Map([
     ["npm", npm.path],
@@ -433,7 +435,7 @@ test("macOS desktop install opens only the first missing pane and probes stay pa
   const manager = new AgentTools({
     dataDir: f.dir,
     probe: { which: (name) => paths.get(name) ?? null, platform: "darwin" },
-    env: { ...f.env, CANOPY_DESKTOP_APP_PATH: join(f.dir, "Canopy.app") },
+    env: { ...f.env, CANOPY_DESKTOP_APP_PATH: bundle },
     send: (report) => {
       const info = report.tools?.find((item) => item.tool === tool);
 
@@ -453,8 +455,8 @@ test("macOS desktop install opens only the first missing pane and probes stay pa
   expect(installed.ready).toBe(false);
   expect(installed.detail).toContain("Allow Accessibility and Screen Recording");
   expect(lines).toContain(installed.detail);
-  expect(installed.detail).toContain("Add Canopy");
-  expect(installed.detail).not.toContain(f.dir);
+  expect(installed.detail).toContain("Finder");
+  expect(lines.join("\n")).not.toContain(f.dir);
 
   f.state(tool, { platform: "macos", screenRecording: "denied" });
   expect((await manager.probe()).tools?.find((item) => item.tool === tool)?.ready).toBe(false);
@@ -463,20 +465,22 @@ test("macOS desktop install opens only the first missing pane and probes stay pa
   const opens = f.calls().filter((call) => call.tool === "open");
 
   expect(opens.map((call) => call.args)).toEqual([
+    ["-g", "-R", bundle],
     [expect.stringMatching(/^x-apple\.systempreferences:.*\?Privacy_Accessibility$/)],
   ]);
-  expect(opens[0]?.privateEnv).toBe(false);
+  expect(opens.map((call) => call.privateEnv)).toEqual([false, false]);
   expect(f.calls().some((call) => call.args[0] === "permissions")).toBe(false);
   await manager.close();
 });
 
-test("macOS desktop repair reuses the CLI and gives manual steps if Screen Recording settings cannot open", async () => {
+test("macOS desktop repair still tries Screen Recording after Finder fails and gives manual steps", async () => {
   const f = fixture();
   const spec = agentToolSpec(AgentTool.DESKTOP);
   const npm = executable(join(f.dir, "npm"), "process.exit(1);");
   const lines: string[] = [];
   executable(join(managedPrefix(f.dir, spec), "bin", spec.executable), f.script(spec.tool));
   const open = settingsOpener(f, 1);
+  const bundle = join(f.dir, "Canopy.app");
   f.state(spec.tool, { platform: "macos", screenRecording: "denied" });
 
   await installAgentTool({
@@ -484,7 +488,7 @@ test("macOS desktop repair reuses the CLI and gives manual steps if Screen Recor
     spec,
     npm,
     dataDir: f.dir,
-    env: f.env,
+    env: { ...f.env, CANOPY_DESKTOP_APP_PATH: bundle },
     platform: "darwin",
     which: (name) => (name === "open" ? open : null),
     emit: async (line) => {
@@ -500,10 +504,13 @@ test("macOS desktop repair reuses the CLI and gives manual steps if Screen Recor
   ).toEqual([
     ["--version"],
     ["status"],
+    ["-g", "-R", bundle],
     [expect.stringMatching(/^x-apple\.systempreferences:.*\?Privacy_ScreenCapture$/)],
   ]);
   expect(lines.some((line) => line.includes("Open System Settings → Privacy & Security"))).toBe(true);
-  expect(lines.at(-1)).toContain("Allow Screen Recording");
+  expect(lines.some((line) => line.includes("Allow Screen Recording"))).toBe(true);
+  expect(lines.some((line) => line.includes("Finder") && line.includes("+"))).toBe(true);
+  expect(lines.join("\n")).not.toContain(f.dir);
 });
 
 test("all AgentTools instances serialize npm recipes sharing their installation resources", async () => {

@@ -86,11 +86,13 @@ function desktopReady(stdout: string, platform: NodeJS.Platform, sourceEnv: Tool
       .join(" and ");
 
     if (missing) {
-      const app = sourceEnv["CANOPY_DESKTOP_APP_PATH"] ? "Canopy" : "the app that started the worker";
+      const instructions = sourceEnv["CANOPY_DESKTOP_APP_PATH"]
+        ? "If Canopy is missing, drag it from Finder into the list."
+        : "Add the app that started the worker if it’s missing from the list.";
 
       return {
         ready: false,
-        detail: `Allow ${missing} in System Settings on the Mac running this worker. Add ${app} if it’s missing from the list. Then select Check tools.`,
+        detail: `Allow ${missing} in System Settings on the Mac running this worker. ${instructions} Then select Check tools.`,
         macPermissionPane: accessibility ? "Privacy_ScreenCapture" : "Privacy_Accessibility",
       };
     }

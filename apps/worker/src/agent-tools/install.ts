@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { release } from "node:os";
+import { isAbsolute } from "node:path";
 import { AgentTool, type InstallAgentTool } from "@canopy/contracts";
 import { isAgentToolUpgrade } from "@canopy/domain/release/agent-tools";
 import { processGovernor, runProcess } from "@canopy/process-governor";
@@ -187,41 +188,49 @@ async function finishInstall(input: AgentToolInstallInput, env: ToolEnv, readine
     await input.emit(`${spec.label} ${spec.version} is installed. ${readiness.detail}`);
   } else if (readiness.macPermissionPane) {
     await input.emit(`${spec.label} ${spec.version} is installed.`);
-
-    const opened = await openPermissionSettings(
-      input.which?.("open") ?? "/usr/bin/open",
-      readiness.macPermissionPane,
-      env,
-    );
-
-    if (!opened)
-      await input.emit(
-        "Canopy couldn’t open System Settings. Open System Settings → Privacy & Security on the Mac running this worker.",
-      );
-
     await input.emit(readiness.detail);
+    await openPermissionSettings(input, readiness.macPermissionPane, env);
   } else {
     throw new Error(`Installed ${spec.label} ${spec.version}, but it is not ready: ${readiness.detail}`);
   }
 }
 
-// The CLI guide can become the key window during authentication. Open one pane
-// per install or repair and leave subsequent focus changes to macOS.
+// The CLI guide can become the key window during authentication. Ask Finder
+// to reveal the bundle before opening Settings, never in response to a probe.
 async function openPermissionSettings(
-  opener: string,
+  input: AgentToolInstallInput,
   pane: NonNullable<ToolReadiness["macPermissionPane"]>,
   env: ToolEnv,
-): Promise<boolean> {
+): Promise<void> {
+  const opener = input.which?.("open") ?? "/usr/bin/open";
+  const bundle = input.env["CANOPY_DESKTOP_APP_PATH"];
+
+  if (bundle) {
+    const revealed =
+      isAbsolute(bundle) && bundle.endsWith(".app") && (await openOnMac([opener, "-g", "-R", bundle], env));
+
+    if (!revealed) await input.emit("Finder couldn’t select Canopy. Use the + button in System Settings to add it.");
+  }
+
   // Ventura (Darwin 22) introduced the Privacy & Security extension.
   const settings =
     Number.parseInt(release(), 10) < 22
       ? "com.apple.preference.security"
       : "com.apple.settings.PrivacySecurity.extension";
 
+  const opened = await openOnMac([opener, `x-apple.systempreferences:${settings}?${pane}`], env);
+
+  if (!opened)
+    await input.emit(
+      "Canopy couldn’t open System Settings. Open System Settings → Privacy & Security on the Mac running this worker.",
+    );
+}
+
+async function openOnMac(argv: string[], env: ToolEnv): Promise<boolean> {
   try {
     const result = await runProcess(
       {
-        argv: [opener, `x-apple.systempreferences:${settings}?${pane}`],
+        argv,
         env,
         timeoutMs: 12_000,
         maxBytes: 64 * 1024,

@@ -1,7 +1,8 @@
 # Narzędzia automatyzacji agentów
 
 Status (2027-01-01, kod źródłowy). Przy [konfiguracji Agent Desktop](#wykrywanie-instalacja-i-gotowość)
-na macOS worker otwiera Ustawienia systemowe bez pływającego panelu.
+na macOS można przeciągnąć zaznaczoną aplikację z Findera bezpośrednio do
+Ustawień systemowych. Pływający panel nie jest już potrzebny.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2027-01-01, kod źródłowy). Na macOS Agent Desktop
@@ -365,19 +366,23 @@ się dopiero po sprawdzeniu wersji i gotowości runtime'u.
 Instalator dopuszcza skrypt instalacyjny wyłącznie wybranego pakietu przez
 `--allow-scripts=<package>`; obsługuje też politykę skryptów npm 11.
 
-Na macOS instalacja, aktualizacja lub naprawa Agent Desktop otwiera na Macu
-workera sekcję Ustawień systemowych dla pierwszego brakującego uprawnienia.
-Pierwszeństwo ma Accessibility, potem Screen Recording. Worker nie uruchamia
-pływającego panelu, który mógłby przejąć fokus podczas potwierdzania zgody.
-Jeśli nie uda się otworzyć ustawień, przejdź do **System Settings → Privacy & Security**.
+Na macOS, gdy brakuje uprawnień, instalacja, aktualizacja lub naprawa Agent
+Desktop otwiera Ustawienia systemowe na Macu workera. W pierwszej kolejności
+otwiera Accessibility, a jeśli dostęp jest już przyznany, Screen Recording.
+Jeśli ustawienia się nie otworzą, przejdź do **System Settings → Privacy & Security**.
 
-Włącz każde wymienione uprawnienie dla Canopy w trybie Local lub dla aplikacji,
-która uruchomiła samodzielny worker. Jeśli aplikacji nie ma na liście, dodaj ją
-przyciskiem **+**. Gdy brakuje obu zgód, po pierwszej przejdź do Screen Recording
-ręcznie albo wybierz **Repair tool**. Naprawa lub **Retry install** po nieudanej
-instalacji ponownie sprawdza uprawnienia i korzysta ze zgodnej wersji narzędzia.
-Do czasu uzyskania zgód narzędzie ma stan **Needs setup**. **Check tools**
-sprawdza gotowość bez otwierania okien.
+W zainstalowanym Canopy Desktop worker najpierw prosi Finder o zaznaczenie
+uruchomionej aplikacji Canopy. Jeśli na liście brakuje Canopy, przeciągnij
+zaznaczoną ikonę z Findera na listę. Po anulowaniu możesz powtórzyć przeciągnięcie.
+Jeżeli Finder nie zaznaczy aplikacji, użyj przycisku **+**. Przy samodzielnym
+workerze dodaj aplikację, która go uruchomiła.
+
+Worker nie uruchamia pływającego panelu, który mógłby przejąć fokus podczas
+potwierdzania zgody. Gdy brakuje obu zgód, po pierwszej przejdź do Screen
+Recording ręcznie albo wybierz **Repair tool**. Naprawa lub **Retry install**
+po nieudanej instalacji ponownie sprawdza uprawnienia i korzysta ze zgodnej
+wersji narzędzia. Do czasu uzyskania zgód narzędzie ma stan **Needs setup**.
+**Check tools** sprawdza gotowość bez otwierania okien.
 
 Gotowość jest raportowana przez `agent-tools` na podstawie rzeczywistego stanu
 runtime'u:
