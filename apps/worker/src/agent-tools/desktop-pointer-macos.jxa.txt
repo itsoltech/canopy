@@ -149,9 +149,9 @@ function watchInput(marker, action) {
   const input = $.NSFileHandle.fileHandleWithStandardInput;
   const center = $.NSNotificationCenter.defaultCenter;
   let buffer = "";
-  // Read only from this run loop. A synchronous read on an empty pipe would freeze window tracking.
+  // Keep the callback on the AppKit run loop. JXA would pass a JavaScript null as an NSNull object.
   const observer = center.addObserverForNameObjectQueueUsingBlock(
-    $.NSFileHandleDataAvailableNotification, input, null, () => {
+    $.NSFileHandleDataAvailableNotification, input, $.NSOperationQueue.mainQueue, () => {
       const data = input.availableData;
       if (!data.length) {
         marker.until = 0;
