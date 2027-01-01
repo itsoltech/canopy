@@ -311,28 +311,209 @@ test("Mac foreground fallback requires safe non-delivery and a live, unlocked tu
   }
 });
 
-test("a menu denial cannot switch on physical input or escalate desktop_background", async () => {
-  for (const headed of [false, true]) {
+test("background errors give one consistent next step without replaying the authorized action", async () => {
+  for (const { headed, locked } of [
+    { headed: true, locked: false },
+    { headed: true, locked: true },
+    { headed: false, locked: false },
+  ]) {
     const f = await fixture(headed);
 
     try {
-      writeFileSync(join(f.dir, "desktop_click.json"), JSON.stringify(menuDenied));
-      f.state.session = "on_console";
-      f.state.reply = unlockedApproval;
+      f.state.session = locked ? "locked" : "on_console";
+      f.state.reply = locked ? lockedApproval : unlockedApproval;
 
-      if (headed) await f.run(snapshot);
+      for (const action of ["click", "set_value"]) {
+        const tool = "desktop_" + action;
+        const command = action.replace("_", "-");
 
-      const result = headed
-        ? await f.run(click)
-        : await f.client.callTool({ name: "desktop_click", arguments: { ref_id } });
+        const native = {
+          ...menuDenied,
+          version: "2.7",
+          command,
+          error: { ...menuDenied.error, message: "Foreground required", suggestion: "Use --headed" },
+        };
 
-      expect(result).toMatchObject({ isError: true, structuredContent: menuDenied });
-      expect(f.events().filter((event) => event.name === "desktop_click")).toEqual([
+        writeFileSync(join(f.dir, tool + ".json"), JSON.stringify(native));
+        f.reference(window_id, action === "click" ? "combobox" : "textfield");
+        await f.run(snapshot);
+        const result = await f.run({ ...click, action, ...(action === "set_value" && { value: "private input" }) });
+        expect(result.isError).toBe(true);
+
+        const expected = locked ? "desktop_session_state" : headed ? tool : "Physical input is off";
+
+        expect(result.content).toEqual([{ type: "text", text: JSON.stringify(result.structuredContent) }]);
+        expect(JSON.stringify(result.structuredContent).slice(0, 120)).toContain(expected);
+        expect(JSON.stringify(result)).not.toMatch(/--headed|retry_original|private input/);
+
+        if (locked || !headed) expect(JSON.stringify(result)).not.toContain(tool);
+        expect(result.structuredContent).toMatchObject({
+          ok: false,
+          command,
+          error: {
+            code: "POLICY_DENIED",
+            disposition: menuDenied.error.disposition,
+            suggestion: expect.stringContaining(expected),
+          },
+        });
+      }
+
+      if (!headed) {
+        f.state.reply = "allowed";
+        expect((await f.client.callTool({ name: "desktop_click", arguments: { ref_id } })).isError).toBe(true);
+      }
+
+      expect(f.events().filter((event) => ["desktop_click", "desktop_set_value"].includes(event.name))).toEqual([
         { name: "desktop_click", args: { ref_id }, headed: false },
+        { name: "desktop_set_value", args: { ref_id, value: "private input" }, headed: false },
+        ...(headed ? [] : [{ name: "desktop_click", args: { ref_id }, headed: false }]),
       ]);
     } finally {
       await f.close();
     }
+  }
+});
+
+test("a background click cannot suggest physical input after an uncertain or mismatched refusal", async () => {
+  const f = await fixture(true);
+
+  try {
+    f.state.session = "on_console";
+    f.state.reply = unlockedApproval;
+
+    for (const native of [
+      { ...menuDenied, command: "set-value" },
+      { ...menuDenied, error: { ...menuDenied.error, disposition: { delivery: "unknown", retry: "unsafe" } } },
+    ]) {
+      writeFileSync(join(f.dir, "desktop_click.json"), JSON.stringify(native));
+      await f.run(snapshot);
+      expect(await f.run(click)).toMatchObject({ isError: true, structuredContent: native });
+    }
+
+    expect(
+      f
+        .events()
+        .filter((event) => event.name === "desktop_click")
+        .map((event) => event.headed),
+    ).toEqual([false, false]);
+  } finally {
+    await f.close();
+  }
+});
+
+function missingAction(command: "click" | "type", visibility = "pass") {
+  const checks = [
+    { check: "visible", status: visibility },
+    { check: "enabled", status: "pass" },
+    command === "click"
+      ? { check: "stable", status: "pass", stability: { samples: 1, span_ms: 0 } }
+      : { check: "editable", status: "pass" },
+    { check: "supported_action", status: "fail" },
+    { check: "policy", status: "pass" },
+  ];
+
+  return {
+    version: "2.7",
+    ok: false,
+    command,
+    error: { ...menuDenied.error, message: "Target is not actionable", details: { actionable: false, checks } },
+  };
+}
+
+const inertScroll = {
+  version: "2.7",
+  ok: false,
+  command: "scroll",
+  error: {
+    code: "ACTION_NOT_SUPPORTED",
+    message: "No scroll mechanism moved the content",
+    details: { kind: "scroll_advertised_but_inert" },
+    disposition: menuDenied.error.disposition,
+  },
+};
+
+test("an isolated accessibility failure can use the same authorized Mac ref in the foreground once", async () => {
+  const f = await fixture(true);
+
+  try {
+    f.state.session = "on_console";
+    f.state.reply = "allowed";
+
+    for (const [native, args] of [
+      [missingAction("click"), { ref_id }],
+      [missingAction("type"), { ref_id, text: "Sample" }],
+      [inertScroll, { ref_id, direction: "down", amount: 2 }],
+    ] as const) {
+      const name = "desktop_" + native.command;
+
+      const delivered = {
+        ok: true,
+        command: native.command,
+        data: { disposition: { delivery: "delivered_unverified" } },
+      };
+
+      writeFileSync(join(f.dir, name + ".json"), JSON.stringify(native));
+      writeFileSync(join(f.dir, name + ".headed.json"), JSON.stringify(delivered));
+      expect(await f.client.callTool({ name, arguments: args })).toMatchObject({
+        isError: false,
+        structuredContent: delivered,
+      });
+      expect(f.events().filter((event) => event.name === name)).toEqual([
+        { name, args, headed: false },
+        { name, args, headed: true },
+      ]);
+    }
+
+    expect(f.calls).toHaveLength(3);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a second scroll failure, conflicting checks and partial input never cause extra dispatch", async () => {
+  const f = await fixture(true);
+
+  try {
+    f.state.session = "on_console";
+    f.state.reply = "allowed";
+    const mixed = missingAction("click", "fail");
+    const typed = missingAction("type");
+    const { error } = inertScroll;
+
+    const cases = [
+      mixed,
+      { ...typed, error: { ...typed.error, details: { ...typed.error.details, typed_keystrokes: 1 } } },
+      { ...inertScroll, error: { ...error, details: { ...error.details, completed_steps: 1 } } },
+      { ...inertScroll, error: { ...error, disposition: { delivery: "delivered_unverified", retry: "unsafe" } } },
+      {
+        ...inertScroll,
+        error: { ...error, recovery: { ...menuDenied.error.recovery, requires_fresh_snapshot: true } },
+      },
+      { ...inertScroll, error: { ...error, details: { kind: "scroll_content_unmoved" } } },
+    ];
+
+    for (const native of cases) {
+      const name = "desktop_" + native.command;
+
+      writeFileSync(join(f.dir, name + ".json"), JSON.stringify(native));
+      expect(await f.client.callTool({ name, arguments: { ref_id } })).toMatchObject({
+        isError: true,
+        structuredContent: native,
+      });
+    }
+
+    expect(f.events().some((event) => event.headed)).toBe(false);
+    writeFileSync(join(f.dir, "desktop_scroll.json"), JSON.stringify(inertScroll));
+    const repeated = await f.client.callTool({ name: "desktop_scroll", arguments: { ref_id } });
+    expect(repeated).toMatchObject({
+      isError: true,
+      structuredContent: { error: { suggestion: expect.stringContaining("desktop_scroll_to") } },
+    });
+    expect(f.events().filter((event) => event.headed)).toEqual([
+      { name: "desktop_scroll", args: { ref_id }, headed: true },
+    ]);
+  } finally {
+    await f.close();
   }
 });
 

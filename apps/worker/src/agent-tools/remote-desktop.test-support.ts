@@ -39,6 +39,7 @@ function install(dir: string, path: string, platform: "linux" | "darwin") {
   const catalog = {
     desktop_status: {},
     desktop_click: { ref_id: string },
+    desktop_set_value: { ref_id: string, value: string },
     desktop_type: { ref_id: string, text: string },
     desktop_focus_window: { window_id: { ...string, maxLength: 8 } },
     desktop_press: { app: string, combo: string },
@@ -121,6 +122,26 @@ export async function remoteDesktopFixture(platform: "linux" | "darwin" = "darwi
   reply("focus-window", {});
   reply("press", {});
 
+  const refuseForeground = (command: "click" | "set-value", delivery = "not_delivered") => {
+    const refusal = {
+      ok: false,
+      command,
+      error: {
+        message: "private diagnostic",
+        code: "POLICY_DENIED",
+        details: { foreground_effect: true, check: "foreground", effect: "focus_steal" },
+        disposition: { delivery, retry: "safe" },
+        recovery: {
+          retryable: true,
+          requires_fresh_snapshot: false,
+          strategy: "request_explicit_policy_then_retry_original",
+        },
+      },
+    };
+
+    writeFileSync(join(f.dir, "desktop_" + command.replaceAll("-", "_") + ".json"), JSON.stringify(refusal));
+  };
+
   const ref = (role: string) => {
     const root = join(f.dir, ".agent-desktop", "sessions", thread, "snapshots", "snap01");
     mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -135,6 +156,7 @@ export async function remoteDesktopFixture(platform: "linux" | "darwin" = "darwi
     call,
     run,
     ref,
+    refuseForeground,
     disconnect: () => closed.resolve({}),
     cancel: (target: string) =>
       run(

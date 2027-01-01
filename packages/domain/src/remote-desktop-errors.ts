@@ -22,6 +22,16 @@ export const desktopError = {
   denied: "Agent Desktop denied access. Stop and tell the owner. Do not retry or bypass the restriction.",
   foreground:
     "This action needs foreground access. Stop and ask the owner to check Allow physical input. Do not bypass the restriction.",
+  backgroundClick:
+    "Click not sent. Unless background-only, use snapshot then click on the same worker and window. Match the control again, use the new qualified target and verify with another snapshot.",
+  backgroundSetValue:
+    "Edit not sent. Unless background-only, use snapshot then fill on the same worker and window. Match the field again, use the new qualified target and verify with another snapshot.",
+  backgroundLocked:
+    "The locked Mac blocked foreground access. Wait for unlock with desktop_session_state (wait_ms=30000), then list windows and verify the target and last outcome.",
+  inertScroll:
+    "This control did not scroll. Do not repeat the scroll. Take a fresh snapshot and check for a scrollable parent or use desktop_scroll_to on the intended item.",
+  unsupportedControl:
+    "This control does not support the requested action. Do not repeat it. Take a fresh snapshot and choose a supported action or control.",
   arguments: "Agent Desktop rejected the arguments. Check the tool's input schema with operation catalog.",
   unsupported: "This action is unavailable on the target computer. Check the available tools with operation catalog.",
   timeout: "The app did not respond in time. Wait for it to respond and verify the last action. Do not repeat it.",

@@ -14,6 +14,7 @@ const names = [
   "desktop_cursor_overlay_disable",
   "desktop_click",
   "desktop_type",
+  "desktop_scroll",
   "desktop_snapshot",
   "desktop_find",
   "desktop_screenshot",

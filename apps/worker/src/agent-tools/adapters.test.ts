@@ -120,7 +120,7 @@ test("a locked Mac requires explicit permission and one verified background refe
     expect((await snapshot()).desktopError).toBe("");
     expect(f.events().at(-1)?.args).toEqual({ ...target, interactive_only: true });
     f.ref("unsupported");
-    expect((await click()).desktopError).toBe(desktopError.stale);
+    expect((await click()).desktopError).toBe(desktopError.unsupportedControl);
     f.ref("button");
     expect((await snapshot("cancelled-read")).desktopError).toBe("");
     await f.cancel("cancelled-read");
@@ -149,26 +149,43 @@ test("a locked Mac requires explicit permission and one verified background refe
   }
 });
 
+test("remote background recovery requires safe non-delivery and respects lock and physical input settings", async () => {
+  const f = await remoteDesktopFixture();
+  const target = { app: "Editor", window_id: "w-41" };
+
+  const attempt = async (action: "click" | "set_value", expected: string) => {
+    const snapshot = await f.run(f.call("desktop_background", { ...target, action: "snapshot" }));
+    expect(snapshot.desktopError).toBe("");
+    f.ref(action === "click" ? "button" : "textfield");
+    const args = { ...target, action, ref_id: "@snap01:e4", ...(action === "set_value" && { value: "private input" }) };
+    const result = await f.run(f.call("desktop_background", args));
+    expect(result).toMatchObject({ desktopError: expected, text: "", mimeType: "" });
+  };
+
+  try {
+    f.refuseForeground("click");
+    await attempt("click", desktopError.foreground);
+    f.state.physical = true;
+    await attempt("click", desktopError.backgroundClick);
+    f.refuseForeground("set-value");
+    await attempt("set_value", desktopError.backgroundSetValue);
+    f.refuseForeground("set-value", "unknown");
+    await attempt("set_value", desktopError.uncertain);
+    f.state.locked = true;
+    f.state.read = () => "locked";
+    await attempt("click", desktopError.backgroundLocked);
+    expect(f.events().every((event) => !event.headed)).toBe(true);
+    expect(f.events().filter(({ name }) => name === "desktop_click" || name === "desktop_set_value")).toHaveLength(5);
+  } finally {
+    await f.close();
+  }
+});
+
 test("remote ref input starts in the background and cannot switch to physical input after admission ends", async () => {
   const f = await remoteDesktopFixture();
   const { call, run, state } = f;
   state.session = "bot-" + Bun.randomUUIDv7();
   state.physical = true;
-
-  const refusal = {
-    ok: false,
-    command: "click",
-    error: {
-      code: "POLICY_DENIED",
-      details: { foreground_effect: true, check: "foreground", effect: "focus_steal" },
-      disposition: { delivery: "not_delivered", retry: "safe" },
-      recovery: {
-        retryable: true,
-        requires_fresh_snapshot: false,
-        strategy: "request_explicit_policy_then_retry_original",
-      },
-    },
-  };
 
   const click = () => run(call("desktop_click", { ref_id: "@snap01:e4" }));
 
@@ -179,7 +196,7 @@ test("remote ref input starts in the background and cannot switch to physical in
       .map((entry) => entry.headed);
 
   try {
-    writeFileSync(join(f.dir, "desktop_click.json"), JSON.stringify(refusal));
+    f.refuseForeground("click");
     writeFileSync(join(f.dir, "desktop_click.headed.json"), JSON.stringify({ ok: true, command: "click", data: {} }));
     expect((await click()).desktopError).toBe("");
     expect(deliveries()).toEqual([false, true]);

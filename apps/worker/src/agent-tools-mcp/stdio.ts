@@ -9,7 +9,8 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import { abortable, MAX_BYTES, requestDeadline, STDIO_TIMEOUT_MS } from "./protocol.ts";
-import { desktopDispatch, desktopDefaultApp, needsDesktopForeground } from "./desktop-policy.ts";
+import { desktopDispatch, desktopDefaultApp } from "./desktop-policy.ts";
+import { desktopFallback, desktopGuidance } from "./desktop-recovery.ts";
 import { BACKGROUND, type BackgroundRequest } from "./desktop-background.ts";
 import type { InputChannel } from "./elevated-input.ts";
 import { nativeBrowserCall } from "./browser-policy.ts";
@@ -117,11 +118,7 @@ export class AutomationStdio {
     this.prepare = configured.prepare;
 
     // Both transports use the same fixed session. Mode is chosen per action, never toggled globally.
-    if (
-      server.scope?.tool === AgentTool.DESKTOP &&
-      server.args.includes("--headed") &&
-      this.managed?.tools.some((tool) => tool.name === BACKGROUND)
-    ) {
+    if (server.scope?.tool === AgentTool.DESKTOP && server.args.includes("--headed") && this.backgroundRequest) {
       this.headless = new AutomationStdio(
         {
           command: server.command,
@@ -265,7 +262,7 @@ export class AutomationStdio {
   ): Promise<CallToolResult | undefined> {
     const requestSignal = AbortSignal.any([signal, this.stopped.signal]);
     requestSignal.throwIfAborted();
-    const mode = this.headless ? desktopDispatch(params) : "default";
+    const mode = this.backgroundRequest ? desktopDispatch(params) : "default";
     const upstream = mode === "default" ? this : (this.headless ?? this);
     const live = context?.desktopLive ?? context?.browserLive;
 
@@ -278,15 +275,36 @@ export class AutomationStdio {
             const dispatch = AbortSignal.any([requestSignal, nextSignal]);
             const result = await upstream.callUpstream(nextParams, dispatch, active, live);
 
-            // Only the original authorized ref action can use the foreground. Never replay a
-            // batch, cursor observation or a native step inside desktop_background.
-            if (
-              mode !== "backgroundFirst" ||
-              nextParams !== params ||
-              !result ||
-              !needsDesktopForeground(params, result)
-            )
-              return result;
+            if (!result?.isError || mode === "default") return result;
+            const failure = desktopFallback(nextParams, result);
+
+            if (!failure) return result;
+
+            // An explicit background action consumes its snapshot. Only suggest a
+            // separately authorized action, never switch modes inside that call.
+            if (params.name === BACKGROUND) {
+              const action = params.arguments["action"];
+
+              if (
+                (action !== "click" && action !== "set_value") ||
+                nextParams.name !== "desktop_" + action ||
+                !context?.background ||
+                !active?.()
+              )
+                return result;
+
+              if (context.background.locked) return desktopGuidance(failure, "locked");
+
+              if (!this.headless) return desktopGuidance(failure, "disabled");
+
+              return this.managed?.canForeground?.() ? desktopGuidance(failure, action) : result;
+            }
+
+            // Only the original qualified action, never a batch or cursor observation.
+            if (mode !== "backgroundFirst" || nextParams !== params) return result;
+            const { reason } = failure;
+
+            if (!this.headless) return desktopGuidance(failure, reason === "foreground" ? "disabled" : reason);
 
             const allowed = () =>
               !dispatch.aborted &&
@@ -295,8 +313,13 @@ export class AutomationStdio {
               !!this.managed?.canForeground?.();
 
             if (!allowed()) return result;
+            const retry = await this.callUpstream(params, dispatch, allowed);
 
-            return (await this.callUpstream(params, dispatch, allowed)) ?? result;
+            const remaining = retry && desktopFallback(params, retry);
+
+            if (remaining && remaining.reason !== "foreground") return desktopGuidance(remaining, remaining.reason);
+
+            return retry ?? result;
           },
           context,
         ),

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { AgentTool, PermissionMode, Provider } from "@canopy/contracts";
 import { parseJson, type JsonObject } from "@canopy/domain/json";
 import { REMOTE_DESKTOP_CAPABILITY, REMOTE_DESKTOP_MCP_CAPABILITY } from "@canopy/domain/release/protocol";
+import { desktopError } from "@canopy/domain/remote-desktop-errors";
 import { GatewayStore } from "@canopy/gateway/store";
 import { addDesktop, automationCommands, desktopRevision } from "./support/desktop-automation.ts";
 import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
@@ -268,16 +269,16 @@ test("remote Desktop checks the originating worker and requests each action in A
 
     const edit = { ref_id: "@window:e2", value: "private event title" };
 
-    const write = () =>
+    const write = (name: string, input: JsonObject) =>
       gw.worker.callTool({
         ...ask,
         args: {
           name: "use_desktop",
-          arguments: { worker_id: workerId, operation: "mcp", name: "desktop_set_value", arguments: edit },
+          arguments: { worker_id: workerId, operation: "mcp", name, arguments: input },
         },
       });
 
-    const first = write();
+    const first = write("desktop_set_value", edit);
     const once = await desktopPrompt(gw, ask.threadId);
     expect(parseJson(once.requestJson)).toMatchObject({
       input: { scope: "once", operation: "mcp", name: "desktop_set_value", target: edit.ref_id },
@@ -286,7 +287,7 @@ test("remote Desktop checks the originating worker and requests each action in A
     expect(automationCommands(office)).toEqual([]);
     await gw.api.answerInteraction({ requestId: once.requestId, allow: true });
     expect((await first).resultJson).toContain("Edited");
-    const second = write();
+    const second = write("desktop_set_value", edit);
     const next = await desktopPrompt(gw, ask.threadId);
     expect(next.requestId).not.toBe(once.requestId);
     await gw.api.answerInteraction({ requestId: next.requestId, allow: false });
@@ -300,6 +301,30 @@ test("remote Desktop checks the originating worker and requests each action in A
       },
     ]);
     expect(parseJson(actions[0]!.desktopMcp!.argumentsJson)).toEqual(edit);
+
+    await gw.api.setAgentToolEnabled({ workerId, tool: AgentTool.DESKTOP, allowPhysicalInput: true });
+    const click = { action: "click", app: "Test Browser", window_id: "w-27", ref_id: edit.ref_id };
+
+    const approvedClick = async (diagnostic: string) => {
+      office.handlers.set("runAgentTool", (_command, reply) =>
+        reply(true, { agentTool: { operation: "mcp", desktopError: diagnostic } }),
+      );
+
+      const pending = write("desktop_background", click);
+      const prompt = await desktopPrompt(gw, ask.threadId);
+      await gw.api.answerInteraction({ requestId: prompt.requestId, allow: true });
+
+      return pending;
+    };
+
+    expect(await approvedClick(desktopError.backgroundClick)).toMatchObject({
+      isError: true,
+      resultJson: "",
+      content: desktopError.backgroundClick,
+    });
+    const rejected = await approvedClick(`${desktopError.backgroundClick} ${edit.value}`);
+    expect(rejected).toMatchObject({ isError: true, resultJson: "", content: expect.stringContaining("may have run") });
+    expect(JSON.stringify(rejected)).not.toContain(edit.value);
   } finally {
     await gw.close();
   }

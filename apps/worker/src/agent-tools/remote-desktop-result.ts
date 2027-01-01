@@ -3,10 +3,20 @@ import { AgentToolOutputSchema, type AgentToolOutput } from "@canopy/contracts";
 import { isStaticPng } from "@canopy/domain/plugin-package";
 import { desktopError, type DesktopError } from "@canopy/domain/remote-desktop-errors";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { desktopRecovery } from "../agent-tools-mcp/desktop-recovery.ts";
 import type { AutomationCall } from "../agent-tools-mcp/session-policy.ts";
 import { z } from "zod";
 import { MAX_SCREENSHOT_BYTES } from "./screenshot.ts";
 import { agentToolOutputText } from "./text.ts";
+
+const recoveryErrors = {
+  click: desktopError.backgroundClick,
+  disabled: desktopError.foreground,
+  set_value: desktopError.backgroundSetValue,
+  locked: desktopError.backgroundLocked,
+  scroll: desktopError.inertScroll,
+  unsupported: desktopError.unsupportedControl,
+};
 
 // Give recovery advice only for confirmed non-delivery. An unsafe retry or
 // contradictory evidence of physical input overrides even a familiar error code.
@@ -29,6 +39,9 @@ const unsent = z.object({
 });
 
 function diagnostic(name: string, result: CallToolResult | undefined): DesktopError {
+  const recovery = desktopRecovery(result);
+
+  if (recovery) return recoveryErrors[recovery];
   const error = unsent.safeParse(result?.structuredContent).data?.error;
 
   if (!error) return desktopError.uncertain;

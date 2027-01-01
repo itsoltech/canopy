@@ -1,5 +1,11 @@
 # Narzędzia automatyzacji agentów
 
+Status (2027-01-01, kod źródłowy). Na Macu worker rozpoznaje kolejne przypadki,
+w których do kliknięcia, pisania lub przewijania potrzeba
+[pierwszego planu](#wspólny-bridge-mcp-na-workerze). Po odmowie akcji w tle
+worker podpowiada agentowi lub botowi, jak kontynuować pracę lokalnie i zdalnie.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2027-01-01, kod źródłowy). Przy [konfiguracji Agent Desktop](#wykrywanie-instalacja-i-gotowość)
 na macOS można przeciągnąć zaznaczoną aplikację z Findera bezpośrednio do
 Ustawień systemowych. Pływający panel nie jest już potrzebny.
@@ -544,9 +550,14 @@ treści. Zawartość okna i schowka należy traktować jako niezaufane dane.
   Worker odrzuca nazwy prowadzące do programu z `PATH`
   bez pasującego identyfikatora aplikacji.
 - Przy potwierdzonym braku wykonania agent może dostać wskazówkę dotyczącą
-  np. nieaktywnego okna lub nieaktualnej referencji. Jeśli wynik jest niepewny,
-  sprawdza stan aplikacji i nie powtarza operacji. Przy braku obsługi katalogu
-  [protokół](protocol.md) wymaga aktualizacji przed użyciem nowych czynności.
+  np. nieaktywnego okna lub nieaktualnej referencji. Jeśli akcja zlecona przez
+  `desktop_background` wymaga pierwszego planu i wolno go użyć, agent pobiera
+  `snapshot` tego samego okna na tym samym komputerze, wskazuje nowy `target`
+  w `click` lub `fill` i sprawdza wynik. Jeśli typ kontrolki nie jest obsługiwany,
+  agent szuka innej kontrolki, która pozwala wykonać tę czynność.
+  Jeśli wynik jest niepewny, agent sprawdza stan aplikacji i nie powtarza
+  operacji. Przy braku obsługi katalogu [protokół](protocol.md) wymaga
+  aktualizacji przed użyciem nowych czynności.
 
 ## Zlecenie bota na wskazanym komputerze
 
@@ -769,9 +780,12 @@ Kolejna próba odczytu wymaga odrębnej autoryzacji.
 Pusta lista (`empty_window_list`), brak zgodności procesu
 (`window_owner_mismatch`), blokada zgłoszona przez Agent Desktop
 (`screen_locked`) i odmowa dostępu (`access_denied`) mają odrębne komunikaty.
-Worker nie ponawia tych operacji. Po odmowie agent powinien przerwać pracę.
-Jeśli przyczyną jest blokada, może zaczekać przez `desktop_session_state`
-z `wait_ms=30000`. Po odblokowaniu sprawdza okno i wynik ostatniej czynności.
+Worker nie ponawia tych operacji. Po odmowie dostępu agent przerywa operację.
+Jeśli blokada uniemożliwia dostęp do wymaganego okna lub wykonanie danej
+czynności, agent może zaczekać przez `desktop_session_state` z `wait_ms=30000`.
+W zweryfikowanej, dostępnej karcie lub oknie może w tym czasie wykonywać
+inne dozwolone operacje w tle. Po odblokowaniu sprawdza okno i wynik
+ostatniej czynności.
 W zadaniach wymagających pracy przez cały czas blokady warto używać API usługi
 lub osobnej sesji Agent Browser w tle, jeśli zadanie dopuszcza tę metodę.
 Sesja przeglądarki ma własne logowanie.
@@ -1019,13 +1033,32 @@ Bez tej zgody kliknięcie po współrzędnych ekranu jest zablokowane.
 Na macOS nawet przy włączonym **Allow physical input** worker zaczyna w tle
 pojedyncze akcje na kwalifikowanej referencji `@snapshot_id:eN`. Dotyczy to
 kliknięcia, rozwijania i zwijania listy, wyboru opcji, zmiany zaznaczenia,
-edycji, ustawienia fokusu kontrolki i przewijania. Gdy Agent Desktop zwróci
-`POLICY_DENIED` z `foreground_effect: true`, potwierdzi brak wysłania akcji
-(`not_delivered`) i bezpieczną możliwość jej powtórzenia bez nowego odczytu,
-worker może raz wysłać tę samą operację z `--headed`. Korzysta z tej samej sesji,
-referencji i autoryzacji. Sprawdza ponownie aktywność tury, połączenie z gatewayem
-i stan konsoli Maca. Niepewny wynik, timeout lub brak tych danych wykluczają
-ponowienie. `desktop_background` zawsze pozostaje w tle.
+edycji, ustawienia fokusu kontrolki i przewijania. Gdy Agent Desktop potwierdzi
+brak wysłania akcji (`not_delivered`) i bezpieczne ponowienie (`retry: safe`),
+worker może raz wysłać tę samą operację z `--headed`. Rozpoznaje trzy przypadki.
+
+- `POLICY_DENIED` z `foreground_effect: true`, np. otwarcie menu.
+- `POLICY_DENIED` przy `click` lub `type`, gdy jedyną przeszkodą jest brak akcji
+  dostępności (`supported_action`). Kontrolka musi przejść pozostałe kontrole,
+  w tym widoczności i aktywności, a także stabilności dla kliknięcia lub
+  możliwości edycji dla pisania. Obie odmowy `POLICY_DENIED` wymagają od adaptera
+  zgody na ponowienie po zmianie trybu bez nowego odczytu.
+- `ACTION_NOT_SUPPORTED` wyłącznie dla `scroll` z `scroll_advertised_but_inert`.
+  Adapter potwierdza, że pasek przewijania nie wykonał operacji. Dla tego błędu
+  nie zwraca pola `recovery`. Druga próba używa kółka myszy.
+
+Worker zachowuje sesję, argumenty i autoryzację, ponownie sprawdza aktywność
+tury, połączenie z gatewayem i stan konsoli Maca. Częściowe wykonanie, niepewny
+wynik, timeout lub brak wymaganych danych wykluczają ponowienie.
+
+`desktop_background` zawsze pozostaje w tle i zużywa referencję. Gdy użytkownik
+wymaga pracy wyłącznie w tle, agent nie przechodzi na pierwszy plan. W pozostałych
+przypadkach po potwierdzonej odmowie kliknięcia lub zmiany wartości na odblokowanym
+Macu z włączonym **Allow physical input** worker wskazuje na początku odpowiedzi
+`desktop_snapshot` tego samego okna i osobno autoryzowane `desktop_click` lub
+`desktop_set_value`. Agent ponownie identyfikuje kontrolkę i używa nowej referencji.
+Przy blokadzie czeka na odblokowanie, jeśli wymaga tego dana akcja. Odmowa
+właściciela kończy próbę.
 
 Każda kolejna taka akcja znów zaczyna się w tle. Okno może pozostać na wierzchu,
 a wskaźnik w miejscu kliknięcia. Worker nie wymusza zmiany aktywnego okna,

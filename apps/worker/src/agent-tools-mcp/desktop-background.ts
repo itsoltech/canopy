@@ -50,10 +50,11 @@ export function desktopBackgroundRead(call: AutomationCall): AutomationCall | un
 export const backgroundTool: Tool = {
   name: BACKGROUND,
   description:
-    "Use macOS Accessibility in an open app. Locked use requires owner opt-in on this Mac and macOS support. Turn permissions apply. " +
+    "Background only. On an unlocked Mac prefer desktop_snapshot with desktop_click or desktop_set_value unless background-only work is required. Locked use requires owner opt-in and macOS support. " +
     "Use the exact app name and action windows, then snapshot with window_id. Use that snapshot's qualified ref_id for one click or set_value. " +
     "Take a new snapshot after each action and verify the result. Never use for secrets or authentication. " +
-    "No screen images, keyboard or physical pointer. Stop on denial. " +
+    "No screen images, keyboard or physical pointer. " +
+    "Stop on denial unless Canopy gives a specific next step after confirmed non-delivery. " +
     "If the Mac hides the window while locked, wait with desktop_session_state before asking the owner. Never request foreground access for a locked session.",
   inputSchema: {
     type: "object",

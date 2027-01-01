@@ -175,7 +175,7 @@ async function invoke(
 
       if (locked && !mcp.allowLockedUse) return desktopFailure("mcp", desktopError.locked);
 
-      if (ref_id && !controlRole) return desktopFailure("mcp", desktopError.stale);
+      if (ref_id && !controlRole) return desktopFailure("mcp", desktopError.unsupportedControl);
       const grant: DesktopReadGrant = { locked, controlRole, live, interactiveOnly };
       context.background = grant;
       effective = background;

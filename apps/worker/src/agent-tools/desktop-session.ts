@@ -10,7 +10,7 @@ const options = z.strictObject({ wait_ms: z.int().min(0).max(limit).default(0) }
 export const desktopSessionState: Tool = {
   name: "desktop_session_state",
   description:
-    "Check the Mac session. Set wait_ms to wait for the owner to unlock it manually. This never unlocks the Mac or repeats an action. Take a fresh snapshot before continuing.",
+    "Check the Mac session. Set wait_ms only when the next step requires the owner to unlock. This never unlocks the Mac or repeats an action. Take a fresh snapshot before continuing.",
   inputSchema: {
     type: "object",
     properties: { wait_ms: { type: "integer", minimum: 0, maximum: limit, default: 0 } },
@@ -19,13 +19,14 @@ export const desktopSessionState: Tool = {
 };
 
 export const lockedDesktopRecovery =
-  "Use desktop_session_state with wait_ms=30000 to wait for the owner to unlock. After unlock, list windows again and verify the last action. " +
-  "If Agent Browser is enabled and allowed for this turn, you can continue independent web steps in its separate session with its own login. Work that requires the exact desktop tab must wait for unlock.";
+  "Use desktop_session_state with wait_ms=30000 only if the lock blocks the required window, tab or action. " +
+  "After unlock, list windows again and verify the target and last outcome. If enabled, use the separate Agent Browser session only for authorized independent web steps.";
 
 const messages = {
   locked:
-    "The Mac is locked. If Allow use while locked and macOS Accessibility are available, call desktop_list_windows with only the exact app name. " +
-    "Then call desktop_snapshot with only that name and the native window ID. Physical input and screen capture require an unlocked Mac. " +
+    "The Mac is locked. With Allow use while locked and macOS Accessibility, call desktop_list_windows with only the exact app name, " +
+    "then desktop_snapshot with only that name and the native window_id. In the verified accessible window or tab, use desktop_background " +
+    "for one click or set_value per fresh qualified ref_id. Stop on denial. Physical input and screen capture require unlock. " +
     lockedDesktopRecovery,
   off_console: "The worker has no active Mac desktop. Ask the owner to return to this Mac session.",
   on_console: "The Mac reports an active session. Take a fresh snapshot to verify the target window.",

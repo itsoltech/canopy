@@ -1,4 +1,4 @@
-import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { qualifiedDesktopRef } from "../agent-tools/desktop-window.ts";
 import { BACKGROUND, backgroundArgs } from "./desktop-background.ts";
@@ -57,34 +57,6 @@ export function desktopDispatch(params: Call): "background" | "backgroundFirst" 
   return backgroundActions.has(params.name) && qualifiedRef.safeParse(params.arguments["ref_id"]).success
     ? "backgroundFirst"
     : "default";
-}
-
-// Only the native adapter can establish non-delivery. Never infer it from text or a missing effect.
-const foregroundRefusal = z.object({
-  ok: z.literal(false),
-  command: z.string(),
-  error: z.object({
-    code: z.literal("POLICY_DENIED"),
-    details: z.object({
-      foreground_effect: z.literal(true),
-      check: z.literal("foreground").optional(),
-      effect: z.enum(["focus_steal", "cursor_move"]).optional(),
-      physical_delivery_started: z.literal(false).optional(),
-    }),
-    disposition: z.object({ delivery: z.literal("not_delivered"), retry: z.literal("safe") }),
-    recovery: z.object({
-      retryable: z.literal(true),
-      requires_fresh_snapshot: z.literal(false),
-      strategy: z.literal("request_explicit_policy_then_retry_original"),
-    }),
-  }),
-});
-
-export function needsDesktopForeground(params: Call, result: CallToolResult): boolean {
-  if (!result.isError) return false;
-  const refusal = foregroundRefusal.safeParse(result.structuredContent).data;
-
-  return !!refusal && params.name === `desktop_${refusal.command.replaceAll("-", "_")}`;
 }
 
 function bindEnd(args: Call["arguments"], session: string): Call["arguments"] {
@@ -177,7 +149,7 @@ export function desktopCatalog(tools: Tool[], session: string, allowPhysicalInpu
 
     if (allowPhysicalInput && backgroundActions.has(tool.name))
       targetInstructions =
-        " On macOS, use a qualified ref to start in the background. Canopy can use the foreground for this one action if needed. Verify the result in a fresh snapshot.";
+        " On an unlocked Mac, prefer this tool with a fresh qualified ref_id. Canopy starts in the background and can use the foreground for this action. Verify with a fresh snapshot.";
 
     if (tool.name === "desktop_select")
       targetInstructions +=

@@ -1,8 +1,8 @@
 # Boty
 
 Status (2027-01-01, kod źródłowy). W prywatnym czacie [dostęp bota do pulpitu](#dostęp-bota-do-pulpitu)
-obejmuje katalog MCP komputera docelowego. Właściciel ponownie zatwierdza
-rozszerzony zakres. Dostępność w kanałach zależy od [wydania](release.md).
+obejmuje katalog MCP komputera docelowego i wskazówki po odmowie akcji w tle
+na Macu. Właściciel ponownie zatwierdza rozszerzony zakres katalogu. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2027-01-01, kod źródłowy). W Slacku, Telegramie i Discordzie bot może
 [aktualizować listę zadań i poprawiać własne wiadomości](#edycja-wiadomości-i-postęp-pracy).
@@ -3014,6 +3014,13 @@ Dostęp obejmuje także powiadomienia i schowek tekstowy. Na komputerze docelowy
 właściciel osobno włącza sterowanie fizyczne oraz pracę na zablokowanym Macu.
 Do potwierdzenia w historii bota trafiają nazwa operacji i skrót argumentów MCP.
 Po takim wywołaniu podgląd nie korzysta z okna poprzedniej operacji.
+
+Przy blokadzie Maca bot może kontynuować dozwoloną pracę w dostępnym oknie
+lub karcie. Czeka na odblokowanie tylko wtedy, gdy wymaga tego kolejny krok.
+Po potwierdzonym niewysłaniu akcji może skorzystać ze wskazówki workera
+i [wykonać osobną operację](automation-tools.md#operacje-zdalne-agent-desktop)
+na tym samym komputerze. Zachowuje ograniczenie do pracy w tle, jeśli wymaga
+tego właściciel. Nie powtarza czynności o niepewnym wyniku.
 
 Przed pierwszą operacją karta pokazuje komputer, polecenie i zakres dostępu.
 Bot może widzieć inne okna i używać zalogowanych kont. Dostęp obejmuje pulpit
