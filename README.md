@@ -5,10 +5,10 @@
   </picture>
 </h1>
 <p align="center">
-  <strong>A self-hosted workspace for coding agents and bots.</strong>
+  <strong>Canopy is a free workspace for AI coding agents running on your own computers or servers.</strong>
 </p>
 <p align="center">
-  Run Codex and Claude Code on your computer or server. Review changes from your phone.
+  Session traffic goes straight to your gateway over LAN, Tailscale, or your own proxy — no account, no cloud relay for session traffic.
 </p>
 <p align="center">
   <a href="https://canopy.itsol.tech/#download"><strong>Download Canopy</strong></a>
@@ -169,6 +169,6 @@ See the [architecture](docs/architecture.md), [desktop build instructions](docs/
 
 ## License
 
-Canopy is [source-available](LICENSE.md) and free to use, including for commercial work. Only IT SOL Sp. z o.o. and its authorized contractors may modify the code. You need written permission to redistribute Canopy or create derivative works.
+Canopy is free for personal and commercial use ($0) and source-available under the [Canopy Source-Available License](LICENSE.md). Only IT SOL Sp. z o.o. and its authorized contractors may modify the code. You need written permission to redistribute Canopy or create derivative works.
 
 [Report a bug or request a feature](https://github.com/itsoltech/canopy/issues) · [Report a security vulnerability privately](SECURITY.md)
