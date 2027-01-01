@@ -1,6 +1,6 @@
 # Autoresearch
 
-Status (2026-12-30, kod źródłowy). Web, Desktop i [aplikacje na iOS i Androida](mobile.md#autoresearch)
+Status (2027-01-01, kod źródłowy). Web, Desktop i [aplikacje na iOS i Androida](mobile.md#autoresearch)
 mają osobny widok **Autoresearch** z [podglądem pracy agentów](#praca-agenta-na-żywo).
 Web i Desktop dzielą widok badania na **Overview**, **Hypotheses** i **Setup**.
 W szerokim oknie historia badań pozostaje obok otwartego badania i formularza.
@@ -11,6 +11,8 @@ albo odtworzyć z szablonu lub historii. Planista obsługuje podnagłówki Markd
 Jeśli propozycja wymaga poprawy, Canopy podpowiada treść odpowiedzi.
 Gateway zapisuje w SQLite każdą próbę osobno.
 Przechowuje pełne analizy i recenzje oraz [raport końcowy](#raport-końcowy) lub jego podgląd.
+W **Web sources** planista może zaproponować [zbiór z ocenami poszczególnych pozycji](#zbiór-z-ocenami).
+Web i Desktop eksportują również [pakiet dokumentów](#pakiet-dokumentów) z wcześniejszych badań.
 Widoki obsługują tysiące rund, grupowanie gałęzi, porównania, przypinanie i synchronizację
 zmian. [Eksperymenty rozproszone](#badanie-rozproszone) obsługują do ośmiu workerów,
 przydział maszyn z puli i wersje plików. W obu metodach natywnych można włączyć
@@ -50,6 +52,8 @@ na komputerze od razu zobaczysz formularz.
    zapis szablonu i walidacja nie uruchamiają badania.
 6. Otwórz rundę, aby sprawdzić analizę, dowody, źródła, pliki lub pomiary.
    **Export report** zapisuje Markdown także przed ukończeniem badania.
+   W **Web sources** na komputerze wybierz **Run actions → Export documents (ZIP)**,
+   żeby pobrać osobne dokumenty.
    Na komputerze gotowy raport znajdziesz na początku **Overview**, a na iOS
    i Androidzie w **Report**.
 
@@ -217,7 +221,8 @@ Gateway sprawdza warunki między krokami. Trwająca tura lub pomiar mogą przekr
 limit. Czas i budżet mają pierwszeństwo i kończą pracę bez zlecania kolejnej tury,
 także tej piszącej raport. W pozostałych przypadkach automatyczne zakończenie
 wyszukiwania prowadzi do syntezy. Ręczne **Stop run** nie zleca syntezy.
-Eksport wyników cząstkowych pozostaje dostępny.
+Eksport wyników cząstkowych pozostaje dostępny. Dla zbioru z ocenami gateway
+może podać zapisane liczby i braki bez uruchamiania kolejnej tury.
 
 Budżet obejmuje raportowane lub szacowane koszty modeli dla zakończonych tur badania,
 w tym implementację, recenzje, poprawki, konsultacje doradcy i raport. Nie obejmuje kosztu maszyny
@@ -301,9 +306,82 @@ obejmuje różne adresy URL ze wszystkich rund, po połączeniu list obu wątkó
 
 Cała odpowiedź w rundzie może mieć do 131 072 jednostek UTF-16. Analiza, uzasadnienie
 oceny i lista źródeł nie mają osobnych limitów długości. Gateway zapisuje je w całości.
-Recenzent i implementer dostają do 24 000 znaków analizy i odnośników z bieżącej próby.
+Recenzent dostaje do 64 000 znaków analizy i odnośników z bieżącej próby,
+a implementer eksperymentu do 24 000.
 Jeśli materiał jest dłuższy, gateway zaznacza skróty w wiadomości, zachowuje kolejność
 i przekazuje tylko całe adresy. Recenzent ma traktować pominięte źródła jako niesprawdzone.
+
+## Zbiór z ocenami
+
+W **Web sources** opisz, co chcesz otrzymać i kto będzie z tego korzystał.
+Jeśli zlecasz poradnik lub zestaw dokumentów, planista ma zachować ten cel
+i rozpisać pracę od pierwszej rundy. Przy pytaniu o samą wykonalność
+możesz poprosić wyłącznie o ocenę dowodów. Modele mogą pomylić intencję.
+Sprawdź propozycję przed startem.
+
+Dla katalogu, listy lub bazy wiedzy planista może zacząć **Research instructions**
+od wiersza włączającego indywidualne oceny. Możesz też wpisać go ręcznie.
+
+```text
+Deliverables v1: 100 / 90%
+Przygotuj dla realizatora 100 różnych technik. Dla każdej opisz cel, warunki,
+wykonanie, zamienniki, źródła i sposób sprawdzenia wyniku. Dodaj przewodnik wyboru.
+Oceń kompletność, wiarygodność i wykonalność każdej techniki.
+```
+
+W tym przykładzie do minimum 100 liczą się różne pozycje. Co najmniej 90% całego
+zbioru po usunięciu duplikatów ma przejść recenzję. Dla 108 pozycji potrzeba 98
+akceptacji. Zapis `Deliverables v1: 20` określa tylko minimum liczby pozycji.
+Obie wersje wymagają recenzji. Procent dotyczy ocen pozycji. Nie opisuje jakości
+modelu, skuteczności zabiegu ani pewności hipotezy. Usunięcie pierwszego wiersza
+przed startem wyłącza ewidencję. Starsze badania nie otrzymują ocen wstecz.
+
+1. Badacz umieszcza gotową część materiału na końcu sekcji `Analysis`.
+   Nagłówek `### Item bass01 [1] Separacja basu` wskazuje identyfikator, źródło
+   z listy badacza i tytuł. Pod nim znajduje się pełna treść. Dla takiej rundy
+   gateway wymaga zmieszczenia analizy z adresami w 64 000 znaków. Gdy treść
+   jest dłuższa, prosi o mniejszą partię do recenzji w całości.
+2. Recenzent ocenia hipotezę i osobno wpisuje w `## Checks` po jednym wierszu
+   na pozycję, np. `- bass01: pass [1] Źródło potwierdza procedurę.`
+   Numer dotyczy jego własnej listy. Gateway przelicza go przy łączeniu list.
+   Dostępne oceny to `pass`, `revise`, `duplicate` i `unverified`.
+   Brak źródła po dowolnej stronie (`[0]`) wyklucza akceptację.
+   Po jednej próbie poprawy pominięte oceny zostają jako `unverified`.
+   Błędne identyfikatory lub powtórzone oceny nadal powodują błąd formatu.
+3. Ten sam identyfikator w kolejnej rundzie zastępuje wcześniejszą kartę.
+   Jej ocena zaczyna się od `pending`. Zmiana treści wymaga ponownej recenzji.
+   Gateway pomija duplikaty wskazane przez recenzenta oraz powtórzone tytuły
+   lub treści po normalizacji pisowni i białych znaków. Rozpoznanie podobieństwa
+   znaczeń zależy od recenzenta. Pozycje do poprawy i bez oceny pozostają
+   w mianowniku. Samo poparcie hipotezy nie daje akceptacji pozycji.
+4. Gateway wylicza wynik z zapisanych kart i przekazuje go badaczowi między
+   rundami. Skrót spisu w wiadomości ma do 9600 znaków. Na końcu gateway dodaje
+   wynik liczbowy do raportu, również gdy badanie skończyło się bez syntezy.
+   Stan **Completed** informuje o zakończeniu przebiegu. Osiągnięcie progów
+   liczbowych nie gwarantuje prawdziwości ustaleń ani pokrycia wszystkich tematów.
+   Zbiór korzysta ze zwykłych limitów badania.
+
+## Pakiet dokumentów
+
+W Web i Desktop otwórz badanie **Web sources** i wybierz **Run actions → Export documents (ZIP)**.
+Możesz pobrać również starsze, przerwane i trwające badania. Eksport odczytuje
+zapisane rundy strona po stronie. Nie uruchamia agentów, nie otwiera odnośników
+i nie zmienia plików projektu. W przeglądarce bez bezpośredniego zapisu do pliku
+przed pobraniem musi powstać całe archiwum. Możesz użyć **Cancel export**.
+
+| Plik lub katalog | Zawartość |
+| --- | --- |
+| `README.md` | Cel, instrukcje, stan, spis rund i odnośniki. Dla zbioru z ocenami również aktualne wersje kart, ich statusy i brakujące liczby. |
+| `report.md` | Zapisany raport, jego podgląd albo podsumowanie liczbowe, jeśli jest dostępne. |
+| `materials/` | Pełne analizy z numerowanymi listami źródeł każdej rundy. |
+| `reviews/` | Hipotezy, przewidywania, oceny i zastrzeżenia do poszczególnych rund. |
+| `items/` | Osobne pliki wszystkich wersji kart w badaniach z ewidencją. Aktualną wersję wskazuje indeks. |
+| `sources.md` | Lista różnych adresów, jeśli zapisano źródła. Numeracja odwołań dotyczy danej rundy. |
+
+W starszych badaniach szukaj materiałów w `materials/`. Pełna analiza może zawierać
+przykłady pominięte w raporcie. Pakiet nie odtwarza brakujących ocen ani treści,
+których nie zapisano. Przed przekazaniem archiwum sprawdź instrukcje, nazwy
+projektu i workera oraz treść materiałów.
 
 ## Raport końcowy
 

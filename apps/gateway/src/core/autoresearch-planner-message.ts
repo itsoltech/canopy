@@ -70,9 +70,18 @@ function replyFormat(config: ResearchConfig) {
     "To propose changes, add only the relevant optional sections. Keep the exact English headings.",
     "Use ### through ###### for subheadings in prose. Use ## only for the required section names.",
     "## Question",
-    "Write one testable research question with a success criterion.",
+    config.mode === "measure"
+      ? "Write one testable research question with a success criterion."
+      : "Preserve the owner's actual objective and audience. For requests to create or collect material, state the work to deliver and its acceptance criteria. Never recast these as a yes/no feasibility question. Preserve feasibility-only requests.",
     "## Instructions",
     "Summarize the method, constraints, evidence to collect and a way to disprove the hypothesis.",
+    ...(config.mode === "sources"
+      ? [
+          "Name each requested output, its scope and format. Plan usable installments from round one, independent checks, and delivery of the best complete subset with explicit gaps if a limit intervenes.",
+          "For a collection of distinct items start Instructions with one line: Deliverables v1: N / P% (example: Deliverables v1: 100 / 90%). N is the minimum item count. P is the required individual review pass rate. Omit / P% if unspecified. Use 1 for an unspecified minimum. State which items count, separate supporting documents and explain this line in Message.",
+          "Use that line only for collections. Do not turn model performance, confidence or a number of rounds into item targets. Do not invent thresholds. Keep the owner's counts and acceptance criteria when revising.",
+        ]
+      : []),
     "Aim for fewer than 3000 characters. Leave detailed examples and the final report to the researcher.",
     "## Settings",
     "List only changes as Markdown bullets in the form `- key: value`. Omit unchanged settings.",

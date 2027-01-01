@@ -113,7 +113,7 @@ export function trialDelta(owner: string, id: string, revision: number, after: n
       ELSE state_json END AS data
     FROM autoresearch_runs WHERE owner_user_id=${owner} AND id=${id}
     UNION ALL SELECT NULL AS revision,idx,marked,data FROM (
-    SELECT idx,marked,json_set(json_remove(trial_json,'$.falsification','$.review','$.files','$.samples','$.artifacts'),
+    SELECT idx,marked,json_set(json_remove(trial_json,'$.falsification','$.review','$.files','$.samples','$.artifacts','$.items'),
      '$.analysis','','$.evidence','','$.candidateJson','','$.sourceCount',json_array_length(trial_json,'$.sources'),
      '$.sources',json('[]'),'$.brief',json('true')) AS data
     FROM autoresearch_trials ${byChange}

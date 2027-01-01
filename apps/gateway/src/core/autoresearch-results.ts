@@ -2,6 +2,7 @@ import { BigDecimal, Schema } from "effect";
 import type { ResearchMeasurement } from "@canopy/contracts";
 import {
   bestMeasurement,
+  documentTarget,
   maxResearchRounds,
   meetsLimit,
   predictionLimit,
@@ -11,6 +12,7 @@ import {
   type ResearchTrial,
 } from "@canopy/domain/autoresearch";
 import { citations, searchLimit, sections, structuredReply } from "./autoresearch-answer.ts";
+import { proposedItems, reviewedItems, trackDocuments } from "./autoresearch-documents.ts";
 import { experimentProposal, proposalStrategy } from "./autoresearch-proposal.ts";
 import { finishTrial, nextStep, type ResearchState } from "./autoresearch-state.ts";
 import { InvalidError } from "./core-context.ts";
@@ -86,7 +88,10 @@ function pending(run: ResearchRun, answer: ReturnType<typeof sections>): Researc
   if (run.config.mode === "sources") {
     if (answer.files.length) throw new InvalidError("Source research does not accept file changes.");
 
-    return { ...trial, sources: citations(section("sources")), candidateJson: "" };
+    const sources = citations(section("sources"));
+    const items = documentTarget(run.config) ? proposedItems(trial.analysis, sources) : undefined;
+
+    return { ...trial, sources, items, candidateJson: "" };
   }
 
   if (run.config.directed && (answer.files.length || optional("parameters", 20000)))
@@ -137,7 +142,12 @@ function proposalStep(state: ResearchState, answer: ReturnType<typeof sections>)
   const trial = pending(run, answer);
 
   if (run.config.mode === "sources")
-    return nextStep(state, { phase: "review", queuedHypotheses, memoryQuery, trials: [...run.trials, trial] });
+    return nextStep(trackDocuments(state, trial), {
+      phase: "review",
+      queuedHypotheses,
+      memoryQuery,
+      trials: [...run.trials, trial],
+    });
 
   if (run.config.directed)
     return nextStep(state, { phase: "research", implementing: true, memoryQuery, trials: [...run.trials, trial] });
@@ -152,7 +162,7 @@ function proposalStep(state: ResearchState, answer: ReturnType<typeof sections>)
 
 function reviewed(state: ResearchState, text: string) {
   const trial = state.run.trials.at(-1);
-  const { section, files } = sections(text);
+  const { section, optional, files } = sections(text, !!trial?.items);
   const verdict = section("verdict").toLowerCase().replace(/\.$/, "");
 
   if (
@@ -163,25 +173,46 @@ function reviewed(state: ResearchState, text: string) {
   )
     throw new InvalidError("Check the verdict in the review thread.");
   const checked = citations(section("sources"));
-  const sources = [...new Set([...trial.sources, ...checked])];
+
+  const original = trial.items && new Set(trial.sources);
+
+  const sources = original
+    ? [...trial.sources, ...new Set(checked.filter((url) => !original.has(url)))]
+    : [...new Set([...trial.sources, ...checked])];
 
   // Without citations a claim must stay open, even if a model says it was verified.
   const decision = trial.sources.length && checked.length ? verdict : "uncertain";
 
-  return finishTrial(state, { ...trial, sources, decision, evidence: section("evidence") });
+  const evidence = section("evidence");
+
+  if (!trial.items) return finishTrial(state, { ...trial, sources, decision, evidence });
+  const { items, notes } = reviewedItems(trial.items, optional("checks") ?? "", checked, sources, state.repair);
+
+  const result: ResearchTrial = {
+    ...trial,
+    items,
+    sources,
+    decision,
+    evidence: `### Individual checks\n\n${notes}\n\n### Round review\n\n${evidence}`,
+  };
+
+  return finishTrial(trackDocuments(state, result), result);
 }
 
-function finalReport(text: string) {
+function finalReport(text: string, run: ResearchRun) {
   if (!text) throw new InvalidError("The report was empty. Write the findings in Markdown.");
 
   if (structuredReply(text))
     throw new InvalidError("The report contained JSON. Write the findings in Markdown without JSON blocks or records.");
 
-  if (text.length <= inlineReportBytes && Buffer.byteLength(JSON.stringify(text)) <= inlineReportBytes) return text;
+  // saveStep adds a short gateway-generated inventory summary for collections, including on hard stops.
+  const limit = documentTarget(run.config) ? inlineReportBytes - 512 : inlineReportBytes;
+
+  if (text.length <= limit && Buffer.byteLength(JSON.stringify(text)) <= limit) return text;
 
   // Even the worst-case JSON escape takes at most six bytes per UTF-16 code unit.
   const notice = "This preview shows part of the report. Open the research thread for the full text.";
-  const available = inlineReportBytes - Buffer.byteLength(JSON.stringify(notice + "\n\n…"));
+  const available = limit - Buffer.byteLength(JSON.stringify(notice + "\n\n…"));
   const excerpt = text.slice(0, Math.floor(available / 6)).replace(/[\uD800-\uDBFF]$/, "");
 
   return notice + "\n\n" + excerpt + "…";
@@ -209,7 +240,7 @@ export function agentResult(state: ResearchState, reply: string) {
       return nextStep(state, { phase: "report", stopReason: "exhausted" });
     }
 
-    if (run.phase === "report") return nextStep(state, { status: "completed", report: finalReport(text) });
+    if (run.phase === "report") return nextStep(state, { status: "completed", report: finalReport(text, run) });
 
     if (run.phase === "review") return reviewed(state, text);
 

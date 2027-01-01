@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import {
   advancedResearch,
+  documentTarget,
   allowedResearchFile,
   parseResearchConfig,
   researchPermission,
@@ -175,6 +176,11 @@ export function readConfig(json: string) {
   if (config.scenarioDigest) throw new InvalidError("Validate the setup again after changing the research method.");
 
   if (config.mode === "sources") {
+    if (/^Deliverables v1:/i.test(config.instructions?.trim() ?? "") && !documentTarget(config))
+      throw new InvalidError(
+        "Invalid collection target. Use “Deliverables v1: 100 / 90%” or “Deliverables v1: 100” on the first line.",
+      );
+
     if (config.patience !== undefined || config.target !== undefined)
       throw new InvalidError("Choose an experiment to set a metric target or stop after rounds without improvement.");
 
@@ -294,13 +300,20 @@ export async function validateResearch(core: GatewayCore, draft: ResearchConfig)
 
   if (config.scenarioPath) return validateScenario(core, state);
   const { workerName } = state.run;
+  const target = documentTarget(config);
 
   if (config.mode === "sources")
     return {
       config,
       revision: "",
       summary:
-        "The researcher and reviewer can use " + workerName + ". Each hypothesis goes to a separate review thread.",
+        "The researcher and reviewer can use " +
+        workerName +
+        ". Each hypothesis goes to a separate review thread." +
+        (target
+          ? ` The reviewer will check each item. The minimum count is ${target.count.toLocaleString("en-US")}.` +
+            (target.percent ? ` At least ${target.percent}% must pass individual review.` : "")
+          : ""),
     };
   const revision = await preflight(core, state);
 

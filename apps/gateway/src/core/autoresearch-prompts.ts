@@ -1,6 +1,7 @@
 import { bestMeasurement, predictionLimit, researchParameters } from "@canopy/domain/autoresearch";
 import type { ResearchRun, ResearchTrial } from "@canopy/domain/autoresearch";
 import { searchLimit } from "./autoresearch-answer.ts";
+import { documentPrompt, sourceReviewBudget } from "./autoresearch-documents.ts";
 import { strategyPrompt, sweepSetting } from "./autoresearch-proposal.ts";
 import type { ResearchState } from "./autoresearch-state.ts";
 import { InvalidError } from "./core-context.ts";
@@ -217,8 +218,7 @@ function implementationFormat(run: ResearchRun) {
 
 // Bound the handoff independently of the stored result. Keep source numbers stable
 // and leave at least half the context for the analysis when both are long.
-function trialContext({ analysis, sources }: ResearchTrial) {
-  const budget = 24000;
+function trialContext({ analysis, sources }: ResearchTrial, budget = 24000) {
   const linkBudget = Math.max(budget / 2, budget - analysis.length);
   let used = 0;
   const links: string[] = [];
@@ -309,7 +309,7 @@ function sources(run: ResearchRun) {
       "Choose supported, contradicted or uncertain. Use uncertain if you cannot check the evidence.",
       "Include only public HTTP(S) sources you actually verified. Explain which claim each supports or challenges.",
       "Reply in Markdown. Keep these headings in English. Write just one verdict word below Verdict.",
-      "## Verdict\n## Evidence\n## Sources",
+      trial.items ? "## Verdict\n## Evidence\n## Checks\n## Sources" : "## Verdict\n## Evidence\n## Sources",
       "Under Sources, list one bare URL per line or write None if you could not verify any source.",
       "Check the prediction and look for the stated falsifying outcome. Judge the new claim independently.",
       parent
@@ -323,14 +323,16 @@ function sources(run: ResearchRun) {
         : "",
       "Examine the following claim and observations. Parent 0 means the original question.",
       plan(trial, 1000),
-      trialContext(trial),
+      trialContext(trial, sourceReviewBudget),
     ].join("\n");
   }
 
   return [
     "Form one falsifiable hypothesis. Research it on the web with the available tools. Look for competing explanations.",
     "Prefer primary sources. Check dates, methodology and limitations. Cite each finding by source number in analysis.",
-    "Test a different angle or challenge a prior result each round. Clearly separate observations from interpretation.",
+    "Advance the owner's requested outcome each round. Test a new angle or correct a gap. Separate observations from interpretation.",
+    "If asked for practical materials, write a usable part in Analysis now, including examples, decisions and limits. Each round is saved even if the run stops before synthesis.",
+    "Treat feasibility and delivery as separate tasks. Keep producing useful material when a threshold is unproven. Respect a request for feasibility alone.",
     "List only public HTTP(S) URLs you opened. If access fails, say so and write None under Sources. Never invent sources.",
     proposalFormat(run),
     "Under Sources, list one bare URL per line or write None if you could not verify any source.",
@@ -355,7 +357,8 @@ function researchOptions(run: ResearchRun) {
     .join("\n");
 }
 
-export function researchPrompt({ run, repair, repairReason, queuedProposal }: ResearchState, memory = "") {
+export function researchPrompt(state: ResearchState, memory = "") {
+  const { run, repair, repairReason, queuedProposal } = state;
   const { question, rounds, mode, instructions } = run.config;
   const report = run.phase === "report";
   const queued = queuedProposal ? run.queuedHypotheses?.[0] : undefined;
@@ -377,6 +380,7 @@ export function researchPrompt({ run, repair, repairReason, queuedProposal }: Re
       : "",
     "Research question\n" + question,
     instructions ? "Research instructions\n" + instructions : "",
+    documentPrompt(state),
     run.phase === "research" && queued ? "Test this queued hypothesis in this round\n" + queued : "",
     report
       ? `Final research report\nCompleted rounds · ${run.round}`
@@ -396,7 +400,9 @@ export function researchPrompt({ run, repair, repairReason, queuedProposal }: Re
       parts.push(`The run reached its limit for consecutive rounds without improvement (${run.config.patience}).`);
 
     parts.push(
-      "Write a concise Markdown report with findings, method, counterevidence, uncertainty and next tests.",
+      mode === "measure"
+        ? "Write a concise Markdown report with findings, method, counterevidence, uncertainty and next tests."
+        : "Lead with actionable conclusions and the requested materials in Markdown. Supply finished guides, examples, tables and decision rules where requested. For long collections give a detailed index to the full material by round and item. Include a checklist of requested outputs, what was delivered, where to find it and what limits left incomplete. Include method, counterevidence, uncertainty and next tests after the practical result.",
       "Trace the main branches to their parents. Check predictions against results and explain which hypotheses failed their tests.",
       mode === "measure" ? "Parent 0 means the baseline." : "Parent 0 means the original question.",
       mode === "measure"

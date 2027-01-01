@@ -21,7 +21,7 @@
   import StatusBadge from "#lib/shared/ui/StatusBadge.svelte";
   import TextLink from "#lib/shared/ui/TextLink.svelte";
   import { cloneHref, rejection, type Control, type ResearchApi } from "./api.ts";
-  import { exportReport } from "./export.ts";
+  import { exportRun, type ExportFormat } from "./export.ts";
   import AgentActivity from "./AgentActivity.svelte";
   import DeleteRun from "./DeleteRun.svelte";
   import HypothesisQueue from "./HypothesisQueue.svelte";
@@ -107,22 +107,31 @@
   let busy = $state<Control>();
   let error = $state("");
 
-  let exporting = $state<AbortController>();
+  let exporting = $state<{ format: ExportFormat; controller: AbortController }>();
   let exportError = $state("");
 
-  onDestroy(() => exporting?.abort());
+  const reportAction = $derived({
+    disabled: !!exporting,
+    loading: exporting?.format === "report",
+    onclick: () => download("report"),
+  });
 
-  async function download() {
+  onDestroy(() => exporting?.controller.abort());
+
+  async function download(format: ExportFormat) {
     if (exporting) return;
     const controller = new AbortController();
-    exporting = controller;
+    exporting = { format, controller };
     exportError = "";
 
     try {
-      await exportReport(run, settings, controller.signal);
-    } catch (cause) {
-      if (!controller.signal.aborted && !(cause instanceof DOMException && cause.name === "AbortError"))
-        exportError = "Could not save the report. Check the connection and try again.";
+      await exportRun(run, settings, format, controller.signal);
+    } catch {
+      if (!controller.signal.aborted)
+        exportError =
+          format === "documents"
+            ? "Could not save the ZIP file. Refresh the run and try again."
+            : "Could not save the report. Check the connection and try again.";
     } finally {
       exporting = undefined;
     }
@@ -184,16 +193,23 @@
           </div>
         {:else if canExport}
           <div class="hidden @lg:block">
-            <Button size="sm" icon="arrow-down-tray" loading={!!exporting} onclick={download}>Export report</Button>
+            <Button size="sm" icon="arrow-down-tray" {...reportAction}>Export report</Button>
           </div>
           <div class="@lg:hidden">
-            <IconButton label="Export report" icon="arrow-down-tray" loading={!!exporting} onclick={download} />
+            <IconButton label="Export report" icon="arrow-down-tray" {...reportAction} />
           </div>
         {/if}
         <DropdownMenu label="Run actions" placement="bottom-end" sheet>
           {#snippet trigger(props)}<IconButton icon="ellipsis-horizontal" label="Run actions" {...props} />{/snippet}
           {#if (running || paused) && canExport}
-            <MenuItem icon="arrow-down-tray" disabled={!!exporting} onselect={download}>Export report</MenuItem>
+            <MenuItem icon="arrow-down-tray" disabled={!!exporting} onselect={reportAction.onclick}
+              >Export report</MenuItem
+            >
+          {/if}
+          {#if config.mode === "sources" && !config.scenarioPath}
+            <MenuItem icon="archive-box" disabled={!!exporting} onselect={() => download("documents")}
+              >Export documents (ZIP)</MenuItem
+            >
           {/if}
           <MenuItem icon="square-2-stack" href={cloneHref(run.id)}>Clone setup</MenuItem>
           {#if agents.length}
@@ -234,8 +250,8 @@
     </div>
     {#if exporting}
       <div role="status" class="flex items-center gap-2 text-sm/5 text-muted">
-        Preparing the report…
-        <Button size="sm" onclick={() => exporting?.abort()}>Cancel export</Button>
+        {exporting.format === "documents" ? "Preparing the ZIP file…" : "Preparing the report…"}
+        <Button size="sm" onclick={() => exporting?.controller.abort()}>Cancel export</Button>
       </div>
     {/if}
     {#if exportError}<Alert tone="error">{exportError}</Alert>{/if}
