@@ -6,7 +6,7 @@ import { notifyDraftOwner } from "../drafts/events.ts";
 
 /** The DB row schedules work across instances; the timer only wakes an idle process. */
 export class DatabaseMaintenance {
-  #timer: ReturnType<typeof setInterval> | undefined;
+  #timer: ReturnType<typeof setTimeout> | undefined;
   #compaction: ReturnType<typeof setTimeout> | undefined;
   #packing: Promise<void> | undefined;
   #running: Promise<void> | undefined;
@@ -18,25 +18,33 @@ export class DatabaseMaintenance {
   ) {}
 
   start() {
-    this.#timer ??= detachDatabaseScope(() =>
-      setInterval(() => {
-        this.#running ??= runDatabase(this.runtime, pruneDatabase(this.owner, this.threadsChanged))
-          .then(
-            (touched) => {
-              if (touched) notifyDraftOwner(this.runtime, this.owner);
-            },
-            () => {
-              console.warn("Database maintenance deferred; durable progress will retry");
-            },
-          )
-          .finally(() => {
-            this.#running = undefined;
-          });
-      }, 5_000),
-    );
-    this.#timer.unref();
+    if (!this.#timer) this.#schedulePrune(5_000);
 
     if (!this.#compaction) this.#scheduleCompaction(5_000);
+  }
+
+  #schedulePrune(delay: number) {
+    this.#timer = detachDatabaseScope(() =>
+      setTimeout(() => {
+        const start = performance.now();
+        this.#running = runDatabase(this.runtime, pruneDatabase(this.owner, this.threadsChanged))
+          .catch(() => {
+            console.warn("Database maintenance deferred; durable progress will retry");
+
+            return 0;
+          })
+          .then((touched) => {
+            // Follow the one-second lease while catching up. Leave more time for
+            // interactive writes after a slow batch, up to the normal idle interval.
+            const pause = Math.max(1_000, 4 * (performance.now() - start));
+
+            if (this.#timer) this.#schedulePrune(touched ? Math.min(5_000, pause) : 5_000);
+
+            if (touched) notifyDraftOwner(this.runtime, this.owner);
+          });
+      }, delay),
+    );
+    this.#timer.unref();
   }
 
   #scheduleCompaction(delay: number) {
@@ -55,7 +63,7 @@ export class DatabaseMaintenance {
   }
 
   async stop() {
-    clearInterval(this.#timer);
+    clearTimeout(this.#timer);
     this.#timer = undefined;
     clearTimeout(this.#compaction);
     this.#compaction = undefined;

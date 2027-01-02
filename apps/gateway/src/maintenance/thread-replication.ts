@@ -96,7 +96,9 @@ export const pruneThreadReplication = (sql: SqlClient.SqlClient, owner: string) 
         EXISTS(SELECT 1 FROM thread_replication_snapshot_generations g WHERE g.thread_id=c.thread_id
           AND g.lease_until<=${databaseNow(sql)}) OR
         EXISTS(SELECT 1 FROM thread_replication_content b WHERE b.thread_id=c.thread_id
-          AND b.last_referenced_at<${secondsFromNow(sql, -3600)})
+          AND b.last_referenced_at<${secondsFromNow(sql, -3600)}) OR
+        EXISTS(SELECT 1 FROM thread_replication_journal j WHERE j.thread_id=c.thread_id AND j.epoch<c.epoch) OR
+        EXISTS(SELECT 1 FROM thread_replication_journal j WHERE j.thread_id=c.thread_id AND j.epoch>c.epoch)
       )
       ORDER BY c.retention_checked_at,c.thread_id LIMIT 1`)[0]?.thread_id;
 

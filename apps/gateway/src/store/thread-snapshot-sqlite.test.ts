@@ -10,6 +10,7 @@ import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { GatewayStore, toUiTurn } from "./store.ts";
 import { storeHooksLayer } from "../store-hooks.ts";
+import { compactStorage } from "../maintenance/storage-compaction.ts";
 import { snapshotItems } from "./thread-snapshot-items.ts";
 import { forkHistoryContext, providerHistoryContext, readProviderHistory } from "./provider-history.ts";
 
@@ -158,6 +159,27 @@ test("SQLite fork snapshots and provider history honor the frozen cutoff, rewind
     expect(hidden.items).toEqual([]);
     db.query("UPDATE thread_rewinds SET restored_seq=9007199254740993,status='restored' WHERE id=?").run(rewind);
     expect((await selected()).turns.map((t) => t.id)).toEqual([turn]);
+
+    // The source projection changed after the fork. Rebuild the frozen reply
+    // from a payload-only event after its bytes have been packed on disk.
+    const reply = JSON.stringify({ itemCompleted: { item: { itemId: "reply", agentMessage: { text } } } });
+    db.query(`INSERT INTO thread_events(thread_id,seq,event_id,turn_id,origin,kind,item_id,payload,occurred_at)
+      VALUES(?,9007199254740993,?,?,'worker','item_completed','reply',?,'2026-01-02T03:04:06.123456Z')`).run(
+      source,
+      Bun.randomUUIDv7(),
+      turn,
+      reply,
+    );
+    db.query(`UPDATE thread_items SET last_seq=9007199254740994,content=?
+      WHERE thread_id=? AND item_id='reply'`).run(
+      JSON.stringify({ itemId: "reply", agentMessage: { text: "Excluded reply" } }),
+      source,
+    );
+    db.exec("UPDATE thread_storage_compaction SET ready_at=''");
+    expect(await runtime.runPromise(compactStorage(owner))).toBe(true);
+    expect(db.query("SELECT payload_bytes FROM thread_events WHERE thread_id=?").values(source)).toEqual([
+      [Buffer.byteLength(reply)],
+    ]);
 
     const admission = Bun.randomUUIDv7();
     newTurn.run(admission, fork, 1, 1, 2, owner);

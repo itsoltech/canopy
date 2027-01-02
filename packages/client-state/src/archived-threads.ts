@@ -81,7 +81,7 @@ export class ArchivedThreadsPager {
   #epoch = 0;
   #pages = 1;
   #key = "";
-  #version = "";
+  #version: string | undefined;
   #expanded = false;
   /** The cached first page matches the current version (no change since it was fetched). */
   #fresh = false;
@@ -225,6 +225,9 @@ export class ArchivedThreadsPager {
   }
 
   dispose() {
+    // A retained screen may resume with the same version and a saved count. Retry interrupted work.
+    if (this.state.loading) this.#version = undefined;
+    this.#prefetching = undefined;
     this.#abort();
     this.#epoch += 1;
   }

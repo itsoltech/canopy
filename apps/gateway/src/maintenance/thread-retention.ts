@@ -1,7 +1,7 @@
 import { daysFromNow, databaseNow, rowLock, isSqlite, uuidSet } from "../store/storage-sql.ts";
 import { withSqliteContext } from "@canopy/db/sqlite-client";
 import { Data, Effect } from "effect";
-import type { SqlClient, Statement } from "effect/sql";
+import type { SqlClient } from "effect/sql";
 import { pruneThreadContent } from "./thread-content.ts";
 
 class ThreadContentBusy extends Data.TaggedError("ThreadContentBusy") {}
@@ -43,31 +43,51 @@ const retentionReady = (sql: SqlClient.SqlClient) =>
     AND NOT EXISTS(SELECT 1 FROM thread_image_publications p WHERE p.thread_id=target.id
       AND p.state='reserved' AND p.expires_at>${databaseNow(sql)}))`;
 
-const eligible = (sql: SqlClient.SqlClient, days: number) =>
-  sql`target.purged_at IS NULL
-      AND ((target.deleted_at IS NULL AND ${days}>0 AND target.archived_at<=${daysFromNow(sql, -days)})
-        OR target.deleted_at IS NOT NULL)
-      AND target.moved_to IS NULL AND target.rewind_pending_id IS NULL
-      AND ${retentionReady(sql)}`;
+type RetentionScope = { days: number } | { deleted: readonly string[] };
 
-const fenceThread = (sql: SqlClient.SqlClient, owner: string, condition: Statement.Fragment) =>
+export function retentionCandidate(sql: SqlClient.SqlClient, owner: string, scope: RetentionScope, recheckId?: string) {
+  const days = "days" in scope ? scope.days : 0;
+  const deleted = sql`target.deleted_at IS NOT NULL`;
+  const expired = sql`target.deleted_at IS NULL AND ${days}>0 AND target.archived_at<=${daysFromNow(sql, -days)}`;
+
+  const ready = sql`target.owner_user_id=${owner} AND target.purged_at IS NULL
+    AND target.moved_to IS NULL AND target.rewind_pending_id IS NULL
+    ${"deleted" in scope ? sql`AND target.id IN (${uuidSet(sql, scope.deleted)})` : sql``}
+    AND ${retentionReady(sql)}`;
+
+  if (recheckId !== undefined)
+    return sql<{ id: string }>`SELECT target.id FROM threads target
+      WHERE target.id=${recheckId} AND (${deleted} OR (${expired})) AND ${ready}`;
+
+  // Merge the two partial indexes in date/id order. Each scan stops at its first unblocked thread.
+  if (isSqlite(sql))
+    return sql<{ id: string }>`SELECT target.id,target.deleted_at AS sort_at FROM threads target
+      WHERE ${deleted} AND ${ready}
+      ${
+        days > 0
+          ? sql`UNION ALL SELECT target.id,target.archived_at FROM threads target
+        WHERE ${expired} AND ${ready}`
+          : sql``
+      }
+      ORDER BY sort_at,id LIMIT 1`;
+
+  return sql<{ id: string }>`SELECT target.id FROM threads target
+    WHERE (${deleted} OR (${expired})) AND ${ready}
+    ORDER BY coalesce(target.deleted_at,target.archived_at),target.id LIMIT 1 ${rowLock(sql, sql`FOR UPDATE OF target SKIP LOCKED`)}`;
+}
+
+const fenceThread = (sql: SqlClient.SqlClient, owner: string, scope: RetentionScope) =>
   sql
     .withTransaction(
       Effect.gen(function* () {
-        const [candidate] = yield* sql<{ id: string }>`SELECT target.id FROM threads target
-      WHERE target.owner_user_id=${owner} AND ${condition}
-      ORDER BY coalesce(target.deleted_at,target.archived_at),target.id LIMIT 1 ${rowLock(sql, sql`FOR UPDATE OF target SKIP LOCKED`)}`;
+        const [candidate] = yield* retentionCandidate(sql, owner, scope);
 
         if (!candidate) return [];
 
         yield* lockContent(sql, candidate.id);
 
         // Read again after acquiring the execution row; dependency changes may have committed meanwhile.
-        if (
-          !(yield* sql`SELECT 1 FROM threads target WHERE target.id=${candidate.id} AND target.owner_user_id=${owner} AND ${condition}`)
-            .length
-        )
-          return [];
+        if (!(yield* retentionCandidate(sql, owner, scope, candidate.id)).length) return [];
 
         yield* sql`UPDATE threads SET purged_at=${databaseNow(sql)},deleted_at=coalesce(deleted_at,${databaseNow(sql)}),
         deletion_batch_id=coalesce(deletion_batch_id,id),
@@ -100,7 +120,7 @@ const fenceExpiredThread = (sql: SqlClient.SqlClient, owner: string) =>
 
       const days = settings && settings.days >= 1 && settings.days <= 36500 ? settings.days : 0;
 
-      return yield* fenceThread(sql, owner, eligible(sql, days));
+      return yield* fenceThread(sql, owner, { days });
     }),
   );
 
@@ -116,11 +136,7 @@ const pruneFencedContent = (sql: SqlClient.SqlClient, threadId: string) =>
 /** Start one bounded batch on the deleted family. Blocked leaves and subsequent batches are durable maintenance work. */
 export const startDeletedThreadPurge = (sql: SqlClient.SqlClient, owner: string, deleted: readonly string[]) =>
   Effect.gen(function* () {
-    const [thread] = yield* fenceThread(
-      sql,
-      owner,
-      sql`target.id IN (${uuidSet(sql, deleted)}) AND ${eligible(sql, 0)}`,
-    );
+    const [thread] = yield* fenceThread(sql, owner, { deleted });
 
     if (thread) yield* pruneFencedContent(sql, thread);
 

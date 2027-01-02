@@ -21,7 +21,6 @@ import {
   sqliteV20,
   sqliteV21,
   sqliteV22,
-  storageTableDefinitions,
   sqliteV23,
   sqliteV24,
   sqliteV25,
@@ -45,6 +44,9 @@ import {
   sqliteV43,
   sqliteV44,
   sqliteV45,
+  sqliteV46,
+  type StorageVersion,
+  storageTableDefinitions,
   SQLITE_SCHEMA_VERSION,
   sqliteV2Base,
   sqliteV2Derived,
@@ -54,34 +56,36 @@ import {
 import backfillV2 from "./v2-backfill.sql" with { type: "text" };
 import backfillV7 from "./v7-activity-backfill.sql" with { type: "text" };
 import backfillV9 from "./v9-advisor-usage-backfill.sql" with { type: "text" };
-import storageObjects from "./v22-storage.sql" with { type: "text" };
+import storageObjectsV22 from "./v22-storage.sql" with { type: "text" };
+import storageObjectsV46 from "./v46-storage.sql" with { type: "text" };
 import { prepareReadExtension } from "../sqlite-client/worker/resources.ts";
 
 export { sqliteArchiveVersion };
 
 export async function upgradeSqliteFile(db: Database) {
-  const storage = db.query("SELECT 1 FROM pragma_user_version WHERE user_version < 22").get();
+  const storage = db.query("SELECT 1 FROM pragma_user_version WHERE user_version < 46").get();
   const library = storage ? await prepareReadExtension(AbortSignal.timeout(60_000)) : undefined;
 
   migrateSchema(db, library);
 }
 
 // ALTER ADD runs quick_check for each STRICT column, including every historical JSON payload.
-// These five trailing fields are nullable with no default. SQLite reads them as NULL in old records.
+// The trailing fields are nullable with no default. SQLite reads them as NULL in old records.
 // Use the exact ALTER result, then reparse and validate the full schema before committing.
-function addStorageColumns(db: Database, library: string) {
-  db.exec("CREATE TEMP TABLE canopy_v22(name TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL) STRICT");
-  const insert = db.query("INSERT INTO temp.canopy_v22 VALUES(?,?,?)");
+function addStorageColumns(db: Database, library: string, version: StorageVersion) {
+  const table = `temp.canopy_v${version}`;
+  db.exec(`CREATE TABLE ${table}(name TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL) STRICT`);
+  const insert = db.query(`INSERT INTO ${table} VALUES(?,?,?)`);
 
-  for (const { name, source, target } of storageTableDefinitions()) insert.run(name, source, target);
+  for (const { name, source, target } of storageTableDefinitions(version)) insert.run(name, source, target);
 
   const cookie = () =>
     db.query<{ schema_version: number }, []>("PRAGMA main.schema_version").safeIntegers(false).get()!.schema_version;
 
   const previous = cookie();
-  db.loadExtension(library, "sqlite3_canopy_v22_init");
-  db.exec("DROP TABLE temp.canopy_v22");
-  db.exec(storageObjects);
+  db.loadExtension(library, `sqlite3_canopy_v${version}_init`);
+  db.exec(`DROP TABLE ${table}`);
+  db.exec(version === 22 ? storageObjectsV22 : storageObjectsV46);
 
   if (cookie() === previous) throw new Error("SQLite storage migration did not invalidate the schema cache");
 }
@@ -161,7 +165,7 @@ function migrateSchema(db: Database, library?: string) {
     if (version < 21) db.exec(sqliteV21);
 
     if (version < 22) {
-      if (library) addStorageColumns(db, library);
+      if (library) addStorageColumns(db, library, 22);
       else db.exec(sqliteV22);
     }
 
@@ -208,7 +212,11 @@ function migrateSchema(db: Database, library?: string) {
     if (version < 43) db.exec(sqliteV43);
 
     if (version < 44) db.exec(sqliteV44);
-    db.exec(sqliteV45);
+
+    if (version < 45) db.exec(sqliteV45);
+
+    if (library) addStorageColumns(db, library, 46);
+    else db.exec(sqliteV46);
     db.exec(`PRAGMA user_version=${SQLITE_SCHEMA_VERSION}`);
     assertSqliteSchema(db);
 

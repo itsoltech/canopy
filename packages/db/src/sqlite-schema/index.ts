@@ -30,8 +30,8 @@ import sqliteV18 from "./v18-show-model.sql" with { type: "text" };
 import sqliteV19 from "./v19-worker-update.sql" with { type: "text" };
 import sqliteV20 from "./v20-issue-thread-mentions.sql" with { type: "text" };
 import sqliteV21 from "./v21-policy-pause.sql" with { type: "text" };
-import storageColumns from "./v22-columns.sql" with { type: "text" };
-import storageObjects from "./v22-storage.sql" with { type: "text" };
+import storageColumnsV22 from "./v22-columns.sql" with { type: "text" };
+import storageObjectsV22 from "./v22-storage.sql" with { type: "text" };
 import poolV23 from "./v23-worker-pools.sql" with { type: "text" };
 import guardsV23 from "./v23-pool-guards.sql" with { type: "text" };
 import sqliteV24 from "./v24-managed-pools.sql" with { type: "text" };
@@ -57,9 +57,13 @@ import pushV42 from "./v42-research-push.sql" with { type: "text" };
 import sqliteV43 from "./v43-show-timeline.sql" with { type: "text" };
 import sqliteV44 from "./v44-process-watchdogs.sql" with { type: "text" };
 import sqliteV45 from "./v45-messenger-posts.sql" with { type: "text" };
+import storageColumnsV46 from "./v46-columns.sql" with { type: "text" };
+import storageObjectsV46 from "./v46-storage.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
-export const sqliteV22 = [storageColumns, storageObjects].join("\n");
+export const sqliteV22 = [storageColumnsV22, storageObjectsV22].join("\n");
+
+export const sqliteV46 = [storageColumnsV46, storageObjectsV46].join("\n");
 
 export const sqliteV23 = [poolV23, guardsV23].join("\n");
 
@@ -117,7 +121,7 @@ export {
 };
 
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 45;
+export const SQLITE_SCHEMA_VERSION = 46;
 
 const v1 = { version: 1, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -184,7 +188,9 @@ const v43 = { ...v42, version: 43, derived: v42.derived + "\n" + sqliteV43 };
 
 const v44 = { ...v43, version: 44, derived: v43.derived + "\n" + sqliteV44 };
 
-const current = { ...v44, version: SQLITE_SCHEMA_VERSION, derived: v44.derived + "\n" + sqliteV45 };
+const v45 = { ...v44, version: 45, derived: v44.derived + "\n" + sqliteV45 };
+
+const current = { ...v45, version: SQLITE_SCHEMA_VERSION, derived: v45.derived + "\n" + sqliteV46 };
 
 const schemas = [
   v1,
@@ -231,10 +237,19 @@ const schemas = [
   v42,
   v43,
   v44,
+  v45,
   current,
 ];
 
 type Schema = typeof current;
+
+function schemaForVersion(version: number) {
+  const schema = schemas.find((candidate) => candidate.version === version);
+
+  if (!schema) throw new Error("Unrecognized or incomplete Canopy SQLite schema");
+
+  return schema;
+}
 
 export { isSqliteSchemaInternalTable } from "./internal-tables.ts";
 
@@ -277,27 +292,37 @@ function expectedSchema(schema: Schema) {
   return manifest;
 }
 
-export function assertStorageColumnLayout(name: string, source: string, target: string) {
-  const columns =
-    name === "thread_events" ? "raw_storage BLOB, raw_bytes INTEGER, raw_images TEXT" : "original_bytes INTEGER";
+const storageAdditions = {
+  22: new Map([
+    ["thread_events", "raw_storage BLOB, raw_bytes INTEGER, raw_images TEXT"],
+    ["thread_replication_content", "original_bytes INTEGER"],
+    ["thread_replication_journal", "original_bytes INTEGER"],
+  ]),
+  46: new Map([["thread_events", "payload_storage BLOB, payload_bytes INTEGER"]]),
+};
+
+export type StorageVersion = keyof typeof storageAdditions;
+
+export function assertStorageColumnLayout(version: StorageVersion, name: string, source: string, target: string) {
+  const columns = storageAdditions[version].get(name);
 
   // SQLite preserves the bundled SQL's line endings. Keep the matched separator byte for byte.
-  if (source === target || source.replace(/,\r?\n  CONSTRAINT/, ", " + columns + "$&") !== target)
+  if (!columns || source === target || source.replace(/,\r?\n  CONSTRAINT/, ", " + columns + "$&") !== target)
     throw new Error("Unexpected SQLite storage column layout");
 }
 
 /** Both definitions come from executing the original migrations on empty SQLite databases. */
-export function storageTableDefinitions() {
-  const before = expectedSchema(v21);
-  const after = expectedSchema(v22);
+export function storageTableDefinitions(version: StorageVersion) {
+  const before = expectedSchema(schemaForVersion(version - 1));
+  const after = expectedSchema(schemaForVersion(version));
 
-  return ["thread_events", "thread_replication_content", "thread_replication_journal"].map((name) => {
+  return Array.from(storageAdditions[version].keys(), (name) => {
     const source = before.get(name)?.sql;
     const target = after.get(name)?.sql;
 
     if (!source || !target) throw new Error("Missing SQLite storage table definition");
 
-    assertStorageColumnLayout(name, source, target);
+    assertStorageColumnLayout(version, name, source, target);
 
     return { name, source, target };
   });
@@ -343,10 +368,7 @@ export function assertSqliteSchema(db: Database) {
 
 /** Validate the authenticated archive's original schema before upgrading its private copy. */
 export function sqliteArchiveVersion(db: Database) {
-  const { user_version } = header(db);
-  const schema = schemas.find((candidate) => candidate.version === user_version);
-
-  if (!schema) throw new Error("Unrecognized or incomplete Canopy SQLite schema");
+  const schema = schemaForVersion(header(db).user_version);
   assertVersion(db, schema);
 
   return schema.version;
@@ -454,3 +476,5 @@ export const createSqliteSchemaV41 = (db: Database) => createSchema(db, v41);
 export const createSqliteSchemaV42 = (db: Database) => createSchema(db, v42);
 
 export const createSqliteSchemaV43 = (db: Database) => createSchema(db, v43);
+
+export const createSqliteSchemaV45 = (db: Database) => createSchema(db, v45);

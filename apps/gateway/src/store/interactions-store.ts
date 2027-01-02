@@ -8,7 +8,7 @@ import { parseObject } from "@canopy/domain/json";
 import { Effect, Result } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound, one, type Fx } from "./errors.ts";
-import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
+import { databaseNow, isSqlite, rowLock, threadEventPayloads, uuidSet } from "./storage-sql.ts";
 import { interactionRows } from "./interaction-record.ts";
 import { browserHandoffAnswer, isBrowserHandoff } from "./browser-handoff.ts";
 import { writeInteractionTimeline } from "./interaction-timeline.ts";
@@ -402,7 +402,7 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
       sql<{ seq: string; payload: string }>`
             SELECT CAST(e.seq AS TEXT) AS seq, CAST(e.payload AS TEXT) AS payload FROM interaction_requests q
               JOIN thread_items i ON i.thread_id = q.thread_id AND i.item_id = 'interaction-' || q.id
-              JOIN thread_events e ON e.thread_id = i.thread_id AND e.seq = i.last_seq
+              JOIN ${threadEventPayloads(sql)} e ON e.thread_id = i.thread_id AND e.seq = i.last_seq
              WHERE q.id = ${requestId}`.pipe(
         Effect.map((rows) =>
           rows[0] ? { seq: BigInt(rows[0].seq), event: fromJsonString(ThreadEventSchema, rows[0].payload) } : undefined,

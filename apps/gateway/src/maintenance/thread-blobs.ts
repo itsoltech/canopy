@@ -2,27 +2,32 @@ import { rowLock, isSqlite, uuidSet, textSet } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 
-// Two hashes per attachment plus one per preview keep blob deletion below 256 rows too.
 const BATCH = 64;
 
 /** Called under the purged thread's lifecycle lock, inside the maintenance transaction. */
-export const pruneThreadBlobs = (sql: SqlClient.SqlClient, threadId: string) =>
+export const pruneThreadBlobs = (sql: SqlClient.SqlClient, threadId: string, budget: number) =>
   Effect.gen(function* () {
     const key = isSqlite(sql) ? sql`rowid` : sql`ctid`;
 
     const staged = yield* sql`DELETE FROM worker_preview_uploads WHERE ${key} IN (
       SELECT ${key} FROM worker_preview_uploads WHERE thread_scope=${threadId}
-      ORDER BY sha256 LIMIT ${BATCH} ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}) RETURNING 1`;
+      ORDER BY sha256 LIMIT ${Math.min(BATCH, budget)} ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}) RETURNING 1`;
+
+    // Reserve the reference plus at most two blobs per attachment and one per preview.
+    const remaining = budget - staged.length;
+    const attachmentLimit = Math.min(BATCH, Math.floor(remaining / 3));
 
     const attachments = yield* sql<{ id: string; sha256: string; thumb_sha256: string | null }>`
       SELECT id,sha256,thumb_sha256 FROM attachments WHERE thread_id=${threadId}
-      ORDER BY id LIMIT ${BATCH} ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}`;
+      ORDER BY id LIMIT ${attachmentLimit} ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}`;
+
+    const previewLimit = Math.min(BATCH, Math.floor((remaining - 3 * attachments.length) / 2));
 
     const previews = yield* sql<{
       sha256: string;
       retained: boolean;
     }>`SELECT sha256,verified OR retained_history AS retained FROM thread_blobs
-      WHERE thread_id=${threadId} ORDER BY sha256 LIMIT ${BATCH} ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}`;
+      WHERE thread_id=${threadId} ORDER BY sha256 LIMIT ${previewLimit} ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}`;
 
     const hashes = [
       ...new Set([
@@ -60,10 +65,12 @@ export const pruneThreadBlobs = (sql: SqlClient.SqlClient, threadId: string) =>
         previews.map((row) => row.sha256),
       )})`;
 
-    if (hashes.length)
-      yield* sql`DELETE FROM blobs AS b WHERE sha256 IN (${textSet(sql, hashes)})
+    const removed = hashes.length
+      ? yield* sql`DELETE FROM blobs AS b WHERE sha256 IN (${textSet(sql, hashes)})
         AND NOT EXISTS(SELECT 1 FROM attachments a WHERE a.sha256=b.sha256 OR a.thumb_sha256=b.sha256)
-        AND NOT EXISTS(SELECT 1 FROM thread_blobs t WHERE t.sha256=b.sha256 AND (t.verified OR t.retained_history))`;
+        AND NOT EXISTS(SELECT 1 FROM thread_blobs t WHERE t.sha256=b.sha256 AND (t.verified OR t.retained_history))
+        RETURNING 1`
+      : [];
 
-    return staged.length + attachments.length + previews.length;
+    return staged.length + attachments.length + previews.length + removed.length;
   });

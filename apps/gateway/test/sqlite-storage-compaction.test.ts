@@ -6,7 +6,11 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { tempDir } from "@canopy/testing";
-import { createSqliteSchema, createSqliteSchemaV21 } from "../../../packages/db/src/sqlite-schema/index.ts";
+import {
+  createSqliteSchema,
+  createSqliteSchemaV21,
+  createSqliteSchemaV45,
+} from "../../../packages/db/src/sqlite-schema/index.ts";
 import { upgradeSqliteFile } from "../../../packages/db/src/sqlite-schema/upgrade.ts";
 import { canonicalUuid } from "../../../packages/db/src/sqlite-schema/json.ts";
 import { compactStorage } from "../src/maintenance/storage-compaction.ts";
@@ -91,6 +95,10 @@ test("v21 resumes storage migration after restart and keeps the original event, 
     [1, 1],
   ]);
   expect(db.query("SELECT raw FROM thread_event_sources ORDER BY seq").values()).toEqual([[large], [small]]);
+  expect(db.query("SELECT payload,payload_bytes FROM thread_event_payloads").values()).toEqual([
+    ["{}", null],
+    ["{}", null],
+  ]);
   expect(
     db.query("SELECT original_bytes,canopy_unpack(data,original_bytes)=? FROM thread_replication_content").values(data),
   ).toEqual([[data.length, 1]]);
@@ -108,6 +116,85 @@ test("v21 resumes storage migration after restart and keeps the original event, 
   const read = db.query("SELECT canopy_unpack_range(data,original_bytes,?,1024)=? FROM thread_replication_content");
   expect(read.values(0, data.subarray(0, 1024))).toEqual([[1]]);
   expect(() => read.values(data.length - 1024, data.subarray(-1024))).toThrow("Invalid packed bytes frame");
+});
+
+test("v45 repacks item payloads without changing JSON bytes, raw references or the replication checkpoint", async () => {
+  const file = join(tempDir("canopy-payloads-"), "gateway.sqlite");
+  using db = new Database(file, { create: true });
+  createSqliteSchemaV45(db);
+  const { thread, owner } = setup(db);
+  const chunk = "Zażółć 🍃".repeat(36_000);
+  const payload = '{ "n":9007199254740997, "number":1.2300, "itemDelta":{"chunk":' + JSON.stringify(chunk) + "} }";
+  const refs = JSON.stringify([{ raw: ["text"], payload: ["itemDelta", "chunk"] }]);
+  db.query(`INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,item_id,payload,raw,raw_payload_refs,occurred_at)
+    VALUES(?,9007199254740993,?,'worker','item_delta','reply',?,'{"text":null}',?,?)`).run(
+    thread,
+    randomUUID(),
+    payload,
+    refs,
+    old,
+  );
+
+  const insert = db.query(`INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,item_id,payload,occurred_at)
+    VALUES(?,?,?,'worker',?,?,?,?)`);
+
+  const small = JSON.stringify({ itemCompleted: { text: "✓".repeat(500) } });
+  insert.run(thread, 9007199254740994n, randomUUID(), "item_completed", "reply", small, old);
+  insert.run(thread, 9007199254740995n, randomUUID(), "notice", null, small, old);
+  db.query(`INSERT INTO thread_storage_compaction(thread_id,event_seq,content_after,journal_epoch,journal_seq)
+    VALUES(?,9007199254740995,'hash',?,9007199254740994)`).run(thread, thread);
+  await upgradeSqliteFile(db);
+  expect(
+    db
+      .query(`SELECT event_seq,content_after,journal_epoch,CAST(journal_seq AS TEXT)
+    FROM thread_storage_compaction`)
+      .values(),
+  ).toEqual([[0, "hash", thread, "9007199254740994"]]);
+  expect(await step(file, owner)).toBe(true);
+  expect(await step(file, owner)).toBe(true);
+  expect(await step(file, randomUUID())).toBe(false);
+  db.exec(`CREATE TRIGGER reject_packing BEFORE UPDATE OF payload_storage ON thread_events
+    BEGIN SELECT RAISE(ABORT,'rollback'); END`);
+  expect(await step(file, owner)).toBe("deferred");
+  expect(db.query("SELECT event_seq FROM thread_storage_compaction").values()).toEqual([[0]]);
+  expect(db.query("SELECT payload FROM thread_events ORDER BY seq LIMIT 1").values()).toEqual([[payload]]);
+  db.exec("DROP TRIGGER reject_packing; UPDATE thread_storage_compaction SET ready_at=''");
+  expect(await step(file, owner)).toBe(true);
+  expect(db.query("SELECT CAST(event_seq AS TEXT) FROM thread_storage_compaction").values()).toEqual([
+    ["9007199254740993"],
+  ]);
+  expect(await step(file, owner)).toBe(true);
+  expect(await step(file, owner)).toBe(false);
+  expect(
+    db.query(`SELECT payload_bytes,length(payload_storage)<payload_bytes FROM thread_events ORDER BY seq`).values(),
+  ).toEqual([
+    [Buffer.byteLength(payload), 1],
+    [Buffer.byteLength(small), 1],
+    [null, null],
+  ]);
+  using reopened = new Database(file, { readwrite: true });
+  createSqliteSchema(reopened);
+  expect(reopened.query("SELECT payload FROM thread_event_payloads ORDER BY seq").values()).toEqual([
+    [payload],
+    [small],
+    [small],
+  ]);
+  expect(reopened.query("SELECT raw FROM thread_event_sources ORDER BY seq LIMIT 1").values()).toEqual([
+    ['{"text": ' + JSON.stringify(chunk) + "}"],
+  ]);
+  expect(() => db.exec("UPDATE thread_events SET payload_bytes=NULL WHERE kind='item_delta'")).toThrow(
+    "invalid stored event payload",
+  );
+  db.exec(
+    "UPDATE thread_events SET payload_storage=zeroblob(length(payload_storage)) WHERE payload_storage IS NOT NULL",
+  );
+  expect(db.query("SELECT raw FROM thread_event_sources WHERE seq=9007199254740994").values()).toEqual([[null]]);
+  expect(() => db.query("SELECT payload FROM thread_event_payloads WHERE kind='item_delta'").values()).toThrow(
+    "Invalid packed bytes index",
+  );
+  expect(() => db.query("SELECT raw FROM thread_event_sources ORDER BY seq LIMIT 1").values()).toThrow(
+    "Invalid packed bytes index",
+  );
 });
 
 test("only exact images belonging to the event thread become references and survive blob collection", async () => {

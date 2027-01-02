@@ -1,6 +1,6 @@
 import { jsonRows, timestampParam } from "../sql-values.ts";
 import { appendWarning, historyTarget } from "./sql.ts";
-import { databaseNow, isSqlite } from "../store/storage-sql.ts";
+import { databaseNow, isSqlite, threadEventPayloads } from "../store/storage-sql.ts";
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { ThreadEventSchema } from "@canopy/contracts";
 import { Effect, Option, Schema } from "effect";
@@ -116,8 +116,8 @@ export const revertAppend = (
 
     // Items the append changed are rebuilt from the events before it, with the timeline's own reducer.
     const kept = yield* sql<{ seq: string; payload: JsonValue }>`
-      SELECT CAST(seq AS text) AS seq, payload FROM thread_events
-       WHERE thread_id = ${threadId} AND item_id IN (${touchedIds}) ORDER BY thread_events.seq`.pipe(
+      SELECT CAST(e.seq AS text) AS seq, e.payload FROM ${threadEventPayloads(sql)} e
+       WHERE e.thread_id = ${threadId} AND e.item_id IN (${touchedIds}) ORDER BY e.seq`.pipe(
       Effect.map(jsonRows(sql, "payload")),
     );
 

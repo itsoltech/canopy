@@ -1,4 +1,4 @@
-import { isSqlite, uuidSet, textSet } from "./storage-sql.ts";
+import { isSqlite, uuidSet, textSet, threadEventPayloads } from "./storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";
 import { forkChain } from "./range-seed.ts";
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
@@ -71,7 +71,7 @@ function readItems(sql: SqlClient.SqlClient, seg: Segment, ids: string[], summar
       const sizes = yield* sql<{ item_id: string; bytes: number }>`SELECT i.item_id,
         CASE WHEN i.last_seq<=CAST(${seg.cutoff} AS BIGINT) THEN octet_length(CAST(i.content AS TEXT))
         ELSE (SELECT CASE WHEN count(*)>512 THEN 2147483647 ELSE coalesce(sum(octet_length(CAST(${isSqlite(sql) ? sql`json_remove(payload,'$.rawJson')` : sql`payload-'rawJson'`} AS TEXT))),0) END
-          FROM (SELECT e.payload FROM thread_events e WHERE e.thread_id=i.thread_id
+          FROM (SELECT e.payload FROM ${threadEventPayloads(sql)} e WHERE e.thread_id=i.thread_id
             AND e.item_id=i.item_id AND e.seq<=CAST(${seg.cutoff} AS BIGINT) LIMIT 513) deltas)
         END AS bytes FROM thread_items i WHERE i.thread_id=${seg.id} AND i.item_id IN (${textSet(sql, ids)}) ORDER BY i.first_seq`;
 
@@ -109,8 +109,9 @@ function readItems(sql: SqlClient.SqlClient, seg: Segment, ids: string[], summar
 
     while (true) {
       const events = yield* sql<{ seq: string; item_id: string; payload: JsonValue }>`
-        SELECT CAST(seq AS TEXT) AS seq,item_id,${isSqlite(sql) ? sql`json_remove(payload,'$.rawJson')` : sql`payload-'rawJson'`} AS payload FROM thread_events WHERE thread_id=${seg.id}
-        AND seq>CAST(${after} AS BIGINT) AND seq<=CAST(${seg.cutoff} AS BIGINT) AND item_id IN (${textSet(sql, historical)}) ORDER BY thread_events.seq LIMIT 48`.pipe(
+        SELECT CAST(e.seq AS TEXT) AS seq,e.item_id,${isSqlite(sql) ? sql`json_remove(e.payload,'$.rawJson')` : sql`e.payload-'rawJson'`} AS payload
+        FROM ${threadEventPayloads(sql)} e WHERE e.thread_id=${seg.id}
+        AND e.seq>CAST(${after} AS BIGINT) AND e.seq<=CAST(${seg.cutoff} AS BIGINT) AND e.item_id IN (${textSet(sql, historical)}) ORDER BY e.seq LIMIT 48`.pipe(
         Effect.map(jsonRows(sql, "payload")),
       );
 

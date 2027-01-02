@@ -1,5 +1,5 @@
 import { githubRows } from "./storage.ts";
-import { isSqlite, rowLock, databaseNow, secondsFromNow } from "../store/storage-sql.ts";
+import { isSqlite, rowLock, databaseNow, secondsFromNow, threadEventPayloads } from "../store/storage-sql.ts";
 import { ownerModule } from "../store/module-access.ts";
 import { branchDiscoveryOwnerSql } from "../store/pr-branch-ownership.ts";
 import { fromJsonString, toJson } from "@bufbuild/protobuf";
@@ -153,21 +153,23 @@ export function githubDetectionStore(sql: SqlClient.SqlClient) {
 }
 
 function detectionEvents(sql: SqlClient.SqlClient, owner: string, id: string, seq: bigint) {
+  // Materialize one payload at a time so SQLite unpacks it once for all JSON paths.
   return sql<{
     seq: bigint;
     output_hex: string;
     occurred_at: Date;
   }>`SELECT e.seq,${isSqlite(sql) ? sql`min` : sql`least`}(e.occurred_at,e.recorded_at) AS occurred_at,${
     isSqlite(sql)
-      ? sql`lower(hex(substr(CAST(CASE
-      WHEN e.payload->>'$.itemCompleted.item.status'='ITEM_STATUS_COMPLETED' THEN CASE
-        WHEN coalesce(e.payload->'$.itemCompleted.item.toolCall.isError','false') IN ('false','"false"','null')
-          AND e.payload->'$.itemCompleted.item.toolCall' IS NOT NULL
-          THEN coalesce(e.payload->>'$.itemCompleted.item.toolCall.output','')
-        WHEN coalesce(CAST(e.payload->>'$.itemCompleted.item.commandExecution.exitCode' AS TEXT),'0')='0'
-          AND e.payload->'$.itemCompleted.item.commandExecution' IS NOT NULL
-          THEN coalesce(e.payload->>'$.itemCompleted.item.commandExecution.output','')
-        ELSE '' END ELSE '' END AS BLOB),1,65536)))`
+      ? sql`(WITH decoded(payload) AS MATERIALIZED (SELECT e.payload)
+        SELECT lower(hex(substr(CAST(CASE
+          WHEN payload->>'$.itemCompleted.item.status'='ITEM_STATUS_COMPLETED' THEN CASE
+            WHEN coalesce(payload->'$.itemCompleted.item.toolCall.isError','false') IN ('false','"false"','null')
+              AND payload->'$.itemCompleted.item.toolCall' IS NOT NULL
+              THEN coalesce(payload->>'$.itemCompleted.item.toolCall.output','')
+            WHEN coalesce(CAST(payload->>'$.itemCompleted.item.commandExecution.exitCode' AS TEXT),'0')='0'
+              AND payload->'$.itemCompleted.item.commandExecution' IS NOT NULL
+              THEN coalesce(payload->>'$.itemCompleted.item.commandExecution.output','')
+            ELSE '' END ELSE '' END AS BLOB),1,65536))) FROM decoded)`
       : sql`encode(substring(convert_to(CASE
       WHEN e.payload#>>'{itemCompleted,item,status}'='ITEM_STATUS_COMPLETED' THEN CASE
         WHEN coalesce(e.payload#>>'{itemCompleted,item,toolCall,isError}','false')='false'
@@ -177,7 +179,7 @@ function detectionEvents(sql: SqlClient.SqlClient, owner: string, id: string, se
           AND e.payload#>'{itemCompleted,item,commandExecution}' IS NOT NULL
           THEN coalesce(e.payload#>>'{itemCompleted,item,commandExecution,output}','')
         ELSE '' END ELSE '' END,'UTF8') FOR 65536),'hex')`
-  } AS output_hex FROM thread_events e
+  } AS output_hex FROM ${threadEventPayloads(sql)} e
       JOIN threads t ON t.id=e.thread_id WHERE t.owner_user_id=${owner} AND t.id=${id}
       AND e.seq>CAST(${seq} AS BIGINT) AND e.kind IN ('item_completed','turn_finished') ORDER BY e.seq LIMIT 20`.pipe(
     githubRows(sql),

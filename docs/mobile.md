@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2027-01-02, kod źródłowy). Zwinięta sekcja **Archived** pobiera
+tylko licznik. Ukrycie listy wątków wstrzymuje pobieranie archiwum.
+Dostępność zależy od [wydania](release.md).
+
 Status (2027-01-01, kod źródłowy). [Proponowane odpowiedzi](ui-api.md#proponowane-odpowiedzi)
 wyróżniają skróty [Playful mode](#playful-mode) i przekazują stan przełącznika
 z chwili wyboru. Dostępność zależy od [wydania](release.md).
@@ -4461,13 +4465,23 @@ Podpis miejsca używa wspólnego `threadPlace`: „scratch folder”, HEAD workt
 (gałąź lub detached commit), potem nazwa katalogu. Inicjały i ton znaku projektu
 są wspólne; neutralny znak w ciemnym motywie używa stopnia 300, tak jak web.
 
+Na widocznej liście wątków zwinięta sekcja **Archived** pobiera z gatewaya
+tylko licznik. Dopiero rozwinięcie sekcji uruchamia pobieranie stron wraz
+z wątkami bocznymi. Ukrycie listy lub przejście aplikacji w tło anuluje
+trwający odczyt. Po powrocie aplikacja ponawia przerwane odświeżenie.
+
 Po rozwinięciu **Archived** nagłówek i wiersze archiwum pojawiają się tuż za
 pozostałymi wątkami. Gest rozpoczęty w dowolnej z tych sekcji przewija całą listę.
 Tapnięcie **Archived** od razu rozwija lub zwija sekcję. Telefon zapamiętuje ten wybór.
 Osobny cache `Paths.cache/archived-threads-v1` zachowuje ostatnio odczytane
-strony dla najwyżej 8 filtrów, razem z metadanymi projektów i workerów. Używa tego
-samego atomowego adaptera i zakresu urządzenie + pin co cache historii; unpair oraz
-revocation zamykają go przed usunięciem plików. Nie zajmuje miejsca w LRU transkryptów.
+strony dla najwyżej 8 filtrów, razem z metadanymi projektów i workerów.
+Na jeden filtr przypada najwyżej 1 MiB. Jeśli same identyfikatory i teksty wątków
+bocznych przekraczają ten limit, aplikacja pomija kodowanie strony. Pozostałe strony
+koduje w małych partiach, oddając między nimi czas na obsługę gestów. Przekroczenie
+limitu podczas kodowania przerywa zapis bez pozostawienia części strony na dysku.
+Cache archiwum i historii używają tego samego atomowego adaptera. Oba są przypisane
+do urządzenia i odcisku certyfikatu. Rozparowanie i cofnięcie dostępu zamykają cache
+przed usunięciem plików. Archiwum nie zajmuje miejsca w LRU transkryptów.
 Zapisane strony pokazują się przed odświeżeniem; brak danych daje kompaktowe skeletony.
 Przy braku połączenia lub nieaktualnych danych sekcja pokazuje „Showing saved threads”.
 Filtry projektu i tytułu działają także na zapisanych wierszach; pełne wyniki wyszukiwania

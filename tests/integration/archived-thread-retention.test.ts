@@ -6,6 +6,7 @@ import { AttachmentStore } from "@canopy/gateway/store";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { pruneDatabase } from "../../apps/gateway/src/maintenance/prune.ts";
+import { retentionCandidate } from "../../apps/gateway/src/maintenance/thread-retention.ts";
 import { startTestGateway, eventually, failure, type TestGateway } from "./support/gateway.ts";
 
 interface CountRow {
@@ -346,6 +347,73 @@ describe("archived thread retention", () => {
     });
   });
 
+  test("SQLite reads both retention queues in order and probes connector executions by thread and status", async () => {
+    const plan = await gateway.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) => sql<{ detail: string }>`EXPLAIN QUERY PLAN ${retentionCandidate(sql, gateway.userId, { days: 1 })}`,
+      ),
+    );
+
+    const details = plan.map((row) => row.detail).join("\n");
+
+    expect(details).toContain("threads_archived_owner");
+    expect(details).toContain("threads_deleted_retention");
+    expect(details).not.toMatch(/TEMP B-TREE .*ORDER BY/);
+    expect(details).toMatch(/SEARCH .*connector_executions_thread \(thread_id=\? AND status=\?\)/);
+  });
+
+  test("skips a busy thread and merges expired archives and deletions by date then id", async () => {
+    await setRetention(1);
+    const blocked = crypto.randomUUID();
+    const archived = "00000000-0000-4000-8000-000000000001";
+    const deleted = "00000000-0000-4000-8000-000000000002";
+    const newer = crypto.randomUUID();
+    const account = crypto.randomUUID();
+    const bot = crypto.randomUUID();
+    const oldest = "2020-01-01T00:00:00.000000Z";
+    const tied = "2020-01-02T00:00:00.000000Z";
+    const latest = "2020-01-03T00:00:00.000000Z";
+    await query(
+      `INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,status,archived_at,deleted_at)
+       VALUES($1,$1,$5,$6,'main','gateway','openai','archived',$7,NULL),
+             ($2,$2,$5,$6,'main','gateway','openai','archived',$8,NULL),
+             ($3,$3,$5,$6,'main','gateway','openai','archived',$7,$8),
+             ($4,$4,$5,$6,'main','gateway','openai','archived',$9,NULL)`,
+      [blocked, archived, deleted, newer, projectId, gateway.userId, oldest, tied, latest],
+    );
+    await query(
+      `INSERT INTO connector_accounts(id,owner_user_id,connector_type,name,namespace,url,transport,auth_kind,status)
+       VALUES($1,$2,'linear','Retention',$1,'https://example.test/mcp','http','headers','connected')`,
+      [account, gateway.userId],
+    );
+    await query(
+      `INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance)
+       VALUES($1,$2,$1,'{}','codex','native')`,
+      [bot, gateway.userId],
+    );
+    await query(
+      `INSERT INTO connector_executions(id,account_id,owner_user_id,thread_id,bot_id,tool,fingerprint,status)
+       VALUES($1,$4,$5,$6,NULL,'read','busy','running'),
+             ($2,$4,$5,$7,NULL,'read','done','completed'),
+             ($3,$4,$5,NULL,$8,'read','bot','running')`,
+      [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), account, gateway.userId, blocked, archived, bot],
+    );
+
+    await prune();
+    expect((await retentionRow(archived))?.purged_at).toBeTruthy();
+    expect((await retentionRow(deleted))?.purged_at).toBeNull();
+    await prune();
+    expect((await retentionRow(deleted))?.purged_at).toBeTruthy();
+    expect((await retentionRow(blocked))?.purged_at).toBeNull();
+    await query("UPDATE connector_executions SET status='completed' WHERE thread_id=$1", [blocked]);
+    await prune();
+    expect((await retentionRow(blocked))?.purged_at).toBeTruthy();
+    expect((await retentionRow(newer))?.purged_at).toBeNull();
+    await purgeUntilComplete(newer);
+    await query("DELETE FROM connector_accounts WHERE id=$1", [account]);
+    await query("DELETE FROM bots WHERE id=$1", [bot]);
+  });
+
   test("defers a live background task, then purges its tombstone and payloads", async () => {
     await setRetention(1);
     const thread = await createThread("background retention");
@@ -522,14 +590,21 @@ describe("archived thread retention", () => {
     await seedBatchEvents(batch.id);
     await seedBatchItems(batch.id);
 
-    const before = (await query<CountRow>("SELECT count(*) AS n FROM thread_events WHERE thread_id=$1", [batch.id]))[0]!
-      .n;
+    const beforeEvents = (
+      await query<CountRow>("SELECT count(*) AS n FROM thread_events WHERE thread_id=$1", [batch.id])
+    )[0]!.n;
+
+    const items = async () =>
+      (await query<CountRow>("SELECT count(*) AS n FROM thread_items WHERE thread_id=$1", [batch.id]))[0]!.n;
+
+    const beforeItems = await items();
 
     await prune();
     expect((await retentionRow(batch.id))?.purged_at).toBeTruthy();
     expect(
       (await query<CountRow>("SELECT count(*) AS n FROM thread_events WHERE thread_id=$1", [batch.id]))[0]?.n,
-    ).toBe(before - 256);
+    ).toBe(beforeEvents - 256);
+    expect(await items()).toBe(beforeItems);
 
     const storage = {
       db: gateway.db,
@@ -544,10 +619,10 @@ describe("archived thread retention", () => {
     expect(
       (await query<CountRow>("SELECT count(*) AS n FROM thread_events WHERE thread_id=$1", [batch.id]))[0]?.n,
     ).toBe(0);
+    expect(await items()).toBe(beforeItems + beforeEvents - 2 * 256);
+    expect((await retentionRow(batch.id))?.purge_completed_at).toBeNull();
     await prune();
-    expect((await query<CountRow>("SELECT count(*) AS n FROM thread_items WHERE thread_id=$1", [batch.id]))[0]?.n).toBe(
-      44,
-    );
+    expect(await items()).toBe(0);
     await purgeUntilComplete(batch.id);
     expect((await retentionRow(batch.id))?.purge_completed_at).toBeTruthy();
 
@@ -682,9 +757,9 @@ describe("archived thread retention", () => {
     );
     await prune(notify);
     expect(published).toEqual([thread.id]);
+    expect((await retentionRow(thread.id))?.purge_completed_at).toBeTruthy();
     await prune(notify);
     expect(published).toEqual([thread.id]);
-    await purgeUntilComplete(thread.id);
     expect((await query<{ prompt: string }>("SELECT prompt FROM schedules WHERE id=$1", [schedule]))[0]?.prompt).toBe(
       "",
     );

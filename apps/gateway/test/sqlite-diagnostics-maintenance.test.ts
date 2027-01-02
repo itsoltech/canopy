@@ -18,6 +18,7 @@ import { DiagnosticsStore } from "../src/diagnostics/store.ts";
 import { DiagnosticsHistory } from "../src/diagnostics/history.ts";
 import { decodeRollup, encodeRollup } from "../src/diagnostics/rollup.ts";
 import { pruneDatabase } from "../src/maintenance/prune.ts";
+import { compactStorage } from "../src/maintenance/storage-compaction.ts";
 import { ensureDevUser, gatewayRuntime } from "../src/runtime.ts";
 
 async function fresh() {
@@ -185,6 +186,17 @@ test("SQLite compacts old imported raw JSON at an exact int8 cursor, then finish
     const structured = '{"id":9007199254740993,"scaled":1.2300,"text":' + JSON.stringify(text) + "}";
     const raw = '{ "untouched": 9007199254740995, "arguments": ' + structured + " }";
     const payload = JSON.stringify({ itemCompleted: { item: { toolCall: { inputJson: structured } } } });
+    // The storage job may already have packed a payload while its short raw
+    // value is still waiting for the transcript scan to identify duplicates.
+    const chunk = "early delta ".repeat(30);
+    const delta = JSON.stringify({ itemDelta: { chunk }, metadata: "m".repeat(1200) });
+    await store.query(
+      `INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,item_id,payload,payload_storage,payload_bytes,
+        raw,occurred_at,recorded_at)
+      VALUES($1,9007199254740992,$2,'worker','item_delta','early','{}',canopy_pack(CAST($3 AS BLOB)),
+        octet_length($3),$4,$5,$5)`,
+      [thread, crypto.randomUUID(), delta, JSON.stringify({ text: chunk }), old],
+    );
     await store.query(
       `INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,item_id,payload,raw,occurred_at,recorded_at)
       VALUES($1,9007199254740993,$2,'worker','item_completed','item',$3,$4,$5,$5)`,
@@ -216,7 +228,7 @@ test("SQLite compacts old imported raw JSON at an exact int8 cursor, then finish
     }>(
       `SELECT
       CAST(scanned_seq AS text) AS cursor,raw_payload_refs AS refs,raw,thread_event_raw(raw,payload,raw_payload_refs) AS restored,canopy_pg_jsonb_text($2) AS expected
-      FROM thread_events JOIN thread_transcript_compaction USING(thread_id) WHERE thread_id=$1`,
+      FROM thread_events JOIN thread_transcript_compaction USING(thread_id) WHERE thread_id=$1 AND item_id='item'`,
       [thread, raw],
     );
 
@@ -226,6 +238,17 @@ test("SQLite compacts old imported raw JSON at an exact int8 cursor, then finish
     expect(compacted[0]?.restored).toContain("9007199254740993");
     expect(compacted[0]?.restored).toContain("9007199254740995");
     expect(compacted[0]?.restored).toBe(compacted[0]?.expected);
+
+    await store.query("UPDATE thread_storage_compaction SET ready_at='' WHERE thread_id=$1", [thread]);
+    expect(await runtime.runPromise(compactStorage(owner))).toBe(true);
+    expect(
+      await store.query(
+        `SELECT s.raw AS restored FROM thread_event_sources s
+      JOIN thread_events e USING(thread_id,seq) WHERE e.thread_id=$1 AND e.payload_storage IS NOT NULL
+      AND e.raw_payload_refs IS NOT NULL ORDER BY e.seq`,
+        [thread],
+      ),
+    ).toEqual([{ restored: '{"text": ' + JSON.stringify(chunk) + "}" }, { restored: compacted[0]?.expected }]);
 
     // The unvisited thread precedes an older checkpoint. The next batch resumes that checkpoint.
     const previousCursor = () =>
@@ -372,7 +395,7 @@ test("an active SQLite catch-up range pins the exact journal floor above 2^53 un
       [thread, owner, epoch, String(initial + 10003n), String(initial)],
     );
 
-    for (let i = 1n; i <= 3n; i++)
+    for (let i = 1n; i <= 4n; i++)
       await store.query(
         `INSERT INTO thread_replication_journal(thread_id,epoch,seq,kind,entity_id,created_at)
     VALUES($1,$2,$3,'item',$3,$4)`,
@@ -423,6 +446,25 @@ test("an active SQLite catch-up range pins the exact journal floor above 2^53 un
     expect(
       await store.query("SELECT 1 FROM thread_replication_snapshot_generations WHERE generation=$1", [generation]),
     ).toHaveLength(0);
+
+    // At the replay limit, each obsolete epoch must qualify on its own.
+    const retained = String(initial + 4n);
+
+    for (const obsolete of [lower, upper]) {
+      await store.query(
+        `INSERT INTO thread_replication_journal(thread_id,epoch,seq,kind,entity_id,created_at)
+         VALUES($1,$2,$3,'item',$3,$4)`,
+        [thread, obsolete, retained, old],
+      );
+      await store.query("UPDATE database_maintenance SET next_run_at=$2 WHERE owner_user_id=$1", [owner, old]);
+      await runtime.runPromise(pruneDatabase(owner));
+      expect(await floor()).toBe(String(initial + 3n));
+      expect(
+        await store.query("SELECT epoch,CAST(seq AS TEXT) AS seq FROM thread_replication_journal WHERE thread_id=$1", [
+          thread,
+        ]),
+      ).toEqual([{ epoch, seq: retained }]);
+    }
   } finally {
     await runtime.dispose();
   }

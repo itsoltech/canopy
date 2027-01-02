@@ -22,6 +22,7 @@ interface Entry {
   key: string;
   seq: string;
   bytes: number | null;
+  payload_size?: number | null;
 }
 
 function candidates(sql: SqlClient.SqlClient, cursor: Cursor) {
@@ -41,7 +42,9 @@ function candidates(sql: SqlClient.SqlClient, cursor: Cursor) {
       ORDER BY epoch,thread_replication_journal.seq LIMIT ${PAGE}`;
 
   return sql<Entry>`SELECT CAST(rowid AS TEXT) AS id,'' AS key,CAST(seq AS TEXT) AS seq,
-      CASE WHEN kind<>'notice' THEN octet_length(raw) END AS bytes
+      CASE WHEN kind<>'notice' THEN octet_length(raw) END AS bytes,
+      CASE WHEN kind IN ('item_started','item_delta','item_completed') AND payload_storage IS NULL
+        THEN octet_length(payload) END AS payload_size
     FROM thread_events WHERE thread_id=${thread} AND seq>${BigInt(cursor.event_seq!)}
     ORDER BY thread_events.seq LIMIT ${PAGE}`;
 }
@@ -59,6 +62,21 @@ function packReplication(sql: SqlClient.SqlClient, content: boolean, ids: bigint
       AND canopy_unpack(packed,length(${field}))=${field}`;
 }
 
+// Pack the original UTF-8 bytes in SQLite. A JSON parse/stringify round trip
+// could change whitespace, decimal tokens or integers outside the safe range.
+function packEventPayloads(sql: SqlClient.SqlClient, ids: bigint[]) {
+  return sql`WITH candidates AS MATERIALIZED (
+    SELECT rowid AS id,canopy_pack(CAST(payload AS BLOB)) AS packed FROM thread_events
+    WHERE rowid IN ${sql.in(ids)} AND payload_storage IS NULL)
+    UPDATE thread_events SET payload_storage=packed,payload_bytes=octet_length(payload),payload='{}'
+    FROM candidates WHERE thread_events.rowid=candidates.id AND packed IS NOT NULL
+      AND canopy_unpack(packed,octet_length(payload))=CAST(payload AS BLOB)`;
+}
+
+function packableSize(bytes: number | null | undefined) {
+  return bytes && bytes >= 1024 && bytes <= MAX_RECORD ? bytes : 0;
+}
+
 function compactPage(sql: SqlClient.SqlClient, cursor: Cursor) {
   return Effect.gen(function* () {
     const rows = yield* candidates(sql, cursor);
@@ -69,21 +87,27 @@ function compactPage(sql: SqlClient.SqlClient, cursor: Cursor) {
     let bytes = 0;
 
     for (const row of rows) {
-      const size = row.bytes ?? 0;
+      const source = packableSize(row.bytes);
+      const payload = packableSize(row.payload_size);
+      const size = source + payload;
 
       // Allow one oversized row on its own. Leave exceptionally large legacy values untouched.
-      if (size >= 1024 && size <= MAX_RECORD) {
+      if (size) {
         if (bytes && bytes + size > BUDGET) break;
         bytes += size;
 
-        if (content || journal) ids.push(BigInt(row.id));
-        else yield* storeEventSource(sql, cursor.thread_id, BigInt(row.seq));
+        if (content || journal || payload) ids.push(BigInt(row.id));
+
+        if (!content && !journal && source) yield* storeEventSource(sql, cursor.thread_id, BigInt(row.seq));
       }
 
       scanned++;
     }
 
-    if (ids.length) yield* packReplication(sql, content, ids);
+    if (ids.length) {
+      if (content || journal) yield* packReplication(sql, content, ids);
+      else yield* packEventPayloads(sql, ids);
+    }
 
     const last = scanned === rows.length && rows.length < PAGE ? undefined : rows[scanned - 1];
     let eventSeq = cursor.event_seq;

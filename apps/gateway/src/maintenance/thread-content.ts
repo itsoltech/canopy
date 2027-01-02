@@ -105,7 +105,7 @@ const compactions = (now: string, emptyBlob: string): readonly Compaction[] => [
   },
 ];
 
-const DELETIONS = [
+const deletions = [
   "background_task_notes",
   "pr_check_notes",
   "thread_visuals",
@@ -122,7 +122,7 @@ const DELETIONS = [
   "thread_replication_journal",
   "thread_replication_content",
   "computer_moved_threads",
-] as const;
+].map((table) => ({ table, action: `DELETE FROM ${table}`, condition: "thread_id=$1" }));
 
 /** Keep relational identities and receipts, remove the payloads that make history expensive. */
 export const pruneThreadContent = (sql: SqlClient.SqlClient, threadId: string) =>
@@ -131,56 +131,48 @@ export const pruneThreadContent = (sql: SqlClient.SqlClient, threadId: string) =
     const key = sqlite ? "rowid" : "ctid";
     const lock = sqlite ? "" : "FOR UPDATE SKIP LOCKED";
 
-    const steps = compactions(
+    const updates = compactions(
       sqlite ? "strftime('%Y-%m-%dT%H:%M:%f000Z','now')" : "now()",
       sqlite ? "x''" : "''::bytea",
-    );
+    ).map(({ table, scope, set, pending }) => ({
+      table,
+      action: `UPDATE ${table} SET ${set}`,
+      condition: `(${scope ?? "thread_id=$1"}) AND (${pending})`,
+    }));
 
-    for (const table of DELETIONS) {
+    let touched = 0;
+
+    for (const { table, action, condition } of [...deletions, ...updates]) {
+      const pending = sql.unsafe(`SELECT 1 FROM ${table} WHERE ${condition} LIMIT 1`, [threadId]);
+
+      if (!(yield* pending).length) continue;
+
       const rows = yield* sql.unsafe(
-        `DELETE FROM ${table} WHERE ${key} IN (SELECT ${key} FROM ${table}
-          WHERE thread_id=$1 LIMIT ${BATCH} ${lock}) RETURNING 1`,
-        [threadId],
+        `${action} WHERE ${key} IN (SELECT ${key} FROM ${table}
+          WHERE ${condition} LIMIT $2 ${lock}) RETURNING 1`,
+        [threadId, BATCH - touched],
       );
 
-      if (rows.length) return rows.length;
+      touched += rows.length;
 
-      if ((yield* sql.unsafe(`SELECT 1 FROM ${table} WHERE thread_id=$1 LIMIT 1`, [threadId])).length) return 0;
+      // A short batch can still leave locked rows. Check each category before advancing.
+      if (touched === BATCH || (yield* pending).length) return touched;
     }
 
-    for (const step of steps) {
-      const rows = yield* sql.unsafe(
-        `UPDATE ${step.table} SET ${step.set} WHERE ${key} IN (SELECT ${key} FROM ${step.table}
-          WHERE (${step.scope ?? "thread_id=$1"}) AND (${step.pending})
-          LIMIT ${BATCH} ${lock}) RETURNING 1`,
-        [threadId],
-      );
+    touched += yield* pruneThreadBlobs(sql, threadId, BATCH - touched);
 
-      if (rows.length) return rows.length;
+    if (touched === BATCH) return touched;
 
-      if (
-        (yield* sql.unsafe(
-          `SELECT 1 FROM ${step.table}
-        WHERE (${step.scope ?? "thread_id=$1"}) AND (${step.pending}) LIMIT 1`,
-          [threadId],
-        )).length
-      )
-        return 0;
-    }
-
-    const blobs = yield* pruneThreadBlobs(sql, threadId);
-
-    if (blobs) return blobs;
-
-    // A reference locked by another writer is skipped by blob cleanup, rather than completed.
+    // Locked references and those beyond the blob limits must wait for another batch.
     if (
       (yield* sql`SELECT 1 FROM attachments WHERE thread_id=${threadId}
       UNION ALL SELECT 1 FROM thread_blobs WHERE thread_id=${threadId}
       UNION ALL SELECT 1 FROM worker_preview_uploads WHERE thread_scope=${threadId} LIMIT 1`).length
     )
-      return 0;
+      return touched;
 
-    yield* sql`UPDATE threads SET purge_completed_at=${databaseNow(sql)} WHERE id=${threadId}`;
+    const completed = yield* sql`UPDATE threads SET purge_completed_at=${databaseNow(sql)}
+      WHERE id=${threadId} AND purge_completed_at IS NULL RETURNING 1`;
 
-    return 1;
+    return touched + completed.length;
   });

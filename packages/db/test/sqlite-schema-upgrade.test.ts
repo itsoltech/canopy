@@ -8,7 +8,9 @@ import {
   createSqliteSchemaV1,
   SQLITE_SCHEMA_VERSION,
   sqliteV22,
+  sqliteV46,
 } from "../src/sqlite-schema/index.ts";
+import { canonicalUuid } from "../src/sqlite-schema/json.ts";
 import { sqliteArchiveVersion, upgradeSqliteFile, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
 import { openSqliteSchemaFileSnapshot, openSqliteSchemaSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
 
@@ -514,48 +516,86 @@ test("v19 indexes retained issue chips once per message and follows queue and st
   expect(rows()).toEqual([]);
 });
 
-test("v22 accepts only SQLite's exact column additions for both LF and CRLF bundles", () => {
-  using db = openSqliteSchemaSnapshot(21);
+test.each([22, 46])("v%i accepts only SQLite's exact column additions for both LF and CRLF bundles", (version) => {
+  using db = openSqliteSchemaSnapshot(version - 1);
   const definition = db.query<{ sql: string }, [string]>("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?");
-  const tables = ["thread_events", "thread_replication_content", "thread_replication_journal"];
+  const tables = ["thread_events"];
+
+  if (version === 22) tables.push("thread_replication_content", "thread_replication_journal");
   const before = tables.map((name) => ({ name, sql: definition.get(name)!.sql }));
-  db.exec(sqliteV22);
+  db.exec(version === 22 ? sqliteV22 : sqliteV46);
 
   for (const { name, sql } of before) {
     const after = definition.get(name)!.sql;
+    const added = version === 46 ? "payload_storage BLOB" : /raw_storage BLOB|original_bytes INTEGER/;
 
     for (const eol of ["\n", "\r\n"]) {
       const source = sql.replaceAll(/\r?\n/g, eol);
       const target = after.replaceAll(/\r?\n/g, eol);
-      assertStorageColumnLayout(name, source, target);
-      expect(() => assertStorageColumnLayout(name, source, source)).toThrow("Unexpected SQLite storage column layout");
-      const changed = target.replace("CHECK (", "CHECK (0 AND ");
-      expect(() => assertStorageColumnLayout(name, source, changed)).toThrow("Unexpected SQLite storage column layout");
-      const otherEnding = target.replace(eol, eol === "\n" ? "\r\n" : "\n");
-      expect(() => assertStorageColumnLayout(name, source, otherEnding)).toThrow(
-        "Unexpected SQLite storage column layout",
-      );
+      const validate = (candidate: string) => assertStorageColumnLayout(version, name, source, candidate);
+      validate(target);
+
+      for (const invalid of [
+        source,
+        target.replace("CHECK (", "CHECK (0 AND "),
+        target.replace(added, "$& NOT NULL"),
+        target.replace(added, "$& DEFAULT NULL"),
+        target.replace(eol, eol === "\n" ? "\r\n" : "\n"),
+      ])
+        expect(() => validate(invalid)).toThrow("Unexpected SQLite storage column layout");
     }
   }
 });
 
-test("a failed v22 queue backfill rolls back the storage columns and retries after reopening", async () => {
-  const path = join(directory("canopy-storage-retry-"), "gateway.sqlite");
-  {
-    using db = openSqliteSchemaFileSnapshot(path, 21);
-    db.exec("PRAGMA journal_mode=WAL");
-    recoveryQueue(db, "failed");
-    // Make the queue INSERT fail after installing all three table definitions.
-    db.exec("CREATE TEMP TABLE thread_storage_compaction(thread_id TEXT,ready_at TEXT)");
-    await expect(upgradeSqliteFile(db)).rejects.toThrow("no column named event_seq");
-    expect(db.query("PRAGMA writable_schema").values()).toEqual([[0]]);
-    expect(sqliteArchiveVersion(db)).toBe(21);
-  }
+test.each([21, 45])(
+  "a failed upgrade from v%i rolls back storage columns and retries without scanning events",
+  async (version) => {
+    const path = join(directory("canopy-storage-retry-"), "gateway.sqlite");
+    const event = randomUUID();
+    const seq = 9007199254740993n;
+    const payload = '{"text":"Older reply", "n":9007199254740995}';
+    const epoch = randomUUID();
+    {
+      using db = openSqliteSchemaFileSnapshot(path, version);
+      const { thread } = recoveryQueue(db, "failed");
+      db.query(`INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,item_id,payload,occurred_at)
+        VALUES(?,?,?,'worker','item_completed','reply',?,?)`).run(thread, seq, event, payload, time);
 
-  using db = new Database(path, { readwrite: true });
-  expect(sqliteArchiveVersion(db)).toBe(21);
-  await upgradeSqliteFile(db);
-  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
-  expect(db.query("SELECT event_seq FROM thread_storage_compaction").values()).toEqual([[0]]);
-  expect(db.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
-});
+      if (version === 45)
+        db.query(`INSERT INTO thread_storage_compaction(thread_id,event_seq,content_after,journal_epoch,journal_seq)
+          VALUES(?,?,'saved',?,?)`).run(thread, seq, epoch, seq);
+
+      // Fail the queue INSERT after the extension has changed the table definitions.
+      db.exec("CREATE TEMP TABLE thread_storage_compaction(thread_id TEXT,ready_at TEXT)");
+      await expect(upgradeSqliteFile(db)).rejects.toThrow("no column named event_seq");
+      expect(db.query("PRAGMA writable_schema").values()).toEqual([[0]]);
+      expect(sqliteArchiveVersion(db)).toBe(version);
+    }
+
+    using db = new Database(path, { readwrite: true });
+    expect(sqliteArchiveVersion(db)).toBe(version);
+
+    // A regular ADD COLUMN on this STRICT table re-evaluates the event_id CHECK.
+    let visits = 0;
+    db.function("canopy_uuid", { deterministic: true }, (id: string) => {
+      if (id === event) visits++;
+
+      return canonicalUuid.test(id);
+    });
+    await upgradeSqliteFile(db);
+    expect(visits).toBe(0);
+    expect(db.query("PRAGMA writable_schema").values()).toEqual([[0]]);
+    expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+    expect(
+      db.query("SELECT seq,payload,payload_storage,payload_bytes FROM thread_events").safeIntegers(true).values(),
+    ).toEqual([[seq, payload, null, null]]);
+    expect(
+      db
+        .query("SELECT event_seq,content_after,journal_epoch,journal_seq FROM thread_storage_compaction")
+        .safeIntegers(true)
+        .values(),
+    ).toEqual([version === 45 ? [0n, "saved", epoch, seq] : [0n, "", "", 0n]]);
+    expect(db.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
+    expect(visits).toBeGreaterThan(0);
+  },
+);
