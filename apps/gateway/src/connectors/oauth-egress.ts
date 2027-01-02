@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
-import { request as httpRequest } from "node:http";
+import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { connect as tlsConnect, checkServerIdentity } from "node:tls";
 import { CONNECTOR_TYPES, connectorUrl } from "./catalog.ts";
@@ -41,7 +41,7 @@ blocked.addSubnet("2002::", 16, "ipv6");
 
 blocked.addSubnet("3fff::", 20, "ipv6");
 
-function publicAddress(address: string): boolean {
+export function publicAddress(address: string): boolean {
   const family = isIP(address);
 
   return family === 4
@@ -58,13 +58,14 @@ export class OAuthEndpointRedirect extends Error {
   }
 }
 
-async function sendPinned(
+async function requestPinned<T>(
   url: URL,
   address: Address,
-  input: Request,
+  input: Pick<Request, "method" | "headers">,
   signal: AbortSignal,
   body: Buffer | undefined,
-): Promise<Response> {
+  receive: (response: IncomingMessage) => T,
+): Promise<T> {
   const secure = url.protocol === "https:";
   const port = Number(url.port || (secure ? 443 : 80));
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
@@ -72,7 +73,9 @@ async function sendPinned(
   const request = secure ? httpsRequest : httpRequest;
 
   try {
-    return await new Promise<Response>((resolve, reject) => {
+    signal.throwIfAborted();
+
+    return await new Promise<T>((resolve, reject) => {
       const req = request(
         {
           protocol: url.protocol,
@@ -86,6 +89,7 @@ async function sendPinned(
               ? tlsConnect({
                   socket: tcp,
                   host: hostname,
+                  rejectUnauthorized: true,
                   ...(!isIP(hostname) && { servername: hostname }),
                   checkServerIdentity: (_, cert) => checkServerIdentity(hostname, cert),
                 })
@@ -93,45 +97,12 @@ async function sendPinned(
           signal,
         },
         (res) => {
-          const status = res.statusCode ?? 502;
-
-          if (status >= 300 && status < 400) {
+          try {
+            resolve(receive(res));
+          } catch (error) {
             res.destroy();
-            reject(new OAuthEndpointRedirect(status));
-
-            return;
+            reject(error);
           }
-
-          const headers = new Headers();
-
-          for (const [name, value] of Object.entries(res.headers))
-            if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value);
-
-          if (status === 204 || status === 205 || input.method === "HEAD") {
-            res.resume();
-            resolve(new Response(null, { status, headers }));
-
-            return;
-          }
-
-          const stream = new ReadableStream<Uint8Array>({
-            start(controller) {
-              res.on("data", (chunk: Buffer) => {
-                controller.enqueue(new Uint8Array(chunk));
-                res.pause();
-              });
-              res.on("end", () => controller.close());
-              res.on("error", (error) => controller.error(error));
-            },
-            pull() {
-              res.resume();
-            },
-            cancel() {
-              res.destroy();
-            },
-          });
-
-          resolve(new Response(stream, { status, headers }));
         },
       );
 
@@ -142,6 +113,54 @@ async function sendPinned(
     tcp.destroy();
     throw error;
   }
+}
+
+/** Report the first response, including redirects. Never read or retain its body. */
+export function postPinnedStatus(url: URL, address: Address, headers: Headers, signal: AbortSignal, body: Buffer) {
+  return requestPinned(url, address, { method: "POST", headers }, signal, body, (res) => {
+    res.destroy();
+
+    if (!res.statusCode) throw new Error("Missing HTTP status");
+
+    return res.statusCode;
+  });
+}
+
+function sendPinned(url: URL, address: Address, input: Request, signal: AbortSignal, body: Buffer | undefined) {
+  return requestPinned(url, address, input, signal, body, (res) => {
+    const status = res.statusCode ?? 502;
+
+    if (status >= 300 && status < 400) throw new OAuthEndpointRedirect(status);
+    const headers = new Headers();
+
+    for (const [name, value] of Object.entries(res.headers))
+      if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+
+    if (status === 204 || status === 205 || input.method === "HEAD") {
+      res.resume();
+
+      return new Response(null, { status, headers });
+    }
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        res.on("data", (chunk: Buffer) => {
+          controller.enqueue(new Uint8Array(chunk));
+          res.pause();
+        });
+        res.on("end", () => controller.close());
+        res.on("error", (error) => controller.error(error));
+      },
+      pull() {
+        res.resume();
+      },
+      cancel() {
+        res.destroy();
+      },
+    });
+
+    return new Response(stream, { status, headers });
+  });
 }
 
 type OriginAddresses = { all: Address[]; preferred?: Address };

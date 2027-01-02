@@ -1,5 +1,10 @@
 # Mapa ustawień Canopy
 
+Status (2027-01-02, kod źródłowy). W webie i Desktopie [Webhooks](webhooks.md) jest osobną
+kartą w **Connectors** (`/connectors/webhooks`). Wymaga metody `ManageWebhooks`
+na wybranym gatewayu.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Web, Desktop, iOS i Android obsługują
 [Tips and examples](onboarding.md#wskazówki-i-przykłady) w ustawieniach konta.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -80,7 +85,7 @@ Web i Desktop:
 | System | App updates, Desktop, Workers, Diagnostics, Open-source licenses |
 | Plugin settings | Osobne sekcje aktywnych pluginów, nazwane według paczek |
 
-Projects, Connectors (ze stronami GitHub i MCP server) i Skills (dawniej Agent
+Projects, Connectors (ze stronami GitHub, MCP server i Webhooks) i Skills (dawniej Agent
 environment) są w webie i Desktopie widokami szyny nawigacji, poza Settings.
 
 iOS i Android:
@@ -153,7 +158,7 @@ narzędzie zwraca brak potwierdzenia. Dla sekcji zależnej od modułu lub funkcj
 gatewaya wynik jest warunkowy. Czat przekazuje warunki razem ze ścieżką.
 
 Dla zgodnej, opublikowanej wersji webu lub Desktopu zapytanie o **Projects**,
-**Connectors**, **GitHub**, **MCP server**, **Skills** lub **Agent environment**
+**Connectors**, **GitHub**, **MCP server**, **Webhooks**, **Skills** lub **Agent environment**
 zwraca `moved_destination`. Wynik podaje ścieżkę i adres poza Settings, zakres
 widoku i warunki jego widoczności. Na iOS i Androidzie Projects, Connectors,
 GitHub i Agent environment pozostają w Settings.

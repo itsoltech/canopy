@@ -2,8 +2,9 @@
 
 ## Status
 
-Stan kodu źródłowego na 2027-01-01. Dostępność funkcji w kanałach nightly, beta i stable zależy od [wydania](release.md). Zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
+Stan kodu źródłowego na 2027-01-02. Dostępność funkcji w kanałach nightly, beta i stable zależy od [wydania](release.md). Zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
 
+- **[Wychodzące webhooki](webhooks.md) (2027-01-02).** Gateway zapisuje dostawy zdarzeń wątków w SQLite i wysyła je przez HTTPS. Właściciel zarządza nimi w Connectors, a aplikacja MCP w ramach swojej zgody OAuth.
 - **[Creative](creative.md) (2026-12-28).** Polecenie w powłoce workera renderuje projekt Remotion i zapisuje wersje obok siebie. Web, Desktop i aplikacja Expo na iOS i Androida czytają pliki przez istniejący transport wątku. Agent może wskazać fragment przez `show_timeline`. Gateway przechowuje żądanie, a pliki pozostają w katalogu projektu.
 
 - **[Autoresearch](autoresearch.md) (2026-12-26).** Web, Desktop i aplikacje na iOS i Androida obsługują rozmowę o planie, edycję, walidację i osobne uruchomienie. Gateway prowadzi badania w wątkach Canopy i zapisuje szablony, próby, cache oraz limity. Oddzielny wątek recenzuje hipotezy oparte na źródłach. Gateway może dobrać drugiego agenta, rozdzielić [pomiary](autoresearch.md#badanie-rozproszone) na maksymalnie osiem workerów i zamówić maszyny z puli. Workery mierzą propozycje na ustalonym commicie. Zmiany kodu wymagają kontenera. Gateway przekazuje porcje danych między workerami i przechowuje metadane wersji. Pliki pozostają na workerach. Gotowe scenariusze v2 może prowadzić program zainstalowany na workerze. Klienci pobierają zmiany i grupują gałęzie dużych badań. Lista wątków ma osobny filtr badań. Gateway archiwizuje wątki wykonawcze i [usuwa badania](autoresearch.md#usuwanie-badania) na żądanie właściciela. Trwałe kolejki sprzątania działają także po restarcie.

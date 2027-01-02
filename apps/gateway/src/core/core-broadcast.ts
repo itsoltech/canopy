@@ -29,6 +29,7 @@ export async function coreBroadcastThread(
 }
 
 export function corePublishThreadHeader(hostContext: GatewayCore, thread: ui.Thread, source?: ThreadSource): void {
+  if (thread.hasPendingRequests || thread.archivedAt) wakeWebhooks(hostContext);
   hostContext.hub.publishThread(
     thread.id,
     create(ui.ThreadUpdateSchema, { change: { case: "thread", value: thread } }),
@@ -40,6 +41,13 @@ export function corePublishThreadHeader(hostContext: GatewayCore, thread: ui.Thr
   );
 }
 
+function wakeWebhooks(core: GatewayCore) {
+  const { externalMcp, actions } = core[coreState];
+  const webhooks = externalMcp?.options.webhooks;
+
+  if (webhooks && !actions.defer(webhooks.wake)) webhooks.wake();
+}
+
 export async function coreBroadcastTurn(
   hostContext: GatewayCore,
   threadId: string,
@@ -49,6 +57,8 @@ export async function coreBroadcastTurn(
   const turn = (await coreRun(hostContext, (s) => s.turnsOf(threadId, [turnId])))[0];
 
   if (!turn) return;
+
+  if (turn.completed_at) wakeWebhooks(hostContext);
 
   if (phase)
     threadDiagnostic(hostContext, phase === "started" ? "turn_started" : "turn_finished", {

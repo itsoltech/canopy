@@ -83,7 +83,8 @@
         <div class="grid gap-1 px-(--settings-row-x) py-(--settings-row-y) text-sm/5 text-muted">
           <p>Match the request ID and redirect URL shown in your browser.</p>
           <p>The app can read projects, threads and bot messages across this gateway.</p>
-          <p>It can also start and control Canopy tasks.</p>
+          <p>It can start and control Canopy tasks.</p>
+          <p>It can use webhooks to send final answers and pending questions to other apps.</p>
         </div>
         <ul role="list" class="divide-y divide-divider">
           {#each status.pending as request (request.id)}
@@ -143,7 +144,8 @@
     {@const app = selectedApp}
     <div class="grid gap-3 text-sm/5">
       <p class="wrap-anywhere text-muted">
-        <bdi>{app.clientName || "This app"}</bdi> must ask for approval to connect again.
+        <bdi>{app.clientName || "This app"}</bdi> must ask for approval to connect again. Canopy deletes the webhooks this
+        app created with this authorization.
       </p>
       {#if revokeError}
         <McpProblem title={outcome.revoke.failed} detail={revokeError}>

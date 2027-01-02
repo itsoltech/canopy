@@ -52,13 +52,14 @@ const destinationKeywords = (href: string) =>
       ? "research experiments hypotheses web sources measurements"
       : (rendererDestinations.find((destination) => destination.href === href)?.keywords ?? "");
 
-/** Pages below a view that left Settings (`Connectors → GitHub`): the palette opens them directly. */
+/** The palette can open individual Connectors pages directly. */
 export function destinationCommands(capabilities: Pick<GatewayCapabilities, "supports">): Command[] {
-  const { github, mcpServer } = rendererDestinationByName;
+  const { github, mcpServer, webhooks } = rendererDestinationByName;
 
   return [
     { destination: github, icon: "github" as const },
     { destination: mcpServer, icon: "share" as const },
+    { destination: webhooks, icon: "paper-airplane" as const },
   ].flatMap(({ destination, icon }) =>
     capabilities.supports(destination.href)
       ? [

@@ -1,5 +1,11 @@
 # Konektory Canopy
 
+Status (2027-01-02, kod źródłowy). **Connectors → Webhooks** w webie i Desktopie pozwala
+[wysyłać zdarzenia wątków przez HTTPS](webhooks.md), testować odbiorców,
+zmieniać sekrety i przeglądać historię dostaw. Ten sam widok obejmuje subskrypcje
+utworzone przez zewnętrzne aplikacje MCP.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2027-01-01, kod źródłowy). Boty i wątki z dostępem do aplikacji Slack
 mogą [edytować własne posty i aktualizować listy zadań](#bezpośrednia-wysyłka-w-slacku).
 Dostępność w nightly, beta i stable zależy od [wydania](release.md).

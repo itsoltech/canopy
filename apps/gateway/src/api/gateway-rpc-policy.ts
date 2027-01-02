@@ -166,6 +166,7 @@ export const GATEWAY_RPC_POLICY = {
   getExternalMcp: localOnly,
   updateExternalMcp: localOnly,
   manageExternalMcpAuthorization: localOnly,
+  manageWebhooks: localOnly,
   getSharedConfig: localOnly,
   manageSharedConfig: localOnly,
   previewMove: localOnly,

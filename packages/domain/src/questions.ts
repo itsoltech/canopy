@@ -1,5 +1,16 @@
 /** Questions of a QUESTION interaction (requests and answers as harnesses send them), read the same on every client. */
-import { isJsonArray, isJsonObject, isString, listOf, objectsOf, parseObject, str } from "./json.ts";
+import {
+  isJsonArray,
+  isJsonObject,
+  isString,
+  listOf,
+  objectOf,
+  objectsOf,
+  parseObject,
+  str,
+  type JsonObject,
+} from "./json.ts";
+import { redactCredentials } from "./failures.ts";
 import type { UserAnswer } from "./agent-bus/questions.ts";
 
 /** A question in a QUESTION interaction (Codex request_user_input shape; Claude maps onto it). */
@@ -26,7 +37,7 @@ export function parseQuestions(requestJson: string): Question[] {
 
   const input = outer["input"];
   const request = isJsonObject(input) ? input : outer;
-  const secret = outer["isSecret"] === true || request["isSecret"] === true;
+  const secret = privateFormField(outer) || privateFormField(request);
 
   const questions = objectsOf(request["questions"]).map((q, index): Question => {
     const options = objectsOf(q["options"]).map((o) => ({
@@ -42,7 +53,7 @@ export function parseQuestions(requestJson: string): Question[] {
       kind: questionKind(q["kind"] === "multiple_choice" || q["multiSelect"] === true, options.length),
       recommended: str(q["recommended"]) || options.find((o) => /\(Recommended\)$/i.test(o.label))?.label || "",
       other: true,
-      secret: secret || q["isSecret"] === true,
+      secret: secret || privateFormField(q),
     };
   });
 
@@ -61,6 +72,92 @@ export function parseQuestions(requestJson: string): Question[] {
           secret,
         },
       ];
+}
+
+function privateFormField(field: JsonObject) {
+  return (
+    field["isSecret"] === true ||
+    field["is_secret"] === true ||
+    field["secret"] === true ||
+    field["writeOnly"] === true ||
+    field["sensitive"] === true ||
+    str(field["format"]).toLowerCase() === "password"
+  );
+}
+
+function formChoices(field: JsonObject) {
+  // Only display labels. In particular, a titled choice's underlying const can be private.
+  const choices = field["enumNames"] ?? field["enum"];
+
+  if (isJsonArray(choices)) return choices.filter(isString).map(redactCredentials);
+
+  const labels = objectsOf(field["oneOf"] ?? field["anyOf"]);
+
+  if (labels.some(privateFormField)) return;
+
+  return labels.map((entry) => redactCredentials(str(entry["title"]))).filter(Boolean);
+}
+
+type FormField = {
+  type: string;
+  title?: string;
+  description?: string;
+  enum?: string[];
+  items?: { type: string; enum: string[] };
+};
+
+/** Project a flat MCP form at both the provider and external delivery boundaries. A mixed private form
+ * stays private as a whole, including its message and sibling labels. Never forward defaults or metadata. */
+export function publicMcpForm(request: JsonObject) {
+  if (
+    privateFormField(request) ||
+    request["url"] ||
+    request["challenge"] ||
+    !["", "form", "openai/form", "openaiForm"].includes(str(request["mode"]))
+  )
+    return;
+  const schema = objectOf(request["requestedSchema"] ?? request["schema"]);
+
+  if (privateFormField(schema) || (schema["type"] && schema["type"] !== "object")) return;
+  const properties: Record<string, FormField> = {};
+
+  for (const [name, field] of Object.entries(objectOf(schema["properties"]))) {
+    if (!isJsonObject(field)) return;
+    const type = str(field["type"]) || "string";
+    const items = objectOf(field["items"]);
+    const title = str(field["title"]);
+
+    if (
+      privateFormField(field) ||
+      privateFormField(items) ||
+      (items["type"] && items["type"] !== "string") ||
+      !["string", "boolean", "number", "integer", "array"].includes(type) ||
+      !/^[\w.-]{1,128}$/.test(name) ||
+      redactCredentials(name) !== name ||
+      ["__proto__", "constructor", "prototype"].includes(name) ||
+      /password|passphrase|api[ _-]?key|token|secret|credential|private[ _-]?key/i.test(name + " " + title)
+    )
+      return;
+    const description = str(field["description"]);
+    const choices = formChoices(type === "array" ? items : field);
+
+    if (!choices) return;
+    properties[name] = {
+      type,
+      ...(title && { title: redactCredentials(title) }),
+      ...(description && { description: redactCredentials(description) }),
+      ...(choices.length && (type === "array" ? { items: { type: "string", enum: choices } } : { enum: choices })),
+    };
+  }
+
+  const required = listOf(schema["required"])
+    .filter(isString)
+    .filter((name) => Object.hasOwn(properties, name));
+
+  return {
+    message: redactCredentials(str(request["message"])),
+    requestedSchema: { type: "object", properties, required },
+  };
 }
 
 /** Answers keyed by question id, as the worker forwards them to Codex (`answers: { id: { answers: [...] } }`). */

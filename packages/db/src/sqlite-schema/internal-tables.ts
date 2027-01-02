@@ -53,6 +53,9 @@ const internal = new Set([
   // Process watchdogs and their pending wake-up notes are local to the SQLite gateway.
   "process_watchdogs",
   "process_watchdog_notes",
+  // Outbound subscriptions and deliveries belong to the issuing gateway and its OAuth grant.
+  "external_mcp_webhooks",
+  "external_mcp_deliveries",
 ]);
 
 export function isSqliteSchemaInternalTable(name: string) {

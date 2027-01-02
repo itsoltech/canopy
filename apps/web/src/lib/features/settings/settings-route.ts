@@ -58,6 +58,8 @@ const movedTopics = new Map([
  */
 export function movedSettingsHref(url: Pick<ReadonlyURL, "pathname" | "search" | "hash">): string | undefined {
   for (const { legacyHref, href } of rendererDestinations) {
+    if (!legacyHref) continue;
+
     if (url.pathname !== legacyHref && !url.pathname.startsWith(`${legacyHref}/`)) continue;
 
     return `${href}${url.pathname.slice(legacyHref.length)}${url.search}${url.hash}`;

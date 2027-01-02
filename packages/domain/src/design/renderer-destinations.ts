@@ -1,5 +1,5 @@
 export interface RendererDestination {
-  readonly legacyHref: `/settings/${string}`;
+  readonly legacyHref?: `/settings/${string}`;
   readonly legacyLabel?: string;
   readonly href: `/${string}`;
   readonly label: string;
@@ -10,7 +10,7 @@ export interface RendererDestination {
   readonly scope: string;
 }
 
-/** Destinations outside Settings in web and desktop, with their former Settings routes. */
+/** Destinations outside Settings in web and desktop, with former Settings routes where applicable. */
 export const rendererDestinationByName = {
   projects: {
     legacyHref: "/settings/projects",
@@ -54,6 +54,15 @@ export const rendererDestinationByName = {
     methods: ["GetExternalMcp", "UpdateExternalMcp", "ManageExternalMcpAuthorization"],
     conditions: ["The connected gateway must support MCP server."],
     scope: "Configure the selected gateway's MCP listener and manage external apps' authorizations.",
+  },
+  webhooks: {
+    href: "/connectors/webhooks",
+    label: "Webhooks",
+    path: ["Connectors", "Webhooks"],
+    keywords: "connections outbound http https events delivery logs filters signing hmac bearer token secret",
+    methods: ["ManageWebhooks"],
+    conditions: ["The connected gateway must support Webhooks."],
+    scope: "Manage outbound webhooks, test receivers and review recent deliveries.",
   },
   skills: {
     legacyHref: "/settings/agent-environment",

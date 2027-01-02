@@ -9,18 +9,20 @@ import { interactionTools } from "./tools-interactions.ts";
 import { projectTools } from "./tools-projects.ts";
 import { scheduleTools } from "./tools-schedules.ts";
 import { threadTools } from "./tools-threads.ts";
+import { webhookTools } from "./tools-webhooks.ts";
+import type { WebhookAccess } from "./webhooks/service.ts";
 
-const catalog = [...projectTools, ...threadTools, ...interactionTools, ...botTools, ...scheduleTools];
+const catalog = [...projectTools, ...threadTools, ...interactionTools, ...botTools, ...scheduleTools, ...webhookTools];
 const byName = new Map(catalog.map((tool) => [tool.definition.name, tool]));
 
 const maxResultBytes = 512 * 1_024;
 
 export function isExternalMcpMethod(name: string): boolean {
-  return catalog.some((tool) => tool.method.methodKind === "unary" && tool.method.localName === name);
+  return catalog.some((tool) => tool.method?.methodKind === "unary" && tool.method.localName === name);
 }
 
 export function isExternalMcpStreamMethod(name: string): boolean {
-  return catalog.some((tool) => tool.method.methodKind === "server_streaming" && tool.method.localName === name);
+  return catalog.some((tool) => tool.method?.methodKind === "server_streaming" && tool.method.localName === name);
 }
 
 const toolError = (text: string): CallToolResult => ({ isError: true, content: [{ type: "text", text }] });
@@ -69,7 +71,12 @@ function publicToolError(cause: unknown) {
 }
 
 /** Attach owner operations to a server using a transport already scoped to its authenticated grant. */
-export function attachCanopyTools(server: Server, transport: Transport, signal: AbortSignal): void {
+export function attachCanopyTools(
+  server: Server,
+  transport: Transport,
+  signal: AbortSignal,
+  webhooks: WebhookAccess,
+): void {
   server.registerCapabilities({ tools: {} });
   server.setRequestHandler(ListToolsRequestSchema, () => {
     signal.throwIfAborted();
@@ -84,7 +91,7 @@ export function attachCanopyTools(server: Server, transport: Transport, signal: 
     const callSignal = AbortSignal.any([signal, context.signal]);
 
     try {
-      const result = await tool.run(params.arguments ?? {}, transport, callSignal);
+      const result = await tool.run(params.arguments ?? {}, transport, callSignal, webhooks);
       callSignal.throwIfAborted();
       const text = JSON.stringify(result);
 

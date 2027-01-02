@@ -59,6 +59,7 @@ import sqliteV44 from "./v44-process-watchdogs.sql" with { type: "text" };
 import sqliteV45 from "./v45-messenger-posts.sql" with { type: "text" };
 import storageColumnsV46 from "./v46-columns.sql" with { type: "text" };
 import storageObjectsV46 from "./v46-storage.sql" with { type: "text" };
+import sqliteV47 from "./v47-webhooks.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV22 = [storageColumnsV22, storageObjectsV22].join("\n");
@@ -118,10 +119,11 @@ export {
   sqliteV43,
   sqliteV44,
   sqliteV45,
+  sqliteV47,
 };
 
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 46;
+export const SQLITE_SCHEMA_VERSION = 47;
 
 const v1 = { version: 1, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -190,7 +192,9 @@ const v44 = { ...v43, version: 44, derived: v43.derived + "\n" + sqliteV44 };
 
 const v45 = { ...v44, version: 45, derived: v44.derived + "\n" + sqliteV45 };
 
-const current = { ...v45, version: SQLITE_SCHEMA_VERSION, derived: v45.derived + "\n" + sqliteV46 };
+const v46 = { ...v45, version: 46, derived: v45.derived + "\n" + sqliteV46 };
+
+const current = { ...v46, version: SQLITE_SCHEMA_VERSION, derived: v46.derived + "\n" + sqliteV47 };
 
 const schemas = [
   v1,
@@ -238,6 +242,7 @@ const schemas = [
   v43,
   v44,
   v45,
+  v46,
   current,
 ];
 

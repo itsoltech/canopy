@@ -1,5 +1,8 @@
 # Migracja gatewaya z PostgreSQL do SQLite
 
+Status (2027-01-02, kod źródłowy). Wersja 47 dodaje [wychodzące webhooki](webhooks.md).
+[Historia schematu](#historia-schematu) · [Dostępność w wydaniach](release.md)
+
 Status (2027-01-02, kod źródłowy). Wersja 46 dodaje obsługę kompresji treści
 zdarzeń. Aktualizacja istniejącego pliku omija skan historii przy starcie.
 [Historia schematu](#historia-schematu) · [Dostępność w wydaniach](release.md)
@@ -57,6 +60,12 @@ zamknij aplikację i skopiuj cały profil. Zapewnij miejsce na plik SQLite obok 
 [Test zgodności](../packages/db/test/sqlite-legacy-compat.test.ts) · [Bootstrap](../packages/db/src/sqlite-bootstrap/index.ts)
 
 ## Historia schematu
+
+Status (2027-01-02, kod źródłowy). [Wersja 47](../packages/db/src/sqlite-schema/v47-webhooks.sql)
+dodaje [wychodzące webhooki](webhooks.md), kolejkę i historię dostaw.
+Filtr źródła korzysta z istniejącego pola `createdViaMcp` w ustawieniach wątku.
+Subskrypcje i dostawy pozostają na źródłowym gatewayu przy konsolidacji.
+Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2027-01-02, kod źródłowy). [Wersja 46](../packages/db/src/sqlite-schema/v46-storage.sql)
 dodaje [dwie kolumny](../packages/db/src/sqlite-schema/v46-columns.sql) na końcu

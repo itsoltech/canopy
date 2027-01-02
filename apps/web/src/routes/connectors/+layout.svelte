@@ -10,16 +10,16 @@
   import SegmentedLinks from "#lib/shared/ui/SegmentedLinks.svelte";
   import TextLink from "#lib/shared/ui/TextLink.svelte";
 
-  /** The Connectors view at full width: its pages (accounts, GitHub, the MCP server) share the title bar and a switch. */
+  /** The Connectors pages share the title bar and a switch. */
   let { children }: { children: Snippet } = $props();
 
   const capabilities = useGatewayCapabilities();
-  const { connectors, github, mcpServer } = rendererDestinationByName;
+  const { connectors, github, mcpServer, webhooks } = rendererDestinationByName;
 
   const pages = $derived([
     { href: connectors.href, label: "Accounts" },
     { href: github.href, label: github.label },
-    ...(capabilities?.supports(mcpServer.href) === false ? [] : [{ href: mcpServer.href, label: mcpServer.label }]),
+    ...[mcpServer, webhooks].filter(({ href }) => capabilities?.supports(href) !== false),
   ]);
 
   const task = $derived(connectorTask(page.url.searchParams));
@@ -44,8 +44,13 @@
 
 <ModulePage title={connectors.label} pageTitle={[connectors.label, pageLabel]}>
   {#snippet subnav()}
-    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <SegmentedLinks label="Connectors pages" {links} {current} />
+    <div class="@container flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <SegmentedLinks
+        label="Connectors pages"
+        {links}
+        {current}
+        class={[links.length === 4 && "@max-sm:flex-wrap @max-sm:*:grow @max-sm:*:basis-2/5"]}
+      />
       {#if task}
         <p class="min-w-0 text-base/6 wrap-anywhere sm:text-sm/6">
           <TextLink href={task.href}>Back to “{task.title}”</TextLink>

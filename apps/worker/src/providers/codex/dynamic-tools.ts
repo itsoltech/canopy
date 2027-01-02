@@ -10,8 +10,9 @@ import {
   viewImageSpec,
 } from "@canopy/domain";
 import { isMediaTool, type MediaPart } from "../../media/index.ts";
+import { publicMcpForm } from "@canopy/domain/questions";
 import { Schema } from "effect";
-import { decodeJson, jsonObject, jsonString } from "../json.ts";
+import { decodeJson, decodeJsonObject, jsonObject, jsonString } from "../json.ts";
 import type { JsonObject } from "@canopy/domain";
 import { toolCallId } from "../tool-call-id.ts";
 import { SSH_SHELL } from "../ssh-shell-tool.ts";
@@ -174,7 +175,7 @@ export function serverRequestHandler(ctx: CodexThreadContext): ServerRequestHand
     const params = Schema.decodeUnknownSync(
       Schema.Struct({
         threadId: Schema.optionalKey(Schema.String),
-        turnId: Schema.optionalKey(Schema.String),
+        turnId: optionalText,
         itemId: Schema.optionalKey(Schema.String),
       }),
     )(request.params);
@@ -239,7 +240,8 @@ export function serverRequestHandler(ctx: CodexThreadContext): ServerRequestHand
       }
 
       case "mcpServer/elicitation/request": {
-        const answer = await interact(InteractionKind.ELICITATION, "mcp_elicitation");
+        const form = publicMcpForm(decodeJsonObject(request.params));
+        const answer = await interact(InteractionKind.ELICITATION, "mcp_elicitation", form);
 
         return answer.cancelled || !answer.answerJson
           ? { action: "decline" }

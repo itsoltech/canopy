@@ -12,7 +12,8 @@ import {
 import { Code, ConnectError, type Transport } from "@connectrpc/connect";
 import { ToolSchema, type CallToolRequest, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { Option, Schema } from "effect";
-import { isJsonObject } from "@canopy/domain";
+import type { WebhookAccess } from "./webhooks/service.ts";
+import { isJsonObject, type JsonObject as ToolResult } from "@canopy/domain";
 
 type ToolMethod = DescMethodUnary | DescMethodServerStreaming;
 
@@ -22,8 +23,8 @@ type JsonInput = Schema.Top & { readonly Type: JsonObject };
 
 export interface CanopyTool {
   definition: Tool;
-  method: ToolMethod;
-  run(input: ToolArguments, transport: Transport, signal: AbortSignal): Promise<JsonObject>;
+  method: ToolMethod | undefined;
+  run(input: ToolArguments, transport: Transport, signal: AbortSignal, webhooks: WebhookAccess): Promise<ToolResult>;
 }
 
 export class ToolInputError extends Error {}
@@ -106,12 +107,12 @@ function request<I extends DescMessage>(schema: I, input: JsonObject): MessageSh
   }
 }
 
-function tool<S extends Schema.Top>(
+export function tool<S extends Schema.Top>(
   name: string,
   description: string,
-  method: ToolMethod,
+  method: ToolMethod | undefined,
   input: S & { readonly DecodingServices: never },
-  execute: (args: S["Type"], transport: Transport, signal: AbortSignal) => Promise<JsonObject>,
+  execute: (args: S["Type"], transport: Transport, signal: AbortSignal, webhooks: WebhookAccess) => Promise<ToolResult>,
   annotations: NonNullable<Tool["annotations"]>,
 ): CanopyTool {
   const { schema, definitions } = Schema.toJsonSchemaDocument(input, parseOptions);
@@ -127,7 +128,7 @@ function tool<S extends Schema.Top>(
   return {
     definition: { name, description, inputSchema, annotations },
     method,
-    async run(value, transport, signal) {
+    async run(value, transport, signal, webhooks) {
       const decoded = parse(value);
 
       if (Option.isNone(decoded))
@@ -135,7 +136,7 @@ function tool<S extends Schema.Top>(
 
       signal.throwIfAborted();
 
-      return execute(decoded.value, transport, signal);
+      return execute(decoded.value, transport, signal, webhooks);
     },
   };
 }
