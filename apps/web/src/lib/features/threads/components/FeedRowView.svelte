@@ -177,6 +177,7 @@
     {:else}
       <UserMessageView
         shortcuts={row.steer.playfulShortcuts}
+        viaMcp={row.steer.viaMcp}
         message={{
           text: row.steer.text,
           authorAgentId: row.steer.sourceThreadId,

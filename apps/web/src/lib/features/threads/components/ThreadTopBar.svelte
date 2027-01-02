@@ -84,6 +84,7 @@
       state={workspaceState}
       title={thread?.title ?? "Thread"}
       titleGenerating={thread?.titleGenerating}
+      createdViaMcp={thread?.createdViaMcp}
       {working}
       {pending}
     />{/snippet}

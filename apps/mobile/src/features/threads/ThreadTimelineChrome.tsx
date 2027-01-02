@@ -115,6 +115,7 @@ export function TimelineTail({
         <Animated.View key={s.id} entering={rise.entering} exiting={rise.exiting}>
           <UserMessageView
             sentAt={s.createdAt}
+            viaMcp={s.viaMcp}
             shortcuts={s.playfulShortcuts}
             text={s.text}
             mentions={s.mentions}

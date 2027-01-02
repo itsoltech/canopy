@@ -1,5 +1,9 @@
 # Serwer MCP gatewaya
 
+Status (2027-01-02, kod źródłowy). Gateway rozpoznaje [skróty w wiadomościach z MCP](#wiadomości-z-mcp)
+i zapisuje pochodzenie wątków oraz wiadomości.
+Dostępność zależy od [wydania](release.md).
+
 Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie ustawienia serwera MCP
 są na stronie **Connectors → MCP server** (`/connectors/mcp-server`). Stary adres
 `/settings/mcp-server` prowadzi tam.
@@ -40,6 +44,26 @@ unieważnia powiązane tokeny dostępu i odświeżania. Zadania wcześniej przyj
 przez gateway zachowują swój stan i można je zatrzymać z ich wątku lub bota.
 Wyłączenie serwera zamyka port i zachowuje zgody. Zmiana publicznego originu
 unieważnia zgody i oczekujące żądania poprzedniego originu.
+
+## Wiadomości z MCP
+
+W `create_thread.initialMessage` i `send_message.text` działają te same
+[skróty co w kompozytorze](ui-api.md#wskazówki-dla-agenta). Na przykład
+`orchestrate` w pierwszym wierszu prosi agenta o podział i nadzorowanie pracy,
+a `zerg it` o równoległe rozpoczęcie niezależnych zadań. Oba narzędzia
+domyślnie rozpoznają skróty. Aby wysłać tekst bez dodatkowej instrukcji,
+przekaż `playfulMode: false` w tym wywołaniu. Przełącznik na urządzeniu
+właściciela dotyczy wiadomości wysyłanych z tego urządzenia.
+
+**MCP** przy tytule oznacza, że klient utworzył wątek przez `create_thread`,
+również gdy pominął pierwszą wiadomość. **Via MCP** przy wiadomości wskazuje
+sposób jej wysłania. Dotyczy też kolejki i dopisków do trwającej tury.
+Ręczna odpowiedź w wątku MCP nie dostaje tej etykiety, a wiadomość
+z `send_message` w zwykłym wątku nie zmienia pochodzenia wątku.
+
+W wynikach narzędzi pole `thread.createdViaMcp` opisuje wątek, a `turn.viaMcp`
+i `steer.viaMcp` dotyczą konkretnej wiadomości. Gateway nie uzupełnia
+pochodzenia starszych wpisów na podstawie ich treści.
 
 ## Uprawnienia i pytania wątku
 

@@ -27,6 +27,11 @@ import {
 
 const method = ui.GatewayService.method;
 
+const playfulMode = optional(Schema.Boolean).annotate({
+  description:
+    "Recognize Canopy shortcuts such as orchestrate, zerg it, swarm it, ultrathink and megacook. Defaults to true.",
+});
+
 function threadView(thread: ui.Thread) {
   const fields = protoFields(ui.ThreadSchema, thread, [
     "id",
@@ -44,6 +49,7 @@ function threadView(thread: ui.Thread) {
     "status",
     "lastTurnStatus",
     "parentThreadId",
+    "createdViaMcp",
     "createdAt",
     "lastActivityAt",
     "lastReplyAt",
@@ -71,6 +77,7 @@ function turnView(turn: ui.Turn) {
     "permissionMode",
     "status",
     "trigger",
+    "viaMcp",
     "queuedAt",
     "startedAt",
     "completedAt",
@@ -190,12 +197,14 @@ export const threadTools = [
       effort: optional(nonBlank(64)),
       title: optional(name),
       initialMessage: optional(prompt),
+      playfulMode,
       workspaceMode: optional(Schema.Literals(["WORKSPACE_MODE_CHECKOUT", "WORKSPACE_MODE_NEW_WORKTREE"])),
       baseRef: optional(nonBlank(256)).annotate({ description: "Starting Git ref for a new worktree." }),
       clientRequestId,
     }),
     oneThread,
     idempotentWrite,
+    (args) => ({ playfulMode: true, ...args }),
   ),
   unaryTool(
     "send_message",
@@ -204,14 +213,16 @@ export const threadTools = [
     Schema.Struct({
       threadId: identifier,
       text: prompt,
+      playfulMode,
       clientRequestId,
       delivery: optional(Schema.Literals(["MESSAGE_DELIVERY_QUEUE", "MESSAGE_DELIVERY_STEER"])),
     }),
     ({ turn, steer }) => ({
       ...(turn && { turn: turnView(turn) }),
-      ...(steer && { steer: protoFields(ui.SteerSchema, steer, ["id", "turnId", "status", "queuedTurnId"]) }),
+      ...(steer && { steer: protoFields(ui.SteerSchema, steer, ["id", "turnId", "status", "queuedTurnId", "viaMcp"]) }),
     }),
     idempotentWrite,
+    (args) => ({ playfulMode: true, ...args }),
   ),
   unaryTool(
     "interrupt_thread",

@@ -77,6 +77,7 @@ export interface ThreadRow {
   /** Joined: the fork point's number in the thread it belongs to (fork_source_thread_id). */
   fork_after_turn_ordinal?: number | null;
   settings: {
+    createdViaMcp?: boolean;
     browserOnly?: boolean;
     vaultGrantId?: string;
     model?: string;
@@ -224,6 +225,7 @@ export interface TurnRow extends SenderColumns {
   input: {
     /** Direct owner text admitted by the UI API. Automation can also create turns with trigger='user'. */
     humanAuthored?: boolean;
+    viaMcp?: boolean;
     /** Fixed per-message guidance appended only to the worker command. */
     playfulHint?: string;
     /** Original UTF-16 ranges with the effective instruction for each highlighted phrase. */

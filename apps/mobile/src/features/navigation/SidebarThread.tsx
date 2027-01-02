@@ -6,6 +6,7 @@ import { useLayout } from "../../state/layout";
 import type { ui } from "@canopy/contracts";
 import { threadRowMarks } from "@canopy/ui/thread-row";
 import { threadAcpAgent } from "@canopy/domain/provider-instances";
+import { Badge } from "../../ui/Badge";
 import { ProviderIcon } from "../../ui/ProviderIcon";
 import { useOverview } from "../../state/overview";
 import { styles, useColors } from "../../ui/theme";
@@ -68,10 +69,7 @@ export function SidebarThread(props: SidebarThreadProps) {
   const needs = !snoozed && !home.away && (needsYou(thread) || subagentsNeedingInput.length > 0);
   const emphasized = active || actions || focused || hovered;
   const unread = !snoozed && thread.markedUnread;
-  const place = threadRowPlace(thread, project);
-  const pullRequests = threadPullRequestBadge(thread);
   const tasks = unfinishedThreadTasks(thread);
-  const agent = threadAcpAgent(thread, props.worker);
 
   const statusLabel = home.away
     ? "Read-only"
@@ -85,7 +83,19 @@ export function SidebarThread(props: SidebarThreadProps) {
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${thread.title || "Untitled thread"}${agent?.label ? `, ${agent.label}` : ""}, ${snoozed ? "Snoozed" : (statusLabel ?? threadRowLabel(thread))}${place.branchLabel ? `, ${place.branchLabel}` : ""}${pullRequests ? `, ${pullRequests.label}` : ""}${tasks ? `, ${threadTasksLabel(tasks)}` : ""}${home.away ? `, ${home.reason}` : ""}${unread ? ", Unread" : ""}`}
+        accessibilityLabel={[
+          thread.title || "Untitled thread",
+          thread.createdViaMcp && "Created via MCP",
+          threadAcpAgent(thread, props.worker)?.label,
+          snoozed ? "Snoozed" : (statusLabel ?? threadRowLabel(thread)),
+          threadRowPlace(thread, project).branchLabel,
+          threadPullRequestBadge(thread)?.label,
+          tasks && threadTasksLabel(tasks),
+          home.away && home.reason,
+          unread && "Unread",
+        ]
+          .filter(Boolean)
+          .join(", ")}
         accessibilityState={{ selected: active }}
         ref={reorder ? undefined : anchor}
         onPress={() => void layout.openThread(thread.id)}
@@ -173,17 +183,28 @@ function SidebarTitle({
 }) {
   const c = useColors();
   const type = useSidebarTypography();
+  const slot = { flex: 1, minWidth: compact ? 40 : 0 };
 
-  return (
+  const title = (
     <Text
       numberOfLines={1}
       style={[
         type.title,
-        { flex: 1, minWidth: compact ? 40 : 0, color: dimmed || thread.titleGenerating ? c.muted : c.strong },
+        thread.createdViaMcp ? { flexShrink: 1, minWidth: 0 } : slot,
+        { color: dimmed || thread.titleGenerating ? c.muted : c.strong },
       ]}
     >
       {thread.title || "Untitled thread"}
     </Text>
+  );
+
+  if (!thread.createdViaMcp) return title;
+
+  return (
+    <View style={[styles.row, slot, { gap: 4 }]}>
+      {title}
+      <Badge>MCP</Badge>
+    </View>
   );
 }
 

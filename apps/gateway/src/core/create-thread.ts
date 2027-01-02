@@ -34,7 +34,7 @@ import {
   singleCreation,
 } from "./worktree-preparation.ts";
 import { ownerMessageInput } from "./owner-message-input.ts";
-import { withPlayfulHint } from "../store/playful-prompt.ts";
+import { initialPrompt } from "../store/playful-prompt.ts";
 
 interface CreationOptions {
   remoteParent: RemoteParent | undefined;
@@ -140,7 +140,7 @@ async function startPreparedThread(
 
     if (options.initialTurn) await options.initialTurn(row);
     else if (message?.goal === undefined && (message || (pending && request.initialMessage.trim()))) {
-      const { initialMessage, playfulMode } = request;
+      const { initialMessage } = request;
 
       const composed =
         message &&
@@ -156,7 +156,7 @@ async function startPreparedThread(
 
       const input =
         options.ownerInput && !options.automated
-          ? withPlayfulHint(ownerMessageInput(composed, initialMessage), initialMessage, playfulMode)
+          ? initialPrompt(request, ownerMessageInput(composed, initialMessage))
           : composed;
 
       const turn = await coreRun(core, (s) =>

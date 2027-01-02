@@ -6,6 +6,7 @@
   import { sideMark } from "#lib/features/threads/thread-tree.ts";
   import ThreadActivityMark from "#lib/features/threads/ThreadActivityMark.svelte";
   import ThreadGoalMark from "#lib/features/threads/ThreadGoalMark.svelte";
+  import McpOrigin from "#lib/features/threads/components/McpOrigin.svelte";
   import SidebarThreadStatus from "./SidebarThreadStatus.svelte";
   import SidebarThreadLink from "./SidebarThreadLink.svelte";
   import SwapText from "#lib/shared/ui/SwapText.svelte";
@@ -71,6 +72,7 @@
         : "text-zinc-700 group-aria-[current=page]:text-zinc-950 group-data-result:text-zinc-950 dark:text-zinc-300 dark:group-aria-[current=page]:text-white dark:group-data-result:text-white",
     ]}
   />
+  {#if thread.createdViaMcp}<McpOrigin />{/if}
   {#if thread.spawnedByAgent}<span class="sr-only">(started by an agent)</span>{/if}
   {#if thread.forkSourceThreadId}<span class="sr-only">(fork)</span>{/if}
   {#if previous && when}<time

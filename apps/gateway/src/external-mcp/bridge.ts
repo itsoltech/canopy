@@ -43,7 +43,7 @@ const mcpCatalog: Interceptor = (next) => async (request) => {
 
 /** The OAuth listener authenticates MCP calls. This private transport applies the tool catalog and UI guards. */
 export function externalMcpApi(core: GatewayCore, admission: Interceptor) {
-  return createRouterTransport(uiRoutes(core), {
+  return createRouterTransport(uiRoutes(core, { externalMcp: true }), {
     router: { interceptors: [mcpCatalog, admission, core.diagnostics.interceptor] },
   });
 }
