@@ -79,6 +79,7 @@ export function toUiComposerChoices(row: ComposerChoiceColumns): ui.ComposerTurn
 function threadOrigin(row: ThreadRow) {
   return {
     agentId: row.agent_id ?? "",
+    createdViaMcp: row.settings.createdViaMcp ?? false,
     spawnedByAgent: row.origin === "agent" || Boolean(row.remote_parent_ref),
     startedAutomatically: row.origin !== "user" || Boolean(row.remote_parent_ref || row.started_automatically),
     autoresearchId: row.autoresearch_id ?? "",
@@ -272,6 +273,7 @@ export function toUiTurn(row: TurnRow & { inherited?: boolean }): ui.Turn {
     inherited: row.inherited ?? false,
     fromThreadId: row.inherited ? row.thread_id : "",
     messageText: row.input?.message ?? row.input?.text ?? "",
+    viaMcp: row.input?.viaMcp ?? false,
     playfulShortcuts: row.input?.playfulShortcuts ?? [],
     platformNote: row.input?.note ?? "",
     sourceStatus: row.input?.sourceStatus ?? row.source_status ?? "",

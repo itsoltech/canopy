@@ -5,6 +5,7 @@
   import { formatAge, formatDateTime, isoDateTime } from "#lib/shared/format.ts";
   import { clock } from "#lib/shared/clock.svelte.ts";
   import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
+  import McpOrigin from "#lib/features/threads/components/McpOrigin.svelte";
   import SidebarThreadLink from "./SidebarThreadLink.svelte";
 
   let {
@@ -37,6 +38,7 @@
       class="min-w-0 flex-1 truncate text-base/5.5 text-zinc-500 group-aria-[current=page]:text-zinc-950 sm:text-sm/5 dark:text-zinc-400 dark:group-aria-[current=page]:text-white"
       >{thread.title}</span
     >
+    {#if thread.createdViaMcp}<McpOrigin />{/if}
     <time
       datetime={isoDateTime(when)}
       title={formatDateTime(when)}

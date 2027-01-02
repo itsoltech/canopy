@@ -62,6 +62,7 @@
   <UserMessageView
     itemId={row.node.entry.id}
     shortcuts={steer?.playfulShortcuts}
+    viaMcp={steer?.viaMcp}
     message={steer
       ? {
           ...message,

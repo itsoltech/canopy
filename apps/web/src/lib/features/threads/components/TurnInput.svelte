@@ -108,6 +108,7 @@
   <UserMessageView
     {itemId}
     shortcuts={turn.playfulShortcuts}
+    viaMcp={turn.viaMcp}
     message={{
       text: rich ? parts.message : text,
       authorAgentId: "",

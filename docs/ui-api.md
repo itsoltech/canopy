@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2027-01-02, kod źródłowy). Web i Desktop oznaczają [wątki i wiadomości z MCP](external-mcp.md#wiadomości-z-mcp)
+i pokazują w nich zapisane skróty.
+Dostępność zależy od [wydania](release.md).
+
 Status (2027-01-01, kod źródłowy). [Autoresearch](#autoresearch) pokazuje w historii
 lokalne szkice i odtwarza stan planowania po powrocie z innego widoku.
 Formularz pozwala ustawić cel zbioru, zmienić limity przed planowaniem
@@ -5968,6 +5972,12 @@ poprawionego tekstu i ustawienia na urządzeniu, z którego pochodzi edycja.
 Przy wyłączonym trybie gateway przekazuje tekst bez dopisku. Treść szkicu,
 wiadomości i kopii pozostaje taka sama w obu trybach. Wskazówki nie zmieniają
 modelu, uprawnień ani limitów i same nie uruchamiają subagentów.
+
+Dla [zewnętrznego klienta MCP](external-mcp.md#wiadomości-z-mcp) gateway domyślnie
+włącza skróty. Przed przekazaniem żądania do gatewaya wątku ustala `via_mcp`
+na podstawie nasłuchu. Pomija wartość podaną przez klienta UI. W odpowiedzi
+`Thread.created_via_mcp` zasila oznaczenie **MCP** na liście i w nagłówku,
+a `Turn.via_mcp` i `Steer.via_mcp` sterują etykietą **Via MCP** nad wiadomością.
 
 Przy wysyłce gateway [zapisuje pozycje fraz i ich instrukcje](transcript.md#5-zapis-po-stronie-gateway).
 W historii Web, Desktop, iOS i Android odczytują `Turn.playful_shortcuts` lub

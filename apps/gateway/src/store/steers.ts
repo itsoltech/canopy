@@ -43,6 +43,7 @@ export interface SteerRow {
       | "attachments"
       | "answerModels"
       | "humanAuthored"
+      | "viaMcp"
       | "playfulHint"
       | "playfulShortcuts"
       | "ownerSubmitted"
@@ -283,6 +284,7 @@ export function toUiSteer(row: SteerRow & SenderColumns): ui.Steer {
     threadId: row.thread_id,
     turnId: row.turn_id,
     text: row.input.message ?? row.input.text,
+    viaMcp: row.input.viaMcp ?? false,
     playfulShortcuts: row.input.playfulShortcuts ?? [],
     // Ordinary dropped input still awaits fallback. A released platform note cannot join this turn.
     status: row.status === "dropped" && !row.background_note ? "accepted" : row.status,

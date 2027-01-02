@@ -1,5 +1,9 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2027-01-02, kod źródłowy). Gateway utrwala [źródło wiadomości z MCP](external-mcp.md#wiadomości-z-mcp)
+niezależnie od źródła wątku.
+Dostępność zależy od [wydania](release.md).
+
 Status (2027-01-02, kod źródłowy). Od schematu 46 gateway kompresuje też duże
 treści rozpoczęcia, zmiany i zakończenia itemu. Widok `thread_event_payloads`
 zwraca oryginalny JSON, także przy odtwarzaniu historii forka.
@@ -257,6 +261,11 @@ W jednej transakcji per paczka zdarzeń wątku:
 4. dla zdarzeń itemów: `reduceItem` (z `@canopy/domain`) i upsert `thread_items` (`first_seq`, `last_seq`),
 5. aktualizacja `threads.last_seq`, `turns` (status, `first_seq` / `last_seq`, `provider_turn_ref`),
 6. po commicie: `EventAck(journal_seq)` do workera i `NOTIFY` dla subskrybentów UI.
+
+Przy utworzeniu wątku przez MCP gateway zapisuje `settings.createdViaMcp`.
+Wiadomość z MCP ma `input.viaMcp` w turze lub dopisku do trwającej tury.
+Edycja kolejki zachowuje pochodzenie, a skróty wyznacza ponownie. Starsze
+wpisy bez tych pól pozostają bez etykiety.
 
 Wskazówkę dla agenta gateway zapisuje osobno w `input.playfulHint` tury
 lub wiadomości dopisanej w jej trakcie. W tym samym obiekcie JSON pole

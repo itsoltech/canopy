@@ -36,6 +36,7 @@ export interface MessageNote {
 
 interface UserMessageProps {
   text: string;
+  viaMcp?: boolean;
   shortcuts?: readonly MessageShortcut[] | undefined;
   note?: MessageNote | undefined;
   pending?: boolean;
@@ -59,6 +60,7 @@ interface UserMessageProps {
  */
 export function UserMessageView({
   text,
+  viaMcp = false,
   shortcuts,
   note,
   pending = false,
@@ -153,11 +155,11 @@ export function UserMessageView({
             color={color}
             leading={sender?.botId ? undefined : icon}
           />
-        ) : agent || note ? (
+        ) : agent || note || viaMcp ? (
           <View style={[styles.row, { gap: 4, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }]}>
-            {icon}
+            {(agent || note) && icon}
             <Text accessibilityLiveRegion={pending ? "polite" : "none"} style={[styles.meta, { flexShrink: 1, color }]}>
-              {[agent && "From an agent", note?.text].filter(Boolean).join(" · ")}
+              {[agent && "From an agent", viaMcp && "Via MCP", note?.text].filter(Boolean).join(" · ")}
             </Text>
           </View>
         ) : null}

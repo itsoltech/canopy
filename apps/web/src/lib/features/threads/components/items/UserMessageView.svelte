@@ -32,6 +32,7 @@
   import Spinner from "#lib/shared/ui/Spinner.svelte";
   import { swap } from "#lib/shared/ui/motion.ts";
   import AgentSenderLabel from "../AgentSenderLabel.svelte";
+  import McpOrigin from "../McpOrigin.svelte";
   import CompactAgentMessage from "./CompactAgentMessage.svelte";
   import ReceivedAgentMessage from "./ReceivedAgentMessage.svelte";
   import { useThreadDirectory } from "../../thread-directory.ts";
@@ -47,6 +48,7 @@
   let {
     message,
     shortcuts,
+    viaMcp = false,
     note,
     pending = false,
     itemId = "",
@@ -57,6 +59,7 @@
   }: {
     message: Pick<UserMessage, "text" | "authorAgentId" | "attachments"> & { mentions?: UserMessage["mentions"] };
     shortcuts?: readonly MessageShortcut[] | undefined;
+    viaMcp?: boolean | undefined;
     note?: MessageNote | undefined;
     pending?: boolean;
     itemId?: string;
@@ -104,7 +107,7 @@
   </CompactAgentMessage>
 {:else}
   <div class="flex flex-col items-end gap-1">
-    {#if fromAgent || note}
+    {#if fromAgent || note || viaMcp}
       <p
         role={pending ? "status" : undefined}
         class={[
@@ -116,22 +119,25 @@
               : "text-zinc-500 dark:text-zinc-400",
         ]}
       >
-        <!-- A steer's note changes as it travels (sending, accepted, delivered): each state swaps in. -->
-        {#key note?.text}
-          <span class="flex max-w-full min-w-0 items-center justify-end gap-1" in:swap>
-            {#if fromAgent && note?.answer}
-              <AgentSenderLabel
-                verb={note.text}
-                threadId={sender?.threadId || message.authorAgentId}
-                {sender}
-                leading={sender?.botId ? undefined : noteIcon}
-              />
-            {:else}
-              {@render noteIcon()}
-              <span class="min-w-0">{[fromAgent && "From an agent", note?.text].filter(Boolean).join(" · ")}</span>
-            {/if}
-          </span>
-        {/key}
+        {#if viaMcp}<McpOrigin message />{/if}
+        {#if fromAgent || note}
+          <!-- A steer's note changes as it travels (sending, accepted, delivered): each state swaps in. -->
+          {#key note?.text}
+            <span class="flex max-w-full min-w-0 items-center justify-end gap-1" in:swap>
+              {#if fromAgent && note?.answer}
+                <AgentSenderLabel
+                  verb={note.text}
+                  threadId={sender?.threadId || message.authorAgentId}
+                  {sender}
+                  leading={sender?.botId ? undefined : noteIcon}
+                />
+              {:else}
+                {@render noteIcon()}
+                <span class="min-w-0">{[fromAgent && "From an agent", note?.text].filter(Boolean).join(" · ")}</span>
+              {/if}
+            </span>
+          {/key}
+        {/if}
       </p>
     {/if}
     {#if loose.length > 0}

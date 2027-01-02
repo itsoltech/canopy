@@ -11,12 +11,14 @@ import { WorkspaceClose } from "./WorkspaceClose";
 export function WorkspaceTabPicker({
   view,
   title,
+  createdViaMcp,
   visible,
   onClose,
   onTabActions,
 }: {
   view: Workspace;
   title: string;
+  createdViaMcp: boolean;
   visible: boolean;
   onClose: () => void;
   onTabActions: (tab: WorkspaceEntry) => void;
@@ -40,7 +42,7 @@ export function WorkspaceTabPicker({
       sections={[
         {
           options: [
-            { value: "thread", label: title },
+            { value: "thread", label: title, badge: createdViaMcp ? "MCP" : undefined },
             ...view.tabs.map((tab) => ({
               value: tab.id,
               label: tabName(tab),
