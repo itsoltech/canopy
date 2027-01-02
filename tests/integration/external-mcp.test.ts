@@ -29,7 +29,7 @@ import { WebhookService } from "../../apps/gateway/src/external-mcp/webhooks/ser
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { parseStatus } from "../../apps/gateway/src/network/tailscale/status.ts";
-import { checkMcpInteractions } from "./support/external-mcp-interactions.ts";
+import { checkMcpInteractions, checkMcpMessages } from "./support/external-mcp-interactions.ts";
 import {
   checkWebhookFilters,
   checkWebhookLifecycle,
@@ -349,7 +349,7 @@ async function runWorkflow(gateway: ScriptedTestGateway, client: Client) {
     ]),
   });
   const title = "Release checklist";
-  const initialMessage = "Draft a release checklist.";
+  const initialMessage = "orchestrate\n\nDraft a release checklist.";
   const settings = required((await api.getSettings({})).user, "owner settings");
   await api.updateUserSettings({
     expectedVersion: settings.version,
@@ -385,14 +385,16 @@ async function runWorkflow(gateway: ScriptedTestGateway, client: Client) {
   );
 
   expect(completed).toMatchObject({ id: thread.id, lastTurnStatus: "completed" });
-  expect(worker.inputs.get(thread.id)).toContain(initialMessage);
+  expect(worker.inputs.get(thread.id)?.[0]).toStartWith(initialMessage + "\n\n[canopy] Lead the work.");
+  expect(
+    (await api.listThreads({ projectId: project.id })).threads.find((t) => t.id === thread.id)?.createdViaMcp,
+  ).toBe(true);
   const history = await client.callTool({ name: "read_thread_history", arguments: { threadId: thread.id } });
   expect(history.isError).toBeUndefined();
   expect(history.structuredContent).toMatchObject({
-    thread: { permissionMode: "PERMISSION_MODE_FULL_ACCESS" },
-    turns: [{ permissionMode: "PERMISSION_MODE_FULL_ACCESS" }],
+    thread: { permissionMode: "PERMISSION_MODE_FULL_ACCESS", createdViaMcp: true },
+    turns: [{ permissionMode: "PERMISSION_MODE_FULL_ACCESS", viaMcp: true, text: initialMessage }],
   });
-  expect(JSON.stringify(history.structuredContent)).toContain(initialMessage);
 
   await api.updateProjectSettings({
     projectId: project.id,
@@ -400,7 +402,10 @@ async function runWorkflow(gateway: ScriptedTestGateway, client: Client) {
     threadDefaults: { permissionMode: PermissionMode.READ_ONLY },
   });
   const placement = { projectId: project.id, workspaceId: workspace.id, provider: Provider.CODEX };
-  expect((await api.createThread(placement)).thread?.permissionMode).toBe(PermissionMode.READ_ONLY);
+  expect((await api.createThread({ ...placement, viaMcp: true })).thread).toMatchObject({
+    permissionMode: PermissionMode.READ_ONLY,
+    createdViaMcp: false,
+  });
   expect((await api.createThread({ ...placement, permissionMode: PermissionMode.ASK })).thread?.permissionMode).toBe(
     PermissionMode.ASK,
   );
@@ -436,6 +441,7 @@ async function checkPermissionChange(
   const { turn } = await api.sendMessage({
     threadId,
     text: "Check the release permissions.",
+    viaMcp: true,
     clientRequestId: crypto.randomUUID(),
   });
 
@@ -449,6 +455,7 @@ async function checkPermissionChange(
   expect(started.thread?.status).toBe("running");
   expect(worker.turnModes.get(turnId)?.turn).toBe(PermissionMode.ASK);
   await checkMcpInteractions(gateway, client, threadId, turnId);
+  await checkMcpMessages(gateway, client, threadId, turnId);
 
   const project = required(
     (await api.getSettings({})).projects.find((item) => item.projectId === projectId),

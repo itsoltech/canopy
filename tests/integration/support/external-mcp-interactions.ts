@@ -4,7 +4,7 @@ import { InteractionKind } from "@canopy/contracts";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { eventually, type ScriptedTestGateway } from "./gateway.ts";
+import { eventually, watchUntil, type ScriptedTestGateway } from "./gateway.ts";
 
 async function foreignQuestion(gateway: ScriptedTestGateway) {
   const owner = crypto.randomUUID();
@@ -187,4 +187,50 @@ export async function checkMcpInteractions(
   await gateway.api.answerInteraction({ requestId: privateId, cancelled: true });
   expect((await poll()).structuredContent).toEqual({ interactions: [] });
   await checkHistory(client, threadId, marker, questionId, permissionId);
+}
+
+/** A manual reply in an MCP-created thread, then MCP guidance and an opted-out queued follow-up. */
+export async function checkMcpMessages(
+  { api, worker }: ScriptedTestGateway,
+  client: Client,
+  threadId: string,
+  turnId: string,
+) {
+  const text = "zerg it, check the release notes";
+
+  const sent = await client.callTool({
+    name: "send_message",
+    arguments: { threadId, text, clientRequestId: crypto.randomUUID(), delivery: "MESSAGE_DELIVERY_STEER" },
+  });
+
+  const { steer } = Schema.decodeUnknownSync(Schema.Struct({ steer: Schema.Struct({ id: Schema.String }) }))(
+    sent.structuredContent,
+  );
+
+  expect(await eventually(async () => worker.steered.get(steer.id), Boolean)).toStartWith(
+    text + "\n\n[canopy] Start every independent subtask",
+  );
+  const queued = "megacook the checklist";
+
+  const followup = await client.callTool({
+    name: "send_message",
+    arguments: { threadId, text: queued, clientRequestId: crypto.randomUUID(), playfulMode: false },
+  });
+
+  expect(followup.structuredContent).toMatchObject({ turn: { viaMcp: true, status: "queued" } });
+  const [update] = await watchUntil(api, threadId, (updates) => updates.length > 0);
+
+  if (update?.change.case !== "snapshot") throw new Error("Missing thread snapshot");
+  const { turns, steers } = update.change.value;
+  expect(turns[0]).toMatchObject({
+    viaMcp: true,
+    playfulShortcuts: [{ kind: "orchestrate", start: 0, end: 11 }],
+  });
+  expect(turns.find((turn) => turn.id === turnId)?.viaMcp).toBe(false);
+  expect(steers.find((item) => item.id === steer.id)).toMatchObject({
+    viaMcp: true,
+    text,
+    playfulShortcuts: [{ kind: "zerg", start: 0, end: 7 }],
+  });
+  expect(turns.find((turn) => turn.messageText === queued)).toMatchObject({ viaMcp: true, playfulShortcuts: [] });
 }

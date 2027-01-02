@@ -71,10 +71,10 @@ wartość. `projectIds` i `threadIds` przyjmują po 1–64 identyfikatory UUID.
 `providers` przyjmuje nazwy `codex`, `claude`, `grok`, `antigravity`, `acp`,
 `openai` i `anthropic`. `onlyMainThreads: true` wyklucza wątki boczne.
 `createdByMcp` dotyczy utworzenia wątku, również przy rezerwacji worktree.
-Kolejna wiadomość przez MCP nie zmienia źródła. Przy przekazaniu żądania
-na połączony komputer jego gateway nie dziedziczy informacji o źródle MCP. Wartość `false` wybiera
-pozostałe wątki, w tym wątki sprzed migracji, dla których brak informacji
-o utworzeniu przez MCP. Pominięcie pola obejmuje oba źródła.
+Kolejna wiadomość przez MCP nie zmienia źródła. Gateway korzysta
+z [oznaczenia `thread.createdViaMcp`](external-mcp.md#wiadomości-z-mcp), również
+przy przekazaniu żądania na połączony komputer. Wartość `false` wybiera
+pozostałe wątki, w tym starsze wątki bez informacji o utworzeniu przez MCP. Pominięcie pola obejmuje oba źródła.
 
 Domyślnie `enabled` jest włączone, a `oneShot` wyłączone. `expiresAt` to czas
 RFC 3339 ze strefą. Dla `oneShot: true` pierwsza udana dostawa zakończenia

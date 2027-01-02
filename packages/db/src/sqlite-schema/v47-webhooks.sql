@@ -1,5 +1,3 @@
-ALTER TABLE threads ADD COLUMN created_by_mcp INTEGER NOT NULL DEFAULT 0 CHECK (created_by_mcp IN (0,1));
-
 CREATE TABLE external_mcp_webhooks (
   id TEXT PRIMARY KEY NOT NULL CHECK (canopy_uuid(id)),
   owner_user_id TEXT COLLATE NOCASE NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -92,7 +90,7 @@ CREATE VIEW external_mcp_webhook_matches AS
     AND (w.filters->'projectIds' IS NULL OR t.project_id IN (SELECT value FROM json_each(w.filters,'$.projectIds')))
     AND (w.filters->'threadIds' IS NULL OR t.id IN (SELECT value FROM json_each(w.filters,'$.threadIds')))
     AND (w.filters->'providers' IS NULL OR t.provider IN (SELECT value FROM json_each(w.filters,'$.providers')))
-    AND (w.filters->'createdByMcp' IS NULL OR t.created_by_mcp=w.filters->>'createdByMcp')
+    AND (w.filters->'createdByMcp' IS NULL OR coalesce(json_type(t.settings,'$.createdViaMcp')='true',0)=w.filters->>'createdByMcp')
     AND (coalesce(w.filters->>'onlyMainThreads',0)=0 OR t.kind='main');
 
 CREATE VIEW external_mcp_webhook_events(event,thread_id,turn_id,interaction_id) AS SELECT NULL,NULL,NULL,NULL WHERE 0;

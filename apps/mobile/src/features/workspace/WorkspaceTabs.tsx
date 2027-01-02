@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { Pressable } from "react-native-gesture-handler";
 import type { Workspace, WorkspaceEntry } from "@canopy/domain/workspace";
 import { tabName, tabPath, tabDirty } from "@canopy/domain/workspace-modules";
+import { Badge } from "../../ui/Badge";
 import { Icon } from "../../ui/Icon";
 import { MinimumTouchTarget } from "../../ui/density";
 import { PickerAnchorContext, usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
@@ -16,12 +17,14 @@ type TabMark = { icon: ReactNode; label?: string };
 export function WorkspaceTabs({
   view,
   title,
+  createdViaMcp = false,
   loading = false,
   expanded = false,
   mark,
 }: {
   view: Workspace;
   title: string;
+  createdViaMcp?: boolean;
   loading?: boolean;
   expanded?: boolean;
   mark: TabMark;
@@ -47,11 +50,19 @@ export function WorkspaceTabs({
     <MinimumTouchTarget.Provider value={48}>
       <View style={s.tabs}>
         {showThreadTab && (
-          <TabButton name={title} label={title} active={false} mark={mark} onPress={() => view.select("thread")} />
+          <TabButton
+            name={title}
+            label={title}
+            createdViaMcp={createdViaMcp}
+            active={false}
+            mark={mark}
+            onPress={() => view.select("thread")}
+          />
         )}
         <TabButton
           ref={anchor}
           name={name}
+          createdViaMcp={!current && createdViaMcp}
           label={`Switch tab, ${name}${current ? `, ${tabPath(current)}` : ""}, ${count} ${count === 1 ? "tab" : "tabs"}${dirty ? ", Unsaved changes" : ""}${current?.preview ? ", Preview" : ""}`}
           active
           switcher
@@ -68,6 +79,7 @@ export function WorkspaceTabs({
         <WorkspaceTabPicker
           view={view}
           title={title}
+          createdViaMcp={createdViaMcp}
           visible={open}
           onClose={() => setOpen(false)}
           onTabActions={setActions}
@@ -82,6 +94,7 @@ function TabButton({
   ref,
   name,
   label,
+  createdViaMcp,
   active,
   switcher = false,
   expanded,
@@ -95,6 +108,7 @@ function TabButton({
   ref?: PickerAnchor;
   name: string;
   label: string;
+  createdViaMcp: boolean;
   active: boolean;
   switcher?: boolean;
   expanded?: boolean;
@@ -113,7 +127,7 @@ function TabButton({
     <Pressable
       ref={ref}
       accessibilityRole={switcher ? "button" : "tab"}
-      accessibilityLabel={mark?.label ? `${label}, ${mark.label}` : label}
+      accessibilityLabel={[label, createdViaMcp && "Created via MCP", mark?.label].filter(Boolean).join(", ")}
       accessibilityState={{ expanded: switcher ? expanded : undefined, selected: active, disabled: loading }}
       disabled={loading}
       onHoverIn={() => setHovered(true)}
@@ -150,6 +164,7 @@ function TabButton({
           {name}
         </Text>
       )}
+      {createdViaMcp && <Badge>MCP</Badge>}
       {switcher && (
         <>
           <View style={[s.dot, { backgroundColor: dirty ? c.text : "transparent" }]} />

@@ -20,6 +20,7 @@
   import SidebarThreadPullRequests from "./SidebarThreadPullRequests.svelte";
   import SwapText from "#lib/shared/ui/SwapText.svelte";
   import ThreadOrigin from "#lib/features/threads/components/ThreadOrigin.svelte";
+  import McpOrigin from "#lib/features/threads/components/McpOrigin.svelte";
   import ScheduleOrigin from "#lib/features/schedules/ScheduleOrigin.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { awayReason } from "#lib/features/computers/computers.ts";
@@ -160,6 +161,7 @@
         : "text-zinc-800 group-aria-[current=page]:text-zinc-950 group-data-result:text-zinc-950 dark:text-zinc-200 dark:group-aria-[current=page]:text-white dark:group-data-result:text-white",
     ]}
   />
+  {#if thread.createdViaMcp}<McpOrigin />{/if}
 {/snippet}
 
 <PluginPoint

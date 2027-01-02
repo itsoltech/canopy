@@ -8,6 +8,7 @@
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
   import { overrides, ownMessage } from "./queue.ts";
+  import McpOrigin from "../components/McpOrigin.svelte";
   import QueueHandle from "./QueueHandle.svelte";
   import QueueRowMenu from "./QueueRowMenu.svelte";
   import QueueSummary from "./QueueSummary.svelte";
@@ -100,6 +101,7 @@
       <span class="size-4 shrink-0" aria-hidden="true"></span>
     {/if}
     <div class="flex min-w-0 flex-1 items-center gap-1">
+      {#if turn.viaMcp}<McpOrigin message />{/if}
       {#if preview.text}
         <p
           class="min-w-0 flex-1 truncate text-(length:--type-compact)/5 text-zinc-700 sm:text-xs/5 dark:text-zinc-300"

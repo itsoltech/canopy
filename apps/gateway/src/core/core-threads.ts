@@ -19,7 +19,6 @@ import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreAnnounceSchedule } from "./core-schedules.ts";
 import { sandboxCommandThread } from "../store/thread-sandbox.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
-import type { ThreadCreationSource } from "../store/threads-store.ts";
 import type { ArchiveReason, ArchiveScope, AuthorizeArchive } from "../store/thread-lifecycle.ts";
 
 /**
@@ -200,7 +199,6 @@ export interface CoreThreadsMethods {
     ownerInput?: boolean,
     automated?: AutomatedAccess,
     progress?: CreationProgress,
-    source?: ThreadCreationSource,
   ): Promise<ui.Thread>;
 }
 

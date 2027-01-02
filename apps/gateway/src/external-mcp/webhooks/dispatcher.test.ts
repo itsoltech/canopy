@@ -76,7 +76,7 @@ const input = { name: "Notify", url: receiver, events: ["thread.archived"] } as 
 test("v46 upgrade retains existing threads and retries an encrypted, immutable delivery after restart", async () => {
   using state = await fixture(true);
   const { db, open } = state;
-  expect(db.query("SELECT created_by_mcp FROM threads").values()).toEqual([[0]]);
+  expect(db.query("SELECT id FROM threads").values()).toEqual([[state.thread]]);
   const bodies: string[] = [];
   const now = Date.now();
   {
@@ -89,7 +89,12 @@ test("v46 upgrade retains existing threads and retries an encrypted, immutable d
       () => now,
     );
 
-    const result = await gateway.service.create(undefined, { ...input, oneShot: true }, sendSignal);
+    const result = await gateway.service.create(
+      undefined,
+      { ...input, oneShot: true, filters: { createdByMcp: false } },
+      sendSignal,
+    );
+
     expect(JSON.stringify(result.webhook)).not.toContain("private");
 
     const credentials = db

@@ -301,6 +301,7 @@ export class QueueStore extends Context.Service<
 
               const next = {
                 ...input,
+                ...(turn.input.viaMcp && { viaMcp: true }),
                 ...(turn.input.policyResumeOf && input.humanAuthored && { policyResumeOf: turn.input.policyResumeOf }),
                 ...(turn.input.providerSelection && { providerSelection: turn.input.providerSelection }),
               };

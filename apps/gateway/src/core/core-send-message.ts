@@ -224,7 +224,10 @@ export async function admitMessage(
     };
 
   const { permissionMode } = prepared;
-  const original = prepared.input;
+
+  const original = request.viaMcp
+    ? { ...prepared.input, text: prepared.input?.text ?? request.text, viaMcp: true }
+    : prepared.input;
 
   const input =
     ownerInput && !linked ? ownerMessageInput(original, request.text, !!request.replySuggestionItemId) : original;

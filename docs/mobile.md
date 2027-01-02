@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2027-01-02, kod źródłowy). Aplikacja pokazuje [pochodzenie wątków i wiadomości z MCP](external-mcp.md#wiadomości-z-mcp)
+oraz wyróżnia skróty w ich treści.
+Dostępność zależy od [wydania](release.md).
+
 Status (2027-01-02, kod źródłowy). Zwinięta sekcja **Archived** pobiera
 tylko licznik. Ukrycie listy wątków wstrzymuje pobieranie archiwum.
 Dostępność zależy od [wydania](release.md).
@@ -1651,6 +1655,11 @@ więc po wyłączeniu trybu nie pojawiają się one przy następnym starcie.
 **Reset appearance** ponownie włącza tryb. Obowiązują
 [wspólne reguły losowania i przerw](ui-api.md#playful-mode). Czasy przerw
 pozostają w pamięci bieżącej sesji, bez zapisu na dysk przy pisaniu.
+
+**MCP** przy tytule na liście, w nagłówku i w przełączniku kart wskazuje
+wątek utworzony przez klienta MCP. **Via MCP** oznacza pojedynczą wiadomość,
+także w kolejce lub w trakcie dostarczania do bieżącej tury. Dotknięcie
+wyróżnionego skrótu pokazuje instrukcję zapisaną przez gateway.
 
 Przy wysyłce z kompozytora lub po dotknięciu propozycji odpowiedzi aplikacja
 przekazuje stan przełącznika razem z tekstem. Na aktywnym przycisku propozycji

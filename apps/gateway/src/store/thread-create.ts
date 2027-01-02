@@ -24,7 +24,7 @@ import { busPermissionMode } from "./agent-bus-types.ts";
 import { DRAFT_SANDBOX_RESELECT, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "./thread-sandbox.ts";
 import { FORK_ROLE_UNAVAILABLE, preservedThreadAgentRole, type ThreadAgentRoleSnapshot } from "./thread-agent-role.ts";
 import { recordCreatedThread } from "./owner-activity.ts";
-import { withPlayfulHint } from "./playful-prompt.ts";
+import { initialPrompt } from "./playful-prompt.ts";
 
 const creationAccess = (
   sql: SqlClient.SqlClient,
@@ -316,7 +316,6 @@ export function threadCreation(
       humanInitialInput,
       sandboxProfile,
       agentRole,
-      creationSource,
     ) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -437,12 +436,12 @@ export function threadCreation(
           yield* sql`
                   INSERT INTO threads (id, project_id, owner_user_id, kind, parent_thread_id, root_thread_id, depth, runtime, provider,
                                        provider_profile_id, worker_id, workspace_id, cwd, fork_source_thread_id, fork_after_turn_id, settings, status, title, title_source,
-                                       worktree_id, creation_request_id, preparation_fingerprint, memory_audience, provider_binding_id, created_by_mcp)
+                                       worktree_id, creation_request_id, preparation_fingerprint, memory_audience, provider_binding_id)
                   VALUES (${id}, ${workspace.project_id}, ${ownerUserId}, ${parent ? "side" : "main"},
                           ${parent?.id ?? null}, ${parent?.root_thread_id ?? id}, ${parent ? parent.depth + 1 : 0}, 'worker', ${provider},
                           ${request.providerProfileId && request.providerProfileId !== "native" ? request.providerProfileId : null}, ${workspace.worker_id}, ${workspace.id}, ${preparationFingerprint ? null : cwd},
                           ${forkSource}, ${forkAfterTurn}, ${settings}, 'creating', ${request.title.trim() || request.initialMessage.trim().split("\n")[0]?.slice(0, 60) || "New thread"}, ${request.title.trim() ? "user" : "provisional"},
-                          ${worktreeId}, ${request.clientRequestId || null}, ${preparationFingerprint ?? null}, ${audience}, ${moved?.providerBindingId?.toLowerCase() || null}, ${creationSource?.createdByMcp ? 1 : 0})`;
+                          ${worktreeId}, ${request.clientRequestId || null}, ${preparationFingerprint ?? null}, ${audience}, ${moved?.providerBindingId?.toLowerCase() || null})`;
 
           if (!preparationFingerprint) yield* checkCheckoutAvailable(sql, workspace.worker_id, cwd);
 
@@ -466,8 +465,8 @@ function createInitialTurn(
   request: ui.CreateThreadRequest,
   humanAuthored?: boolean,
 ) {
-  const { initialMessage: text, clientRequestId, playfulMode } = request;
-  const input = humanAuthored ? withPlayfulHint({ text, message: text, humanAuthored }, text, playfulMode) : { text };
+  const { initialMessage: text, clientRequestId } = request;
+  const input = humanAuthored ? initialPrompt(request, { text, message: text, humanAuthored }) : { text };
 
   return sql`INSERT INTO turns (id, thread_id, ordinal, trigger, author_user_id, client_request_id, input)
     VALUES (${Bun.randomUUIDv7()}, ${id}, 1, 'user', ${ownerUserId},
@@ -490,6 +489,7 @@ function creationSettings(
 
   return JSON.stringify({
     startedAutomatically: Boolean(automated),
+    ...(request.viaMcp && { createdViaMcp: true }),
     ...(automated?.browserOnly && { browserOnly: true }),
     ...(automated?.vaultGrantId && { vaultGrantId: automated.vaultGrantId }),
     model: request.model,

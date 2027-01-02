@@ -63,7 +63,7 @@ zamknij aplikację i skopiuj cały profil. Zapewnij miejsce na plik SQLite obok 
 
 Status (2027-01-02, kod źródłowy). [Wersja 47](../packages/db/src/sqlite-schema/v47-webhooks.sql)
 dodaje [wychodzące webhooki](webhooks.md), kolejkę i historię dostaw.
-Kolumna `threads.created_by_mcp` ma dla starszych wątków wartość 0.
+Filtr źródła korzysta z istniejącego pola `createdViaMcp` w ustawieniach wątku.
 Subskrypcje i dostawy pozostają na źródłowym gatewayu przy konsolidacji.
 Dostępność w kanałach zależy od [wydania](release.md).
 

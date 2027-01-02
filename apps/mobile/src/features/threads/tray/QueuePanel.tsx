@@ -139,6 +139,7 @@ function QueueRow({
         ) : preview.summary ? (
           <QueueSummary preview={preview} />
         ) : null}
+        {turn.viaMcp && <Text style={[styles.overlayMeta, { color: c.muted }]}>Via MCP</Text>}
       </View>
       {fallback ? (
         <Text accessibilityLiveRegion="polite" style={[styles.meta, { color: c.warning }]}>

@@ -3,7 +3,6 @@ import { bots, ui } from "@canopy/contracts";
 import { Code, ConnectError, createRouterTransport, type Interceptor } from "@connectrpc/connect";
 import { gatewayRpcMethods } from "../api/gateway-rpc-policy.ts";
 import { uiRoutes } from "../api/ui-service.ts";
-import { threadCreationSource } from "../api/ui-threads.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { isExternalMcpMethod, isExternalMcpStreamMethod } from "./tools.ts";
 
@@ -37,9 +36,6 @@ const mcpCatalog: Interceptor = (next) => async (request) => {
   if (service !== ui.GatewayService || policy?.auth !== "ownerUi" || !allowed)
     throw new ConnectError("This operation is unavailable over MCP.", Code.PermissionDenied);
 
-  if (method === ui.GatewayService.method.createThread)
-    request.contextValues.set(threadCreationSource, { createdByMcp: true });
-
   const response = await next(request);
 
   return response.stream ? { ...response, message: snapshotOnly(response.message) } : response;
@@ -47,7 +43,7 @@ const mcpCatalog: Interceptor = (next) => async (request) => {
 
 /** The OAuth listener authenticates MCP calls. This private transport applies the tool catalog and UI guards. */
 export function externalMcpApi(core: GatewayCore, admission: Interceptor) {
-  return createRouterTransport(uiRoutes(core), {
+  return createRouterTransport(uiRoutes(core, { externalMcp: true }), {
     router: { interceptors: [mcpCatalog, admission, core.diagnostics.interceptor] },
   });
 }

@@ -57,12 +57,24 @@ export type { UiHandlers } from "./ui-services.ts";
  * GatewayService for the UI (docs/ui-api.md), with threads of linked computers routed to their home (routed.ts).
  * The domain services (ui-services.ts) serve the same wrapped handlers with the same options.
  */
-export function uiRoutes(core: GatewayCore, options?: { readMaxBytes: number }): (router: ConnectRouter) => void {
+export function uiRoutes(
+  core: GatewayCore,
+  { externalMcp = false, ...options }: { readMaxBytes?: number; externalMcp?: boolean } = {},
+): (router: ConnectRouter) => void {
   return (router) => {
-    const handlers = guardServerSqliteMigration(
+    const guarded = guardServerSqliteMigration(
       core[coreState].options.serverSqliteMigration,
       guardModuleWork(core, withDraftDelivery(core, routed(core, uiHandlers(core)))),
     );
+
+    // Stamp the listener before routing. Linked homes receive this value over the authenticated link.
+    const handlers: UiHandlers = {
+      ...guarded,
+      createThread: (request, context) => guarded.createThread({ ...request, viaMcp: externalMcp }, context),
+      createThreadWithProgress: (request, context) =>
+        guarded.createThreadWithProgress({ ...request, viaMcp: false }, context),
+      sendMessage: (request, context) => guarded.sendMessage({ ...request, viaMcp: externalMcp }, context),
+    };
 
     router.service(ui.GatewayService, handlers, options);
 

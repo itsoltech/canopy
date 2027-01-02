@@ -7,7 +7,6 @@ import type { PreparedWorkspace } from "../worktrees/index.ts";
 import { DRAFT_SANDBOX_RESELECT, threadSandbox } from "../store/thread-sandbox.ts";
 import { linkFlowThread } from "../store/flow-links.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
-import type { ThreadCreationSource } from "../store/threads-store.ts";
 import { harnessOf, type ThreadRow } from "../store/index.ts";
 import { coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
 import { coreState, InvalidError } from "./core-context.ts";
@@ -35,14 +34,13 @@ import {
   singleCreation,
 } from "./worktree-preparation.ts";
 import { ownerMessageInput } from "./owner-message-input.ts";
-import { withPlayfulHint } from "../store/playful-prompt.ts";
+import { initialPrompt } from "../store/playful-prompt.ts";
 
 interface CreationOptions {
   remoteParent: RemoteParent | undefined;
   ownerInput: boolean;
   automated: AutomatedAccess | undefined;
   progress: CreationProgress | undefined;
-  source?: ThreadCreationSource | undefined;
   initialTurn?: (row: ThreadRow) => Promise<void>;
   handoff?: string;
   agentCall?: boolean;
@@ -129,7 +127,6 @@ async function startPreparedThread(
             humanAuthored,
             sandboxProfile,
             role,
-            options.source,
           ),
         );
 
@@ -143,7 +140,7 @@ async function startPreparedThread(
 
     if (options.initialTurn) await options.initialTurn(row);
     else if (message?.goal === undefined && (message || (pending && request.initialMessage.trim()))) {
-      const { initialMessage, playfulMode } = request;
+      const { initialMessage } = request;
 
       const composed =
         message &&
@@ -159,7 +156,7 @@ async function startPreparedThread(
 
       const input =
         options.ownerInput && !options.automated
-          ? withPlayfulHint(ownerMessageInput(composed, initialMessage), initialMessage, playfulMode)
+          ? initialPrompt(request, ownerMessageInput(composed, initialMessage))
           : composed;
 
       const turn = await coreRun(core, (s) =>
@@ -266,7 +263,7 @@ async function withPreparedThread<T>(
 
   const pending =
     fingerprint && asked.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
-      ? await reserveWorktreeThread(core, asked, fingerprint, sandbox, role, options.source)
+      ? await reserveWorktreeThread(core, asked, fingerprint, sandbox, role)
       : undefined;
 
   let discard: (() => Promise<void>) | undefined;
@@ -340,9 +337,8 @@ export function coreCreateThread(
     ? { permissionModeNote: remoteParent.permissionModeNote ?? "", subagent: remoteParent.kind === "thread" }
     : undefined,
   progress?: CreationProgress,
-  source?: ThreadCreationSource,
 ): Promise<ui.Thread> {
-  const options = { remoteParent, ownerInput, automated, progress, source };
+  const options = { remoteParent, ownerInput, automated, progress };
 
   if (ownerInput && !automated && input.clientRequestId && !input.parentThreadId && !input.forkAtTurnId)
     return singleCreation(

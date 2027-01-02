@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import PullRequestTabIcon from "#lib/features/github/PullRequestTabIcon.svelte";
+  import McpOrigin from "#lib/features/threads/components/McpOrigin.svelte";
   import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
   import MenuItem from "#lib/shared/ui/MenuItem.svelte";
   import FileIcon from "#lib/shared/ui/FileIcon.svelte";
@@ -18,6 +19,7 @@
     state: workspace,
     title,
     titleGenerating = false,
+    createdViaMcp = false,
     working = false,
     pending = 0,
     class: className = "",
@@ -25,12 +27,14 @@
     state?: ThreadWorkspace;
     title: string;
     titleGenerating?: boolean;
+    createdViaMcp?: boolean;
     working?: boolean;
     pending?: number;
     class?: string;
   } = $props();
 
   const view = $derived(workspace?.view);
+  const threadLabel = $derived(createdViaMcp ? `${title} · Started via MCP` : title);
   const onclose = (id: string) => workspace?.close(id);
   let width = $state(0);
   let sizes = $state<(readonly ResizeObserverSize[])[]>([]);
@@ -146,7 +150,10 @@
   <Icon name="chevron-down" size="xs" class="@max-[16rem]/tabs:hidden" />
 {/snippet}
 
-{#snippet activity()}
+{#snippet threadMarks(single = false)}
+  {#if createdViaMcp}
+    <McpOrigin class={single ? "@max-[7rem]/tabs:hidden" : "@max-[16rem]/tabs:hidden"} />
+  {/if}
   <span class="min-w-3 shrink-0 text-brand-600 tabular-nums dark:text-brand-400">{pending || (working ? "•" : "")}</span
   >
 {/snippet}
@@ -167,7 +174,7 @@
       {#each tabs as tab, i}
         <span bind:borderBoxSize={sizes[i]} class={["flex shrink-0", i === 0 ? titleMinimum : "max-w-32"]}>
           {#if i === 0}
-            <span class={[labelLayout, "px-(--workspace-tab-padding)"]}>{tab.name}{@render activity()}</span>
+            <span class={[labelLayout, "px-(--workspace-tab-padding)"]}>{tab.name}{@render threadMarks()}</span>
           {:else}
             <span class={[labelLayout, filePadding]}>
               <span class={["size-4 shrink-0", tab.file && !tab.busy && !tab.error && "@max-[16rem]/tabs:hidden"]}
@@ -199,7 +206,7 @@
           role="tab"
           aria-selected={tab.id === active.id}
           aria-controls="workspace-content"
-          aria-label={`${tab.name}${statuses[tab.id] ? `, ${statuses[tab.id]}` : ""}${tab.preview ? ", Preview" : ""}${tab.busy ? ", Saving" : tab.error ? `, ${tab.error}` : tab.dirty ? ", Unsaved changes" : ""}${tab.id === "thread" && pending ? `, ${pending} waiting for you` : ""}`}
+          aria-label={`${tab.id === "thread" ? threadLabel : tab.name}${statuses[tab.id] ? `, ${statuses[tab.id]}` : ""}${tab.preview ? ", Preview" : ""}${tab.busy ? ", Saving" : tab.error ? `, ${tab.error}` : tab.dirty ? ", Unsaved changes" : ""}${tab.id === "thread" && pending ? `, ${pending} waiting for you` : ""}`}
           tabindex={tab.id === focused || (!visible.some((entry) => entry.id === focused) && tab.id === active.id)
             ? 0
             : -1}
@@ -214,12 +221,12 @@
           onclick={() => view?.select(tab.id)}
           ondblclick={() => view?.keep(tab.id)}
           {@attach tooltip(
-            tab.id === "thread" ? title : [tab.path, statuses[tab.id], tab.error].filter(Boolean).join(" · "),
+            tab.id === "thread" ? threadLabel : [tab.path, statuses[tab.id], tab.error].filter(Boolean).join(" · "),
           )}
         >
           {#if tab.id === "thread"}
             <LiveText text={title} active={titleGenerating} />
-            {@render activity()}
+            {@render threadMarks(visible.length === 1)}
           {:else}
             {#if tab.busy}<Spinner class="size-4 text-muted" />{:else if tab.error}<Icon
                 name="exclamation-triangle"

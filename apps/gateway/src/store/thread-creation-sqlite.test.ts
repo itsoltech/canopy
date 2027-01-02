@@ -127,20 +127,7 @@ test("MCP origin is fixed at creation, including worktree reservations, and is n
       });
 
       const viaMcp = (input: ui.CreateThreadRequest, fingerprint?: string) =>
-        store.createThread(
-          owner,
-          input,
-          undefined,
-          undefined,
-          undefined,
-          fingerprint,
-          undefined,
-          undefined,
-          undefined,
-          {
-            createdByMcp: true,
-          },
-        );
+        store.createThread(owner, { ...input, viaMcp: true }, undefined, undefined, undefined, fingerprint);
 
       const ordinary = yield* store.createThread(owner, request);
       expect((yield* viaMcp(request)).id).toBe(ordinary.id);
@@ -155,7 +142,7 @@ test("MCP origin is fixed at creation, including worktree reservations, and is n
       );
 
       expect(
-        yield* sql`SELECT creation_request_id,created_by_mcp,preparation_fingerprint
+        yield* sql`SELECT creation_request_id,coalesce(settings->>'createdViaMcp',0),preparation_fingerprint
         FROM threads ORDER BY creation_request_id`.values,
       ).toEqual([
         ["mcp", 1, null],

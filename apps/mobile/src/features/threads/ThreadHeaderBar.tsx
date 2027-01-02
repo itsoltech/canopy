@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { threadSyncLabel, threadSyncVisible } from "@canopy/domain/thread-sync-display";
 import { ChatHeaderFrame, useChatHeaderGlass } from "../navigation/ChatHeaderFrame";
+import { Badge } from "../../ui/Badge";
 import { ProjectMark } from "../../ui/ProjectMark";
 import { useColors, useTypography } from "../../ui/theme";
 import { Skeleton } from "../../ui/Skeleton";
@@ -45,6 +46,7 @@ export function ThreadHeaderBar({
           <WorkspaceTabs
             view={workspace}
             title={thread?.title ?? "Thread"}
+            createdViaMcp={thread?.createdViaMcp}
             loading={!thread}
             expanded={expanded}
             mark={{ icon: mark, label: progress ? threadSyncLabel(progress) : project?.name }}
@@ -59,6 +61,7 @@ export function ThreadHeaderBar({
             ) : (
               <Skeleton style={{ width: 80, height: 16 }} />
             )}
+            {thread?.createdViaMcp && <Badge>MCP</Badge>}
           </>
         )}
       </View>
@@ -76,5 +79,5 @@ const s = StyleSheet.create({
     overflow: "hidden",
   },
   staticTitle: { paddingHorizontal: 10, gap: 4 },
-  name: { flexShrink: 1 },
+  name: { flexShrink: 1, minWidth: 0 },
 });
