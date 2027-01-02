@@ -1,7 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
+import { Code, ConnectError, createContextKey, type HandlerContext } from "@connectrpc/connect";
 import { type GatewayCore } from "../core/core.ts";
+import type { ThreadCreationSource } from "../store/threads-store.ts";
 import { guard } from "./ui-errors.ts";
 import { actorUserId, ownerActor } from "./actor.ts";
 import type { UiHandlers } from "./ui-service.ts";
@@ -14,6 +15,9 @@ import { watchThreadRequests } from "../core/thread-request-watch.ts";
 import { switchThreadProvider } from "../core/core-switch-provider.ts";
 import { rewindHandlers } from "./ui-rewinds.ts";
 
+/** Set only by the private MCP transport. The public CreateThread request carries no source. */
+export const threadCreationSource = createContextKey<ThreadCreationSource | undefined>(undefined);
+
 const threadResponse = (load: () => Promise<ui.Thread>) =>
   guard(async () => create(ui.GetThreadResponseSchema, { thread: await load() }));
 
@@ -22,6 +26,14 @@ const localWatchRequest = (input: ui.WatchThreadRequest) => ({
   threadId: input.threadId.toLowerCase(),
   syncCursor: input.syncCursor && { ...input.syncCursor, threadId: input.syncCursor.threadId.toLowerCase() },
 });
+
+const createThread = (core: GatewayCore, request: ui.CreateThreadRequest, context: HandlerContext) =>
+  guard(async () => {
+    const source = context.values.get(threadCreationSource);
+    const thread = await core.createThread(request, undefined, true, undefined, undefined, source);
+
+    return create(ui.CreateThreadResponseSchema, { thread });
+  });
 
 const sendMessage = (core: GatewayCore, request: ui.SendMessageRequest, protocol: string) =>
   guard(async () =>
@@ -89,10 +101,7 @@ export function threadsHandlers(
 
     getThread: (request) => threadResponse(() => core.getThread(request.threadId)),
 
-    createThread: (request) =>
-      guard(async () =>
-        create(ui.CreateThreadResponseSchema, { thread: await core.createThread(request, undefined, true) }),
-      ),
+    createThread: (request, context) => createThread(core, request, context),
 
     switchThreadProvider: (request, context) => sendSwitch(core, request, context.protocolName),
     sendMessage: (request, context) => sendMessage(core, request, context.protocolName),

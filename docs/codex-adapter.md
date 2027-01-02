@@ -1,5 +1,11 @@
 # Adapter Codex (app-server)
 
+Status (2027-01-02, kod źródłowy). Worker przekazuje gatewayowi bezpieczny opis pól i opcji
+formularza `mcpServer/elicitation/request`. [Webhook](webhooks.md) może pokazać
+pytanie nawet odbiorcy bez dostępu do serwera MCP. Prywatne formularze,
+domyślne wartości, dane logowania i adresy autoryzacji pozostają poza tym opisem.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-30, kod źródłowy). Po przekroczeniu łącznego limitu audio
 można [kontynuować pracę w tym samym wątku](thread-provider-switching.md#łączny-limit-audio-w-codexie).
 Dostępność zależy od [wydania](release.md).

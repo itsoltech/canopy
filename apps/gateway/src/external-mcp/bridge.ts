@@ -3,6 +3,7 @@ import { bots, ui } from "@canopy/contracts";
 import { Code, ConnectError, createRouterTransport, type Interceptor } from "@connectrpc/connect";
 import { gatewayRpcMethods } from "../api/gateway-rpc-policy.ts";
 import { uiRoutes } from "../api/ui-service.ts";
+import { threadCreationSource } from "../api/ui-threads.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { isExternalMcpMethod, isExternalMcpStreamMethod } from "./tools.ts";
 
@@ -35,6 +36,9 @@ const mcpCatalog: Interceptor = (next) => async (request) => {
 
   if (service !== ui.GatewayService || policy?.auth !== "ownerUi" || !allowed)
     throw new ConnectError("This operation is unavailable over MCP.", Code.PermissionDenied);
+
+  if (method === ui.GatewayService.method.createThread)
+    request.contextValues.set(threadCreationSource, { createdByMcp: true });
 
   const response = await next(request);
 

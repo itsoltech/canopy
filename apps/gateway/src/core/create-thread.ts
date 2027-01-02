@@ -7,6 +7,7 @@ import type { PreparedWorkspace } from "../worktrees/index.ts";
 import { DRAFT_SANDBOX_RESELECT, threadSandbox } from "../store/thread-sandbox.ts";
 import { linkFlowThread } from "../store/flow-links.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
+import type { ThreadCreationSource } from "../store/threads-store.ts";
 import { harnessOf, type ThreadRow } from "../store/index.ts";
 import { coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
 import { coreState, InvalidError } from "./core-context.ts";
@@ -41,6 +42,7 @@ interface CreationOptions {
   ownerInput: boolean;
   automated: AutomatedAccess | undefined;
   progress: CreationProgress | undefined;
+  source?: ThreadCreationSource | undefined;
   initialTurn?: (row: ThreadRow) => Promise<void>;
   handoff?: string;
   agentCall?: boolean;
@@ -127,6 +129,7 @@ async function startPreparedThread(
             humanAuthored,
             sandboxProfile,
             role,
+            options.source,
           ),
         );
 
@@ -263,7 +266,7 @@ async function withPreparedThread<T>(
 
   const pending =
     fingerprint && asked.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
-      ? await reserveWorktreeThread(core, asked, fingerprint, sandbox, role)
+      ? await reserveWorktreeThread(core, asked, fingerprint, sandbox, role, options.source)
       : undefined;
 
   let discard: (() => Promise<void>) | undefined;
@@ -337,8 +340,9 @@ export function coreCreateThread(
     ? { permissionModeNote: remoteParent.permissionModeNote ?? "", subagent: remoteParent.kind === "thread" }
     : undefined,
   progress?: CreationProgress,
+  source?: ThreadCreationSource,
 ): Promise<ui.Thread> {
-  const options = { remoteParent, ownerInput, automated, progress };
+  const options = { remoteParent, ownerInput, automated, progress, source };
 
   if (ownerInput && !automated && input.clientRequestId && !input.parentThreadId && !input.forkAtTurnId)
     return singleCreation(

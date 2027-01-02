@@ -1,5 +1,14 @@
 # API dla UI i architektura frontendu
 
+Status (2027-01-02, kod źródłowy). Web i Desktop udostępniają [Webhooks](webhooks.md)
+pod `/connectors/webhooks`. BFF przyjmuje `POST /api/webhooks?gateway=…`
+dla bieżącego gatewaya i zwraca odpowiedzi z `Cache-Control: private, no-store`.
+`ManageWebhooks` w `ConnectorService` i `GatewayService` wymaga lokalnej usługi
+właściciela lub sparowanego Desktopu. Nie podlega trasowaniu do innego komputera.
+Akcje `list`, `create`, `update`, `delete`, `rotate`, `test` i `logs` obsługują
+także subskrypcje ze zgodą MCP. Odczyty pomijają prywatną część URL i sekret.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2027-01-01, kod źródłowy). [Autoresearch](#autoresearch) pokazuje w historii
 lokalne szkice i odtwarza stan planowania po powrocie z innego widoku.
 Formularz pozwala ustawić cel zbioru, zmienić limity przed planowaniem

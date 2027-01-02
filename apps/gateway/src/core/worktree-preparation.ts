@@ -9,6 +9,7 @@ import { ui, type SandboxProfileBinding } from "@canopy/contracts";
 import { toConnectError } from "../api/ui-errors.ts";
 import type { ThreadRow } from "../store/index.ts";
 import type { ThreadAgentRoleSnapshot } from "../store/thread-agent-role.ts";
+import type { ThreadCreationSource } from "../store/threads-store.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreState, InvalidError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
@@ -57,6 +58,7 @@ export async function reserveWorktreeThread(
   fingerprint: string,
   sandboxProfile?: SandboxProfileBinding,
   role?: ThreadAgentRoleSnapshot,
+  source?: ThreadCreationSource,
 ) {
   const row = await coreRun(core, (s) =>
     s.createThread(
@@ -69,6 +71,7 @@ export async function reserveWorktreeThread(
       undefined,
       sandboxProfile,
       role,
+      source,
     ),
   );
 

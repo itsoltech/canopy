@@ -13,10 +13,12 @@ import {
 import { MCP_CONTROL_SCOPE } from "./oauth-http.ts";
 import type { ExternalMcpSettings, ExternalMcpStore } from "./store.ts";
 import { attachCanopyTools } from "./tools.ts";
+import type { WebhookService } from "./webhooks/service.ts";
 
 const MINUTE = 60_000;
 
 type Options = {
+  webhooks: WebhookService;
   ownerId: string;
   host: string;
   settings: ExternalMcpSettings;
@@ -156,7 +158,12 @@ export class ExternalMcpListener {
     try {
       if (path === "/mcp") return await this.#handleMcp(request);
 
-      return (await this.#oauth(request)) ?? this.#text("Not found.", 404);
+      const response = await this.#oauth(request);
+
+      if (path === MCP_REVOKE_PATH || (path === MCP_TOKEN_PATH && !response?.ok))
+        await this.options.webhooks.recheckGrants();
+
+      return response ?? this.#text("Not found.", 404);
     } finally {
       release();
     }
@@ -193,7 +200,7 @@ export class ExternalMcpListener {
     try {
       // Repeat after tracking this request so an owner revoke during admission can't be missed.
       if (this.#closing || signal.aborted || !(await verify())) return this.#unauthorized(true);
-      attachCanopyTools(server, api, signal);
+      attachCanopyTools(server, api, signal, { service: this.options.webhooks, issuer, grantId: grant.grantId });
 
       const transport = new WebStandardStreamableHTTPServerTransport({
         enableJsonResponse: true,

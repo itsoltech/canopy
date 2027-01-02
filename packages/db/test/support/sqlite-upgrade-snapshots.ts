@@ -49,6 +49,7 @@ import {
   sqliteV44,
   sqliteV45,
   sqliteV46,
+  sqliteV47,
 } from "../../src/sqlite-schema/index.ts";
 
 const incrementalSteps: readonly [number, string][] = [
@@ -95,6 +96,7 @@ const incrementalSteps: readonly [number, string][] = [
   [44, sqliteV44],
   [45, sqliteV45],
   [46, sqliteV46],
+  [47, sqliteV47],
 ];
 
 const compressedSnapshots = new Map<number, Uint8Array>();

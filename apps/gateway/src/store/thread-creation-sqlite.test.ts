@@ -112,6 +112,61 @@ test("project and workspace UUIDs round-trip canonically and preserve owner and 
   );
 });
 
+test("MCP origin is fixed at creation, including worktree reservations, and is not inherited", async () => {
+  const { owner, project, workspace, layer } = setup("mcp-origin.sqlite");
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* GatewayStore;
+      const sql = yield* SqlClient.SqlClient;
+
+      const request = create(ui.CreateThreadRequestSchema, {
+        projectId: project,
+        workspaceId: workspace,
+        provider: Provider.CODEX,
+        clientRequestId: "ordinary",
+      });
+
+      const viaMcp = (input: ui.CreateThreadRequest, fingerprint?: string) =>
+        store.createThread(
+          owner,
+          input,
+          undefined,
+          undefined,
+          undefined,
+          fingerprint,
+          undefined,
+          undefined,
+          undefined,
+          {
+            createdByMcp: true,
+          },
+        );
+
+      const ordinary = yield* store.createThread(owner, request);
+      expect((yield* viaMcp(request)).id).toBe(ordinary.id);
+
+      const mcpRequest = { ...request, clientRequestId: "mcp" };
+      const mcp = yield* viaMcp(mcpRequest);
+      expect((yield* store.createThread(owner, mcpRequest)).id).toBe(mcp.id);
+      yield* store.createThread(owner, { ...request, clientRequestId: "side", parentThreadId: mcp.id });
+      yield* viaMcp(
+        { ...request, clientRequestId: "worktree", workspaceMode: ui.WorkspaceMode.NEW_WORKTREE },
+        "preparing",
+      );
+
+      expect(
+        yield* sql`SELECT creation_request_id,created_by_mcp,preparation_fingerprint
+        FROM threads ORDER BY creation_request_id`.values,
+      ).toEqual([
+        ["mcp", 1, null],
+        ["ordinary", 0, null],
+        ["side", 0, null],
+        ["worktree", 1, "preparing"],
+      ]);
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
 test("SQLite pins the fork point and restores rewound messages through the durable outbox", async () => {
   const { owner, other, project, workspace, layer } = setup("fork.sqlite");
   await Effect.runPromise(

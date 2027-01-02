@@ -52,6 +52,16 @@ function spawn(threadId: string, turnId: string) {
   });
 }
 
+async function elicit(threadId: string, turnId: string, form: string) {
+  send({
+    id: "question-request",
+    method: "mcpServer/elicitation/request",
+    params: { threadId, turnId, serverName: "formats", ...decodeJsonObject(JSON.parse(form)) },
+  });
+
+  return JSON.stringify(await nativeAnswer.promise);
+}
+
 async function listAfterResume(threadId: string, turnId: string, bridge: typeof HttpMcp.Type) {
   send({
     id: "list-request",
@@ -221,6 +231,8 @@ async function start(id: JsonObject[string], params: JsonObject) {
   }
 
   if (text === "Spawn a helper") reply = JSON.stringify(await spawnAnswer.promise);
+
+  if (text.startsWith("Elicit ")) reply = await elicit(threadId, turnId, text.slice(7));
 
   if (text !== "Finish in rollout") message(threadId, turnId, reply);
 

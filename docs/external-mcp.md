@@ -1,5 +1,11 @@
 # Serwer MCP gatewaya
 
+Status (2027-01-02, kod źródłowy). [Wychodzące webhooki](webhooks.md) przekazują wyniki tur,
+prośby o interakcję i archiwizacje bez odpytywania gatewaya. Klient z zakresem
+`canopy:control` zarządza własnymi subskrypcjami przez `create_webhook`,
+`list_webhooks`, `update_webhook`, `delete_webhook` i `test_webhook`.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie ustawienia serwera MCP
 są na stronie **Connectors → MCP server** (`/connectors/mcp-server`). Stary adres
 `/settings/mcp-server` prowadzi tam.
@@ -29,14 +35,15 @@ Zgoda daje klientowi dostęp do katalogu operacji MCP w projektach właściciela
 Agent może odkryć dostępne projekty, workery i modele, uruchomić wątek z wiadomością,
 odczytać jego status i historię, wysłać kolejną wiadomość oraz przerwać trwającą pracę.
 Może też zakładać projekty, podpinać workspace’y, rozmawiać z botami i zarządzać
-harmonogramami wiadomości w wątkach.
+harmonogramami wiadomości w wątkach. Może skonfigurować [webhooki](webhooks.md),
+które wysyłają końcowe odpowiedzi i oczekujące pytania na wskazany adres HTTPS.
 Aktualny katalog i schematy argumentów podaje `tools/list`. Operacje przechodzą
 przez reguły właścicielskiego API Canopy, w tym obowiązujące ustawienia wykonania
 i kontrole uprawnień wątków. Otwarcie nowego RPC w API nie rejestruje narzędzia MCP.
 Zarządzanie dostępem do gatewaya i jego poświadczeniami pozostaje w API właściciela.
 
 **Authorized apps** pokazuje aktywne zgody. Cofnięcie zgody od razu
-unieważnia powiązane tokeny dostępu i odświeżania. Zadania wcześniej przyjęte
+unieważnia powiązane tokeny dostępu i odświeżania oraz usuwa webhooki tej zgody. Zadania wcześniej przyjęte
 przez gateway zachowują swój stan i można je zatrzymać z ich wątku lub bota.
 Wyłączenie serwera zamyka port i zachowuje zgody. Zmiana publicznego originu
 unieważnia zgody i oczekujące żądania poprzedniego originu.
@@ -140,7 +147,7 @@ w **Advanced settings → Local port** opcję **Manual**, np. `24446`. Wpisz
 ## Kontrakt
 
 - `/mcp` udostępnia bezstanowy Streamable HTTP i uwierzytelnia każde żądanie.
-  Klient odpytuje narzędzia o przebieg pracy przez identyfikator wątku lub bota.
+  Klient może subskrybować zdarzenia wątku albo sprawdzać stan wątku lub bota przez jego identyfikator.
 - `/.well-known/oauth-protected-resource/mcp` wskazuje wystawcę.
   `/.well-known/oauth-authorization-server` wskazuje rejestrację, autoryzację,
   wymianę i odwołanie tokenów pod `/mcp/oauth/`.

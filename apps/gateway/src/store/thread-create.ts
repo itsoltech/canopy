@@ -316,6 +316,7 @@ export function threadCreation(
       humanInitialInput,
       sandboxProfile,
       agentRole,
+      creationSource,
     ) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -436,12 +437,12 @@ export function threadCreation(
           yield* sql`
                   INSERT INTO threads (id, project_id, owner_user_id, kind, parent_thread_id, root_thread_id, depth, runtime, provider,
                                        provider_profile_id, worker_id, workspace_id, cwd, fork_source_thread_id, fork_after_turn_id, settings, status, title, title_source,
-                                       worktree_id, creation_request_id, preparation_fingerprint, memory_audience, provider_binding_id)
+                                       worktree_id, creation_request_id, preparation_fingerprint, memory_audience, provider_binding_id, created_by_mcp)
                   VALUES (${id}, ${workspace.project_id}, ${ownerUserId}, ${parent ? "side" : "main"},
                           ${parent?.id ?? null}, ${parent?.root_thread_id ?? id}, ${parent ? parent.depth + 1 : 0}, 'worker', ${provider},
                           ${request.providerProfileId && request.providerProfileId !== "native" ? request.providerProfileId : null}, ${workspace.worker_id}, ${workspace.id}, ${preparationFingerprint ? null : cwd},
                           ${forkSource}, ${forkAfterTurn}, ${settings}, 'creating', ${request.title.trim() || request.initialMessage.trim().split("\n")[0]?.slice(0, 60) || "New thread"}, ${request.title.trim() ? "user" : "provisional"},
-                          ${worktreeId}, ${request.clientRequestId || null}, ${preparationFingerprint ?? null}, ${audience}, ${moved?.providerBindingId?.toLowerCase() || null})`;
+                          ${worktreeId}, ${request.clientRequestId || null}, ${preparationFingerprint ?? null}, ${audience}, ${moved?.providerBindingId?.toLowerCase() || null}, ${creationSource?.createdByMcp ? 1 : 0})`;
 
           if (!preparationFingerprint) yield* checkCheckoutAvailable(sql, workspace.worker_id, cwd);
 

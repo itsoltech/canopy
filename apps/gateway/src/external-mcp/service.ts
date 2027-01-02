@@ -8,8 +8,10 @@ import { ExternalMcpListener } from "./listener.ts";
 import { DEFAULT_MCP_HOST, DEFAULT_MCP_PORT, mcpInterfaces, validateMcpSettings } from "./settings.ts";
 import type { ExternalMcpSettings, ExternalMcpStore } from "./store.ts";
 import { ExternalMcpTailscale } from "./tailscale.ts";
+import type { WebhookService } from "./webhooks/service.ts";
 
 type Options = {
+  webhooks: WebhookService;
   ownerId: string;
   host: string;
   store: ExternalMcpStore;
@@ -64,6 +66,7 @@ export class ExternalMcpService {
       }
 
       if (this.#settings.enabled && !this.#managedExposure) await this.#bind(this.#settings.origin);
+      this.options.webhooks.start(this.options.accepting);
       this.#scheduleSync();
       this.#timer = setInterval(() => this.#scheduleSync(), this.options.pollMs ?? 10_000);
       this.#timer.unref?.();
@@ -76,6 +79,7 @@ export class ExternalMcpService {
 
     return this.#serial(async () => {
       try {
+        await this.options.webhooks.close();
         await this.#removeServe();
       } finally {
         await this.#stopListener();
@@ -91,6 +95,8 @@ export class ExternalMcpService {
 
   async #save(settings: ExternalMcpSettings) {
     await this.options.store.saveSettings(this.options.ownerId, settings);
+
+    if (!settings.enabled || settings.origin !== this.#settings.origin) this.options.webhooks.pauseMcp();
     this.#settings = settings;
   }
 
@@ -348,6 +354,7 @@ export class ExternalMcpService {
       if (action === "revoke") {
         await store.revokeGrant({ ...scope, grantId: id });
         this.#listener?.revoke(id);
+        this.options.webhooks.revoke(id);
       } else if (action === "reject") {
         await store.rejectAuthorization({ ...scope, authorizationId: id });
       } else if (action === "approve") {

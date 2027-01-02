@@ -175,6 +175,7 @@ appear only as the literal name used by an external tool).
 | Return control | let the agent read filtered page text and use ordinary visible controls on the same site. Returning from a card also answers the request. The owner handles payments | Confirm payment, Done |
 | project login | a test account in a project’s Logins and secrets that agents sign in with in Agent Browser; the agent never sees its password | credential, test user, saved account |
 | connected account | an external app account from Connectors | integration, service, app login |
+| webhook | an HTTP notification that Canopy sends to a receiver when a thread event matches the selected filters | event trigger, message route |
 | public origin | the scheme, address and optional port that an external app uses to reach the Canopy MCP server | MCP endpoint, listen address |
 | MCP endpoint | the complete URL an app uses to connect to the Canopy MCP server | public origin, listen address |
 | reverse proxy | an HTTPS proxy the owner configures to forward traffic to the MCP listener | proxy (on its own) |

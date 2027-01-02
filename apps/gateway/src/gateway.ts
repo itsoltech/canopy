@@ -49,6 +49,7 @@ import { pushRelayOptions } from "./push/relay.ts";
 import { GatewayStartupHandover } from "./updates/startup-handover.ts";
 import type { Interceptor } from "@connectrpc/connect";
 import { closeGatewayStep } from "./shutdown.ts";
+import { WebhookService } from "./external-mcp/webhooks/service.ts";
 import { ExternalMcpService } from "./external-mcp/service.ts";
 import { externalMcpApi } from "./external-mcp/bridge.ts";
 import { mcpListenHost } from "./external-mcp/settings.ts";
@@ -255,6 +256,7 @@ async function start(serviceToken: string): Promise<number | undefined> {
       ownerId: userId,
       host: mcpListenHost(env["CANOPY_MCP_HOST"]),
       store: createExternalMcpStore(runtime),
+      webhooks: new WebhookService({ runtime, ownerId: userId, secretsKey, log: (message) => console.warn(message) }),
       tailscale,
       api: externalMcpApi(core, admission),
       accepting: () => startupComplete && !stopping && !relocation.draining,

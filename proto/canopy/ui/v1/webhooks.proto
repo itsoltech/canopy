@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package canopy.ui.v1;
+
+// Owner administration covers subscriptions created through both the UI and MCP.
+message ManageWebhooksRequest {
+  // list, create, update, delete, test, logs, rotate
+  string action = 1;
+  // Required for all actions except list and create.
+  string webhook_id = 2;
+  // Omitted fields on update preserve their current values, including the private URL.
+  optional string name = 3;
+  optional string url = 4;
+  optional bool enabled = 5;
+  // An empty list on update keeps the existing events.
+  repeated string events = 6;
+  // An empty message clears all filters.
+  WebhookFilters filters = 7;
+  // hmac_sha256, bearer, none
+  optional string auth_type = 8;
+  optional string secret = 9;
+  optional string signature_header = 10;
+  optional bool one_shot = 11;
+  // RFC 3339 timestamp or an empty string to clear the expiry.
+  optional string expires_at = 12;
+}
+
+message WebhookFilters {
+  repeated string project_ids = 1;
+  repeated string thread_ids = 2;
+  bool only_main_threads = 3;
+  // Omit to include threads from either source.
+  optional bool created_by_mcp = 4;
+  repeated string providers = 5;
+}
+
+message ManageWebhooksResponse {
+  repeated Webhook webhooks = 1; // list
+  Webhook webhook = 2; // create, update, rotate
+  // Returned once when the gateway generates a new secret.
+  string secret = 3;
+  repeated WebhookDelivery deliveries = 4; // logs
+  WebhookDelivery test = 5; // test
+}
+
+message Webhook {
+  string id = 1;
+  string name = 2;
+  // The receiver path and query may contain credentials.
+  string url_origin = 3;
+  bool enabled = 4;
+  repeated string events = 5;
+  WebhookFilters filters = 6;
+  string auth_type = 7;
+  string signature_header = 8;
+  bool one_shot = 9;
+  string expires_at = 10;
+  string created_at = 11;
+  string updated_at = 12;
+  string created_by = 13;
+  bool created_via_mcp = 14;
+  WebhookDelivery recent_delivery = 15;
+  // For MCP subscriptions, both the grant and listener are active.
+  bool mcp_active = 16;
+}
+
+message WebhookDelivery {
+  string id = 1;
+  string event = 2;
+  string timestamp = 3;
+  uint32 status_code = 4; // Zero if no HTTP status was received.
+  uint32 attempt_count = 5;
+  uint32 latency_ms = 6;
+  string error = 7;
+}

@@ -25,10 +25,20 @@ import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { externalMcpApi } from "../../apps/gateway/src/external-mcp/bridge.ts";
 import { ExternalMcpService } from "../../apps/gateway/src/external-mcp/service.ts";
 import { createExternalMcpStore } from "../../apps/gateway/src/external-mcp/store.ts";
+import { WebhookService } from "../../apps/gateway/src/external-mcp/webhooks/service.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { parseStatus } from "../../apps/gateway/src/network/tailscale/status.ts";
 import { checkMcpInteractions } from "./support/external-mcp-interactions.ts";
+import {
+  checkWebhookFilters,
+  checkWebhookLifecycle,
+  checkWebhookRetries,
+  checkWebhookTools,
+  webhookReceiver,
+  revokeClient,
+  type WebhookCheck,
+} from "./support/external-mcp-webhooks.ts";
 import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 import { openScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { statusJson, type FakeServe } from "./support/tailscale.ts";
@@ -54,7 +64,12 @@ async function withGateway<A>(
   { file, key }: ReturnType<typeof sqliteStorage>,
   run: (gateway: ScriptedTestGateway) => Promise<A>,
   worker?: Pick<ScriptedTestGateway, "workerId" | "workerCredential">,
-  options?: Partial<Pick<ConstructorParameters<typeof ExternalMcpService>[0], "host" | "tailscale" | "pollMs">>,
+  {
+    delivery,
+    ...options
+  }: Partial<Pick<ConstructorParameters<typeof ExternalMcpService>[0], "host" | "tailscale" | "pollMs">> & {
+    delivery?: ReturnType<typeof webhookReceiver>["options"];
+  } = {},
 ): Promise<A> {
   const gateway = await openScriptedSqliteTestGateway(
     file,
@@ -68,6 +83,12 @@ async function withGateway<A>(
     host,
     store: createExternalMcpStore(gateway.runtime),
     api: externalMcpApi(gateway.core, (next) => next),
+    webhooks: new WebhookService({
+      runtime: gateway.runtime,
+      ownerId: gateway.userId,
+      secretsKey: gateway.secretsKey,
+      ...delivery,
+    }),
     accepting: () => true,
     ...options,
   });
@@ -217,6 +238,48 @@ async function assertUnauthorized(resource: URL, accessToken: string) {
   expect(response.headers.get("www-authenticate")).toContain('error="invalid_token"');
   await response.body?.cancel();
 }
+
+function withWebhooks(check: WebhookCheck, timeoutMs = 200) {
+  return async () => {
+    const receiver = webhookReceiver();
+
+    await withGateway(
+      sqliteStorage(),
+      async (gateway) => {
+        const { resource } = await enableMcp(gateway.api);
+
+        async function authorize(run: (client: Client, revoke: () => Promise<void>) => Promise<void>) {
+          const registration = await register(resource);
+          const consent = await browserConsent(registration.authorizationUrl);
+          await gateway.api.manageExternalMcpAuthorization({ action: "approve", id: consent.id });
+          const exchange = codeExchange(registration, await consent.submit());
+          const tokens = await exchangeAuthorization(registration.issuer, exchange);
+
+          const { clientInformation, metadata } = registration.parameters;
+          const endpoint = required(metadata.revocation_endpoint, "revocation endpoint");
+          const revoke = () => revokeClient(endpoint, clientInformation.client_id, resource, tokens.access_token);
+          await withMcpClient(resource, tokens.access_token, (client) => run(client, revoke));
+        }
+
+        await authorize((client) => check({ gateway, client, receiver, authorize }));
+      },
+      undefined,
+      { delivery: { ...receiver.options, timeoutMs } },
+    );
+  };
+}
+
+test("MCP webhook tools protect secrets and isolate grants", withWebhooks(checkWebhookTools, 10_000), 15_000);
+
+test(
+  "MCP webhooks deliver pending requests, final answers and turn outcomes",
+  withWebhooks(checkWebhookLifecycle),
+  15_000,
+);
+
+test("MCP webhooks combine thread filters and honor expiry on archive", withWebhooks(checkWebhookFilters), 15_000);
+
+test("MCP webhooks retry transient errors and retire successful one-shots", withWebhooks(checkWebhookRetries), 15_000);
 
 test("paired Desktop can manage the MCP listener over pinned TLS while a paired phone cannot", async () => {
   await withGateway(sqliteStorage(), async ({ api, core, runtime, secretsKey, userId }) => {

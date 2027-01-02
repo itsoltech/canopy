@@ -1,7 +1,6 @@
 import { create, type JsonObject } from "@bufbuild/protobuf";
 import { InteractionKind, ui } from "@canopy/contracts";
-import { objectOf, parseObject } from "@canopy/domain/json";
-import { parseQuestions, type Question } from "@canopy/domain/questions";
+import { permissionDetails, questionDetails, toolIdentifier } from "./interaction-details.ts";
 import { Schema } from "effect";
 import {
   identifier,
@@ -12,25 +11,6 @@ import {
   protoFields,
   snapshotTool,
 } from "./tools-definition.ts";
-
-function preview(text: string, limit: number) {
-  return text.length > limit ? text.slice(0, limit) + "…" : text;
-}
-
-function questionView(question: Question): JsonObject {
-  if (question.secret) return { secret: true };
-
-  return {
-    question: preview(question.question, 2_000),
-    kind: question.kind,
-    options: question.options.slice(0, 9).map((option) => ({
-      label: preview(option.label, 120),
-      ...(option.description && { description: preview(option.description, 500) }),
-    })),
-    ...(question.options.length > 9 && { optionsTruncated: true }),
-    ...(question.recommended && { recommended: preview(question.recommended, 120) }),
-  };
-}
 
 function interactionView(interaction: ui.Interaction): JsonObject {
   const view = protoFields(ui.InteractionSchema, interaction, [
@@ -45,33 +25,15 @@ function interactionView(interaction: ui.Interaction): JsonObject {
     "expiresAt",
   ]);
 
-  // ACP providers can put an entire command line in the display title. Only publish tool identifiers.
-  if (/^(?:agent-(?:browser|desktop|device) · )?[a-zA-Z0-9_.-]{1,256}$/u.test(interaction.toolName))
-    view["toolName"] = interaction.toolName;
+  const toolName = toolIdentifier(interaction.toolName);
 
-  if (interaction.kind === InteractionKind.PERMISSION) {
-    const request = parseObject(interaction.requestJson);
-    const subject = objectOf(request["subject"])["type"];
-
-    if (subject === "command" || subject === "tool_call") view["operation"] = subject;
-
-    if (interaction.toolName === "permissions") {
-      const permissions = objectOf(request["permissions"]);
-      view["requestedScopes"] = ["network", "fileSystem"].filter((key) => permissions[key] != null);
-    }
-  }
-
-  if (interaction.kind === InteractionKind.QUESTION) {
-    const questions = parseQuestions(interaction.requestJson).filter(
-      (question) => question.secret || question.question,
-    );
-
-    view["questions"] = questions.slice(0, 4).map(questionView);
-
-    if (questions.length > 4) view["questionsTruncated"] = true;
-  }
-
-  return view;
+  return {
+    ...view,
+    ...(toolName && { toolName }),
+    ...(interaction.kind === InteractionKind.PERMISSION &&
+      permissionDetails(interaction.toolName, interaction.requestJson)),
+    ...(interaction.kind === InteractionKind.QUESTION && questionDetails(interaction.requestJson)),
+  };
 }
 
 /** Use the same allowlist for past cards. Keep answers, approver IDs and raw timeline payloads private. */

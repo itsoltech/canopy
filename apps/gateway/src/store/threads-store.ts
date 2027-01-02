@@ -25,6 +25,10 @@ import { reorderThread } from "./thread-order.ts";
 import { lastUsedAgentSelect } from "./composer-choice-select.ts";
 import { threadAgentToolPolicy, type ThreadAgentRoleSnapshot } from "./thread-agent-role.ts";
 
+export interface ThreadCreationSource {
+  readonly createdByMcp: boolean;
+}
+
 export interface ThreadStore {
   lastUsedAgent(ownerUserId: string): Fx<ThreadRow | undefined>;
   threadByCreation(owner: string, requestId: string): Fx<ThreadRow | undefined>;
@@ -40,6 +44,7 @@ export interface ThreadStore {
     humanInitialInput?: boolean,
     sandboxProfile?: SandboxProfileBinding,
     agentRole?: ThreadAgentRoleSnapshot,
+    source?: ThreadCreationSource,
   ): Fx<ThreadRow>;
   thread(threadId: string, includeDeleted?: boolean, metadataOnly?: boolean): Fx<ThreadRow>;
   /** The owner saw the thread up to `upToSeq` (capped at its last event; the marker only grows). False when nothing changed. */

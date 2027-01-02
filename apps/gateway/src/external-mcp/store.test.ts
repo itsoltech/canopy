@@ -2,7 +2,10 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { ManagedRuntime } from "effect";
+import { SqlClient } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
+import { registerSqliteSchemaFunctions } from "@canopy/db/sqlite-bootstrap";
+import { parseObject, type JsonObject } from "@canopy/domain/json";
 import { tempDirs } from "@canopy/testing";
 import {
   createSqliteSchema,
@@ -12,6 +15,7 @@ import {
 } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteSchema } from "../../../../packages/db/src/sqlite-schema/upgrade.ts";
 import { createExternalMcpStore, type ExternalMcpSettings, type ExternalMcpStore } from "./store.ts";
+import { webhookPayload } from "./webhooks/payload.ts";
 
 const directory = tempDirs();
 const issuer = "https://gateway.example.test";
@@ -272,4 +276,190 @@ test("full DCR capacity reclaims an unused registration and protects pending con
   expect(
     await store.refreshTokens({ ...active.claims, now: later.now, refreshToken: active.tokens.refreshToken }),
   ).toBeNull();
+});
+
+function webhookFixture() {
+  const { file, ownerId, otherOwnerId } = fixture();
+  const projectId = Bun.randomUUIDv7();
+  const threadId = Bun.randomUUIDv7();
+  const turnId = Bun.randomUUIDv7();
+  const db = new Database(file);
+  registerSqliteSchemaFunctions(db);
+  db.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES(?,?,'Project','project')").run(projectId, ownerId);
+  db.query(`INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,status,title,settings)
+    VALUES(?,?,?,?,'main','gateway','anthropic','idle','Deployment token=excluded','{"model":"latest","instructions":"excluded"}')`).run(
+    threadId,
+    threadId,
+    projectId,
+    ownerId,
+  );
+  db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,input,status,last_seq,author_user_id)
+    VALUES(?,?,1,'user','{"text":"excluded"}','completed',5,?)`).run(turnId, threadId, ownerId);
+
+  const event = {
+    id: Bun.randomUUIDv7(),
+    event: "turn.completed",
+    timestamp: new Date(now).toISOString(),
+    threadId,
+    turnId,
+    interactionId: null,
+    archiveSeq: null,
+  };
+
+  const runtime = ManagedRuntime.make(sqliteLayer(file, { existing: true }));
+
+  function read(input: Parameters<typeof webhookPayload>[2] = event, owner = ownerId) {
+    return runtime.runPromise(SqlClient.SqlClient.use((sql) => webhookPayload(sql, owner, input)));
+  }
+
+  return {
+    db,
+    event,
+    ownerId,
+    otherOwnerId,
+    read,
+    async [Symbol.asyncDispose]() {
+      db.close();
+      await runtime.dispose();
+    },
+  };
+}
+
+test("webhook delivery rechecks owner, thread audience, active project and enabled modules", async () => {
+  await using gateway = webhookFixture();
+  const { db, event, read, otherOwnerId, ownerId } = gateway;
+  expect(await read(event, otherOwnerId)).toBeUndefined();
+  expect(await read({ ...event, turnId: Bun.randomUUIDv7() })).toBeUndefined();
+  expect(await read()).toContain(event.id);
+  db.run("UPDATE threads SET memory_audience='conversation:private'");
+  expect(await read()).toBeUndefined();
+  db.run("UPDATE threads SET memory_audience=''");
+  db.run("UPDATE projects SET archived_at=created_at");
+  expect(await read()).toBeUndefined();
+  db.run("UPDATE projects SET archived_at=NULL");
+  expect(await read()).toContain(event.id);
+  db.query(`INSERT INTO user_settings(user_id,settings,version) VALUES(?,'{"modules":{"enabled":["bots"]}}',1)`).run(
+    ownerId,
+  );
+  expect(await read()).toBeUndefined();
+});
+
+test("a resolved webhook request keeps its status without disclosing answers or private pending fields", async () => {
+  await using gateway = webhookFixture();
+  const { db, event, read, ownerId } = gateway;
+
+  const insert = db.query(`INSERT INTO interaction_requests(id,thread_id,turn_id,kind,tool_name,request,routed_to)
+    VALUES(?,?,?,?,?,?,'human')`);
+
+  function ask(kind: string, tool: string, request: JsonObject, turnId: string | null = event.turnId) {
+    const id = Bun.randomUUIDv7();
+    insert.run(id, event.threadId, turnId, kind, tool, JSON.stringify(request));
+
+    return id;
+  }
+
+  const interactionId = ask("question", "AskUserQuestion", {
+    input: {
+      questions: [
+        {
+          question: "Confirm release",
+          options: [{ label: "Proceed", description: "Bearer excluded", private: "excluded" }],
+        },
+        { question: "excluded", options: [{ label: "excluded" }], isSecret: true },
+      ],
+    },
+  });
+
+  db.query(`UPDATE interaction_requests SET status='answered',answered_at=created_at,answered_by=?,response='{"answerJson":"excluded"}'
+    WHERE id=?`).run(ownerId, interactionId);
+  const input = { ...event, event: "interaction.created", interactionId };
+  expect(await read({ ...input, turnId: null })).toBeUndefined();
+  expect(parseObject((await read(input))!)).toMatchObject({
+    interactionId,
+    interaction: {
+      id: interactionId,
+      status: "answered",
+      prompt: "Confirm release",
+      options: [{ label: "Proceed", description: "Bearer [redacted]" }],
+    },
+    pendingInteractions: [],
+    thread: { hasPendingRequests: false },
+  });
+
+  const permissionId = ask("permission", "run excluded", {
+    subject: { type: "command", command: "excluded" },
+    reason: "excluded",
+  });
+
+  const formId = ask("elicitation", "mcp_elicitation", {
+    message: "Choose location",
+    requestedSchema: {
+      properties: { region: { title: "Region", oneOf: [{ title: "West", const: "excluded" }], default: "excluded" } },
+    },
+  });
+
+  ask("elicitation", "mcp_elicitation", {
+    message: "excluded",
+    requestedSchema: { properties: { region: { title: "excluded" }, key: { type: "string", format: "password" } } },
+  });
+  ask("elicitation", "mcp_elicitation", { mode: "url", message: "excluded", url: "https://example.test/excluded" });
+  const privateId = ask("question", "request_user_input", { secret: true, message: "excluded" }, null);
+  const body = await read(input);
+  expect(body).not.toContain("excluded");
+  expect(parseObject(body!)).toMatchObject({
+    interaction: { id: interactionId, status: "answered" },
+    thread: { hasPendingRequests: true },
+    pendingInteractions: expect.arrayContaining([
+      expect.objectContaining({ id: permissionId, kind: "permission", operation: "command" }),
+      expect.objectContaining({ id: privateId, kind: "question", questions: [{ secret: true }] }),
+      expect.objectContaining({
+        id: formId,
+        kind: "elicitation",
+        prompt: "Choose location",
+        options: [{ label: "West" }],
+      }),
+    ]),
+  });
+  db.query("UPDATE interaction_requests SET expires_at='2000-01-01T00:00:00.000000Z' WHERE id=?").run(privateId);
+  const expired = parseObject((await read({ ...input, turnId: null, interactionId: privateId }))!);
+  expect(expired).not.toHaveProperty("turn");
+  expect(expired["interaction"]).toMatchObject({ id: privateId, status: "expired" });
+  expect(expired["pendingInteractions"]).not.toContainEqual(expect.objectContaining({ id: privateId }));
+});
+
+test("archive webhooks select completed assistant text and redact a private path spanning the 32 KiB limit", async () => {
+  await using gateway = webhookFixture();
+  const { db, event, read } = gateway;
+
+  const insert =
+    db.query(`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,parent_item_id,first_seq,last_seq)
+    VALUES(?,?,?,'agent_message','completed',?,?,?,?)`);
+
+  function message(seq: number, text: string, phase: string, parent: string | null = null) {
+    insert.run(
+      event.threadId,
+      String(seq),
+      event.turnId,
+      JSON.stringify({ agentMessage: { text, phase } }),
+      parent,
+      seq,
+      seq,
+    );
+  }
+
+  const prefix = "A".repeat(32 * 1024 - 15) + " ";
+  message(0, 'Result with password="sensitive excluded" and https://user:excluded@example.test', "");
+  expect(parseObject((await read())!)["finalMessage"]).toBe(
+    "Result with password=[redacted] and https://[redacted]@example.test",
+  );
+  message(1, prefix + "/excluded/thread-secrets/file more text", "final_answer");
+  message(2, "excluded", "commentary");
+  message(3, "excluded", "final_answer", "subagent");
+  db.run("UPDATE threads SET archived_at=created_at,status='archived'");
+  const body = await read({ ...event, event: "thread.archived", turnId: null, archiveSeq: "3" });
+  expect(body).not.toContain("excluded");
+  const payload = parseObject(body!);
+  expect(payload).not.toHaveProperty("turn");
+  expect(payload["finalMessage"]).toBe(prefix + "[private file]");
+  expect(payload["finalMessageTruncated"]).toBe(true);
 });

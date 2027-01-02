@@ -245,6 +245,60 @@ test("Codex's native blocking request sends its full question to the interaction
   expect(jsonReplies(events)).toEqual([{ answers }]);
 });
 
+test("Codex delivers form prompts and choices without private metadata, defaults or hidden values", async () => {
+  const events: ThreadEvent[] = [];
+  const requests: InteractionRequest[] = [];
+  const thread = spec();
+  const turnId = Bun.randomUUIDv7();
+  const content = { format: "PNG" };
+
+  const layer = fixture(events, [], {
+    interact: async (request) => {
+      requests.push(request);
+
+      return create(InteractionResponseSchema, { requestId: request.requestId, answerJson: JSON.stringify(content) });
+    },
+  });
+
+  const form = {
+    mode: "form",
+    message: "Choose an image format",
+    _meta: { private: "excluded" },
+    requestedSchema: {
+      type: "object",
+      properties: {
+        format: {
+          type: "string",
+          title: "Format",
+          enum: ["PNG", "JPEG"],
+          default: "excluded",
+          extra: { private: "excluded" },
+        },
+      },
+      required: ["format"],
+    },
+  };
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const threads = yield* CodexThreads;
+      yield* threads.create(thread);
+      yield* threads.startTurn(thread, turnId, create(UserInputSchema, { text: "Elicit " + JSON.stringify(form) }));
+      yield* finished(events, turnId);
+    }).pipe(Effect.provide(layer), Effect.scoped),
+  );
+  expect(requests).toMatchObject([{ kind: InteractionKind.ELICITATION, toolName: "mcp_elicitation", turnId }]);
+  expect(JSON.parse(requests[0]!.requestJson)).toMatchObject({
+    message: "Choose an image format",
+    requestedSchema: {
+      properties: { format: { type: "string", title: "Format", enum: ["PNG", "JPEG"] } },
+      required: ["format"],
+    },
+  });
+  expect(requests[0]!.requestJson).not.toContain("excluded");
+  expect(jsonReplies(events)).toEqual([{ action: "accept", content }]);
+});
+
 for (const journalFails of [false, true])
   test(`Codex spawn_thread ${journalFails ? "fails when its start cannot be published" : "waits for its own turn start"}`, async () => {
     const events: ThreadEvent[] = [];

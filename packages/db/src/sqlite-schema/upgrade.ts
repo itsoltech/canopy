@@ -45,6 +45,7 @@ import {
   sqliteV44,
   sqliteV45,
   sqliteV46,
+  sqliteV47,
   type StorageVersion,
   storageTableDefinitions,
   SQLITE_SCHEMA_VERSION,
@@ -215,8 +216,12 @@ function migrateSchema(db: Database, library?: string) {
 
     if (version < 45) db.exec(sqliteV45);
 
-    if (library) addStorageColumns(db, library, 46);
-    else db.exec(sqliteV46);
+    if (version < 46) {
+      if (library) addStorageColumns(db, library, 46);
+      else db.exec(sqliteV46);
+    }
+
+    db.exec(sqliteV47);
     db.exec(`PRAGMA user_version=${SQLITE_SCHEMA_VERSION}`);
     assertSqliteSchema(db);
 
