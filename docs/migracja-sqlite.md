@@ -1,5 +1,9 @@
 # Migracja gatewaya z PostgreSQL do SQLite
 
+Status (2027-01-02, kod źródłowy). Wersja 46 dodaje obsługę kompresji treści
+zdarzeń. Aktualizacja istniejącego pliku omija skan historii przy starcie.
+[Historia schematu](#historia-schematu) · [Dostępność w wydaniach](release.md)
+
 Status (2026-12-31, kod źródłowy). Migracja jest zakończona. SQLite to jedyny silnik
 bazy gatewaya. Z kodu usunięto klienta PostgreSQL, importer, 246 migracji źródłowych
 i uruchamianie dawnego klastra w Desktopie, Compose oraz binarce. Instalację z danymi
@@ -53,6 +57,18 @@ zamknij aplikację i skopiuj cały profil. Zapewnij miejsce na plik SQLite obok 
 [Test zgodności](../packages/db/test/sqlite-legacy-compat.test.ts) · [Bootstrap](../packages/db/src/sqlite-bootstrap/index.ts)
 
 ## Historia schematu
+
+Status (2027-01-02, kod źródłowy). [Wersja 46](../packages/db/src/sqlite-schema/v46-storage.sql)
+dodaje [dwie kolumny](../packages/db/src/sqlite-schema/v46-columns.sql) na końcu
+`thread_events`. Przy aktualizacji pliku migrator porównuje definicje tabeli
+z wersji 45 i 46 w pamięci. Dopuszcza wyłącznie dodanie tych pól z wartością
+`NULL` w istniejących wierszach. Zmiana katalogu, utworzenie widoków, wpisy
+w kolejce i kontrola schematu odbywają się w jednej transakcji. Budowa indeksu
+`connector_executions_thread` wymaga odczytu tabeli wykonań konektorów.
+[Kompresja](database-retention.md#kompresja-w-sqlite) przebiega po starcie
+gatewaya i zachowuje postęp wcześniejszej kompresji replikacji.
+[Test aktualizacji](../packages/db/test/sqlite-schema-upgrade.test.ts) ·
+[Test odczytu po restarcie](../apps/gateway/test/sqlite-storage-compaction.test.ts)
 
 Status (2026-12-31, kod źródłowy). [Wersja 44](../packages/db/src/sqlite-schema/v44-process-watchdogs.sql)
 dodaje tabelę `process_watchdogs` i dopuszcza narzędzia obserwacji procesów

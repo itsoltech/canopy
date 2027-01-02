@@ -12,6 +12,7 @@ import { useSession } from "../../state/session";
 import { useDevicePreferences } from "../settings/device-preferences";
 import { useOverview } from "../../state/overview";
 import { styles, useColors } from "../../ui/theme";
+import { useVisibility } from "../../ui/viewport";
 import { Chevron } from "../../ui/MotionViews";
 import { sidebarRowPadding, useSidebarTypography } from "./sidebar-scale";
 import { SidebarThreadTreeRow } from "./SidebarThreadTree";
@@ -76,7 +77,9 @@ function useArchiveRevision(
 }
 
 export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThreads>) {
-  const { client, archivedCache, online, epoch } = useSession();
+  const { client, archivedCache, online, epoch, active } = useSession();
+  const visible = useVisibility();
+  const enabled = visible && active;
   const device = useDevicePreferences();
   const { projects, workers, stream, linkedCount, loaded } = useOverview();
   const { threads, current, activeThreadId, settings, projectName, query } = navigation;
@@ -125,46 +128,22 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
 
   const live = stream.connection === "live";
   const revision = useArchiveRevision(loaded, threads, epoch, linkedCount, live);
+  // Even the first page can contain thousands of side threads. Only fetch rows on expansion.
   useEffect(() => {
-    void pager.refresh(filter, expanded, String(revision));
-  }, [pager, filter, expanded, revision]);
-  useEffect(() => () => pager.dispose(), [pager]);
+    if (enabled) void pager.refresh(filter, expanded, String(revision));
+  }, [pager, filter, expanded, revision, enabled]);
+
+  useEffect(() => {
+    if (enabled) return () => pager.dispose();
+  }, [pager, enabled]);
+
   const page = pager.state;
-
-  useEffect(() => {
-    if (expanded || !online || !live || !page.totalCount) return;
-    const timer = setTimeout(() => pager.prefetch(), 1500);
-
-    return () => clearTimeout(timer);
-  }, [pager, expanded, online, live, page.totalCount, revision]);
-
   const saved = archivedCache?.peek(filter);
-  const liveMap = useMemo(() => new Map(threads.map((thread) => [thread.id, thread])), [threads]);
   const rows = saved ?? page;
-  // Live updates reach the saved rows at once and the pager only after a refetch: the count follows the rows it
-  // describes, so a row and its "Archived · N" change in the same frame.
-  const total = saved?.totalCount ?? page.totalCount;
-
-  const roots = useMemo(
-    () =>
-      rows.threads.filter(
-        (thread) => isArchivedSidebarThread(thread) && visibleInThreadList(thread, includeAutoresearch),
-      ),
-    [rows.threads, includeAutoresearch],
-  );
-
-  const sideThreads = useMemo(() => {
-    const grouped = new Map<string, typeof threads>();
-
-    for (const thread of rows.sideThreads) {
-      if (!visibleInThreadList(thread, includeAutoresearch)) continue;
-      const group = grouped.get(thread.parentThreadId) ?? [];
-      group.push(thread);
-      grouped.set(thread.parentThreadId, group);
-    }
-
-    return grouped;
-  }, [rows.sideThreads, includeAutoresearch]);
+  // The collapsed count refreshes independently. While expanded, live updates reach the saved rows first.
+  const count = !expanded && !page.loading && !page.error ? page.totalCount : undefined;
+  const total = count ?? rows.totalCount ?? page.totalCount;
+  const liveMap = useMemo(() => new Map(threads.map((thread) => [thread.id, thread])), [threads]);
 
   const sticky = collapsedArchivedThread(
     current,
@@ -176,6 +155,33 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
     [],
     includeAutoresearch,
   );
+
+  const roots = useMemo(
+    () =>
+      expanded
+        ? rows.threads.filter(
+            (thread) => isArchivedSidebarThread(thread) && visibleInThreadList(thread, includeAutoresearch),
+          )
+        : [],
+    [expanded, rows.threads, includeAutoresearch],
+  );
+
+  const showSides = expanded || !!sticky;
+
+  const sideThreads = useMemo(() => {
+    const grouped = new Map<string, typeof threads>();
+
+    if (!showSides) return grouped;
+
+    for (const thread of rows.sideThreads) {
+      if (!visibleInThreadList(thread, includeAutoresearch)) continue;
+      const group = grouped.get(thread.parentThreadId) ?? [];
+      group.push(thread);
+      grouped.set(thread.parentThreadId, group);
+    }
+
+    return grouped;
+  }, [showSides, rows.sideThreads, includeAutoresearch]);
 
   const metadata = archivedCache?.metadata;
 
@@ -206,9 +212,11 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
     toggle() {
       device.setView({ archivedThreadsExpanded: !expanded });
     },
-    retry: () => void pager.refresh(filter, expanded, String(Date.now())),
+    retry: () => {
+      if (enabled) void pager.refresh(filter, expanded, String(Date.now()));
+    },
     more: () => {
-      if (expanded && online && !page.error) void pager.more();
+      if (enabled && expanded && online && !page.error) void pager.more();
     },
   };
 }

@@ -43,6 +43,11 @@ describe("persistent mobile archived sidebar", () => {
 
     const saved = state(rows, "older");
     saved.totalCount = 60;
+    saved.sideThreads = Array.from({ length: 35 }, (_, index) => ({
+      ...thread(`side-${index}`),
+      parentThreadId: rows[index]!.id,
+      kind: ui.ThreadKind.SIDE,
+    }));
 
     await cache.rememberMetadata(
       [create(ui.ProjectSchema, { id: "project", name: "Canopy" })],
@@ -239,6 +244,42 @@ describe("persistent mobile archived sidebar", () => {
     pager.dispose();
   });
 
+  test("returning to a saved archive retries an interrupted refresh and ignores its late response", async () => {
+    const storage = new DiskThreadStorage(directory("canopy-archived-resume-"));
+    const cache = new PersistentArchivedCache(storage);
+    await cache.remember(filter, state([thread("saved")]));
+    const pending = Promise.withResolvers<ui.ListArchivedThreadsResponse>();
+    let first: AbortSignal | undefined;
+    let write: Promise<void> | undefined;
+
+    const pager = new ArchivedThreadsPager(
+      async (_, signal) => {
+        if (first) return create(ui.ListArchivedThreadsResponseSchema, { threads: [thread("fresh")], totalCount: 1 });
+        first = signal;
+
+        return pending.promise;
+      },
+      () => {},
+      (filter) => cache.peek(filter),
+      (filter, page) => {
+        write = cache.remember(filter, page);
+      },
+    );
+
+    const interrupted = pager.refresh(filter, true);
+    pager.dispose();
+    expect(first?.aborted).toBe(true);
+    await pager.refresh(filter, true);
+    pending.resolve(create(ui.ListArchivedThreadsResponseSchema, { threads: [thread("obsolete")], totalCount: 1 }));
+    await interrupted;
+    await write;
+    expect(pager.state).toEqual(state([thread("fresh")]));
+    const restarted = new PersistentArchivedCache(storage);
+    await restarted.restore();
+    expect(restarted.peek(filter)).toEqual(state([thread("fresh")]));
+    pager.dispose();
+  });
+
   test("lifecycle events received during a fetch win over its response", async () => {
     const cache = new PersistentArchivedCache(new DiskThreadStorage(directory("canopy-archived-race-")));
     const old = thread("old");
@@ -293,6 +334,26 @@ describe("persistent mobile archived sidebar", () => {
     const other = new PersistentArchivedCache(new DiskThreadStorage(`${root}/device-two-certificate-two`));
     await other.restore();
     expect(other.peek(filter)).toBeUndefined();
+  });
+
+  test("an oversized replacement leaves neither a partial tree nor the previous page after restart", async () => {
+    const storage = new DiskThreadStorage(directory("canopy-archived-large-"));
+    const cache = new PersistentArchivedCache(storage);
+    await cache.remember(filter, state([thread("old")]));
+    const large = state([thread("new")], "more");
+    // UTF-8 bytes exceed the limit even though the text length alone fits.
+    const title = "界".repeat(4096);
+
+    large.sideThreads = Array.from({ length: 90 }, (_, index) => ({
+      ...thread(`side-${index}`),
+      parentThreadId: "new",
+      kind: ui.ThreadKind.SIDE,
+      title,
+    }));
+    await cache.remember(filter, large);
+    const restarted = new PersistentArchivedCache(storage);
+    await restarted.restore();
+    expect(restarted.peek(filter)).toBeUndefined();
   });
 
   test("corrupt entries fall back to a cold cache and filter retention stays bounded", async () => {

@@ -1,5 +1,11 @@
 # Model danych gatewaya
 
+Status (2027-01-02, kod źródłowy). [Schemat 46](../packages/db/src/sqlite-schema/v46-storage.sql)
+przechowuje skompresowane treści zdarzeń w `thread_events.payload_storage`
+i ich pierwotny rozmiar w `payload_bytes`. Widok `thread_event_payloads`
+zwraca oryginalny JSON w polu `payload` dla obu formatów zapisu.
+[Kompresja](database-retention.md#kompresja-w-sqlite) · [Dostępność w wydaniach](release.md)
+
 Status (2027-01-01, kod źródłowy). [Schemat 45](../packages/db/src/sqlite-schema/v45-messenger-posts.sql)
 zapisuje treść i wersję [edytowalnych postów w komunikatorach](#edycja-postów-w-komunikatorach).
 Dostępność w nightly, beta i stable zależy od [wydania](release.md).
@@ -288,9 +294,9 @@ notatki, która czeka na kolejną turę zamiast samodzielnie budzić wątek.
 
 Migracja `0155_transcript_raw_payload_refs` dodaje `thread_events.raw_payload_refs`
 oraz kursor `thread_transcript_compaction`. Maintenance może zastąpić wyłącznie
-dokładne, długie duplikaty tekstów w znanym itemie ścieżkami do niezmienionego
-`payload`; `thread_event_raw(raw,payload,raw_payload_refs)` rekonstruuje pełne
-zdarzenie dostawcy. Nie są usuwane wiersze, payloady, seq ani raw zdarzeń z obrazami,
+dokładne, długie duplikaty tekstów w znanym itemie ścieżkami do pierwotnego
+`payload`. Widok `thread_event_sources` rekonstruuje pełne zdarzenie dostawcy
+również po kompresji. Nie są usuwane wiersze, payloady, seq ani raw zdarzeń z obrazami,
 notice i bez mapowania. Kursor jest usuwany kaskadowo z purge wątku.
 
 Migracja `0153_thread_notice_replication` ogranicza odroczone triggery

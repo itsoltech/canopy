@@ -278,9 +278,14 @@ export class PersistentArchivedCache {
       }
 
       if (!dirty.has(key)) continue;
-      const data = encodeArchive(entry.filter, entry.state);
+      const { state } = entry;
+      const current = () => this.#entries.get(key)?.state === state;
+      const data = await encodeArchive(entry.filter, state, maxBytes / maxFilters, current);
 
-      if (data.byteLength > maxBytes / maxFilters) this.#entries.delete(key);
+      // Reconciliation or unpairing can supersede this entry between encoding blocks.
+      if (!current()) continue;
+
+      if (!data) this.#entries.delete(key);
       else await this.storage.write(entry.id, data);
       replaced.add(entry.id);
     }

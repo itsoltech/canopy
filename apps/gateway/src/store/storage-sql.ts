@@ -3,6 +3,10 @@ import { isSqlite } from "@canopy/db/sql-dialect";
 
 export { isSqlite, databaseNow } from "@canopy/db/sql-dialect";
 
+/** SQLite can compress item payloads. Read metadata and notices directly from thread_events. */
+export const threadEventPayloads = (sql: SqlClient.SqlClient) =>
+  isSqlite(sql) ? sql`thread_event_payloads` : sql`thread_events`;
+
 /** SQLite's BEGIN IMMEDIATE reserves the writer before these transaction reads. */
 export function rowLock(sql: SqlClient.SqlClient, clause: Statement.Fragment = sql`FOR UPDATE`) {
   return isSqlite(sql) ? sql`` : clause;

@@ -1,5 +1,9 @@
 # Pamięć agentów i botów
 
+Status (2027-01-02, kod źródłowy). Przy odświeżaniu sugestii Habits i ich
+zatwierdzaniu gateway sprawdza dostępność wiadomości wskazanych jako
+[dowody](#przebieg-i-dowody). Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W webie, Desktopie i aplikacji mobilnej
 Habits obsługuje [przegląd wszystkich notatek](#przegląd-wszystkich-notatek)
 na gatewayu z SQLite. Właściciel osobno włącza analizę notatek i korzystanie
@@ -267,6 +271,9 @@ dowodem prośby.
 
 Źródła przechowuje się jako identyfikatory bez kopii wypowiedzi. Cofnięcie,
 ukrycie albo purge źródła aktualizuje podstawę oczekującej sugestii.
+Zapytanie wychodzi od dowodów danej sugestii lub sugestii oczekujących
+i wstrzymanych. Dla każdej wskazanej wiadomości sprawdza przez `EXISTS`,
+czy nadal należy do właściciela i tego samego wątku w `memory_reflection_inputs`.
 Właściciel widzi przykłady z nadal dostępnych rozmów. Rozstrzygnięcie
 sprawdza rewizje.
 Licznik w nawigacji obejmuje sugestie dostępne do przeglądu. Gdy w trakcie pracy

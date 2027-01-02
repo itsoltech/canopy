@@ -1,5 +1,11 @@
 # Retencja danych bazy
 
+Status (2027-01-02, kod źródłowy). Schemat SQLite 46 dodaje [bezstratną kompresję
+treści zdarzeń](#kompresja-w-sqlite) i indeks wykonań konektorów. Gateway wybiera
+wątki według daty z dwóch indeksów i sprząta kolejne kategorie treści w jednej
+ograniczonej partii. Ustawienia retencji i warunki ochrony historii pozostają
+bez zmian. [Dostępność w wydaniach](release.md)
+
 Status (2026-12-20, kod źródłowy). Gateway z SQLite udostępnia szybki odczyt
 zajętości oraz porównanie przed przebudową bazy i po niej. [Dostępność w wydaniach](release.md)
 
@@ -35,9 +41,11 @@ Dostępność nightly/beta/stable według
 
 Gateway uruchamia trwałe sprzątanie dla swojego właściciela. `database_maintenance`
 przechowuje termin następnej partii. Gateway sprawdza termin ponownie po uzyskaniu blokady zapisu przez `BEGIN IMMEDIATE`.
-Wycofanie transakcji przywraca zarówno dane, jak i termin. Timer budzi job co 5 sekund.
-Po partii z pracą termin przesuwa się o sekundę, po pustej o minutę. Stop gatewaya
-czeka na trwającą partię przed zamknięciem puli.
+Wycofanie transakcji przywraca zarówno dane, jak i termin. Po partii z pracą termin
+przesuwa się o sekundę, po pustej o minutę. Po wykonaniu pracy gateway odczekuje
+czterokrotność czasu jej trwania, od jednej do pięciu sekund. Pozostawia w ten
+sposób czas na zapisy klientów. Po błędzie lub bez pracy sprawdza termin co pięć
+sekund. Zatrzymanie gatewaya czeka na trwającą partię przed zamknięciem puli.
 
 Każda tabela ma limit 256 usuwanych albo kompaktowanych rekordów na transakcję.
 Job obsługuje najwyżej jeden zakończony harness i jedną generację lustra naraz.
@@ -112,6 +120,13 @@ odraczają czyszczenie. Zachowany fork chroni źródło swojej historii i wcześ
 źródła w łańcuchu forków. Zachowane dzieci chronią rodzica.
 Przetwarzanie liści pozwala później zwolnić całą wygasłą rodzinę.
 
+SQLite łączy dwa uporządkowane zbiory kandydatów z indeksów
+`threads_archived_owner` i `threads_deleted_retention`. Wybiera pierwszy
+niezablokowany wątek według daty archiwizacji lub ręcznego usunięcia, a przy
+remisie według ID. Indeks `connector_executions_thread` pozwala sprawdzić
+trwające wykonania i później opróżnić wyniki danego wątku. Gateway ponownie
+sprawdza wszystkie warunki przed ustawieniem `purged_at`.
+
 Po ręcznym Delete sama projekcja `background_task` w stanie
 `in_progress` nie blokuje czyszczenia historii: zdarzenia usuniętego wątku są ACK-owane bez
 aktualizacji projekcji, więc taki znacznik mógłby pozostać na zawsze. Pozostałe
@@ -125,10 +140,13 @@ przejść do purge przed potwierdzeniem sprzątania zasobów przez worker.
 Migracja `0150_thread_retention` dodaje `threads.purged_at` (nieodwracalny start)
 i `purge_completed_at` (koniec). Przy automatycznym usuwaniu archiwum gateway
 ustawia również `deleted_at` i publikuje zwykłe usunięcie. Rozpoczęte czyszczenie
-kończy się również po wyłączeniu retencji archiwum. Każda transakcja usuwa lub kompaktuje ograniczoną partię jednej kategorii treści;
-rollback cofa partię, restart kontynuuje według trwałych znaczników i pozostałych
-danych. Nie resetuje numerów sekwencji, ACK ani zegarów replikacji.
-Przed przejściem do następnej kategorii job sprawdza, czy pozostały dane poprzedniej.
+kończy się również po wyłączeniu retencji archiwum. Przy sprzątaniu treści
+jednego wątku kolejne kategorie mają wspólny limit 256 bezpośrednio zmienianych
+wierszy, łącznie z usuniętymi blobami i zapisem zakończenia. Gateway przechodzi
+do następnej kategorii po sprawdzeniu, że w poprzedniej nie zostało nic do
+zrobienia. Wycofanie transakcji cofa partię. Po restarcie gateway kontynuuje
+według trwałych znaczników i pozostałych danych. Zachowuje numery sekwencji,
+ACK i zegary replikacji.
 
 Usuwane są eventy, projekcje itemów, notatki, visuals, kwarantanna eventów,
 szkice wątku, przeniesiona historia i kopie treści replikacji. Payloady tur,
@@ -167,9 +185,9 @@ ACK nadal potwierdza trwale utrwalony stan. Forki zachowują dokładny prefiks h
 Migracja `0155_transcript_raw_payload_refs` umożliwia bezstratne przechowywanie
 duplikatów tekstu z `raw` przez referencje do `payload` tego samego eventu.
 Zastępowane są tylko identyczne, dostatecznie długie ciągi, gdy referencje wraz
-z mniejszym JSON-em zajmują mniej miejsca. Metadane providera pozostają;
-`thread_event_raw(raw,payload,raw_payload_refs)` odtwarza kompletny JSON.
-Nie usuwamy delt, nie zmieniamy `payload`, sekwencji ani treści projekcji.
+z mniejszym JSON-em zajmują mniej miejsca. Metadane dostawcy pozostają w zapisie.
+Widok `thread_event_sources` odtwarza kompletny JSON z uwzględnieniem kompresji obu pól.
+Gateway zachowuje wszystkie delty, treść `payload`, sekwencje i projekcje.
 Obrazy, notice i niezmapowane zdarzenia nie podlegają tej kompakcji.
 Historyczny skan działa partiami z trwałym watermarkiem i omija pracujące wątki.
 SQLite wybiera najpierw wątek właściciela bez zapisanego kursora, w kolejności po ID.
@@ -182,13 +200,17 @@ upływ godziny od jego zapisu, również gdy późniejszy wpis ma starszą datę
 ## Kompresja w SQLite
 
 Przy aktualizacji schematu gateway zakłada po jednym wpisie w
-`thread_storage_compaction` dla każdego zachowanego wątku. Nowe zdarzenia
-z co najmniej 1024 bajtami `raw` dodają pracę do tej samej kolejki. Nowy wpis
+`thread_storage_compaction` dla każdego zachowanego wątku. Wersja 46 wznawia
+skan zdarzeń od początku i zachowuje oba kursory replikacji. Nowe zdarzenia
+poza `notice` z co najmniej 1024 bajtami `raw` dodają pracę do tej samej
+kolejki. Dla `item_started`, `item_delta` i `item_completed` próg 1024 bajtów
+dotyczy także `payload`, nawet przy pustym `raw`. Nowy wpis
 czeka minutę, aby worker zdążył dostarczyć podglądy. Zadanie działa przy
 włączonym module Threads. Wybiera jeden wątek właściciela, pomija usunięte
 wątki i kończy pracę nad wątkiem przy purge. Operuje na maksymalnie 128
-wierszach z budżetem 512 KiB na partię. Większy rekord przetwarza osobno,
-a rekordy ponad 32 MiB pozostawia w dotychczasowym formacie.
+wierszach z budżetem 512 KiB na partię, wspólnym dla kwalifikujących się pól
+zdarzenia. Większy rekord przetwarza osobno, a pola ponad 32 MiB pozostawia
+w dotychczasowym formacie.
 
 Każda partia zapisuje treść i kursor w jednej transakcji. Po restarcie
 gateway wznawia pracę od skrótu treści, pary epoka i numer wpisu dziennika
@@ -197,6 +219,14 @@ minut. Kolejna partia rusza po 250 ms, a przy braku pracy zadanie sprawdza
 kolejkę co pięć sekund. Zakończenie migracji zwalnia strony do ponownego
 użycia przez SQLite. Fizyczne zmniejszenie pliku wymaga osobnego
 [odzyskania miejsca](deploy.md) przy wyłączonym gatewayu.
+
+Do odczytu treści zdarzeń służy widok `thread_event_payloads`. Gateway kompresuje
+oryginalne bajty UTF-8 bez ponownej serializacji JSON. Zastępuje tekst w tabeli
+`thread_events` przez `{}` dopiero po porównaniu zdekompresowanych bajtów
+z oryginałem. O formacie decydują pola `payload_storage` i `payload_bytes`.
+Widok zwraca pierwotny zapis, w tym odstępy, liczby i sekwencje ucieczki. Zapytania
+o same metadane oraz odczyt `raw` bez odwołań do `payload` pomijają dekompresję
+tego pola. Uszkodzona ramka powoduje błąd odczytu.
 
 Gateway rozpoznaje kanoniczne base64 PNG, JPEG, GIF i WebP w JSON-ie.
 Przed usunięciem powtórzonych znaków sprawdza SHA-256, rozmiar, bajty
@@ -208,8 +238,8 @@ Obraz bez potwierdzonej kopii pozostaje w treści. Po odtworzeniu gateway
 porównuje zapis z wejściem przed zatwierdzeniem partii. Wiersze notice
 zachowują dotychczasową postać. Widok `thread_event_storage` odtwarza
 `raw` z `raw_storage` lub zwraca dotychczasowy tekst, a `thread_event_sources`
-dodatkowo rozwiązuje `raw_payload_refs`. Do odczytu obu widoków potrzebne
-są funkcje SQLite gatewaya. Projekcje, `payload`, sekwencje i potwierdzenia
+dodatkowo rozwiązuje `raw_payload_refs`. Do odczytu tych widoków potrzebne
+są funkcje SQLite gatewaya. Projekcje, sekwencje i potwierdzenia
 pozostają bez zmian.
 
 Nowe duże wyniki i publikowane wpisy dziennika replikacji przechodzą
@@ -310,7 +340,9 @@ Spóźniony połączony komputer odbudowuje pełne lustro przez zmianę epoki i 
 identyfikatorów z zachowanej historii, bez tworzenia monolitycznego snapshotu.
 Klient UI odtwarza swoje ograniczone okno istniejącą ścieżką snapshotu.
 SQLite wyszukuje wpisy nieaktywnych epok w dwóch zakresach indeksu po obu stronach
-identyfikatora bieżącej epoki. Oba zakresy mają wspólny limit 256 wpisów na partię.
+identyfikatora bieżącej epoki. Ich obecność wystarcza do zakwalifikowania wątku
+do sprzątania dziennika, również przy krótkiej bieżącej historii. Oba zakresy mają
+wspólny limit 256 wpisów na partię.
 Nieużywane `thread_replication_content`
 można usunąć dopiero bez referencji zachowanego journalu, seedów, bieżących encji
 i żywych dzierżaw. Bieżąca encja ma najwyżej jeden trwały wskaźnik do treści;

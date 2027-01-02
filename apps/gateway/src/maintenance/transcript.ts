@@ -1,4 +1,4 @@
-import { databaseNow, secondsFromNow, rowLock, isSqlite } from "../store/storage-sql.ts";
+import { databaseNow, secondsFromNow, rowLock, isSqlite, threadEventPayloads } from "../store/storage-sql.ts";
 import type { JsonValue } from "@bufbuild/protobuf";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -102,7 +102,7 @@ const scanTranscript = (sql: SqlClient.SqlClient, threadId: string, initialSeq: 
       refs: boolean;
     }>`
       SELECT CAST(seq AS text) AS seq,kind,recorded_at>=${secondsFromNow(sql, -3600)} AS recent,
-             ${sqlite ? sql`octet_length(raw) AS raw_bytes,octet_length(payload) AS payload_bytes` : sql`pg_column_size(raw) AS raw_bytes,pg_column_size(payload) AS payload_bytes`},
+             ${sqlite ? sql`octet_length(raw) AS raw_bytes,coalesce(payload_bytes,octet_length(payload)) AS payload_bytes` : sql`pg_column_size(raw) AS raw_bytes,pg_column_size(payload) AS payload_bytes`},
              raw_payload_refs IS NOT NULL AS refs
       FROM thread_events
       WHERE thread_id=${threadId} AND seq>${initialSeq}
@@ -131,9 +131,11 @@ const scanTranscript = (sql: SqlClient.SqlClient, threadId: string, initialSeq: 
       if (row.raw_bytes > MAX_ROW_BYTES || rowBytes > MAX_ROW_BYTES) continue;
       inspected++;
 
-      const size = (yield* sql<{
-        bytes: number;
-      }>`SELECT octet_length(CAST(raw AS text))+octet_length(CAST(payload AS text)) AS bytes
+      const size = sqlite
+        ? { bytes: rowBytes }
+        : (yield* sql<{
+            bytes: number;
+          }>`SELECT octet_length(CAST(raw AS text))+octet_length(CAST(payload AS text)) AS bytes
         FROM thread_events WHERE thread_id=${threadId} AND seq=${row.seq}`)[0];
 
       if (!size || size.bytes > BYTE_BUDGET) continue;
@@ -149,7 +151,8 @@ const scanTranscript = (sql: SqlClient.SqlClient, threadId: string, initialSeq: 
 
     if (load.size) {
       const selected = yield* sql<{ seq: string; kind: string; payload: JsonValue; raw_text: string }>`
-        SELECT CAST(seq AS text) AS seq,kind,payload,CAST(raw AS text) AS raw_text FROM thread_events
+        SELECT CAST(seq AS text) AS seq,kind,payload,CAST(raw AS text) AS raw_text
+        FROM ${threadEventPayloads(sql)}
         WHERE thread_id=${threadId} AND seq IN ${sql.in([...load])}`;
 
       for (const row of selected) {
@@ -159,7 +162,7 @@ const scanTranscript = (sql: SqlClient.SqlClient, threadId: string, initialSeq: 
 
         if (sqlite) {
           compacted += (yield* sql`WITH applied AS MATERIALIZED (
-            SELECT canopy_apply_raw_refs(raw,payload,${result.refs}) AS value FROM thread_events
+            SELECT canopy_apply_raw_refs(raw,payload,${result.refs}) AS value FROM thread_event_payloads
             WHERE thread_id=${threadId} AND seq=${row.seq} AND raw_payload_refs IS NULL)
             UPDATE thread_events SET raw=value->>'raw',raw_payload_refs=value->>'refs'
             FROM applied WHERE thread_id=${threadId} AND seq=${row.seq} AND value IS NOT NULL RETURNING 1`).length;

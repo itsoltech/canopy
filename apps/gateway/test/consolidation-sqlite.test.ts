@@ -259,6 +259,14 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
     );
 
     const raw = await seedPackedEvent(source, thread);
+    const eventId = randomUUID();
+
+    const payload = JSON.stringify({
+      threadId: thread,
+      eventId,
+      itemDelta: { itemId: "reply", field: "ITEM_DELTA_FIELD_TEXT", chunk: "🌿".repeat(512) },
+    });
+
     const command = await completedBotCommand(source, bot);
     const roomWork = seedRoomWork(source, bot, command.commandId);
     const roomCheck = seedRoomCheck(source, bot, roomWork.room, roomWork.job);
@@ -273,6 +281,10 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
     {
       using _live = acquireSqliteLifecycle(source.path);
       using db = openRelocationDatabase(source.path);
+      db.query(`INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,item_id,payload,
+        payload_storage,payload_bytes,occurred_at) VALUES(?1,2,?2,'worker','item_delta','reply','{}',
+        canopy_pack(CAST(?3 AS BLOB)),octet_length(?3),'2026-01-02T03:04:06.123456Z')`).run(thread, eventId, payload);
+      db.query("UPDATE threads SET last_seq=2 WHERE id=?").run(thread);
       db.query(`INSERT INTO worker_pool_git(owner_user_id,project_id,revision,public_key,private_key,url,branch,fingerprint)
         VALUES(?,?,?,'local-deploy-key',?,'','','')`).run(source.owner, source.project, randomUUID(), deployKey);
       db.query(`INSERT INTO worker_pool_configurations(owner_user_id,pool_id,revision,config,credentials)
@@ -456,6 +468,12 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
         AND json_array_length(e.raw_images)=1`)
         .values(thread),
     ).toEqual([[raw]]);
+    expect(
+      db
+        .query(`SELECT p.payload,e.payload_bytes FROM thread_event_payloads p JOIN thread_events e USING(thread_id,seq)
+          WHERE p.thread_id=? AND p.seq=2 AND e.payload_storage IS NOT NULL`)
+        .values(thread),
+    ).toEqual([[payload, Buffer.byteLength(payload)]]);
     expect(db.query("SELECT id,name FROM projects").all()).toEqual([{ id: target.project, name: "Source" }]);
     expect(db.query("SELECT owner_user_id,scope_key,aliases FROM agent_memory_notes").get()).toEqual({
       owner_user_id: target.owner,

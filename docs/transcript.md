@@ -1,5 +1,10 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2027-01-02, kod źródłowy). Od schematu 46 gateway kompresuje też duże
+treści rozpoczęcia, zmiany i zakończenia itemu. Widok `thread_event_payloads`
+zwraca oryginalny JSON, także przy odtwarzaniu historii forka.
+[Kompresja i odtwarzanie](database-retention.md#kompresja-w-sqlite) · [Dostępność w wydaniach](release.md)
+
 Status (2026-12-28, kod źródłowy). W webie, Desktopie i aplikacji mobilnej **Open timeline** otwiera
 [podgląd Creative](./creative.md) z wpisu w transkrypcie. Dostępność zależy od [wydania](release.md).
 
@@ -438,8 +443,9 @@ i niesparowane surogaty przez U+FFFD. Nie usuwa spacji Unicode ani zakończeń l
   `0185` ścieżka może też wskazywać ciąg, który koduje obiekt lub tablicę JSON
   w zmapowanym wyniku lub wejściu narzędzia albo w ogólnym itemie dostawcy.
   Przed zapisem referencji gateway sprawdza dokładną reprezentację JSON,
-  w tym precyzję i skalę liczb. `thread_event_raw(raw,payload,raw_payload_refs)`
-  odtwarza pełny JSON dostawcy z zachowaniem metadanych i nieznanych pól.
+  w tym precyzję i skalę liczb. Po odtworzeniu obu pól z `thread_event_storage`
+  funkcja `thread_event_raw(raw,payload,raw_payload_refs)` rekonstruuje pełny
+  JSON dostawcy z zachowaniem metadanych i nieznanych pól.
 - Ten etap pomija zdarzenia z obrazami, notice i bez mapowania. W SQLite widok
   `thread_event_sources` odtwarza również JSON po kompresji i deduplikacji obrazów. Wiersze po
   purge nie są kompaktowane; kursor `thread_transcript_compaction` omija już

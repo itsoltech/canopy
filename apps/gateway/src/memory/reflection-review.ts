@@ -17,14 +17,17 @@ const EVIDENCE_LIMIT = 5;
 const RULE_LIMIT = 240;
 
 function currentEvidence(sql: SqlClient.SqlClient, owner: string, habitId?: string) {
+  // Start with the small set of cited messages. Joining the inputs view directly can make
+  // SQLite pair every visible thread with every message by the owner on each overview check.
   return sql`
     SELECT h.id AS habit_id,t.id AS thread_id,t.title,e.message_id,e.family_id,e.created_at
     FROM memory_habit_evidence e JOIN memory_habits h ON h.id=e.habit_id AND h.owner_user_id=${owner}
     JOIN threads t ON t.id=e.thread_id AND t.project_id=h.project_id AND t.owner_user_id=h.owner_user_id
-    JOIN memory_reflection_inputs i ON i.thread_id=e.thread_id AND i.message_id=e.message_id
     WHERE ${habitId ? sql`e.habit_id=${habitId}` : sql`h.state IN ('pending','suspended')`}
-      AND i.author_user_id=t.owner_user_id AND t.deleted_at IS NULL AND t.moved_to IS NULL AND t.memory_audience=''
-      AND e.created_at>=${secondsFromNow(sql, -5184000)}`;
+      AND t.deleted_at IS NULL AND t.moved_to IS NULL AND t.memory_audience=''
+      AND e.created_at>=${secondsFromNow(sql, -5184000)}
+      AND EXISTS (SELECT 1 FROM memory_reflection_inputs i
+        WHERE i.message_id=e.message_id AND i.thread_id=e.thread_id AND i.author_user_id=t.owner_user_id)`;
 }
 
 interface SuggestionRow {
